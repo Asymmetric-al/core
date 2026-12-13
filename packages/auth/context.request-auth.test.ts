@@ -4,6 +4,7 @@ const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
 const TB = "00000000-0000-4000-8000-00000000000b";
 let next = 0x100;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
@@ -11,6 +12,7 @@ function row(
   isTenantAdmin = false,
 ) {
   next += 1;
+
   return {
     id: `00000000-0000-4000-8000-${next.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -39,12 +41,15 @@ function requestClient() {
     auth: { getUser: mocks.getUser },
     from: (table: string) => {
       if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+
       return {
         select: (columns: string) => {
           mocks.profileSelect(columns);
+
           return {
             eq: (...args: unknown[]) => {
               mocks.profileFilter(...args);
+
               return { single: mocks.profile };
             },
           };
@@ -59,28 +64,34 @@ function requestClient() {
 }
 
 vi.mock("next/server", () => ({ connection: mocks.connection }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], set: vi.fn() }),
   headers: async () => ({
     get: (name: string) => mocks.headers.get(name) ?? null,
   }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
     key: "unit-test-public-key",
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.admin,
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(requestClient),
   parseCookieHeader: () => [],
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (...args: unknown[]) => {
     mocks.createBearerClient(...args);
+
     return requestClient();
   },
 }));
@@ -122,9 +133,11 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
     async (_, readSession) => {
       const { createServerClient } = await import("@supabase/ssr");
       let releaseRequest!: () => void;
+
       const request = new Promise<void>((resolve) => {
         releaseRequest = resolve;
       });
+
       mocks.connection.mockReturnValueOnce(request);
 
       const result = readSession();
@@ -200,6 +213,7 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
   it("reads the role class from the request's own headers, and an explicit option wins", async () => {
     rows(row(TA, "staff", "hr"), row(TB, "missionary"));
     mocks.headers.clear();
+
     const request = new Request("https://example.test/api/x", {
       headers: { "x-asym-role-class": "missionary" },
     });
@@ -302,6 +316,7 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
     mocks.headers.set("x-asym-role-class", "staff");
     rows(row(TA, "staff", "hr", true));
     const admin = await getAuthContext();
+
     for (const capability of [
       "contributions.manage_settings",
       "people.manage_members",
@@ -381,6 +396,7 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
     const { AuthApiError } = await vi.importActual<typeof SupabaseJs>(
       "@supabase/supabase-js",
     );
+
     mocks.getUser.mockResolvedValue({
       data: { user: null },
       error: new AuthApiError("invalid JWT", 403, "bad_jwt"),
@@ -432,6 +448,7 @@ describe("getAuthContext: the tenant and assignment the request names", () => {
         headers: { "x-asym-role-class": "staff", "x-asym-tenant": TA },
       }),
     );
+
     expect(onApi.tenantId).toBe(TA);
   });
 

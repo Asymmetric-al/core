@@ -39,8 +39,10 @@ function refused(error: CommandRefusal): never {
       undefined,
       WORKER_RECORD_NOT_SET_UP,
     );
+
   if (error.code === "22023")
     throw new ApiHttpError(400, error.message ?? NOT_STORED);
+
   if (error.code === "42501") throw new ApiHttpError(403, "Forbidden");
   throw new ApiHttpError(500, NOT_STORED);
 }
@@ -50,13 +52,16 @@ function startedAsset(data: unknown): string {
     data && typeof data === "object" && "asset_id" in data
       ? data.asset_id
       : null;
+
   if (typeof assetId !== "string") throw new ApiHttpError(500, NOT_STORED);
+
   return assetId;
 }
 
 export const startPOST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = startBody.parse(await ensureJsonBody(request));
+
     const { data, error } = await commandClient(sessionClient).rpc(
       "start_own_media_upload",
       {
@@ -65,10 +70,13 @@ export const startPOST = withOperation(
         p_mime_type: body.mimeType,
       },
     );
+
     if (error) refused(error);
+
     const signed = await issueSignedUpload(auth, {
       assetId: startedAsset(data),
     });
+
     return NextResponse.json(
       { assetId: signed.assetId, signedUrl: signed.signedUrl },
       { status: 201 },
@@ -80,17 +88,21 @@ export const startPOST = withOperation(
 export const finalizePOST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const { assetId } = finalizeBody.parse(await ensureJsonBody(request));
+
     const { error } = await commandClient(sessionClient).rpc(
       "admit_own_media_finalize",
       { p_tenant_id: auth.tenantId, p_asset_id: assetId },
     );
+
     if (error) refused(error);
+
     const asset = await finalizeMediaUpload(auth, {
       assetId,
       lane: "ministry",
       sessionClient: commandClient(sessionClient),
       signal: request.signal,
     });
+
     return NextResponse.json({ assetId: asset.id }, { status: 200 });
   },
   { roleClasses: ["missionary"] },

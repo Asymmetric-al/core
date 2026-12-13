@@ -33,6 +33,7 @@ export function InboxSettingsForm() {
   const [draft, setDraft] = React.useState<SupportInboxSettings | null>(
     activeSettings ?? null,
   );
+
   const settingsVersion = JSON.stringify(activeSettings ?? null);
   const [draftVersion, setDraftVersion] = React.useState(settingsVersion);
 
@@ -77,6 +78,7 @@ export function InboxSettingsForm() {
 
   const handleSave = async () => {
     if (!isDirty) return;
+
     try {
       await saveSettings.mutateAsync({
         id: draft.id,

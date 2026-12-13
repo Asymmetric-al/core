@@ -10,19 +10,23 @@ const auth = vi.hoisted(() => ({
   signInWithPassword: async () => ({ error: null }),
   signOut: async () => ({ error: null }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ auth }),
 }));
+
 vi.mock("@supabase/ssr", async (original) => ({
   ...(await original<typeof import("@supabase/ssr")>()),
   createServerClient: () => ({ auth }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
     key: "fixture",
   }),
 }));
+
 vi.mock("@asym/env", async (original) => ({
   ...(await original<typeof import("@asym/env")>()),
   serverEnv: {
@@ -57,6 +61,7 @@ beforeEach(() => {
   document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
   vi.stubEnv("E2E_AUTH_BYPASS", "false");
 });
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -77,6 +82,7 @@ describe.each(["missionary", "donor"] as const)(
           );
           const route = await mounts[app][way]();
           const origin = "https://tenant.asymmetric.al";
+
           const response =
             way === "demo" || way === "signout"
               ? await (
@@ -91,12 +97,15 @@ describe.each(["missionary", "donor"] as const)(
               : await (
                   route as typeof import("../../../packages/api/src/auth/callback")
                 ).GET(new Request(origin + "/auth/callback?code=fixture"));
+
           expect(response.status).toBe(
             "GET" in route && way !== "demo" ? 307 : 200,
           );
+
           const mark = response.headers
             .getSetCookie()
             .find((value) => value.startsWith("asym_clipboard_reset="));
+
           if (mode === "1") {
             expect(mark).toMatch(
               /^asym_clipboard_reset=1; Path=\/; SameSite=lax$/i,

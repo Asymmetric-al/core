@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   row: null as unknown,
   selects: [] as Array<{ name: string; columns: string | undefined }>,
 }));
+
 const tenant = "00000000-0000-4000-8000-0000000000b1";
 const caller = "00000000-0000-4000-8000-0000000000b2";
 const assignment = "00000000-0000-4000-8000-0000000000b3";
@@ -24,6 +25,7 @@ function chain(name: string, result: () => { data: unknown; error: null }) {
   const query = {
     select: (columns?: string) => {
       fake.selects.push({ name, columns });
+
       return query;
     },
     eq: () => query,
@@ -32,6 +34,7 @@ function chain(name: string, result: () => { data: unknown; error: null }) {
     maybeSingle: async () => result(),
     then: (resolve: (value: unknown) => unknown) => resolve(result()),
   };
+
   return query;
 }
 
@@ -53,6 +56,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: async () => ({
@@ -130,7 +134,9 @@ const listRequests = async () => {
       headers: { authorization: "Bearer test-token" },
     }),
   );
+
   expect(response.status).toBe(200);
+
   return ((await response.json()) as { requests: Record<string, unknown>[] })
     .requests;
 };
@@ -147,7 +153,9 @@ const decide = async () => {
     }),
     { params: Promise.resolve({ requestId }) },
   );
+
   expect(response.status).toBe(200);
+
   return ((await response.json()) as { request: Record<string, unknown> })
     .request;
 };
@@ -158,7 +166,9 @@ const listTasks = async () => {
       headers: { authorization: "Bearer test-token" },
     }),
   );
+
   expect(response.status).toBe(200);
+
   return ((await response.json()) as { tasks: Record<string, unknown>[] })
     .tasks;
 };
@@ -306,13 +316,16 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
         email: "wren@example.test",
         avatar_url: null,
       };
+
       if ("donor_named_to_worker" in naming) {
         donor.named_to_worker = naming.donor_named_to_worker;
       }
+
       if ("donor_giving_preferences" in naming) {
         donor.giving_preferences = naming.donor_giving_preferences;
         donor.donor_is_restricted_party = naming.donor_is_restricted_party;
       }
+
       const task = mapMissionaryTask({
         id: "task-wren",
         donor_id: donorId,
@@ -328,6 +341,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
         updated_at: "2026-12-04",
         donor: donor as never,
       });
+
       expect(task.donor).toEqual({
         id: donorId,
         name: "Anonymous partner",

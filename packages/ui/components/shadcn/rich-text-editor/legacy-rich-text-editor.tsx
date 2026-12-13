@@ -55,20 +55,26 @@ export function LegacyRichTextEditor({
 }: LegacyRichTextEditorProps) {
   const onImageUpload = React.useMemo(() => {
     if (onImageClick || !imagePurpose) return undefined;
+
     if (imagePurpose === "feed") return uploadUpdateImage;
+
     return async (file: File) => {
       const body = new FormData();
       body.append("file", file);
       body.append("purpose", imagePurpose);
+
       const response = await ownApiFetch("/api/upload/editor-image", {
         method: "POST",
         body,
       });
+
       const data = (await response.json().catch(() => ({}))) as {
         url?: unknown;
         error?: unknown;
       };
+
       const path = custodyImagePath(data.url);
+
       if (!response.ok || !path) {
         throw new Error(
           typeof data.error === "string"
@@ -78,6 +84,7 @@ export function LegacyRichTextEditor({
       }
 
       toast.success("Image uploaded successfully");
+
       return path;
     };
   }, [onImageClick, imagePurpose]);

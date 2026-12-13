@@ -38,18 +38,22 @@ interface Person {
 const COMMITTED_ROWS: Person[] = [
   { id: "committed", name: "Committed person" },
 ];
+
 const PENDING_ROWS: Person[] = [{ id: "pending", name: "Pending person" }];
 const COLUMNS: DataGridColumnDef<Person>[] = [{ accessorKey: "name" }];
+
 const COMMITTED_OPTIONS = {
   features: dataGridFeatures,
   data: COMMITTED_ROWS,
   columns: COLUMNS,
 };
+
 const PENDING_OPTIONS = {
   features: dataGridFeatures,
   data: PENDING_ROWS,
   columns: COLUMNS,
 };
+
 const COMMITTED_AUTO_OPTIONS = {
   ...COMMITTED_OPTIONS,
   columns: [
@@ -61,6 +65,7 @@ const COMMITTED_AUTO_OPTIONS = {
     },
   ],
 };
+
 const PENDING_AUTO_OPTIONS = {
   ...PENDING_OPTIONS,
   columns: [
@@ -71,9 +76,11 @@ const PENDING_AUTO_OPTIONS = {
 function createPendingWork() {
   let resolve: () => void = () => {};
   let ready = false;
+
   const promise = new Promise<void>((resolvePromise) => {
     resolve = resolvePromise;
   });
+
   return {
     read() {
       if (!ready) throw promise;
@@ -107,6 +114,7 @@ function ContextConsumer({
   useLayoutEffect(() => {
     onCommit?.(readContext(context));
   });
+
   return (
     <>
       <output aria-label="Rendered grid snapshot">
@@ -119,6 +127,7 @@ function ContextConsumer({
         onClick={() => {
           onRead(readContext(context));
           const person = context.table.options.data[0];
+
           if (person) context.props.onRowClick?.(person);
         }}
       >
@@ -132,10 +141,12 @@ const MemoizedContextConsumer = memo(ContextConsumer);
 
 function ColumnSizingConsumer() {
   const { table } = useDataGrid<Person>();
+
   const size = useDataGridAtom(
     table.atoms.columnSizing,
     (sizing) => sizing?.name ?? 0,
   );
+
   return <output aria-label="Live column size">{size}</output>;
 }
 
@@ -148,6 +159,7 @@ function SuspendGrid({
 }) {
   onSuspend();
   work.read();
+
   return null;
 }
 
@@ -167,6 +179,7 @@ function SuspendedGrid({
   const [{ pending }, setVersion] = useState({ pending: false });
   const committedTable = useTable(COMMITTED_OPTIONS);
   const pendingTable = useTable(PENDING_OPTIONS);
+
   return (
     <>
       <button
@@ -213,15 +226,18 @@ function StableGrid({
   onRowClick: (revision: number, person: Person) => void;
 }) {
   const [revision, setRevision] = useState(0);
+
   const table = useTable(
     memoizedOptions ? COMMITTED_OPTIONS : { ...COMMITTED_OPTIONS },
   );
+
   const handleRowClick = useCallback(
     (person: Person) => {
       onRowClick(revision, person);
     },
     [revision, onRowClick],
   );
+
   return (
     <>
       <button
@@ -281,6 +297,7 @@ function AutoSizeOnCommit() {
   useLayoutEffect(() => {
     autoSize?.apply(100);
   }, [autoSize]);
+
   return null;
 }
 
@@ -292,6 +309,7 @@ function AutoSizeGrid({
   const [pending, setPending] = useState(false);
   const committedTable = useTable(COMMITTED_AUTO_OPTIONS);
   const pendingTable = useTable(PENDING_AUTO_OPTIONS);
+
   return (
     <>
       <button type="button" onClick={() => setPending(true)}>
@@ -315,8 +333,10 @@ describe("DataGrid context publication", () => {
     "keeps committed table, props and labels until a suspended update commits (StrictMode=%s)",
     async (strict) => {
       const work = createPendingWork();
+
       const onRead =
         vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
+
       const onSuspend = vi.fn();
       const onCommittedRowClick = vi.fn();
       const onPendingRowClick = vi.fn();
@@ -439,6 +459,7 @@ describe("DataGrid context publication", () => {
     async (memoizedOptions) => {
       const onRead =
         vi.fn<(snapshot: ReturnType<typeof readContext>) => void>();
+
       const onCommit = vi.fn();
       const onRowClick = vi.fn();
       render(

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 
 export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+
 export { serviceClient } from "./wp8b-3-p3-harness";
 
 export type LaneOrg = { tenant: string; profile: string; users?: string[] };
@@ -32,6 +33,7 @@ export async function laneOrg(
      VALUES ($1, $1, $2, $3) ON CONFLICT (id) DO NOTHING`,
     [profile, tenant, `lane-${tenant.slice(0, 8)}@example.test`],
   );
+
   if (channel) {
     await db.query(
       `INSERT INTO public.eve_notification_channel_configs
@@ -49,6 +51,7 @@ export async function laneOrg(
       ],
     );
   }
+
   return { tenant, profile };
 }
 
@@ -68,6 +71,7 @@ export type RecordOptions = {
 
 export function laneEnvelope(id: string, severity = "high") {
   const at = new Date().toISOString();
+
   return {
     version: "eve-notification-v1",
     eventId: id,
@@ -131,6 +135,7 @@ export async function laneRecord(
       options.recipientProfileId ?? null,
     ],
   );
+
   return id;
 }
 
@@ -168,14 +173,17 @@ export async function asRole(
   params: unknown[] = [],
 ): Promise<RoleAnswer> {
   await db.query("BEGIN");
+
   try {
     await db.query(`SET LOCAL ROLE ${role}`);
     const result = await db.query(sql, params);
     await db.query("COMMIT");
+
     return { rows: result.rows, error: null };
   } catch (error) {
     await db.query("ROLLBACK");
     const e = error as { code?: string; message?: string };
+
     return {
       rows: [],
       error: { code: e.code, message: e.message ?? String(error) },
@@ -244,9 +252,11 @@ export async function untilLockWait(
         WHERE wait_event_type = 'Lock' AND query ILIKE $1`,
       [`%${fn}%`],
     );
+
     if ((rows[0] as { n: number }).n > 0) return true;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
+
   return false;
 }
 
@@ -280,6 +290,7 @@ export async function laneAdmin(
     [org.tenant, profile],
   );
   org.users = [...(org.users ?? []), profile];
+
   return { profile, email };
 }
 
@@ -287,8 +298,10 @@ export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
   const tenants = orgs.map((org) => org.tenant);
   const users = orgs.flatMap((org) => [org.profile, ...(org.users ?? [])]);
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL session_replication_role = replica");
+
     for (const table of [
       "eve_notification_attempts",
       "eve_notification_records",
@@ -309,6 +322,7 @@ export async function removeLaneOrgs(db: pg.Client, orgs: LaneOrg[]) {
         [tenants],
       );
     }
+
     await db.query(
       "DELETE FROM authz.platform_operators WHERE user_id = ANY($1::uuid[])",
       [users],

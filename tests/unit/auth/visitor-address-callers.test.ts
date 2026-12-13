@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   return {
     ...actual,
     getAuthContext: mocks.getAuthContext,
@@ -125,6 +126,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
   it("comment DELETE ignores spoofed x-forwarded-for behind the front and rejects unvalidated raw lists (D-18: AL-2677 WP4b Wave 3: the delete runs as the caller's delete_admin_post_comment_thread command)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     const req = new Request(
       "https://admin.example.test/api/admin/comments/c1",
       {
@@ -136,9 +138,11 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         },
       },
     );
+
     const res = await deleteComment(req as never, {
       params: Promise.resolve({ commentId: "c1" }),
     });
+
     expect(res.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       "delete_admin_post_comment_thread",
@@ -148,6 +152,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     mocks.rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const rawReq = new Request(
       "https://admin.example.test/api/admin/comments/c1",
       {
@@ -158,6 +163,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         },
       },
     );
+
     await deleteComment(rawReq as never, {
       params: Promise.resolve({ commentId: "c1" }),
     });
@@ -172,6 +178,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const postId = "11111111-1111-4111-8111-111111111111";
+
     const req = new Request(
       `https://missionary.example.test/api/posts/${postId}`,
       {
@@ -183,9 +190,11 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         },
       },
     );
+
     const res = await deletePost(req as never, {
       params: Promise.resolve({ postId }),
     });
+
     expect(res.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith(
       "delete_own_ministry_update",
@@ -195,6 +204,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     mocks.rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const rawReq = new Request(
       `https://missionary.example.test/api/posts/${postId}`,
       {
@@ -205,6 +215,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         },
       },
     );
+
     await deletePost(rawReq as never, {
       params: Promise.resolve({ postId }),
     });
@@ -217,6 +228,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
   it("audit logger ignores spoofed x-forwarded-for and x-real-ip behind the front and never reads x-real-ip (D-18: AL-2677 WP4b Wave 3 ruling 2: the logger records exports through record_export_audit)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     const req = new Request("https://admin.example.test/api/admin/action", {
       method: "POST",
       headers: {
@@ -225,6 +237,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         "x-asym-front-visitor": "198.51.100.42",
       },
     });
+
     await createAuditLogger(STAFF_AUTH, req).logExport(
       "crm_export_created",
       "crm_report",
@@ -237,6 +250,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     mocks.rpc.mockClear();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const realIpOnly = new Request(
       "https://admin.example.test/api/admin/action",
       {
@@ -244,6 +258,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         headers: { "x-real-ip": "203.0.113.88" },
       },
     );
+
     await createAuditLogger(STAFF_AUTH, realIpOnly).logExport(
       "crm_export_created",
       "crm_report",
@@ -264,6 +279,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
 
   it("guest intake handler rejects spoofed non-IP x-forwarded-for and reads signed front visitor when behind front", async () => {
     const challengeIps: Array<string | null> = [];
+
     const handler = createGuestIntakeHandler({
       enabled: () => true,
       challengeSecret: () => "1x0000000000000000000000000000000AA",
@@ -271,6 +287,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       resolveActor: async () => null,
       verifyChallenge: async (input) => {
         challengeIps.push(input.remoteIp);
+
         return { ok: true as const };
       },
       rpc: () =>
@@ -281,6 +298,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
               error: null,
             };
           }
+
           return {
             data: {
               outcome: "created",
@@ -318,6 +336,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const res1 = await handler(
       new Request("https://give.example.org/api/donate", {
         method: "POST",
@@ -329,6 +348,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         body: payload,
       }),
     );
+
     expect(res1.status).toBe(503);
     expect(challengeIps).toHaveLength(0);
 
@@ -343,11 +363,13 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         body: payload,
       }),
     );
+
     expect(res2.status).toBe(200);
     expect(challengeIps.at(-1)).toBe("198.51.100.4");
 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     const res3 = await handler(
       new Request("https://give.example.org/api/donate", {
         method: "POST",
@@ -360,6 +382,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
         body: payload,
       }),
     );
+
     expect(res3.status).toBe(200);
     expect(challengeIps.at(-1)).toBe("203.0.113.88");
   });

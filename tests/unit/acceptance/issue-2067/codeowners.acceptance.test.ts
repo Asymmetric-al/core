@@ -46,12 +46,15 @@ describe("issue #2067 — DC12 .github/CODEOWNERS", () => {
     const entries = rules().filter(
       (rule) => normalize(rule.pattern) === ALLOWLIST_REL,
     );
+
     expect(entries.length).toBeGreaterThan(0);
+
     for (const entry of entries) {
       expect([...entry.owners].sort()).toEqual(
         ["@II-ricky-bobby-II", "@cobmojo"].sort(),
       );
     }
+
     expect([...(effectiveOwners(rules(), ALLOWLIST_REL) ?? [])].sort()).toEqual(
       ["@II-ricky-bobby-II", "@cobmojo"].sort(),
     );
@@ -65,10 +68,13 @@ describe("issue #2067 — DC12 .github/CODEOWNERS", () => {
         `${PROOFS_DIR_REL}/*`,
       ].includes(normalize(rule.pattern)),
     );
+
     expect(entries.length).toBeGreaterThan(0);
+
     for (const entry of entries) {
       expect(entry.owners).toEqual(["@II-ricky-bobby-II"]);
     }
+
     expect(
       effectiveOwners(
         rules(),

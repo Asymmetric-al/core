@@ -64,10 +64,12 @@ describe("the dev servers Playwright starts", () => {
     vi.stubEnv("PLAYWRIGHT_ADMIN_BASE_URL", "http://127.0.0.1:3030");
     vi.stubEnv("CMS_LOCAL_STRICT", "");
     vi.stubEnv("PLAYWRIGHT_INCLUDE_DONOR", "");
+
     for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     vi.resetModules();
     const config = (await import("../../playwright.config")).default;
     const servers = [config.webServer ?? []].flat();
+
     return servers.map((server) => server.env?.ASYM_E2E_AUTH_SURFACE);
   }
 

@@ -17,6 +17,7 @@ import { requireRouteUuid } from "../shared/route-uuid";
 import { withOperation } from "../shared/with-operation";
 
 type RequestParams = { params: Promise<{ requestId: string }> };
+
 const decision = z.object({
   status: z.enum(["approved", "rejected"]),
   access_level: z.unknown().optional(),
@@ -27,12 +28,15 @@ function createDecisionHandler(operation: "update" | "delete") {
     async ({ auth, request, sessionClient }, routeContext) => {
       const scope = missionaryScope(auth);
       const { requestId } = await routeContext!.params;
+
       const input =
         operation === "update"
           ? decision.parse(await ensureJsonBody(request))
           : null;
+
       const level = input?.access_level;
       const requestUuid = requireRouteUuid(requestId);
+
       const { data, error } = await sessionClient
         .rpc("decide_follower_request", {
           p_tenant_id: scope.tenantId,
@@ -48,11 +52,15 @@ function createDecisionHandler(operation: "update" | "delete") {
             : "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_named_to_worker",
         )
         .maybeSingle();
+
       if (error)
         throw toApiHttpError(error, "Failed to update follower request.");
+
       if (!data) throw new ApiHttpError(404, "Request not found");
+
       if (operation === "delete") return NextResponse.json({ success: true });
       const joined = data as unknown as FollowerRequestRow;
+
       const row = {
         id: joined.id,
         donor_id: joined.donor_id,
@@ -61,7 +69,9 @@ function createDecisionHandler(operation: "update" | "delete") {
         created_at: joined.created_at,
         updated_at: joined.updated_at,
       };
+
       const requester = requesterOf(donorOfRequest(joined));
+
       const donor =
         requester.shown && requester.donor
           ? {
@@ -70,15 +80,18 @@ function createDecisionHandler(operation: "update" | "delete") {
               avatar_url: requester.donor.avatar_url ?? null,
             }
           : null;
+
       const name = donor
         ? donor.name || "Unknown Donor"
         : ANONYMOUS_DONOR_LABEL;
+
       const initials = name
         .split(" ")
         .map((word) => word[0])
         .join("")
         .toUpperCase()
         .slice(0, 2);
+
       return NextResponse.json({
         request: {
           ...row,

@@ -43,28 +43,34 @@ async function openTabs(page: Page): Promise<Record<Role, Tab>> {
   await recordReloadNotices(page.context());
   await signIn(page, P_EMAIL);
   const tabs = {} as Record<Role, Tab>;
+
   for (const role of ["development", "finance"] as const) {
     const tab = role === "development" ? page : await page.context().newPage();
     const calls = recordOwnApi(tab);
+
     const read = tab.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === "/admin/api/admin/contributions",
     );
+
     await tab.goto(`/admin/~${role}/contributions`);
     expect((await read).status()).toBe(200);
     expect((await documentScope(tab)).prefix).toBe(`/~${role}`);
     tabs[role] = { page: tab, calls, claims: claimsOf(calls[0]!) };
   }
+
   return tabs;
 }
 
 async function readAndWrite(tab: Tab) {
   const before = locationsOf(TA);
+
   const read = await sendAs(
     tab.page,
     "/admin/api/admin/contributions",
     tab.claims,
   );
+
   const write = await sendAs(
     tab.page,
     "/admin/api/admin/locations",
@@ -74,6 +80,7 @@ async function readAndWrite(tab: Tab) {
       body: LOCATION,
     },
   );
+
   return { read, write, written: locationsOf(TA) - before };
 }
 
@@ -90,12 +97,15 @@ test("a tab left open after the name's generation moved cannot read or write, sh
 }) => {
   const tabs = await openTabs(page);
   const saved = saveName();
+
   const marks = {
     development: tabs.development.calls.length,
     finance: tabs.finance.calls.length,
   };
+
   try {
     const moved = String(bumpGeneration());
+
     for (const role of ["development", "finance"] as const) {
       const tab = tabs[role];
       const { read, write, written } = await readAndWrite(tab);
@@ -122,10 +132,12 @@ test("a tab left open after the name's generation moved cannot read or write, sh
         )
         .toBe(true);
       expect(await reloadNoticesSeen(tab.page), role).toBeGreaterThanOrEqual(1);
+
       const appCalls = () =>
         tab.calls
           .slice(marks[role])
           .filter((call) => call.headers["x-n2-on-proof"] === undefined);
+
       await expect
         .poll(() => judgeStaleCalls(appCalls(), moved).pending.length, {
           message: `${role}: a stale call is still pending`,
@@ -157,19 +169,25 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
 }) => {
   const tabs = await openTabs(page);
   const tab = tabs.development;
+
   const rowInB = sql(
     `SELECT id FROM authz.memberships WHERE user_id = '${P_ID}' AND tenant_id = '${TB}' AND role = 'staff' AND is_active`,
   );
+
   expect(rowInB).toMatch(/^[0-9a-f-]{36}$/);
+
   const visitor = await browser.newContext({
     baseURL: process.env.N2_ON_BASE_URL,
   });
+
   const q = await visitor.newPage();
   const saved = saveName();
+
   try {
     await signIn(q, Q_EMAIL);
     await tab.page.evaluate((otherRow) => {
       const selector = `[data-tenant-assignment="${otherRow}"]`;
+
       const observer = new MutationObserver((changes) => {
         for (const change of changes) {
           if (
@@ -187,6 +205,7 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
           }
         }
       });
+
       observer.observe(document.documentElement, {
         childList: true,
         subtree: true,
@@ -207,12 +226,14 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
     expect(written).toBe(0);
 
     const oldAddress = "/admin/~development/workers";
+
     const redirected = tab.page.waitForResponse(
       (answer) =>
         answer.request().isNavigationRequest() &&
         answer.status() === 307 &&
         new URL(answer.url()).pathname === oldAddress,
     );
+
     await softNavigateToWorkers(tab, "development");
     const answer = await redirected;
     expect(answer.headers()["cache-control"]).toContain("no-store");
@@ -232,13 +253,16 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
     ).toEqual(["yes", null]);
 
     const front = new URL(process.env.N2_ON_BASE_URL!);
+
     const cookie = (await visitor.cookies(front.href))
       .map(({ name, value }) => `${name}=${value}`)
       .join("; ");
+
     const rscRefusal = await q.request.get(
       `http://localhost:${front.port}${oldAddress}`,
       { maxRedirects: 0, headers: { host: front.host, cookie, rsc: "1" } },
     );
+
     expect(rscRefusal.status()).toBe(307);
     expect(new URL(rscRefusal.headers().location!, front).pathname).toBe(
       "/admin/no-access",
@@ -250,6 +274,7 @@ test("a moved name refuses A's old document; a fresh navigation redirects a one-
         new URL(response.url()).pathname === oldAddress &&
         response.request().isNavigationRequest(),
     );
+
     await q.goto(oldAddress);
     await expect(q).toHaveURL(/\/admin\/no-access$/);
     await expect(q.locator("[data-tenant-scope]")).toHaveCount(0);
@@ -269,6 +294,7 @@ test("a revoked finance row is refused in its tab while the development tab is s
 }) => {
   const tabs = await openTabs(page);
   const finance = staffRow(TA, "finance");
+
   try {
     revokeRow(finance);
     expect(
@@ -295,13 +321,16 @@ test("a tab left open after the name stopped being home gets 404 no-store on its
 }) => {
   const tabs = await openTabs(page);
   const saved = saveName();
+
   try {
     dropHome();
+
     const read = await sendAs(
       tabs.development.page,
       "/admin/api/admin/contributions",
       tabs.development.claims,
     );
+
     expect(read.status).toBe(404);
     expect(read.cacheControl).toBe("no-store");
     const reload = await tabs.development.page.reload();

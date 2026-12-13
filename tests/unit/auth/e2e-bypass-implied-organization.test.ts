@@ -27,6 +27,7 @@ const mockedCreateServerClient = vi.hoisted(() => vi.fn());
 const mockedCookieGet = vi.hoisted(() => vi.fn());
 
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
+
 vi.mock("next/headers", () => ({
   cookies: () =>
     Promise.resolve({ get: mockedCookieGet, getAll: () => [], set: vi.fn() }),
@@ -35,10 +36,12 @@ vi.mock("next/headers", () => ({
       get: (name: string) => (name === "host" ? "localhost:3000" : null),
     }),
 }));
+
 vi.mock(import("@supabase/ssr"), async (importOriginal) => ({
   ...(await importOriginal()),
   createServerClient: mockedCreateServerClient,
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
@@ -46,6 +49,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null, error: null }),
 }));
@@ -132,6 +136,7 @@ describe("AL-2676: a bypass session implies a membership only in a byte-exact ca
         isTenantAdmin: false,
       },
     ]);
+
     for (const role of ["admin", "super_admin"] as const) {
       expect(listE2EAuthMemberships(session(T, role))).toEqual([
         {
@@ -163,11 +168,13 @@ async function contextsFor(cookieValue: string) {
   );
   const { getAuthContext } = await import("../../../packages/auth/context");
   const ambient = await getAuthContext();
+
   const forwarded = await getAuthContext(
     new Request("http://localhost:3000/api/donor/portal", {
       headers: { cookie: `${E2E_AUTH_COOKIE_NAMES.donor}=${cookieValue}` },
     }),
   );
+
   return { ambient, forwarded };
 }
 
@@ -181,6 +188,7 @@ describe("AL-2676: getAuthContext treats a donor bypass cookie naming no canonic
           memberships: [],
         }),
       );
+
       const bad = await contextsFor(
         await createE2EAuthCookieValue(session(tenantId, "donor")),
       );

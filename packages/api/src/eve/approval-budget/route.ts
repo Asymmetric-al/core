@@ -32,13 +32,16 @@ export const GET = withOperation(
   },
   { tenantAdministrator: true, platformOperator: true },
 );
+
 export const POST = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       const mutation = mutateEveApprovalBudgetSchema.parse(
         await ensureJsonBody(request),
       );
+
       let result: unknown;
+
       if (mutation.action === "execute")
         result = await executeEvePolicyTracer({
           auth,
@@ -64,6 +67,7 @@ export const POST = withOperation(
           }),
         };
       }
+
       return NextResponse.json({
         ...(await loadEveApprovalBudgetAdminView({
           tenantId: auth.tenantId,

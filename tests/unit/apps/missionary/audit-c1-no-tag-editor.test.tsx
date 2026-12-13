@@ -35,13 +35,16 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
   useMediaQuery: () => false,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function partner(anonymous: boolean): Donor {
@@ -75,6 +78,7 @@ function Probe() {
   useLayoutEffect(() => {
     mocks.viewKeys = Object.keys(view);
   }, [view]);
+
   return (
     <button type="button" onClick={() => view.donors.selectById("donor-1")}>
       Select partner
@@ -102,7 +106,9 @@ async function renderSelectedPartner() {
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
+
     if (statSync(path).isDirectory()) return sourceFiles(path);
+
     return /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
 }
@@ -122,6 +128,7 @@ beforeEach(() => {
     })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -152,6 +159,7 @@ describe("Audit C1 G2: the missionary partners page offers no tag editor until t
     const offending = sourceFiles(join(process.cwd(), "apps/missionary/app"))
       .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf8")))
       .map((path) => path.slice(process.cwd().length + 1));
+
     expect(offending).toEqual([]);
   });
 });

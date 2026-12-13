@@ -61,6 +61,7 @@ function SortableHeader({
   const sorted = column.getIsSorted();
   const state = sorted ? SORT_STATE[sorted] : null;
   const Icon = state?.icon ?? ChevronsUpDown;
+
   return (
     <Button
       variant="ghost"
@@ -77,6 +78,7 @@ function SortableHeader({
 
 function receiptLabel(tx: Transaction) {
   const date = format(makeDisplayDate(tx.date), "MMM d, yyyy");
+
   return `Download receipt for ${tx.recipient}, ${date}, ${formatGiftMoney(originalGiftUnits(tx), tx.currency)}`;
 }
 
@@ -89,6 +91,7 @@ function receiptLabel(tx: Transaction) {
 export function ReceiptLink({ tx }: { tx: Transaction }) {
   const { download, buttonProps } = useOwnApiDownload();
   const storedFile = tx.status === "Paid" ? tx.receiptFile : undefined;
+
   if (storedFile?.state === "reissuing") {
     return (
       <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
@@ -97,6 +100,7 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
       </span>
     );
   }
+
   if (storedFile?.state === "pending") {
     return (
       <span className="text-sm text-muted-foreground">
@@ -104,10 +108,13 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
       </span>
     );
   }
+
   const receiptUrl = storedFile?.url ?? null;
+
   if (tx.status !== "Paid" || !receiptUrl) {
     return <span className="sr-only">No receipt</span>;
   }
+
   return (
     <Button
       variant="ghost"
@@ -138,6 +145,7 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Gift to" />,
     cell: ({ row }) => {
       const tx = row.original;
+
       return (
         <div className="flex min-w-0 items-center gap-3">
           <Avatar>
@@ -189,6 +197,7 @@ export const columns: ColumnDef<Transaction>[] = [
       const { currency } = row.original;
       const refund = refundedGiftUnits(row.original);
       const reversed = row.original.reversedAmountCents ?? 0;
+
       return (
         <div className="text-right text-sm tabular-nums">
           <p className="font-medium text-foreground">
@@ -231,6 +240,7 @@ export const columns: ColumnDef<Transaction>[] = [
     header: ({ column }) => <SortableHeader column={column} title="Status" />,
     cell: ({ row }) => {
       const status = row.original.status;
+
       return (
         <Badge variant={STATUS_VARIANTS[status]}>
           {historyGiftStatus(row.original)}

@@ -29,6 +29,7 @@ export function AppShell({
   navigation,
 }: AppShellProps) {
   const pathname = usePathname();
+
   const sectionLabel = getNavItems(role).find((item) =>
     isActivePath(pathname, item.href),
   )?.title;

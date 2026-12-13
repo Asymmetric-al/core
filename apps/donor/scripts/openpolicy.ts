@@ -124,6 +124,7 @@ export function validateOpenPolicyConfig(
   config: OpenPolicyConfig = openPolicyConfig,
 ): ValidationSummary {
   const inputs = expandOpenPolicyConfig(config);
+
   const issues = inputs.flatMap((input) =>
     validateInput(input).map((issue) => ({
       level: issue.level,
@@ -309,12 +310,14 @@ export async function generateOpenPolicyArtifacts({
 
 function readArgValue(args: string[], ...names: string[]): string | undefined {
   const index = args.findIndex((arg) => names.includes(arg));
+
   return index >= 0 ? args[index + 1] : undefined;
 }
 
 function parseFormats(args: string[]): OutputFormat[] {
   const rawValue =
     readArgValue(args, "--format", "--formats") ?? "markdown,html,pdf";
+
   const values = rawValue
     .split(",")
     .map((value) => value.trim())
@@ -344,6 +347,7 @@ async function main(): Promise<void> {
 
   if (!command || command === "--help" || command === "-h") {
     printUsage();
+
     return;
   }
 
@@ -374,15 +378,18 @@ async function main(): Promise<void> {
       process.cwd(),
       readArgValue(args, "--out") ?? "./generated/policies",
     );
+
     const formats = parseFormats(args);
     const generated = await generateOpenPolicyArtifacts({ formats, outDir });
 
     console.log(`Generated ${generated.length} artifact(s) in ${outDir}.`);
+
     for (const artifact of generated) {
       console.log(
         `${artifact.policyType}:${artifact.format} -> ${artifact.path}`,
       );
     }
+
     return;
   }
 

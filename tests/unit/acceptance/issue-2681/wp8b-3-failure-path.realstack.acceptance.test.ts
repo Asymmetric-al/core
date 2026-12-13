@@ -38,6 +38,7 @@ const LOCK_BOUND_MS = 3000;
 const STALL_MS = 8000;
 const WAIT_MS = 10_000;
 const STATEMENT_MS = 15_000;
+
 const SESSION = {
   connectionString: ADMIN_URL,
   statement_timeout: STATEMENT_MS,
@@ -208,11 +209,14 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await giftIntake(db, fx.A, { lines: [{ amount }] });
       await pay(db, intake);
       await role(db, null);
+
       for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
       const id = (await giftOf(db, intake.donationId))?.id;
+
       if (typeof id !== "string")
         throw new Error("Fixture did not stage a gift");
       await db.query("COMMIT");
+
       return { fx, financeA, id, donation: intake.donationId as string };
     }
 
@@ -237,6 +241,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         )
       ).rows[0] as { waiting: boolean };
+
       if (!waiting)
         throw new Error(
           `${wait}: pid ${pid} was not waiting on pid ${holder} within ${ms} ms`,
@@ -245,6 +250,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function settlesWithin(work: Promise<unknown>, ms: number) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+
       const settled = await Promise.race([
         work.then(
           () => true,
@@ -254,7 +260,9 @@ describe.skipIf(!ADMIN_URL)(
           timer = setTimeout(() => resolve(false), ms);
         }),
       ]);
+
       clearTimeout(timer);
+
       return settled;
     }
 
@@ -264,10 +272,12 @@ describe.skipIf(!ADMIN_URL)(
       ms = WAIT_MS,
     ): Promise<T> {
       const pending = typeof work === "function" ? work() : work;
+
       if (!(await settlesWithin(pending, ms))) {
         await pending.catch(() => undefined);
         throw new Error(`${wait}: no answer within ${ms} ms`);
       }
+
       return pending;
     }
 
@@ -275,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
       const { held } = (
         await db.query("SELECT pg_try_advisory_lock($1) AS held", [PAUSE_KEY])
       ).rows[0] as { held: boolean };
+
       if (!held)
         throw new Error(
           `the pause key ${PAUSE_KEY} is held by another session`,
@@ -285,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
       const { released } = (
         await db.query("SELECT pg_advisory_unlock($1) AS released", [PAUSE_KEY])
       ).rows[0] as { released: boolean };
+
       if (!released)
         throw new Error(
           "the pause was released by a session that does not hold it",
@@ -293,7 +305,9 @@ describe.skipIf(!ADMIN_URL)(
 
     async function closeWorkers(workers: pg.Client[], pids: number[]) {
       const closing = Promise.allSettled(workers.map((c) => c.end()));
+
       if (await settlesWithin(closing, 2000)) return;
+
       if (pids.length > 0)
         await db
           .query(
@@ -301,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
             [pids],
           )
           .catch(() => undefined);
+
       if (!(await settlesWithin(closing, 2000)))
         throw new Error(
           `the case's sessions ${pids.join(", ")} were still open 2000 ms after their termination`,
@@ -315,11 +330,13 @@ describe.skipIf(!ADMIN_URL)(
       const s = new pg.Client(SESSION);
       const pids: number[] = [];
       let fx: Fixture | undefined;
+
       try {
         const made = await committedGift(amount);
         fx = made.fx;
         await Promise.all([w.connect(), s.connect()]);
         pids.push(...(await Promise.all([pidOf(w), pidOf(s)])));
+
         for (const statement of FAULT) await db.query(statement);
         await fn({ ...made, w, s });
       } finally {
@@ -330,6 +347,7 @@ describe.skipIf(!ADMIN_URL)(
         await closeWorkers([w, s], pids);
         await role(db, null);
         await db.query("DROP SCHEMA IF EXISTS p1_pause CASCADE");
+
         if (fx) {
           const tenants = [fx.A.tenant, fx.B.tenant];
           await db.query(
@@ -369,11 +387,13 @@ describe.skipIf(!ADMIN_URL)(
     async function finish(client: pg.Client, run: ReturnType<typeof launch>) {
       const answer = await run;
       await client.query(answer.ok ? "COMMIT" : "ROLLBACK");
+
       return answer.ok ? (answer.rows[0]!.r as Row) : said(answer);
     }
 
     async function failuresOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
@@ -384,6 +404,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function heldAuditOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
@@ -400,6 +421,7 @@ describe.skipIf(!ADMIN_URL)(
       const pid = await pidOf(w);
       await prepare(w, id, "40001", false);
       const run = launch(w, AUTO_POST, [id]);
+
       const waitStarted = async (after: number, ms: number) =>
         (
           await db.query(
@@ -407,7 +429,9 @@ describe.skipIf(!ADMIN_URL)(
             [pid, after, ms],
           )
         ).rows[0].started as number | null;
+
       const blockedAt = await waitStarted(0, WAIT_MS);
+
       if (blockedAt === null)
         throw new Error(
           `the post: pid ${pid} was not waiting on a lock within ${WAIT_MS} ms`,
@@ -417,8 +441,10 @@ describe.skipIf(!ADMIN_URL)(
           .rows[0].cancelled,
       ).toBe(true);
       const recoveredAt = await waitStarted(blockedAt, recoveryTimeoutMs);
+
       if (recoveredAt === null)
         throw new Error("No recovery lock wait observed after cancellation");
+
       return { run, pid, recoveredAt };
     }
 
@@ -433,6 +459,7 @@ describe.skipIf(!ADMIN_URL)(
         dbPid,
         { advisory: PAUSE_KEY },
       );
+
       return { worker, run };
     }
 
@@ -471,21 +498,27 @@ describe.skipIf(!ADMIN_URL)(
       const taking = `s taking ${relation} as the failed post rolls back`;
       await within("s beginning", s.query("BEGIN"));
       await s.query(`SET LOCAL lock_timeout = '${boundMs}ms'`);
+
       if (beforeGate) await within("s's work before the hand-off", beforeGate);
+
       if (workerAhead) {
         await releasePause();
         await within("the worker's run with nothing in its way", paused.run);
       }
+
       const gate = launch(s, "SELECT p1_pause.take($1, $2, $3)", [
         relation,
         sql,
         id,
       ]);
+
       await waitUntilWaiting(`s asking for ${relation}`, other, paused.worker, {
         table: relation,
       });
+
       if (!workerAhead) await releasePause();
       const taken = await within(taking, gate);
+
       if (!taken.ok && taken.code === "55P03")
         throw new Error(`${taking}: not granted within ${boundMs} ms`);
       expect(said(taken)).toBe("committed");
@@ -520,6 +553,7 @@ describe.skipIf(!ADMIN_URL)(
       const harness = await import("./wp8a-rest2a-harness");
       const lookup = harness.giftOf;
       let visible: number | null = null;
+
       const observed = vi
         .spyOn(harness, "giftOf")
         .mockImplementationOnce(async (client, donation) => {
@@ -529,8 +563,10 @@ describe.skipIf(!ADMIN_URL)(
               [donation],
             )
           ).rowCount;
+
           return lookup(client, donation);
         });
+
       try {
         await scenario(4400, async () => expect(visible).toBe(0));
       } finally {
@@ -557,6 +593,7 @@ describe.skipIf(!ADMIN_URL)(
               await prepare(w, id, "40001", false);
               await finish(w, launch(w, AUTO_POST, [id]));
             }
+
           const before = await failuresOf(id);
           await s.query("BEGIN");
           await s.query(
@@ -567,6 +604,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT id FROM public.staged_gifts WHERE id=$1 FOR UPDATE",
             [id],
           );
+
           if (["refunded", "voided", "failed"].includes(state))
             await replica(
               s,
@@ -587,11 +625,13 @@ describe.skipIf(!ADMIN_URL)(
             );
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
+
           const expected = ["claimed", "pending", "requires_action"].includes(
             state,
           )
             ? { outcome: "waiting", waiting_on: "refund_reserved" }
             : { outcome: "refused", refusal: "staged_gift_refunded_or_closed" };
+
           expect(await finish(w, run)).toMatchObject(expected);
           expect(await failuresOf(id)).toEqual(before);
           expect(await holdsOf(db, id)).toEqual([]);
@@ -638,10 +678,12 @@ describe.skipIf(!ADMIN_URL)(
             [id],
           ),
         );
+
         await within(
           "s ending its transaction",
           s.query(giftLock.ok ? "COMMIT" : "ROLLBACK"),
         );
+
         const answer = await within(
           "the worker's answer once s ended",
           finish(w, paused.run),
@@ -677,17 +719,21 @@ describe.skipIf(!ADMIN_URL)(
           await w.query("SET LOCAL ROLE service_role");
           const started = Date.now();
           const run = launch(w, AUTO_POST, [id]);
+
           const settled = await Promise.race([
             run,
             new Promise<null>((resolve) =>
               setTimeout(() => resolve(null), STALL_MS),
             ),
           ]);
+
           const elapsed = Date.now() - started;
+
           if (!settled) {
             released = true;
             await s.query("COMMIT");
           }
+
           return { elapsed, answer: await finish(w, run) };
         }
 
@@ -762,6 +808,7 @@ describe.skipIf(!ADMIN_URL)(
           dbPid,
           { advisory: PAUSE_KEY },
         );
+
         const asked = (
           await within(
             "s asking for the organization row and the donation with NOWAIT",
@@ -773,7 +820,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
           )
         ).rows[0] as Row;
+
         await releasePause();
+
         const answer = await within(
           "the worker's answer once its count went on",
           finish(w, run),
@@ -808,6 +857,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepare(w, id, "40001", false);
             await finish(w, launch(w, AUTO_POST, [id]));
           }
+
           const before = await failuresOf(id);
           expect(before).toHaveLength(prior);
           const gift = await giftOf(db, donation);
@@ -836,6 +886,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepare(w, id, "40001", false);
             await finish(w, launch(w, AUTO_POST, [id]));
           }
+
           const before = await failuresOf(id);
           expect(before[0]?.failed_runs ?? 0).toBe(prior);
           const gift = await giftOf(db, donation);
@@ -907,6 +958,7 @@ describe.skipIf(!ADMIN_URL)(
             await prepare(w, id, "40001", false);
             await finish(w, launch(w, AUTO_POST, [id]));
           }
+
           const before = await failuresOf(id);
           expect(before[0]?.failed_runs ?? 0).toBe(prior);
           const gift = await giftOf(db, donation);
@@ -958,13 +1010,16 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           const { run, pid, recoveredAt } = await cancelBlockedPost(w, id);
+
           const onPolicy = waitUntilWaiting(
             "the recovery waiting on the approval policy after the organization",
             pid,
             dbPid,
             { row: true },
           );
+
           onPolicy.catch(() => undefined);
+
           try {
             const perLockDelayMs = Math.floor(budget * 0.65);
             await s.query(
@@ -973,16 +1028,19 @@ describe.skipIf(!ADMIN_URL)(
             );
             await s.query("COMMIT");
             await onPolicy;
+
             const answer = await within(
               "the worker's answer once its budget ran out",
               run,
             );
+
             const ended = (
               await s.query(
                 "SELECT (extract(epoch FROM state_change) * 1000)::float8 AS at, state FROM pg_stat_activity WHERE pid = $1",
                 [pid],
               )
             ).rows[0] as { at: number; state: string };
+
             expect({ ok: answer.ok, state: ended.state }).toEqual({
               ok: false,
               state: "idle in transaction (aborted)",
@@ -996,6 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
             await onPolicy.catch(() => undefined);
             await db.query("COMMIT");
           }
+
           expect(await giftOf(db, donation)).toEqual(before);
           expect(await failuresOf(id)).toEqual([]);
           expect(await holdsOf(db, id)).toEqual([]);
@@ -1021,6 +1080,7 @@ describe.skipIf(!ADMIN_URL)(
             financeA.user,
             financeA.tenant,
           );
+
           await prepare(w, id, "40001", false);
           expect(
             await within(
@@ -1078,6 +1138,7 @@ describe.skipIf(!ADMIN_URL)(
             "the worker's answer once s committed",
             finish(w, paused.run),
           );
+
           expect(await failuresOf(id)).toEqual([
             { failed_runs: 1, last_sqlstate: "40001" },
           ]);

@@ -42,6 +42,7 @@ export function NavigationCommandPalette({
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const searchLabel = `Search ${title.toLowerCase()}`;
+
   const openSearch = useCallback(() => {
     setQuery("");
     setOpen(true);

@@ -3,10 +3,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the module's public boundary.
 import { BoardCard } from "../../../../../../../apps/admin/features/support-hub/components/board/BoardCard";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the module's public boundary.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
 afterEach(() => {
@@ -86,6 +84,7 @@ describe("BoardCard a11y", () => {
         dragHandleProps={DRAG_PROPS}
       />,
     );
+
     expect(
       screen.getByRole("button", { name: /Receipt question.*unassigned/i }),
     ).toBeTruthy();
@@ -122,10 +121,12 @@ describe("BoardCard a11y", () => {
         dragHandleProps={DRAG_PROPS}
       />,
     );
+
     // Named for its card: a lane can list fifty of these menus.
     const trigger = screen.getByRole("button", {
       name: "Move Receipt question from Anita Gonzalez",
     });
+
     expect(trigger.closest("footer")).not.toBeNull();
     expect(
       trigger.closest("button")?.parentElement?.closest("button"),
@@ -142,6 +143,7 @@ describe("BoardCard a11y", () => {
       firstResponseDueAt: "2026-04-15T10:00:00.000Z",
       firstRespondedAt: null,
     };
+
     render(
       <BoardCard
         conversation={conversation}
@@ -167,6 +169,7 @@ describe("BoardCard a11y", () => {
         { id: "l-3", name: "Employer match", tone: "success" },
       ] as SupportConversation["labels"],
     };
+
     render(
       <BoardCard
         conversation={conversation}
@@ -209,6 +212,7 @@ describe("BoardCard a11y", () => {
         { id: "l-2", name: "Receipts", tone: "info" },
       ] as SupportConversation["labels"],
     };
+
     render(
       <BoardCard
         conversation={conversation}
@@ -242,6 +246,7 @@ describe("BoardCard badges", () => {
         },
       ],
     };
+
     const { container } = render(
       <BoardCard
         conversation={conversation}
@@ -252,6 +257,7 @@ describe("BoardCard badges", () => {
         dragHandleProps={DRAG_PROPS}
       />,
     );
+
     const priority = screen.getByText("Urgent");
     const row = priority.parentElement!;
     expect(row.className).not.toMatch(/\bflex-wrap\b/);

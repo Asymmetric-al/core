@@ -92,23 +92,29 @@ const ROWS: Row[] = [
 function donationsDb(rows: Row[] = ROWS) {
   const reads: Row[] = [];
   const updates: Array<{ values: Row; filters: Row }> = [];
+
   const client = {
     from(table: string) {
       if (table !== "donations")
         throw new Error(`The refund write must not touch ${table}`);
+
       return {
         select: () => {
           const filters: Row = {};
+
           const q = {
             eq: (column: string, value: unknown) => {
               filters[column] = value;
+
               return q;
             },
             maybeSingle: async () => {
               reads.push({ ...filters });
+
               const hits = rows.filter((row) =>
                 Object.entries(filters).every(([c, v]) => row[c] === v),
               );
+
               if (hits.length > 1)
                 return {
                   data: null,
@@ -117,28 +123,35 @@ function donationsDb(rows: Row[] = ROWS) {
                     message: "JSON object requested, multiple rows returned",
                   },
                 };
+
               return { data: hits[0] ?? null, error: null };
             },
           };
+
           return q;
         },
         update: (values: Row) => {
           const filters: Row = {};
+
           const q = {
             eq: (column: string, value: unknown) => {
               filters[column] = value;
+
               return q;
             },
             then: (resolve: (value: unknown) => unknown) => {
               updates.push({ values, filters });
+
               return resolve({ error: null });
             },
           };
+
           return q;
         },
       };
     },
   };
+
   return { client: client as never, reads, updates };
 }
 
@@ -165,11 +178,13 @@ beforeEach(() => {
 describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to the asking organization's own legacy gift", () => {
   it("matches the asking organization's gift, never another organization's with the same payment, and scopes the write too", async () => {
     const db = donationsDb();
+
     const outcome = await applyRefundedChargeToDonation(
       db.client,
       charge("pi_shared"),
       { tenantId: TENANT_B },
     );
+
     expect(outcome).toMatchObject({
       action: "charge_refunded",
       donationId: "don_b",
@@ -195,11 +210,13 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
 
   it("does not match another organization's gift even when it is the only one with that payment", async () => {
     const db = donationsDb();
+
     const outcome = await applyRefundedChargeToDonation(
       db.client,
       charge("pi_b_only"),
       { tenantId: TENANT_A },
     );
+
     expect(outcome).toMatchObject({
       action: "charge_refund_not_matched",
       handled: true,
@@ -210,11 +227,13 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
 
   it("never matches a line-based gift, which belongs to the new intake", async () => {
     const db = donationsDb();
+
     const outcome = await applyRefundedChargeToDonation(
       db.client,
       charge("pi_line"),
       { tenantId: TENANT_A },
     );
+
     expect(outcome).toMatchObject({ action: "charge_refund_not_matched" });
     expect(db.updates).toEqual([]);
   });
@@ -285,6 +304,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     "uses only the owning account's existing client for %s recovery",
     async (kind) => {
       const db = donationsDb();
+
       const attempt = {
         ...pending,
         state: "claimed" as const,
@@ -298,8 +318,10 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         createdAt: "2026-12-01T00:00:00Z",
         updatedAt: "2026-12-01T00:00:00Z",
       };
+
       h.loadAttempt.mockResolvedValue(pending);
       h.finalizeAttempt.mockResolvedValue({ applied: true, attempt });
+
       const a = {
         id: "re_a",
         charge: "ch_1",
@@ -307,7 +329,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         currency: "usd",
         status: "succeeded",
       };
+
       const b = { ...a, id: "re_b", amount: 1000 };
+
       const refund = {
         ...a,
         charge: charge("pi_shared", {
@@ -317,6 +341,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
           refunds: undefined,
         }),
       } as never;
+
       const stripe = {
         charges: { retrieve: vi.fn() },
         refunds: {
@@ -324,6 +349,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
           list: vi.fn().mockResolvedValue({ has_more: false, data: [a, b] }),
         },
       };
+
       if (kind === "pending") {
         await reconcileStripeRefundLifecycle({
           supabaseAdmin: db.client,
@@ -338,6 +364,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
           stripe,
         });
       }
+
       expect(stripe.refunds.list).toHaveBeenCalledOnce();
       expect(db.updates).toMatchObject([
         {
@@ -351,6 +378,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     h.loadAttempt.mockResolvedValue(pending);
     const retrieve = vi.fn().mockResolvedValue(charge("pi_shared"));
     const db = donationsDb();
+
     const outcome = await reconcileStripeRefundLifecycle({
       stripe: { charges: { retrieve } } as never,
       supabaseAdmin: db.client,
@@ -362,6 +390,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         charge: "ch_1",
       } as never,
     });
+
     expect(outcome).toMatchObject({
       action: "refund_succeeded",
       donationId: "don_b",
@@ -450,6 +479,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
   it("converges a failed provider refund through the pending correction lifecycle", async () => {
     h.loadAttempt.mockResolvedValue(pending);
+
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin: {} as never,
       tenantId: TENANT_B,
@@ -460,6 +490,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         failure_reason: "lost_or_stolen_card",
       } as never,
     });
+
     expect(h.loadAttempt).toHaveBeenCalledWith({
       supabaseAdmin: {},
       tenantId: TENANT_B,
@@ -492,7 +523,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         referenceId: "re_action_1",
       },
     };
+
     h.loadAttempt.mockResolvedValue(requiresActionAttempt);
+
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin: {} as never,
       tenantId: TENANT_B,
@@ -502,6 +535,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         status: "canceled",
       } as never,
     });
+
     expect(h.converge).toHaveBeenCalledWith(
       expect.objectContaining({
         attempt: requiresActionAttempt,
@@ -549,6 +583,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       const now = Date.parse("2026-12-02T12:00:00Z");
       const clock = vi.spyOn(Date, "now").mockReturnValue(now);
       const create = vi.fn().mockResolvedValue({ id: "re_fixture" });
+
       const holder = {
         id: "attempt",
         tenantId: TENANT_A,
@@ -564,6 +599,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         claimedAt: new Date(now - claimAge).toISOString(),
         updatedAt: new Date(now - tokenAge).toISOString(),
       };
+
       try {
         await expect(
           submitRefundParameters({ create }, { amount: 50 }, holder),
@@ -580,6 +616,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
 
   it("K2: a failed read proves nothing after retention, so the next scan can record the refund", async () => {
     const db = donationsDb();
+
     const attempt = {
       id: "attempt-aged-1",
       tenantId: TENANT_A,
@@ -601,6 +638,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       applied: true,
       reason: "finalized",
     });
+
     const noRefundOutcome = await reconcileAgedClaimedContributionRefundAttempt(
       {
         supabaseAdmin: db.client,
@@ -614,6 +652,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         },
       },
     );
+
     expect(noRefundOutcome.action).toBe("refund_claim_needs_review");
     expect(h.finalizeAttempt).not.toHaveBeenCalled();
 
@@ -622,27 +661,33 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     );
     h.release.mockResolvedValueOnce(true);
     const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
+
     const create = vi
       .fn()
       .mockResolvedValue({ id: "re_replayed", status: "pending" });
+
     const stripe = {
       refunds: { list, create, retrieve: vi.fn() },
       charges: { retrieve: vi.fn() },
     };
+
     h.standing.mockResolvedValue(true);
     stripe.charges.retrieve.mockResolvedValue({
       id: "ch_frozen",
       amount_refunded: 1000,
     });
+
     const unsubmitted = {
       ...attempt,
       recoveryContext: { approvalId: "approval" },
     };
+
     const released = await reconcileAgedClaimedContributionRefundAttempt({
       supabaseAdmin: db.client,
       attempt: unsubmitted,
       stripe,
     });
+
     expect(released.action).toBe("refund_claim_expired_uncreated");
     expect(h.release).toHaveBeenCalledWith({
       supabaseAdmin: db.client,
@@ -652,6 +697,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     expect(create).not.toHaveBeenCalled();
     const now = new Date().toISOString();
     const parameters = { payment_intent: "pi_shared", amount: 5000 };
+
     const submitted = {
       ...attempt,
       claimedAt: now,
@@ -662,6 +708,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         charge: { id: "ch_frozen", amountRefunded: 1000 },
       },
     };
+
     await reconcileAgedClaimedContributionRefundAttempt({
       supabaseAdmin: db.client,
       attempt: submitted,
@@ -710,10 +757,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       reason: expect.stringMatching(/decision/i),
     });
     expect(create).toHaveBeenCalledTimes(1);
+
     const expired = {
       ...submitted,
       claimedAt: new Date(Date.now() - 24 * 3600000).toISOString(),
     };
+
     await reconcileAgedClaimedContributionRefundAttempt({
       supabaseAdmin: db.client,
       attempt: expired,
@@ -825,6 +874,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       }),
     );
     expect(create).toHaveBeenCalledTimes(createsBeforeOutage);
+
     const legacyStripe = {
       refunds: {
         list: vi.fn().mockResolvedValue({
@@ -849,6 +899,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
         }),
       },
     };
+
     await expect(
       reconcileAgedClaimedContributionRefundAttempt({
         supabaseAdmin: db.client,
@@ -859,6 +910,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
     expect(legacyStripe.refunds.retrieve).toHaveBeenCalledWith("re_legacy", {
       expand: ["charge"],
     });
+
     const foundRefundOutcome =
       await reconcileAgedClaimedContributionRefundAttempt({
         supabaseAdmin: db.client,
@@ -881,6 +933,7 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
           charges: { retrieve: vi.fn() },
         },
       });
+
     expect(foundRefundOutcome).toMatchObject({
       action: "refund_pending",
       providerRefundId: "re_found_1",

@@ -8,6 +8,7 @@ const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
+
 const COMPONENTS_CONFIG_PATH = "packages/ui/components.json";
 const SHADCN_CWD = "packages/ui";
 const BASE_VIEW_ITEM = "button";
@@ -41,6 +42,7 @@ export function shadcnViewSpawnSpec(
   } = {},
 ) {
   const args = commandArgs(item);
+
   if (platform === "win32") {
     return {
       command: comspec,
@@ -62,6 +64,7 @@ export function collectEnvRefs(value) {
       for (const match of current.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) {
         refs.add(match[1]);
       }
+
       return;
     }
 
@@ -69,6 +72,7 @@ export function collectEnvRefs(value) {
       for (const item of current) {
         visit(item);
       }
+
       return;
     }
 
@@ -80,6 +84,7 @@ export function collectEnvRefs(value) {
   }
 
   visit(value);
+
   return [...refs].sort();
 }
 
@@ -102,6 +107,7 @@ export function buildRegistrySmokePlan({
     }
 
     const canary = canaries[namespace];
+
     if (!canary) {
       return {
         namespace,
@@ -134,6 +140,7 @@ function sanitizeOutput(text) {
 
 function runView(item) {
   const spawnSpec = shadcnViewSpawnSpec(item);
+
   const result = spawnSync(spawnSpec.command, spawnSpec.args, {
     cwd: REPO_ROOT,
     encoding: "utf8",
@@ -150,6 +157,7 @@ function runView(item) {
 
   if (result.status !== 0) {
     const output = sanitizeOutput(result.stderr || result.stdout || "");
+
     return {
       ok: false,
       detail: output || `exit ${result.status ?? "unknown"}`,
@@ -164,10 +172,12 @@ function runView(item) {
 
 async function main() {
   const config = readComponentsConfig();
+
   const plan = buildRegistrySmokePlan({
     registries: config.registries,
     env: process.env,
   });
+
   const failures = [];
   let attempted = 0;
   let skipped = 0;
@@ -175,6 +185,7 @@ async function main() {
   console.log(`[shadcn-registry-smoke] RUN ${commandText(BASE_VIEW_ITEM)}`);
   attempted += 1;
   const baseResult = runView(BASE_VIEW_ITEM);
+
   if (!baseResult.ok) {
     failures.push({
       label: BASE_VIEW_ITEM,
@@ -199,6 +210,7 @@ async function main() {
     attempted += 1;
     console.log(`[shadcn-registry-smoke] RUN ${commandText(item.item)}`);
     const result = runView(item.item);
+
     if (!result.ok) {
       failures.push({
         label: item.item,
@@ -218,6 +230,7 @@ async function main() {
       `[shadcn-registry-smoke] BLOCKED (${failures.length} attempted checks failed, ${skipped} skipped)`,
     );
     process.exitCode = 1;
+
     return;
   }
 

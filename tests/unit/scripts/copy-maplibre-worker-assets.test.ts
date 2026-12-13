@@ -49,6 +49,7 @@ describe("copyMaplibreWorkerAssets", () => {
     const destDir = copyMaplibreWorkerAssets({ distDir, publicDir });
 
     expect(destDir).toBe(path.join(publicDir, "maplibre"));
+
     for (const file of MAPLIBRE_WORKER_FILES) {
       expect(readFileSync(path.join(destDir, file), "utf8")).toBe(
         `// ${file}\n`,
@@ -60,6 +61,7 @@ describe("copyMaplibreWorkerAssets", () => {
     const root = mkdtempSync(
       path.join(os.tmpdir(), "maplibre-worker-missing-"),
     );
+
     tempDirs.push(root);
     const distDir = path.join(root, "dist");
     mkdirSync(distDir);
@@ -77,7 +79,12 @@ describe("copyMaplibreWorkerAssets", () => {
 describe("generated MapLibre public assets stay out of repo gates", () => {
   const gitignore = readFileSync(".gitignore", "utf8");
   const prettierignore = readFileSync(".prettierignore", "utf8");
-  const eslintBase = readFileSync("tooling/eslint-config/base.mjs", "utf8");
+  const oxlintConfig = readFileSync("oxlint.config.mts", "utf8");
+
+  const uiBridgeConfig = readFileSync(
+    "tooling/quality/eslint-ui.config.mjs",
+    "utf8",
+  );
 
   it("gitignores the donor and admin copies Next config writes", () => {
     expect(gitignore).toContain("/apps/donor/public/maplibre/");
@@ -89,7 +96,8 @@ describe("generated MapLibre public assets stay out of repo gates", () => {
     expect(prettierignore).toContain("/apps/admin/public/maplibre/");
   });
 
-  it("does not let app ESLint scan the copied MapLibre ESM after a local build", () => {
-    expect(eslintBase).toContain('"**/public/maplibre/**"');
+  it("does not let Oxlint or the UI ESLint bridge scan the copied MapLibre ESM after a local build", () => {
+    expect(oxlintConfig).toContain('"**/public/maplibre/**"');
+    expect(uiBridgeConfig).toContain('"**/public/maplibre/**"');
   });
 });

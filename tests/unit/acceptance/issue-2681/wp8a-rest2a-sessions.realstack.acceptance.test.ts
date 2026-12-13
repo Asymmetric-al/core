@@ -63,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query("COMMIT");
           const outcome = said(await pending);
           await s2.query("ROLLBACK");
+
           return {
             waited,
             outcome,
@@ -81,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(() => undefined),
         );
+
         expect(r).toMatchObject({
           waited: true,
           outcome: "42501 host_not_admitted",
@@ -97,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(() => undefined),
         );
+
         expect(r).toMatchObject({
           waited: true,
           outcome: "42501 host_not_admitted",
@@ -113,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
             )
             .then(() => undefined),
         );
+
         expect(r).toMatchObject({
           waited: true,
           outcome: "55000 organization_inactive",
@@ -125,12 +129,14 @@ describe.skipIf(!ADMIN_URL)(
           await s1.query("DELETE FROM public.site_domains WHERE host = $1", [
             hosts.site,
           ]);
+
           const siteB = (
             await s1.query(
               "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Taken over') RETURNING id",
               [fx.B.tenant],
             )
           ).rows[0].id as string;
+
           await s1.query(
             `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
                control_proved_at, attached_at, routing_proved_at, https_proved_at, sign_in_ready_at, activation_proved_at)
@@ -138,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
             [hosts.site, fx.B.tenant, siteB],
           );
         });
+
         expect(r).toMatchObject({
           waited: true,
           outcome: "42501 host_not_admitted",
@@ -168,6 +175,7 @@ describe.skipIf(!ADMIN_URL)(
             actor: verifiedActor(),
           }),
         );
+
         expect(r).toMatchObject({
           waited: false,
           outcome: "42501 host_not_admitted",
@@ -184,11 +192,14 @@ describe.skipIf(!ADMIN_URL)(
           lines: [{ fund: fx.A.fund, amount: 2000 }],
           contact: guestContact(),
         };
+
         const pid2 = await pidOf(s2);
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
+
         const first = (await s1.query(BEGIN_SQL, beginArgs(request))).rows[0]
           .r as Record<string, unknown>;
+
         await s2.query("BEGIN");
         await s2.query("SET LOCAL ROLE service_role");
         const second = launch(s2, BEGIN_SQL, beginArgs(request));
@@ -214,18 +225,21 @@ describe.skipIf(!ADMIN_URL)(
     it("F2: a deferral and an apply that holds the account and then wants the gift end with no deadlock: the deferral waits for the account, then defers", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
         await db.query("BEGIN");
+
         const r = begun(
           await begin(db, {
             host: hosts.site,
             lines: [{ fund: fx.A.fund, amount: 4000 }],
           }),
         );
+
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
         await report(db, r.operation_id, claimed.attempt as number, {
           result: "succeeded",
           provider_object_id: pi,
         });
+
         const paid = await storeEvent(db, fx.A, {
           pi,
           amount: 4000,
@@ -234,7 +248,9 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: r.donation_id,
           },
         });
+
         expect((await work(db, paid.id)).outcome).toBe("applied");
+
         const refund = await storeEvent(db, fx.A, {
           type: "charge.refunded",
           payload: (e) => ({
@@ -252,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           }),
         });
+
         const other = await storeEvent(db, fx.A, { pi: paymentIntent() });
         const refundClaim = await claimEvent(db, refund.id);
         await db.query("COMMIT");
@@ -268,17 +285,21 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, fx.A.account],
         );
         await s1.query("SET ROLE service_role");
+
         const deferral = launch(
           s1,
           "SELECT public.defer_payment_event($1, $2) AS r",
           [refund.id, refundClaim.attempt],
         );
+
         const waited = await blockedBy(db, pid1);
+
         const gift = await launch(
           s2,
           "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
           [r.donation_id],
         );
+
         await s2.query(gift.ok ? "COMMIT" : "ROLLBACK");
         const deferred = await deferral;
         expect({
@@ -296,14 +317,18 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].id as string;
+
         const closed = JSON.stringify({
           id: fx.A.account,
           livemode: false,
           closed: true,
         });
+
         const sql =
           "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r";
+
         const pid2 = await pidOf(s2);
+
         for (const client of [s1, s2])
           await client.query("SET ROLE service_role");
         await s1.query("BEGIN");
@@ -314,6 +339,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const answer = await second;
         await s2.query(answer.ok ? "COMMIT" : "ROLLBACK");
+
         const tasks = (
           await db.query(
             `SELECT count(*)::int AS n FROM public.mission_control_tasks
@@ -321,6 +347,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].n as number;
+
         expect({
           waited,
           first: outcomeOf(first),

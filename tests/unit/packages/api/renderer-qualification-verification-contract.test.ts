@@ -20,7 +20,9 @@ function malformedCharter(
   const charter = structuredClone(
     freezeRendererQualificationCharter(buildFixtureContestInput()),
   ) as unknown as MutableRecord;
+
   mutate(charter);
+
   return charter as unknown as FrozenRendererQualificationCharter;
 }
 
@@ -59,6 +61,7 @@ describe("renderer qualification verification boundary", () => {
     expect(() =>
       loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince"),
     ).toThrow(QualificationHarnessError);
+
     try {
       loadCandidateWorkPacket(charter, "P18-R-P", "operator-prince");
       expect.unreachable("a malformed charter must fail closed");
@@ -71,7 +74,9 @@ describe("renderer qualification verification boundary", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const manifest = buildRendererQualificationManifest(charter);
+
     const {
       schema_version,
       serializer_version,

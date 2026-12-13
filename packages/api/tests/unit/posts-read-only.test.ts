@@ -14,6 +14,7 @@ beforeAll(async () => {
 afterAll(() => {
   if (previousSkipEnvValidation === undefined) {
     delete process.env.SKIP_ENV_VALIDATION;
+
     return;
   }
 

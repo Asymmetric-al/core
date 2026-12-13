@@ -148,6 +148,7 @@ export function describeActivePledges(
   unknownFrequencyCount: number,
 ): string {
   const active = `${pledgeCount} active ${pledgeCount === 1 ? "pledge" : "pledges"}`;
+
   return unknownFrequencyCount > 0
     ? `${active}, ${unknownFrequencyCount} with no monthly schedule left out`
     : active;
@@ -173,12 +174,15 @@ function CrmRelationshipsMetrics({
     : isLoading
       ? "loading"
       : "unavailable";
+
   const commitments = report?.activeCommitments;
+
   // A report without the commitments summary (an API and client contract
   // mismatch) is unavailable for this one figure, never $0.00. A summary
   // with no active pledges is a real zero.
   const commitmentsState: MetricState =
     state === "ready" && !commitments ? "unavailable" : state;
+
   const monthly = !commitments
     ? undefined
     : commitments.monthlyByCurrency.length > 0
@@ -188,22 +192,27 @@ function CrmRelationshipsMetrics({
           )
           .join(" + ")
       : formatCrmMoneyCents(0);
+
   const pledges = commitments
     ? describeActivePledges(
         commitments.pledgeCount,
         commitments.unknownFrequencyCount,
       )
     : null;
+
   const excludedCare = report?.excludedCareActivityCount ?? 0;
   const counts = report?.domainCounts;
+
   const relationshipsDetail = counts
     ? `${counts.people} people, ${counts.churches + counts.organizations} churches and organizations`
     : null;
+
   const activityDetail = !report
     ? null
     : excludedCare > 0
       ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
       : "From Member Care";
+
   return (
     <MetricGrid
       label="Relationship summary"
@@ -304,6 +313,7 @@ export function CrmRelationshipsFilters({
       className={growSearch ? "min-w-0 flex-1" : undefined}
     />
   );
+
   return (
     <>
       {searchAction ? (
@@ -326,8 +336,10 @@ export function CrmRelationshipsFilters({
         onValueChange={(next) => {
           if (next.includes(ALL_DOMAINS) && domains.length > 0) {
             clearDomains();
+
             return;
           }
+
           // One press changes one chip; pressing All while it is on sends
           // no domain change, so All stays on.
           const changed =
@@ -335,6 +347,7 @@ export function CrmRelationshipsFilters({
               (option) =>
                 next.includes(option.value) !== domains.includes(option.value),
             )?.value ?? null;
+
           if (changed) onDomainToggle(changed);
         }}
         className="w-auto flex-wrap"
@@ -496,8 +509,11 @@ export function crmRelationshipCardDate(
 ): string | null {
   const updated = formatCrmDate(relationship.updatedAt);
   const lastActivity = formatCrmDate(relationship.lastActivityAt);
+
   if (sortId === "updatedAt" && updated) return `Updated ${updated}`;
+
   if (lastActivity) return `Last activity ${lastActivity}`;
+
   return updated ? `Updated ${updated}` : null;
 }
 
@@ -511,16 +527,19 @@ function CrmRelationshipsMobileCard({
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
   const date = crmRelationshipCardDate(relationship, sortId);
+
   // The card's detail: a household's members or a pledge's commitment. The
   // source authority is the same on nearly every row, so it is not repeated.
   const detail =
     crmRelationshipMembersLabel(relationship) ??
     formatCrmCommitment(relationship);
+
   const description =
     crmRelationshipSecondaryLabel(relationship) ??
     (relationship.primaryContactName
       ? `Contact: ${relationship.primaryContactName}`
       : null);
+
   return (
     // The primary stretches over the card, so the whole card opens it.
     <div className="relative rounded-md transition-colors hover:bg-accent/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
@@ -582,14 +601,18 @@ export default function CrmRelationshipsPageClient() {
     tableError,
     totalCount,
   } = useAdminCrmRelationshipsGrid();
+
   const [openRelationship, setOpenRelationship] =
     useState<CrmRelationshipRow | null>(null);
+
   const columns = useMemo(
     () => getCrmRelationshipColumns({ onOpenDetails: setOpenRelationship }),
     [],
   );
+
   // The sorted column stays on screen at every panel width.
   const keepVisible = useMemo(() => sorting.map((sort) => sort.id), [sorting]);
+
   const {
     panelRef,
     panelWidth,
@@ -605,7 +628,9 @@ export default function CrmRelationshipsPageClient() {
     fillMinimums: CRM_RELATIONSHIP_FILL_MINIMUMS,
     keepVisible,
   });
+
   const virtualAllowance = useCrmVirtualAllowance(panelRef);
+
   const table = useTable({
     features: dataGridFeatures,
     data: relationships,
@@ -618,14 +643,18 @@ export default function CrmRelationshipsPageClient() {
     // The hook pages by cursor; show every loaded row.
     manualPagination: true,
   });
+
   const filtered = search.trim().length > 0 || domains.length > 0;
   const isMobile = useIsMobile();
+
   const actionsBesideSearch =
     !isMobile &&
     panelWidth != null &&
     panelWidth < RELATIONSHIP_TOOLBAR_ONE_ROW_WIDTH;
+
   const sortId = sorting[0]?.id;
   const totalRows = totalCount ?? relationships.length;
+
   const desktopActions = (
     <div className="ms-auto flex items-center gap-2">
       <CrmRefreshButton refreshing={isLoading} onRefresh={onRefresh} />

@@ -21,6 +21,7 @@ vi.mock("../../src/shared/with-operation", () => ({
     options?: { capability?: string },
   ) => {
     authState.capturedCapabilities.push(options?.capability);
+
     return async (request: NextRequest) =>
       handler({
         auth: { tenantId: authState.tenantId, userId: authState.userId },
@@ -42,6 +43,7 @@ function makeFakeSession(options: {
   }>;
 }) {
   const rows = options.rows ?? [];
+
   const builder = {
     select: () => builder,
     order: () => builder,
@@ -50,15 +52,18 @@ function makeFakeSession(options: {
       reject?: (reason: unknown) => unknown,
     ) => Promise.resolve({ data: rows, error: null }).then(resolve, reject),
   };
+
   return {
     from: vi.fn((table: string) => {
       if (table !== "giving_source_codes") {
         throw new Error(`Unexpected table ${table}`);
       }
+
       return builder;
     }),
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       if (options.rpcHandler) return options.rpcHandler(fn, args);
+
       return { data: null, error: null };
     }),
   };
@@ -87,13 +92,17 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         },
       ],
     });
+
     const res = await GET(
       new NextRequest("https://admin.asymmetric.al/api/admin/source-codes"),
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       sourceCodes: Array<{ code: string; label: string }>;
     };
+
     expect(body.sourceCodes).toHaveLength(1);
     expect(body.sourceCodes[0]).toMatchObject({
       code: "spring_2026",
@@ -109,6 +118,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
           error: { code: "23505", message: "duplicate code" },
         };
       }
+
       return {
         data: {
           source_code_id: "00000000-0000-0000-0000-000000000202",
@@ -120,6 +130,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         error: null,
       };
     });
+
     authState.sessionClient = makeFakeSession({ rpcHandler: rpc });
 
     const created = await POST(
@@ -133,6 +144,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         }),
       }),
     );
+
     expect(created.status).toBe(201);
     expect(rpc).toHaveBeenCalledWith("create_giving_source_code", {
       p_tenant_id: authState.tenantId,
@@ -152,6 +164,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         }),
       }),
     );
+
     expect(dup.status).toBe(409);
 
     const blankReason = await POST(
@@ -165,16 +178,19 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         }),
       }),
     );
+
     expect(blankReason.status).toBe(400);
   });
 
   it("updates label or active state via update_giving_source_code RPC and maps 404/403", async () => {
     const missingId = "00000000-0000-0000-0000-000000000999";
     const okId = "00000000-0000-0000-0000-000000000201";
+
     const rpc = vi.fn(async (_fn: string, args: Record<string, unknown>) => {
       if (args.p_source_code_id === missingId) {
         return { data: null, error: { code: "P0002", message: "not found" } };
       }
+
       return {
         data: {
           changed: true,
@@ -187,6 +203,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         error: null,
       };
     });
+
     authState.sessionClient = makeFakeSession({ rpcHandler: rpc });
 
     const patched = await PATCH(
@@ -200,6 +217,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         }),
       }),
     );
+
     expect(patched.status).toBe(200);
     expect(rpc).toHaveBeenCalledWith("update_giving_source_code", {
       p_tenant_id: authState.tenantId,
@@ -220,6 +238,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         }),
       }),
     );
+
     expect(notFound.status).toBe(404);
 
     const noFields = await PATCH(
@@ -232,6 +251,7 @@ describe("Mission Control giving source codes route (Item 8)", () => {
         }),
       }),
     );
+
     expect(noFields.status).toBe(400);
   });
 });

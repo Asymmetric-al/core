@@ -7,6 +7,7 @@ const FILE = new URL(
   "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client.tsx",
   import.meta.url,
 );
+
 const source = ts.createSourceFile(
   "checkout-client.tsx",
   readFileSync(FILE, "utf8"),
@@ -17,6 +18,7 @@ const source = ts.createSourceFile(
 
 function arrowBody(name: string): ts.Block {
   let found: ts.Block | null = null;
+
   const visit = (node: ts.Node) => {
     if (
       ts.isVariableDeclaration(node) &&
@@ -29,8 +31,11 @@ function arrowBody(name: string): ts.Block {
       found = node.initializer.body;
     ts.forEachChild(node, visit);
   };
+
   visit(source);
+
   if (!found) throw new Error(`${name} not found`);
+
   return found;
 }
 
@@ -38,11 +43,13 @@ function isGoneCheck(statement: ts.Statement | undefined): boolean {
   if (!statement || !ts.isIfStatement(statement)) return false;
   const test = statement.expression;
   const then = statement.thenStatement;
+
   const returns =
     ts.isReturnStatement(then) ||
     (ts.isBlock(then) &&
       then.statements.length === 1 &&
       ts.isReturnStatement(then.statements[0]!));
+
   return (
     returns &&
     ts.isCallExpression(test) &&
@@ -54,25 +61,32 @@ function isGoneCheck(statement: ts.Statement | undefined): boolean {
 
 function awaitsWithoutCheck(body: ts.Block): string[] {
   const missing: string[] = [];
+
   const visit = (node: ts.Node) => {
     if (ts.isAwaitExpression(node)) {
       let statement: ts.Node = node;
+
       while (statement.parent && !ts.isBlock(statement.parent))
         statement = statement.parent;
       const block = statement.parent as ts.Block;
       const index = block.statements.indexOf(statement as ts.Statement);
       const next = block.statements[index + 1];
+
       const ends =
         next === undefined ||
         (ts.isReturnStatement(next) && next.expression === undefined);
+
       if (!isGoneCheck(next) && !ends) {
         const { line } = source.getLineAndCharacterOfPosition(node.getStart());
         missing.push(`line ${line + 1}: ${node.getText().slice(0, 60)}`);
       }
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(body);
+
   return missing;
 }
 

@@ -136,6 +136,7 @@ export function supportPageLabel(pathname: string | null): string | undefined {
  */
 export function SupportSubNav({ section }: SupportSubNavProps) {
   const pathname = usePathname() ?? "";
+
   const tabs =
     section === "reports"
       ? REPORTS_TABS
@@ -155,6 +156,7 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
             (link.key !== "inbox" &&
               (pathname === `/support/${link.key}` ||
                 pathname.startsWith(`/support/${link.key}/`)));
+
           return (
             <NavTabsLink
               key={link.key}
@@ -177,6 +179,7 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
             >
               {tabs.map((tab) => {
                 const isActive = pathname === tab.href;
+
                 return (
                   <Link
                     key={tab.key}
@@ -207,6 +210,7 @@ export function SupportSubNav({ section }: SupportSubNavProps) {
 /** Grouped settings navigation beside the settings page, from md up. */
 export function SupportSettingsSideNav() {
   const pathname = usePathname() ?? "";
+
   return (
     <nav aria-label="Settings" className="hidden flex-col gap-4 md:flex">
       {SETTINGS_GROUPS.map((group) => (
@@ -217,6 +221,7 @@ export function SupportSettingsSideNav() {
           <ul className="flex flex-col gap-0.5">
             {group.tabs.map((tab) => {
               const isActive = pathname === tab.href;
+
               return (
                 <li key={tab.key}>
                   <Link

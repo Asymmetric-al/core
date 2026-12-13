@@ -5,6 +5,7 @@ function serverOf(address) {
     const url = new URL(address);
     const host = url.hostname.toLowerCase();
     const name = LOOPBACK_NAMES.test(host) ? "loopback" : host;
+
     return `${name}:${url.port || "5432"}`;
   } catch {
     return null;
@@ -13,6 +14,7 @@ function serverOf(address) {
 
 export function poolingPlan({ poolerUrl, directUrl }) {
   const pooler = typeof poolerUrl === "string" ? poolerUrl.trim() : "";
+
   if (!pooler) {
     return {
       kind: "skipped",
@@ -20,10 +22,13 @@ export function poolingPlan({ poolerUrl, directUrl }) {
         "no pooler address (PAYLOAD_QUALIFICATION_POOLER_URL): the run is on direct Postgres",
     };
   }
+
   const server = serverOf(pooler);
+
   if (!server) {
     return { kind: "skipped", reason: "the pooler address does not parse" };
   }
+
   if (server === serverOf(directUrl)) {
     return {
       kind: "skipped",
@@ -31,6 +36,7 @@ export function poolingPlan({ poolerUrl, directUrl }) {
         "the pooler address names the direct server: the pooler was not tested",
     };
   }
+
   return { kind: "run", url: pooler };
 }
 
@@ -65,9 +71,11 @@ export function judgeLedgerKey(ledger) {
 export function summarizeQualification(results) {
   const passed = results.filter((result) => result.outcome === "PASS").length;
   const failed = results.filter((result) => result.outcome === "FAIL").length;
+
   const skipped = results.filter(
     (result) => result.outcome === "SKIPPED",
   ).length;
+
   return {
     passed,
     failed,

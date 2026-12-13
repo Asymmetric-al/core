@@ -36,6 +36,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -49,10 +50,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => confirm }),
 );
+
 afterEach(() => {
   cleanup();
   confirm.mockReset();
@@ -68,9 +71,11 @@ async function discard() {
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }),
   );
+
   const prompt = await screen.findByRole("alertdialog", {
     name: "Discard unsaved changes?",
   });
+
   fireEvent.click(
     within(prompt).getByRole("button", { name: "Discard changes" }),
   );

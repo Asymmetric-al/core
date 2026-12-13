@@ -85,6 +85,7 @@ describe("renderer qualification remediation contract", () => {
 
   it("rejects blank remediation change descriptions before metering", async () => {
     const charter = frozenCharter();
+
     for (const [index, changes] of [
       ["   "],
       ["real fix", "\t\n"],
@@ -126,6 +127,7 @@ describe("renderer qualification remediation contract", () => {
       generateId: () => "cycle-record-1",
       store,
     };
+
     const first = await recordCycle(request);
     await sealSubmission(charter, store, 1, "2026-07-22T15:00:00.000Z");
 
@@ -154,6 +156,7 @@ describe("renderer qualification remediation contract", () => {
       affected_case_ids: ["O16"],
       store,
     } satisfies IdempotentRemediationInput;
+
     await recordCycle(first);
 
     await expect(
@@ -210,6 +213,7 @@ describe("renderer qualification remediation contract", () => {
       now: () => new Date("2026-07-22T14:00:00.000Z"),
       store,
     } satisfies IdempotentRemediationInput;
+
     const [first, second] = await Promise.all([
       recordCycle({ ...request, generateId: () => "concurrent-cycle-a" }),
       recordCycle({ ...request, generateId: () => "concurrent-cycle-b" }),

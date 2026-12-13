@@ -23,6 +23,7 @@ const tile: Tile = {
 // Tile shortcuts and features are filtered by the viewer's role; an admin
 // sees them all unless a test sets another role.
 const viewer = vi.hoisted(() => ({ role: "admin" }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ role: viewer.role }),
 }));
@@ -55,9 +56,11 @@ describe("Mission Control navigation actions", () => {
         }}
       />,
     );
+
     const hrefs = screen
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
+
     expect(hrefs).toEqual(["/sign", "/sign/documents"]);
     expect(screen.queryByRole("link", { name: "Open studio" })).toBeNull();
   });
@@ -73,6 +76,7 @@ describe("Mission Control navigation actions", () => {
         }}
       />,
     );
+
     expect(container.querySelector('[role="group"]')).toBeNull();
     expect(screen.getAllByRole("link")).toHaveLength(1);
   });
@@ -124,6 +128,7 @@ describe("Mission Control navigation actions", () => {
       inside: "Teams · Email delivery",
       roleInside: [{ label: "Eve", roles: ["admin"] }],
     };
+
     render(<TileCard tile={admin} />);
     expect(screen.getByText(/Email delivery\s·\sEve/)).toBeTruthy();
     cleanup();

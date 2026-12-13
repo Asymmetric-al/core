@@ -15,11 +15,13 @@ export function parseResendWebhookEnvelope(
 
   const type = asString(value.type);
   const createdAt = asString(value.created_at);
+
   if (!type || !createdAt) {
     return null;
   }
 
   const data = isJsonRecord(value.data) ? value.data : {};
+
   return {
     type,
     created_at: createdAt,
@@ -42,6 +44,7 @@ export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
   }
 
   const resolvedApiKey = options.apiKey || process.env.RESEND_API_KEY;
+
   if (!resolvedApiKey) {
     return {
       success: false,
@@ -64,7 +67,9 @@ export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
       headers: verificationHeaders,
       webhookSecret: options.secret,
     });
+
     const event = parseResendWebhookEnvelope(verified);
+
     if (!event) {
       return {
         success: false,
@@ -79,6 +84,7 @@ export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
     };
   } catch (error) {
     const details = extractResendErrorDetails(error);
+
     return {
       success: false,
       error: details.message || "Invalid webhook signature",

@@ -44,24 +44,31 @@ export async function runSupportMacroOnServer(
       macroId: input.macroId,
     });
   }
+
   const conversation = await supportHubAdapter.conversations.get(
     input.conversationId,
   );
+
   if (!conversation) {
     throw new Error("This conversation is no longer available.");
   }
+
   const macros = await supportHubAdapter.macros.list();
+
   const macro: SupportMacro | undefined = macros.find(
     (entry) => entry.id === input.macroId,
   );
+
   if (!macro) throw new Error("This macro is no longer available.");
   let agents: SupportAssignee[] | undefined;
   let labels: SupportLabel[] | undefined;
 
   const outcomes: RunMacroOutcome[] = [];
+
   for (const [index, action] of macro.actions.entries()) {
     let status: RunMacroOutcome["status"] = "ok";
     let message = "";
+
     try {
       switch (action.kind) {
         case "set_status":
@@ -80,9 +87,11 @@ export async function runSupportMacroOnServer(
           break;
         case "assign_agent": {
           agents ??= await supportHubAdapter.agents.list();
+
           const agentName =
             agents.find((agent) => agent.id === action.agentId)?.name ??
             "the selected agent";
+
           await supportHubAdapter.conversations.assign({
             conversationId: input.conversationId,
             assigneeAgentId: action.agentId,
@@ -90,6 +99,7 @@ export async function runSupportMacroOnServer(
           message = `Assigned to ${agentName}.`;
           break;
         }
+
         case "assign_team":
           status = "skipped";
           message = "Skipped: conversations can't be assigned to a team yet.";
@@ -97,9 +107,11 @@ export async function runSupportMacroOnServer(
         case "add_label":
         case "remove_label": {
           labels ??= await supportHubAdapter.labels.list();
+
           const labelName =
             labels.find((label) => label.id === action.labelId)?.name ??
             "the selected label";
+
           await supportHubAdapter.conversations.toggleLabel({
             conversationId: input.conversationId,
             labelId: action.labelId,
@@ -111,10 +123,12 @@ export async function runSupportMacroOnServer(
               : `Removed label ${labelName}.`;
           break;
         }
+
         case "snooze": {
           const snoozedUntil = new Date(
             Date.now() + action.hours * HOUR_MS,
           ).toISOString();
+
           await supportHubAdapter.conversations.snooze({
             conversationId: input.conversationId,
             snoozedUntil,
@@ -122,6 +136,7 @@ export async function runSupportMacroOnServer(
           message = `Snoozed for ${action.hours}h.`;
           break;
         }
+
         case "send_canned_response":
           status = "skipped";
           message =
@@ -145,6 +160,7 @@ export async function runSupportMacroOnServer(
       status = "failed";
       message = "Could not complete this action. Try again.";
     }
+
     outcomes.push({ index, action, status, message });
   }
 

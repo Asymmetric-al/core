@@ -7,10 +7,11 @@ import {
   runLegacyDonorAvatarBackfill,
 } from "../../packages/api/src/storage/donor-avatar-backfill.ts";
 
-export { assertMatchingDonorAvatarTarget };
+export { assertMatchingDonorAvatarTarget } from "../../packages/api/src/storage/donor-avatar-backfill.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const DIGITS_RE = /^\d+$/;
 
 export const USAGE = [
@@ -39,8 +40,10 @@ export function parseImportArgs(argv) {
     origin: undefined,
     expectedProjectRef: undefined,
   };
+
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
+
     if (arg === "--help" || arg === "-h") {
       options.help = true;
     } else if (arg === "--dry-run") {
@@ -51,47 +54,61 @@ export function parseImportArgs(argv) {
       options.allTenants = true;
     } else if (arg === "--tenant-id") {
       const val = argv[++i];
+
       if (!val || !UUID_RE.test(val)) {
         throw new Error("Invalid --tenant-id (expected UUID)");
       }
+
       options.tenantId = val;
     } else if (arg === "--limit") {
       const raw = argv[++i];
+
       if (!raw || !DIGITS_RE.test(raw)) {
         throw new Error("Invalid --limit (expected integer 1..500)");
       }
+
       const parsed = Number.parseInt(raw, 10);
+
       if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 500) {
         throw new Error("Invalid --limit (expected integer 1..500)");
       }
+
       options.limit = parsed;
     } else if (arg === "--origin") {
       const val = argv[++i];
+
       if (!val) {
         throw new Error("Missing value for --origin");
       }
+
       options.origin = val;
     } else if (arg === "--expected-project-ref") {
       const val = argv[++i]?.trim();
+
       if (!val) {
         throw new Error("Missing value for --expected-project-ref");
       }
+
       options.expectedProjectRef = val;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
+
   if (options.help) {
     return options;
   }
+
   if (options.tenantId && options.allTenants) {
     throw new Error("Use either --tenant-id or --all-tenants, not both");
   }
+
   if (!options.dryRun && !options.tenantId && !options.allTenants) {
     throw new Error(
       "Write mode (--apply / --write) requires either --tenant-id <uuid> or --all-tenants",
     );
   }
+
   return options;
 }
 
@@ -111,7 +128,9 @@ export async function runDonorAvatarImport({
     skippedChanged: 0,
     failed: 0,
   };
+
   let afterId;
+
   for (;;) {
     const summary = await backfill({
       tenantId,
@@ -120,6 +139,7 @@ export async function runDonorAvatarImport({
       afterId,
       dryRun,
     });
+
     totals.pages += 1;
     totals.scanned += summary.scanned;
     totals.migrated += summary.migrated;
@@ -127,41 +147,53 @@ export async function runDonorAvatarImport({
     totals.skippedUnownedOrInvalid += summary.skippedUnownedOrInvalid;
     totals.skippedChanged += summary.skippedChanged;
     totals.failed += summary.failed;
+
     if (!summary.nextAfterId) {
       break;
     }
+
     afterId = summary.nextAfterId;
   }
+
   return totals;
 }
 
 async function main() {
   const options = parseImportArgs(process.argv.slice(2));
+
   if (options.help) {
     console.log(USAGE);
+
     return;
   }
+
   const supabaseUrl =
     process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
     process.env.SUPABASE_URL?.trim();
+
   const apiKey = process.env.DONOR_AVATAR_IMPORT_API_KEY?.trim();
+
   if (!supabaseUrl) {
     throw new Error("Missing NEXT_PUBLIC_SUPABASE_URL");
   }
+
   if (!apiKey) {
     throw new Error("Missing DONOR_AVATAR_IMPORT_API_KEY");
   }
+
   const { storageOrigin } = assertMatchingDonorAvatarTarget({
     supabaseUrl,
     origin: options.origin,
     expectedProjectRef: options.expectedProjectRef,
   });
+
   const client = createClient(supabaseUrl, apiKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
     },
   });
+
   const totals = await runDonorAvatarImport({
     backfill: (opts) => runLegacyDonorAvatarBackfill(client, opts),
     tenantId: options.tenantId,
@@ -169,7 +201,9 @@ async function main() {
     dryRun: options.dryRun,
     origin: storageOrigin,
   });
+
   console.log(JSON.stringify(totals));
+
   if (totals.failed > 0) {
     process.exitCode = 1;
   }

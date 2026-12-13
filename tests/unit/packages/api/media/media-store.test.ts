@@ -43,6 +43,7 @@ describe("@asym/api/storage/media-store package surface", () => {
       isAuthenticated: false,
       memberships: [],
     } as unknown as AuthenticatedContext;
+
     const assetId = randomUUID();
 
     await expect(issueSignedUpload(unauth, { assetId })).rejects.toMatchObject({

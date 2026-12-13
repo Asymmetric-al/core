@@ -42,6 +42,7 @@ export async function admitDocumentPurpose(
   },
 ): Promise<DocumentPurposeAdmissionResult> {
   const now = deps.now ?? (() => new Date());
+
   const availability = await resolvePurposeAvailability(
     input,
     deps.qualificationPort,
@@ -57,6 +58,7 @@ export async function admitDocumentPurpose(
   }
 
   const contract = getDocumentPurposeContract(availability.purpose_id);
+
   return {
     admitted: true,
     purpose_id: availability.purpose_id as DocumentPurposeId,

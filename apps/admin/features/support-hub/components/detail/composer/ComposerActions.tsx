@@ -46,6 +46,7 @@ export function ComposerActions({
   const isReply = mode === "reply";
   const isSending = pendingAction === "send";
   const isSavingDraft = pendingAction === "draft";
+
   const { sendLabel, sendAccessibleLabel } = resolveComposerSendLabels(
     isReply,
     isSending,
@@ -135,6 +136,7 @@ function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
     : isSending
       ? "Saving"
       : "Add note";
+
   const sendAccessibleLabel = isReply
     ? isSending
       ? "Recording reply"
@@ -142,5 +144,6 @@ function resolveComposerSendLabels(isReply: boolean, isSending: boolean) {
     : isSending
       ? "Saving internal note"
       : "Add internal note";
+
   return { sendLabel, sendAccessibleLabel };
 }

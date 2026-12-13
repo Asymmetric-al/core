@@ -32,6 +32,7 @@ export type LedgerInput = {
 
 function time(value: string | null | undefined) {
   const parsed = value ? Date.parse(value) : Number.NaN;
+
   return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY;
 }
 
@@ -46,6 +47,7 @@ function newestFirst<Row extends { at: string | null; id: string }>(
 
 function clip(value: string | null | undefined, size = 1200) {
   if (!value) return null;
+
   return value.length > size ? `${value.slice(0, size)}…` : value;
 }
 
@@ -56,20 +58,25 @@ function capitalize(value: string) {
 /** The pack records the admission reason as JSON; keep its summary. */
 function admission(raw: string | null | undefined): string | null {
   if (!raw) return null;
+
   try {
     const parsed: unknown = JSON.parse(raw);
+
     if (parsed && typeof parsed === "object" && "summary" in parsed) {
       const { summary } = parsed as { summary: unknown };
+
       if (typeof summary === "string" && summary.trim()) return summary;
     }
   } catch {
     // A plain-text reason.
   }
+
   return raw;
 }
 
 function feedbackSource(id: string) {
   const check = /^check-(\d+)$/.exec(id);
+
   if (check)
     return {
       kind: "check" as const,
@@ -77,6 +84,7 @@ function feedbackSource(id: string) {
       id: check[1],
     };
   const review = /^review-(\d+)$/.exec(id);
+
   if (review)
     return {
       kind: "review" as const,
@@ -84,12 +92,14 @@ function feedbackSource(id: string) {
       id: review[1],
     };
   const comment = /^comment-(\d+)$/.exec(id);
+
   if (comment)
     return {
       kind: "comment" as const,
       label: `PR comment ${comment[1]}`,
       id: comment[1],
     };
+
   return { kind: "thread" as const, label: `Review thread ${id}`, id };
 }
 
@@ -100,14 +110,19 @@ function feedbackLink(
   repository: string | null,
 ): string | null {
   const source = feedbackSource(id);
+
   if (source.kind === "check")
     return repository
       ? `https://github.com/${repository}/runs/${source.id}`
       : null;
+
   if (!prUrl) return null;
+
   if (source.kind === "review")
     return `${prUrl}#pullrequestreview-${source.id}`;
+
   if (source.kind === "comment") return `${prUrl}#issuecomment-${source.id}`;
+
   return prUrl;
 }
 
@@ -127,6 +142,7 @@ export const HISTORY_KINDS = [
   "recommendation",
   "analysis",
 ] as const;
+
 export type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export type HistoryEvent = {
@@ -163,19 +179,24 @@ function proposalText(
     )
   )
     return `${operation.kind} #${operation.issue}`;
+
   if (operation.kind === "assign-scope")
     return `assign a scope of ${operation.issues.map((issue) => `#${issue}`).join(", ") || "no issues"}`;
+
   return OPERATION_TEXT[operation.kind] ?? operation.kind;
 }
 
 /** The policy and profile re-binding a retry, reopen or release recorded. */
 export function rebindText(request: WorkItem["requests"][number]) {
   const parts: string[] = [];
+
   if (request.policy)
     parts.push(
       `policy ${request.policy.from.slice(0, 12)} → ${request.policy.to.slice(0, 12)}`,
     );
+
   if (request.profileRebound) parts.push("owner profile re-bound");
+
   return parts.length
     ? `Re-bound to the installed release: ${parts.join("; ")}.`
     : null;
@@ -186,8 +207,10 @@ type Disposition = FeedbackDoc["dispositions"][string];
 /** Samson's action with an accepted fix's state. */
 export function dispositionResult(disposition: Disposition) {
   if (disposition.status === "fixed") return `${disposition.action} (fixed)`;
+
   if (disposition.status === "fix-pending")
     return `${disposition.action} (fix pending)`;
+
   return disposition.action;
 }
 
@@ -198,6 +221,7 @@ function dispositionDetail(disposition: Disposition) {
       : disposition.status === "fix-pending"
         ? "Fix pending: no fixing head has been published yet"
         : null;
+
   return [disposition.reason, state].filter(Boolean).join("\n") || null;
 }
 
@@ -205,6 +229,7 @@ const OUTSIDE = "Merged outside the factory";
 
 function verification(item: WorkItem) {
   const reason = unverifiedReason(item);
+
   return reason
     ? `Not verified: ${reason}`
     : "Verified: CLEAR reviews and PASS final acceptance bound to the published head";
@@ -212,6 +237,7 @@ function verification(item: WorkItem) {
 
 export function historyEvents(input: LedgerInput): HistoryEvent[] {
   const events: HistoryEvent[] = [];
+
   const push = (
     event: Omit<HistoryEvent, "sources" | "link"> &
       Partial<Pick<HistoryEvent, "sources" | "link">>,
@@ -260,6 +286,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       run: null,
     });
     const last = item.history.at(-1);
+
     for (const entry of item.history) {
       const kind: HistoryKind =
         entry.outcome === "PR_READY" || entry.outcome === "MERGED"
@@ -267,6 +294,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
           : entry.outcome === "BLOCKED"
             ? "blocked"
             : "round";
+
       const blocker =
         kind === "blocked" && entry === last && item.blocker
           ? [
@@ -276,14 +304,17 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
                 : null,
             ]
           : [];
+
       const verified =
         kind === "delivery" && entry === last && entry.outcome === item.status
           ? [verification(item)]
           : [];
+
       const outside =
         entry.external && !entry.summary?.startsWith(OUTSIDE)
           ? [`${OUTSIDE}: the factory did not perform this merge.`]
           : [];
+
       push({
         id: `round:${issue}:${entry.round}:${entry.run}:${entry.at}`,
         at: entry.at,
@@ -300,6 +331,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
         link: kind === "delivery" ? prUrl : null,
       });
     }
+
     for (const request of item.requests)
       push({
         id: `direction:${issue}:${request.id}`,
@@ -312,6 +344,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
         outcome: null,
         run: null,
       });
+
     for (const [id, disposition] of Object.entries(
       input.feedback.get(issue)?.dispositions ?? {},
     ))
@@ -341,6 +374,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: null,
       run: null,
     });
+
   for (const request of input.scope?.requests ?? [])
     push({
       id: `direction:scope:${request.id}`,
@@ -373,6 +407,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
         const applied = message.request
           ? input.proposals.get(`${id}/${message.request}`)
           : undefined;
+
         push({
           id: `proposal:${id}:${message.request ?? message.at}`,
           at: message.at,
@@ -410,6 +445,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: item.status,
       run: item.report ?? null,
     });
+
   for (const report of input.analysis)
     push({
       id: `analysis:${report.run}`,
@@ -424,6 +460,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
       outcome: report.status,
       run: report.run,
     });
+
   return newestFirst(events);
 }
 
@@ -440,6 +477,7 @@ export const EVIDENCE_CATEGORIES = [
   "repair",
   "failure",
 ] as const;
+
 export type EvidenceCategory = (typeof EVIDENCE_CATEGORIES)[number];
 
 export type EvidenceRow = {
@@ -462,11 +500,13 @@ const REVIEWER_NAMES: Record<string, string> = {
   micaiah: "Micaiah",
   luke: "Luke",
 };
+
 const RETURNS: Record<string, string> = {
   repair: "Bezalel (repair)",
   oracle: "Ezra (acceptance correction)",
   review: "Micaiah and Luke (review only)",
 };
+
 const TERMINAL = new Set(["PR_READY", "MERGED", "BLOCKED", "stopped"]);
 
 function items(count: number) {
@@ -475,12 +515,14 @@ function items(count: number) {
 
 export function evidenceRows(input: LedgerInput): EvidenceRow[] {
   const rows: EvidenceRow[] = [];
+
   for (const item of input.items) {
     const issue = item.issue;
     const head = item.head ?? null;
     const revision = item.acceptance?.revision ?? null;
     const prHead = item.pr?.head ?? null;
     const prUrl = item.pr?.url ?? null;
+
     const bound = (
       candidate: string | null | undefined,
       acceptance?: string | null,
@@ -519,9 +561,11 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
       const passed = item.final.criteria.filter(
         (criterion) => criterion.result === "PASS",
       );
+
       const failing = item.final.criteria.filter(
         (criterion) => criterion.result !== "PASS",
       );
+
       rows.push({
         id: `final:${issue}`,
         issue,
@@ -561,6 +605,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
         run: item.acceptance.run,
         link: null,
       });
+
     if (item.pr?.publishedAt)
       rows.push({
         id: `prepush:${issue}`,
@@ -601,8 +646,10 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
     const repair = item.brief?.repair;
     const latest = item.history.at(-1);
     const repairAt = latest?.at ?? item.updatedAt;
+
     if (repair) {
       const from = repair.source ? `From ${repair.source}.` : null;
+
       if (repair.acceptance.length)
         rows.push({
           id: `repair:${issue}:acceptance`,
@@ -617,6 +664,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: latest?.run ?? null,
           link: null,
         });
+
       if (repair.implementation.length)
         rows.push({
           id: `repair:${issue}:implementation`,
@@ -633,6 +681,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
           run: latest?.run ?? null,
           link: null,
         });
+
       if (repair.reviewOnly)
         rows.push({
           id: `repair:${issue}:review`,
@@ -651,6 +700,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
 
     for (const entry of item.history) {
       const isLatest = entry === latest;
+
       if (entry.outcome === "continue" && entry.next && RETURNS[entry.next])
         rows.push({
           id: `return:${issue}:${entry.round}:${entry.run}`,
@@ -703,6 +753,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
         });
     }
   }
+
   return newestFirst(rows);
 }
 
@@ -713,6 +764,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
 function matches(haystack: (string | null | undefined)[], query: string) {
   if (!query) return true;
   const text = haystack.filter(Boolean).join("\n").toLowerCase();
+
   return query
     .toLowerCase()
     .split(/\s+/)
@@ -732,7 +784,9 @@ export function queryHistory(
   const counts = Object.fromEntries(
     HISTORY_KINDS.map((entry) => [entry, 0]),
   ) as Record<HistoryKind, number>;
+
   for (const event of events) counts[event.kind] += 1;
+
   const found = events.filter(
     (event) =>
       (!kind || event.kind === kind) &&
@@ -750,6 +804,7 @@ export function queryHistory(
         q,
       ),
   );
+
   return {
     total: found.length,
     events: found.slice(offset, offset + limit),
@@ -778,10 +833,12 @@ export function queryEvidence(
   const counts = Object.fromEntries(
     EVIDENCE_CATEGORIES.map((entry) => [entry, { current: 0, superseded: 0 }]),
   ) as Record<EvidenceCategory, { current: number; superseded: number }>;
+
   for (const row of rows) {
     if (row.current === false) counts[row.category].superseded += 1;
     else counts[row.category].current += 1;
   }
+
   const found = rows.filter(
     (row) =>
       (!category || row.category === category) &&
@@ -802,6 +859,7 @@ export function queryEvidence(
         q,
       ),
   );
+
   return {
     total: found.length,
     rows: found.slice(offset, offset + limit),
@@ -859,12 +917,14 @@ export function ledgerPage(
   meta: Pick<PageBase, "observedAt" | "malformed">,
 ): LedgerPage {
   const base = { ...meta, offset: query.offset, limit: query.limit };
+
   if (query.view === "history")
     return {
       ...base,
       view: "history",
       ...queryHistory(historyEvents(input), query),
     };
+
   return {
     ...base,
     view: "evidence",

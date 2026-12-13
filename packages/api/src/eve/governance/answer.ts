@@ -97,4 +97,5 @@ export function eveKillSwitchReceiptSchema(write: {
 }
 
 export type EveGovernanceAnswer = z.infer<typeof eveGovernanceAnswerSchema>;
+
 export type EveKillSwitchAnswer = z.infer<typeof eveKillSwitchAnswerSchema>;

@@ -45,9 +45,11 @@ vi.mock("@asym/database/hooks", () => ({
   postImages: () => [],
   postTitle: () => "",
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -60,7 +62,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The actual donor overview at its app boundary.
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 afterEach(cleanup);
@@ -97,6 +98,7 @@ it("tightens the page's vertical gaps on phones only", () => {
   const page = screen
     .getByRole("heading", { level: 1 })
     .closest(".flex-col.gap-4");
+
   expect(page).not.toBeNull();
   expect(page!.classList.contains("sm:gap-6")).toBe(true);
 });

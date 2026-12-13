@@ -1,6 +1,18 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-05
+Last updated: 2026-12-13
+
+## Design taste frontend M1 spacing refresh — 2026-12-13
+
+Refreshed the three Core-adapted preview scripts in `design-taste-frontend`
+(`scripts/inspect.mjs`, `scripts/scenes.mjs`, and
+`scripts/lib/preview-boundary.mjs`) after the M1 readable-spacing pass added
+blank lines only to the matching templates under
+`scripts/refresh-overlays/` (`taste-inspect.mjs`, `taste-scenes.mjs`, and `taste-preview-boundary.mjs`). Updated
+`scripts/refresh-overlays/taste-preview-safety.json`, synchronized all
+runtime mirrors via `bun run skills:sync`, and updated the skill's
+`treeHash` and `adaptedFileHashes` in `docs/ai/skill-source-audit.json`.
+Skill counts and runtime behavior are unchanged.
 
 ## Behavior oracles router — 2026-12-05
 

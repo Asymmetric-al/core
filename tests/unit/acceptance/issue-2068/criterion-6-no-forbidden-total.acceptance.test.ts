@@ -38,6 +38,7 @@ describe("issue #2068 done criterion 6: no forbidden total", () => {
     const totals = getDocumentPurposeContract(
       PURPOSE_ID,
     ).approved_data_view.fields.filter((field) => /total/i.test(field));
+
     expect(totals).toEqual([]);
   });
 });

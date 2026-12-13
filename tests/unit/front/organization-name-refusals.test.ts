@@ -57,11 +57,13 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
       signOut: async () => ({ error: null }),
@@ -70,9 +72,11 @@ vi.mock("@supabase/ssr", () => ({
       if (fn === "current_user_assignments") {
         return { data: state.rows, error: null };
       }
+
       if (fn === "check_staff_session") {
         return { data: { state: "unrestricted" }, error: null };
       }
+
       throw new Error(fn);
     },
   }),
@@ -81,11 +85,13 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
         if (fn !== "resolve_verified_host") throw new Error(fn);
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -209,6 +215,7 @@ function reset(mode: "off" | "on") {
     state.rows = [];
     state.refreshCookie = true;
   }
+
   state.answer = (host) => ROWS[host] ?? { data: [], error: null };
   state.sessionReads = 0;
   state.lookups = [];
@@ -247,6 +254,7 @@ describe.each(["off", "on"] as const)(
           state.userId = signedIn
             ? "44444444-4444-4444-4444-444444444444"
             : null;
+
           for (const [path, init] of DONOR_PROTECTED) {
             state.sessionReads = 0;
             state.lookups = [];
@@ -281,9 +289,11 @@ describe.each(["off", "on"] as const)(
     it("inactive names refuse /api/playwright-ready before its exemption", async () => {
       for (const host of [UNKNOWN, CLAIMED, READY]) {
         state.lookups = [];
+
         const response = await donor.proxy(
           donorRequest(host, "/api/playwright-ready"),
         );
+
         await expectRefused(response, `${mode} ${host} playwright-ready`);
         expect(state.sessionReads).toBe(0);
       }
@@ -306,9 +316,11 @@ describe.each(["off", "on"] as const)(
         ],
       ] as Array<[string, Init]>) {
         state.sessionReads = 0;
+
         const response = await donor.proxy(
           donorRequest(ACTIVE, path, withCookies(init)),
         );
+
         const label = `${mode} ${init.method ?? "GET"} ${path}`;
         expect(response.status, label).toBe(200);
         expect(response.headers.get("x-middleware-next"), label).toBe("1");
@@ -322,6 +334,7 @@ describe.each(["off", "on"] as const)(
     it("a front stamp naming an organization's name admits nothing", async () => {
       const key = "k".repeat(32);
       vi.stubEnv("FRONT_STAMP_KEY", key);
+
       for (const origin of [`https://${ACTIVE}`, `https://${READY}`]) {
         for (const [name, app, prefix] of [
           ["admin", admin, "/admin"],
@@ -329,6 +342,7 @@ describe.each(["off", "on"] as const)(
         ] as const) {
           state.sessionReads = 0;
           state.lookups = [];
+
           const stamp = await signFrontStamp(
             origin,
             prefix,
@@ -336,6 +350,7 @@ describe.each(["off", "on"] as const)(
             Date.now(),
             "",
           );
+
           const response = await app.proxy(
             donorRequest("localhost:25161", "/login", {
               headers: {
@@ -346,6 +361,7 @@ describe.each(["off", "on"] as const)(
               },
             }),
           );
+
           if (mode === "on") {
             await expectRefusedFirst(response, `${mode} ${name} ${origin}`);
           } else {
@@ -362,6 +378,7 @@ describe("change 5: the proof prompt has no organization's name to appear on", (
     "routing %s: Mission Control's layout and the proof route are refused on an active organization's name",
     async (mode) => {
       reset(mode);
+
       for (const path of ["/", "/api/admin/staff-session/password"]) {
         await expectRefusedFirst(
           await admin.proxy(
@@ -370,6 +387,7 @@ describe("change 5: the proof prompt has no organization's name to appear on", (
           `${mode} admin ${path}`,
         );
       }
+
       await expectRefusedFirst(
         await donor.proxy(donorRequest(ACTIVE, "/admin")),
         `${mode} front /admin`,

@@ -30,10 +30,13 @@ async function blockedOrSettled(
     () => (settled = true),
   );
   const end = Date.now() + ms;
+
   for (;;) {
     if (settled) return false;
     const r = await observer.query(BLOCKED, [waiter, holder]);
+
     if (r.rows[0].blocked) return true;
+
     if (Date.now() > end)
       throw new Error(
         `backend ${waiter} neither finished nor waited on ${holder}`,
@@ -63,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
         user,
       ]);
       logins.push(user);
+
       return user;
     }
 
@@ -76,16 +80,19 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $1, $2)",
         [id, T],
       );
+
       if (profile)
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [T, profile, id],
         );
+
       return id;
     }
 
     const keysOf = async (rows: Record<string, string>) => {
       const out: Record<string, string | null> = {};
+
       for (const [table, row] of Object.entries(rows))
         out[table] = (
           await admin.query(
@@ -93,6 +100,7 @@ describe.skipIf(!ADMIN_URL)(
             [row],
           )
         ).rows[0].a;
+
       return out;
     };
 
@@ -121,10 +129,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function writeChildren(c: pg.Client, profile: string) {
       const rows: Record<string, string> = {};
+
       for (const [table, sql] of CHILDREN) {
         rows[table] = randomUUID();
         await c.query(sql, [rows[table], T, profile]);
       }
+
       return rows;
     }
 
@@ -132,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
       if (kind === "second") {
         const shared = await worker(profile);
         const added = await login();
+
         return {
           expected: null,
           link: (c: pg.Client) =>
@@ -141,7 +152,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
         };
       }
+
       const unlinked = await worker(null);
+
       return {
         expected: unlinked,
         link: (c: pg.Client) =>
@@ -171,6 +184,7 @@ describe.skipIf(!ADMIN_URL)(
         "select pg_catalog.pg_cancel_backend(pid) from unnest($1::int[]) as pid where pid <> 0",
         [[c1pid, c2pid]],
       );
+
       for (const client of [c1, c2]) {
         await client.query("rollback").catch(() => undefined);
         await client.query("reset lock_timeout").catch(() => undefined);
@@ -182,6 +196,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       const failures: string[] = [];
       await releaseSessions().catch((e) => failures.push(String(e)));
+
       for (const [sql, params] of [
         ["delete from public.audit_logs where tenant_id = $1", [T]],
         ["delete from public.follows where tenant_id = $1", [T]],
@@ -205,6 +220,7 @@ describe.skipIf(!ADMIN_URL)(
         } catch (e) {
           failures.push(`${sql}: ${String(e)}`);
         }
+
       for (const client of [admin, c1, c2]) await client.end();
       expect(failures, "the interleaving fixture's cleanup").toEqual([]);
     });
@@ -220,24 +236,28 @@ describe.skipIf(!ADMIN_URL)(
       );
       const before = await readReport(admin);
       await c1.query("begin");
+
       const post = (
         await c1.query(
           "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3 interleaved') as r",
           [T, P],
         )
       ).rows[0].r.post_id as string;
+
       const task = (
         await c1.query(
           "insert into public.missionary_tasks (tenant_id, missionary_id, title) values ($1, $2, 'acc2678r3 interleaved') returning id",
           [T, P],
         )
       ).rows[0].id as string;
+
       const donor = (
         await c1.query(
           "insert into public.donors (tenant_id, party_id, missionary_id, name) values ($1, $2, $3, 'acc2678r3 interleaved') returning id",
           [T, party, P],
         )
       ).rows[0].id as string;
+
       expect(
         (
           await c1.query(
@@ -248,10 +268,12 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([M, M, M]);
       await c2.query("begin");
       await c2.query("set local lock_timeout = '20s'");
+
       const moving = c2.query(
         "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
         [T, P, R],
       );
+
       const waited = await blockedOrSettled(admin, moving, c2pid, c1pid);
       await c1.query("commit");
       await moving;
@@ -268,14 +290,17 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].n,
       ).toBe("0");
       const after = await readReport(admin);
+
       for (const table of ["posts", "missionary_tasks", "donors"])
         expect([table, delta(after, before, table).invalid]).toEqual([
           table,
           0,
         ]);
+
       const repaired = (await repairOnDisposable(admin)).filter((row) =>
         [post, task, donor].includes(row.row_id as string),
       );
+
       expect(repaired).toEqual([]);
       expect(waited).toBe(true);
     });
@@ -291,10 +316,12 @@ describe.skipIf(!ADMIN_URL)(
       );
       await c1.query("begin");
       await c1.query("set local lock_timeout = '20s'");
+
       const writing = c1.query(
         "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3 relinked first') as r",
         [T, P],
       );
+
       const waited = await blockedOrSettled(admin, writing, c1pid, c2pid);
       await c2.query("commit");
       const post = (await writing).rows[0].r.post_id as string;
@@ -329,12 +356,14 @@ describe.skipIf(!ADMIN_URL)(
           const { expected, link } = await linking(kind, P);
           const [holder, waiter] = first === "children" ? [c1, c2] : [c2, c1];
           let pending: Promise<unknown> | undefined;
+
           try {
             await holder.query("begin");
             await waiter.query("begin");
             await waiter.query("set local lock_timeout = '20s'");
             let rows: Record<string, string>;
             let waited: boolean;
+
             if (first === "children") {
               rows = await writeChildren(c1, P);
               pending = link(c2);
@@ -351,6 +380,7 @@ describe.skipIf(!ADMIN_URL)(
               rows = await writing;
               await c1.query("commit");
             }
+
             expect(await keysOf(rows)).toEqual(
               Object.fromEntries(CHILDREN.map(([table]) => [table, expected])),
             );
@@ -365,12 +395,14 @@ describe.skipIf(!ADMIN_URL)(
     it("9. item 3: the repair locks the rows it reads, so when another session changes a wrong key and commits while the repair waits, the old key it reports is the key it replaced (red: the key it read before it waited)", async () => {
       const P = await login();
       const M = await worker(P);
+
       const post = (
         await admin.query(
           "select public.atomic_create_post_with_audit(p_tenant_id => $1, p_missionary_id => $2, p_content => 'acc2678r3 repair lock') as r",
           [T, P],
         )
       ).rows[0].r.post_id as string;
+
       const [first, second] = [randomUUID(), randomUUID()];
       await admin.query("begin");
       await admin.query("set local session_replication_role = replica");
@@ -404,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("10b. item 6: the suite runs the global repair only on a database marked disposable: with the marker moved to shared in a transaction that is rolled back, the repair helper refuses before it runs (red: no helper)", async () => {
       await c1.query("begin");
+
       try {
         await c1.query("update platform.environment set kind = 'shared'");
         await expect(repairOnDisposable(c1)).rejects.toThrow(
@@ -428,18 +461,21 @@ describe.skipIf(!ADMIN_URL)(
       const A = await login();
       const L = await login();
       const W = await worker(A);
+
       const task = (
         await admin.query(
           "insert into public.missionary_tasks (tenant_id, missionary_id, title) values ($1, $2, 'acc2678 move') returning id",
           [T, A],
         )
       ).rows[0].id as string;
+
       const ascending = (
         await admin.query(
           "select k::text from unnest($2::uuid[]) k order by pg_catalog.hashtext($1::uuid::text || ':' || k::text)",
           [T, [A, L]],
         )
       ).rows.map((r) => r.k as string);
+
       const child = async () =>
         (
           await admin.query(
@@ -451,6 +487,7 @@ describe.skipIf(!ADMIN_URL)(
           key: string | null;
           derived: string | null;
         };
+
       const profileOf = async () =>
         (
           await admin.query(
@@ -458,6 +495,7 @@ describe.skipIf(!ADMIN_URL)(
             [T, W],
           )
         ).rows[0].user_id as string;
+
       return { A, L, W, task, ascending, child, profileOf };
     }
 
@@ -477,25 +515,30 @@ describe.skipIf(!ADMIN_URL)(
       );
       await c2.query("begin");
       await c2.query("set local lock_timeout = '20s'");
+
       const relink = codeOf(
         c2.query(
           "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
           [T, m.A, m.L],
         ),
       );
+
       expect(await blockedOrSettled(admin, relink, c2pid, c1pid)).toBe(true);
+
       const move = codeOf(
         c1.query(
           "update public.missionary_tasks set missionary_id = $2 where id = $1",
           [m.task, m.L],
         ),
       );
+
       const [moved, relinked] = await Promise.all([move, relink]);
       expect([moved, relinked].sort()).toEqual(["40P01", "ok"]);
       await (moved === "ok" ? c1 : c2).query("commit");
       await (moved === "ok" ? c2 : c1).query("rollback");
       const after = await m.child();
       expect(after.key).toBe(after.derived);
+
       if (moved === "ok") {
         expect([after.missionary_id, after.key, await m.profileOf()]).toEqual([
           m.L,
@@ -514,6 +557,7 @@ describe.skipIf(!ADMIN_URL)(
     it("(issue 2835, 28 November, item 2) the rule: a writer that moves an existing child takes the key's lock for the child's old and new login, in ascending order of the key, before it locks the row; a re-link of the worker of the child's login to the new login then waits for it, both commit and the child ends with that worker's key (guard for the rule the comments state)", async () => {
       const m = await movable();
       await c1.query("begin");
+
       for (const login of m.ascending) await c1.query(KEY_LOCK, [T, login]);
       await c1.query(
         "select 1 from public.missionary_tasks where id = $1 for update",
@@ -521,12 +565,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       await c2.query("begin");
       await c2.query("set local lock_timeout = '20s'");
+
       const relink = codeOf(
         c2.query(
           "update public.account_links set user_id = $3 where tenant_id = $1 and user_id = $2",
           [T, m.A, m.L],
         ),
       );
+
       expect(await blockedOrSettled(admin, relink, c2pid, c1pid)).toBe(true);
       await c1.query(
         "update public.missionary_tasks set missionary_id = $2 where id = $1",
@@ -549,6 +595,7 @@ describe.skipIf(!ADMIN_URL)(
           "select obj_description('private.derive_ministry_assignment_id()'::regprocedure, 'pg_proc') derive, obj_description('private.rederive_ministry_assignment_children()'::regprocedure, 'pg_proc') rederive",
         )
       ).rows[0] as Record<string, string>;
+
       for (const comment of Object.values(comments)) {
         expect(comment).toContain("40P01");
         expect(comment).toContain(
@@ -566,6 +613,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await c1.query("begin");
       await c1.query("set local lock_timeout = '20s'");
+
       const move = codeOf(
         (async () => {
           for (const login of m.ascending) await c1.query(KEY_LOCK, [T, login]);
@@ -579,6 +627,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         })(),
       );
+
       expect(await blockedOrSettled(admin, move, c1pid, c2pid)).toBe(true);
       expect(
         (

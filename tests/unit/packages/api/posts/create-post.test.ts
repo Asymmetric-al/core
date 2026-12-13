@@ -30,7 +30,9 @@ function sessionClient(
           error: null,
         },
   );
+
   const reads: Array<[string, ...unknown[]]> = [];
+
   const created = {
     id: "post-1",
     media: [{ type: "image", url: "https://example.org/old.jpg" }],
@@ -42,15 +44,19 @@ function sessionClient(
     post_type: "Milestone",
     review_state: "submitted",
   };
+
   const from = vi.fn((table: string) => {
     reads.push(["from", table]);
+
     const chain = {
       select: (columns: string) => {
         reads.push(["select", columns]);
+
         return chain;
       },
       eq: (column: string, value: unknown) => {
         reads.push(["eq", column, value]);
+
         return chain;
       },
       single: async () =>
@@ -58,8 +64,10 @@ function sessionClient(
           ? { data: created, error: null }
           : { data: null, error: { message: "read-back detail" } },
     };
+
     return chain;
   });
+
   return { client: { rpc, from } as never, rpc, reads };
 }
 
@@ -121,6 +129,7 @@ describe("postWriteSchema", () => {
 describe("createMissionaryPost: the missionary submits through the own-ministry lane on their own token (AL-2680, WP7 pull request 1, invariant 1)", () => {
   it("submits every attribute in one call to save_ministry_update and reads the update back on the same token", async () => {
     const { client, rpc, reads } = sessionClient();
+
     const result = await createMissionaryPost({
       supabase: client,
       auth,
@@ -179,18 +188,22 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
 
   it("answers 403 when the lane refuses the caller (42501) and 400 with the command's words when it refuses the update (22023)", async () => {
     const input = postWriteSchema.parse({ content: doc("Hi") });
+
     const refused = sessionClient({
       code: "42501",
       message:
         "tenant_guard: the caller does not hold the authority this command requires",
     });
+
     expect(
       await createMissionaryPost({ supabase: refused.client, auth, input }),
     ).toEqual({ ok: false, status: 403, error: "Forbidden" });
+
     const invalid = sessionClient({
       code: "22023",
       message: "Unknown visibility",
     });
+
     expect(
       await createMissionaryPost({ supabase: invalid.client, auth, input }),
     ).toEqual({ ok: false, status: 400, error: "Unknown visibility" });
@@ -198,12 +211,14 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
 
   it("answers the workspace's one 409 WORKER_RECORD_NOT_SET_UP, with its sentence, when the lane cannot place the caller, by either of its hints (fix round S1; D-18, AL-2678 WP5 rest part C: one plain state on every workspace write)", async () => {
     const input = postWriteSchema.parse({ content: doc("Hi") });
+
     const unlinked = sessionClient({
       code: "42501",
       message:
         "tenant_guard: the caller's worker record is not linked to their sign-in",
       hint: "worker_not_linked",
     });
+
     const notSetUp = {
       ok: false,
       status: 409,
@@ -211,14 +226,17 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
         "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.",
       code: "WORKER_RECORD_NOT_SET_UP",
     };
+
     expect(
       await createMissionaryPost({ supabase: unlinked.client, auth, input }),
     ).toEqual(notSetUp);
+
     const unplaced = sessionClient({
       code: "42501",
       message: "tenant_guard: the caller has no ministry in this tenant",
       hint: "worker_record_not_set_up",
     });
+
     expect(
       await createMissionaryPost({ supabase: unplaced.client, auth, input }),
     ).toEqual(notSetUp);
@@ -227,11 +245,13 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
   it("is done once the command returned an id: a failed read-back still answers the new update's id and the revision its own write stored (fix round A1; WP7 1e, issue 2850 item 28)", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { client } = sessionClient(null, "fails");
+
     const result = await createMissionaryPost({
       supabase: client,
       auth,
       input: postWriteSchema.parse({ content: doc("Hi") }),
     });
+
     expect(result).toEqual({
       ok: true,
       post: { id: "post-1" },
@@ -245,11 +265,13 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { client, rpc, reads } = sessionClient();
     rpc.mockResolvedValueOnce({ data: "post-1", error: null } as never);
+
     const result = await createMissionaryPost({
       supabase: client,
       auth,
       input: postWriteSchema.parse({ content: doc("Hi") }),
     });
+
     expect(result).toEqual({ ok: true, post: { id: "post-1" } });
     expect(reads).toEqual([]);
     log.mockRestore();
@@ -257,10 +279,12 @@ describe("createMissionaryPost: the missionary submits through the own-ministry 
 
   it("answers a fixed sentence, never the database's words, for any other failure of the command (fix round A1)", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
     const failed = sessionClient({
       code: "XX000",
       message: "relation detail from the database",
     });
+
     expect(
       await createMissionaryPost({
         supabase: failed.client,

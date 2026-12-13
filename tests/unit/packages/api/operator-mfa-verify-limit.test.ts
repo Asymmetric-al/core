@@ -45,18 +45,22 @@ vi.mock("@asym/database/supabase/server", () => ({
         : { data: null, error: { code: "42883" } },
   }),
 }));
+
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
   settleSignInAttempt: h.settle,
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
   releaseLinkIssuanceLease: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   operatorCodesLeft: async () => true,
   recordRefusedCode: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
@@ -132,6 +136,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
 
   it("posting made-up factor ids never reaches the provider: each is refused 404 before any attempt (D-18, addendum 1, A1/A2: the handler reads the caller's own factors first)", async () => {
     const statuses: number[] = [];
+
     for (let attempt = 0; attempt < 11; attempt += 1)
       statuses.push((await verify(`made-up-${attempt}`)).status);
     expect(statuses.every((status) => status === 404)).toBe(true);
@@ -148,6 +153,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
       spent++ < 10 ? { ...key, window: "w-1" } : null,
     );
     const statuses: number[] = [];
+
     for (let attempt = 0; attempt < 11; attempt += 1)
       statuses.push((await verify()).status);
     expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);

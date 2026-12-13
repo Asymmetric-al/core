@@ -33,14 +33,17 @@ async function measure(headCount: number) {
     "update public.parties set public_alias = 'Field team' where tenant_id = $1 and id = $2",
     [world.tenant, world.restrictParty],
   );
+
   try {
     expect(await liveHeads(db, world.tenant)).toBe(headCount);
     await db.query("BEGIN");
+
     try {
       await db.query("select set_config('statement_timeout', $1, true)", [
         String(SAMPLE_DEADLINE_MS),
       ]);
       let elapsed: number;
+
       try {
         elapsed = await restrictWorker(db, world);
       } catch (error) {
@@ -52,14 +55,18 @@ async function measure(headCount: number) {
           return Infinity;
         throw error;
       }
+
       expect(await liveHeads(db, world.tenant)).toBe(headCount - 1);
+
       const { rows } = await db.query(
         "select status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id = (select doc_id from public.site_releases where id = $2)",
         [world.tenant, world.releases.restrict],
       );
+
       expect(rows).toEqual([
         { status: "withdrawn", withdrawal_cause: "worker_restriction" },
       ]);
+
       return elapsed;
     } finally {
       await db.query("ROLLBACK");
@@ -76,11 +83,14 @@ async function restrictionTimings(run = measure) {
   await run(108);
   const small: number[] = [];
   const large: number[] = [];
+
   for (let sample = 0; sample < 3; sample++) {
     small.push(await run(27));
     large.push(await run(108));
   }
+
   const median = (samples: number[]) => samples.sort((a, b) => a - b)[1]!;
+
   return { small: median(small), large: median(large) };
 }
 
@@ -90,9 +100,11 @@ it("discards the warmup and tolerates one scheduler stall per size while disting
       [27, [900, 100, 9000, 100]],
       [108, [12000, 8000, large, large]],
     ]);
+
     const result = await restrictionTimings(async (size) =>
       samples.get(size)!.shift()!,
     );
+
     expect(result).toEqual({ small: 100, large });
     expect(result.large <= 6 * result.small).toBe(large === 400);
   }
@@ -104,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
     it("reserves the exact index page and preserves its children", async () => {
       const db = new pg.Client({ connectionString: ADMIN_URL });
       await db.connect();
+
       try {
         expect(
           (
@@ -121,6 +134,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 0);
+
       try {
         const worker = (
           await db.query(
@@ -128,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
             [world.releases.restrict],
           )
         ).rows[0].ministry_assignment_id;
+
         await withdrawPath(db, world, "/");
         await insertRelease(db, world, {
           tenant: world.tenant,
@@ -137,6 +152,7 @@ describe.skipIf(!ADMIN_URL)(
           subject: { kind: "missionary", worker },
         });
         const body = { href: "/index" };
+
         const linker = await insertRelease(db, world, {
           tenant: world.tenant,
           site: world.site,
@@ -145,6 +161,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
           body,
         });
+
         expect(
           (
             await db.query(
@@ -170,10 +187,12 @@ describe.skipIf(!ADMIN_URL)(
     });
     it("scales from 27 to 108 heads within six times the smaller run and four seconds", async () => {
       const { small, large } = await restrictionTimings();
+
       const duration = (ms: number) =>
         Number.isFinite(ms)
           ? `${ms.toFixed(1)} ms`
           : `at least ${SAMPLE_DEADLINE_MS} ms`;
+
       const measured = `27 heads: ${duration(small)}, 108 heads: ${duration(large)}`;
       console.info(measured);
       expect.soft(small, measured).toBeLessThanOrEqual(2_000);

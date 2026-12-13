@@ -14,6 +14,7 @@ const TEXT_ENTRY =
 // React bubbles keys from portaled content too, which is not the toolbar's.
 function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
   const target = event.target as Element;
+
   if (
     (event.key !== "Home" && event.key !== "End") ||
     event.altKey ||
@@ -24,6 +25,7 @@ function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
     target.closest(TEXT_ENTRY)
   )
     return;
+
   const controls = Array.from(
     event.currentTarget.querySelectorAll<HTMLElement>("[tabindex]"),
   ).filter(
@@ -31,7 +33,9 @@ function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
       !control.matches(":disabled, [data-base-ui-focus-guard]") &&
       !control.closest('[aria-hidden="true"]'),
   );
+
   const edge = event.key === "Home" ? controls[0] : controls.at(-1);
+
   if (!edge) return;
   event.preventDefault();
   edge.focus();
@@ -51,6 +55,7 @@ function Toolbar({
       )}
       onKeyDown={(event) => {
         onKeyDown?.(event);
+
         if (!event.defaultPrevented) focusToolbarEdge(event);
       }}
       {...props}

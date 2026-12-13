@@ -44,7 +44,9 @@ const TITLES: Record<WebStudioRefusal, string> = {
 export function WebStudioRefusalDialog() {
   const refusal = useWebStudioRefusalNotice();
   const stale = useWebStudioStaleRefusal();
+
   if (stale !== null) return <WebStudioStaleNotice refusal={stale} />;
+
   if (refusal === null) return null;
 
   return (

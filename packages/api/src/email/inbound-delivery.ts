@@ -13,7 +13,7 @@ import {
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-export { isInboundTenantActive };
+export { isInboundTenantActive } from "./inbound-tenant";
 
 export function storeInboundMessage(
   client: AdminSupabaseClient,
@@ -64,7 +64,9 @@ export async function findInboundMessagesWithoutDispatch(
     .order("created_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(limit);
+
   if (error) throw new Error("inbound_dispatch_scan_failed: " + error.message);
+
   return (
     (data ?? []) as {
       id: string;
@@ -95,7 +97,9 @@ async function readDispatchRequest(
     .eq("tenant_id", tenantId)
     .eq("id", id)
     .maybeSingle();
+
   if (error) throw new Error("inbound_dispatch_link_failed: " + error.message);
+
   return data
     ? mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow)
     : null;
@@ -112,7 +116,9 @@ async function readInboundLink(
     .eq("id", rowId)
     .eq("tenant_id", tenantId)
     .maybeSingle();
+
   if (error) throw new Error("inbound_dispatch_link_failed: " + error.message);
+
   return (
     (data as { initial_dispatch_request_id?: string | null } | null)
       ?.initial_dispatch_request_id ?? null
@@ -127,6 +133,7 @@ async function dispatchLinkedRequest(
 ): Promise<RequestWorkflowDispatchResult> {
   if (request.status === "dispatched")
     return { outcome: "already_dispatched", request, reused, error: null };
+
   if (request.status === "dead_letter")
     return {
       outcome: "failed",
@@ -134,11 +141,13 @@ async function dispatchLinkedRequest(
       reused,
       error: request.lastErrorMessage,
     };
+
   const result = await dispatchWithWorkClaim(
     { client, dispatcher },
     request,
     "inbound-email-resume",
   );
+
   return { ...result, reused };
 }
 
@@ -153,10 +162,13 @@ export async function dispatchInboundMessage(
     return { outcome: "held" };
   const subject = { type: "email_inbound_message", id: rowId };
   const link = await readInboundLink(client, tenantId, rowId);
+
   const linked = link
     ? await readDispatchRequest(client, tenantId, link)
     : null;
+
   if (linked) return dispatchLinkedRequest(client, dispatcher, linked, true);
+
   const earlier = await client
     .from("workflow_dispatch_requests")
     .select("id, idempotency_key, status, dispatch_attempts, created_at")
@@ -166,22 +178,27 @@ export async function dispatchInboundMessage(
     .eq("subject_id", rowId)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false });
+
   if (earlier.error)
     throw new Error(
       "inbound_dispatch_history_failed: " + earlier.error.message,
     );
+
   const history = (earlier.data ?? []) as {
     id: string;
     idempotency_key: string;
     status: string;
     dispatch_attempts: number;
   }[];
+
   if (history.length === 0) {
     const providerKey = `inbound-email/${emailId}`;
+
     const key =
       Array.from(providerKey).length <= 256
         ? providerKey
         : `inbound-email-row/${rowId}`;
+
     return requestWorkflowDispatch(
       { client, dispatcher },
       {
@@ -193,14 +210,19 @@ export async function dispatchInboundMessage(
       },
     );
   }
+
   const latest = history[0]!;
+
   const reusable =
     isInboundResumeKey(rowId, latest.idempotency_key) &&
     latest.status === "pending" &&
     latest.dispatch_attempts === 0;
+
   const previous = await readDispatchRequest(client, tenantId, latest.id);
+
   if (!previous)
     throw new Error("inbound_dispatch_history_failed: missing request");
+
   return dispatchWithWorkClaim(
     { client, dispatcher },
     previous,

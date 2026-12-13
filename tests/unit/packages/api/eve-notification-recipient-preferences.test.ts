@@ -18,8 +18,10 @@ import {
  */
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const STALE = DATA_API_MAX_ROWS + 150;
+
 const uuid = (prefix: string, n: number) =>
   `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 const ADMIN = {
   membership: uuid("cccccccc", 1),
   user: uuid("aaaaaaaa", 1),
@@ -38,7 +40,9 @@ function tenantWithManyPreferenceRows() {
       is_active: true,
     },
   ];
+
   const preferences: Record<string, unknown>[] = [];
+
   // Rows left by people who are administrators no longer; their profile ids
   // sort before the administrator's.
   for (let n = 1; n <= STALE; n += 1)
@@ -54,6 +58,7 @@ function tenantWithManyPreferenceRows() {
     enabled: true,
     opted_out: false,
   });
+
   return fakeServiceClient(
     {
       memberships,
@@ -77,10 +82,12 @@ function tenantWithManyPreferenceRows() {
 describe("Eve notification recipients read every preference row (WP2c)", () => {
   it("finds an administrator's preference after more rows than one response holds", async () => {
     const client = tenantWithManyPreferenceRows();
+
     const recipients = await listEveNotificationRecipients({
       supabaseAdmin: client as never,
       tenantId: TENANT,
     });
+
     expect(recipients).toEqual([
       {
         tenantId: TENANT,

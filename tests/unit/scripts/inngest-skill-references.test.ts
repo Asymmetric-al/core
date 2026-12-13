@@ -8,6 +8,7 @@ import { findBrokenInngestSkillReferences } from "../../../scripts/verify/innges
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const skillsRoot = path.join(repoRoot, "docs", "ai", "skills");
+
 const refreshScriptPath = path.join(
   repoRoot,
   "scripts",

@@ -61,11 +61,14 @@ export function useEveSectionReady(
 ) {
   useEffect(() => {
     const sectionId = window.location.hash.slice(1);
+
     if (!isReady || !sections.some((section) => section.id === sectionId))
       return;
+
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(sectionId)?.scrollIntoView?.({ block: "start" });
     });
+
     return () => window.cancelAnimationFrame(frame);
   }, [isReady, sections]);
 }
@@ -89,5 +92,6 @@ export function EveSectionEmpty({
 
 export function formatStatusLabel(value: string): string {
   const words = value.replace(/[_-]+/g, " ");
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }

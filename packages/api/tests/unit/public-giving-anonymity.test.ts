@@ -53,6 +53,7 @@ describe("projectGiftForViewer — public / missionary scopes", () => {
       anonymousGift,
       "public",
     ) as unknown as Record<string, unknown>;
+
     expect(view.donorDisplay).toBe("Anonymous");
     expect(view.amount).toBe(250);
     expect(view.designationLabel).toBe("Water Project");
@@ -69,6 +70,7 @@ describe("projectGiftForViewer — public / missionary scopes", () => {
       anonymousGift,
       "missionary",
     ) as unknown as Record<string, unknown>;
+
     expect(view.donorDisplay).toBe("Anonymous");
     expect(view.donorEmail).toBeUndefined();
   });
@@ -78,6 +80,7 @@ describe("projectGiftForViewer — public / missionary scopes", () => {
       string,
       unknown
     >;
+
     expect(pub.donorDisplay).toBe("Dana Ortiz");
     expect(pub.donorEmail).toBeUndefined();
     expect(JSON.stringify(pub)).not.toContain("dana@example.com");
@@ -90,6 +93,7 @@ describe("projectGiftForViewer — admin / finance scopes", () => {
       anonymousGift,
       "admin",
     ) as unknown as Record<string, unknown>;
+
     expect(view.donorEmail).toBe("dana@example.com");
     expect(view.donorName).toBe("Dana Ortiz");
     expect(view.isAnonymous).toBe(true);
@@ -100,6 +104,7 @@ describe("projectGiftForViewer — admin / finance scopes", () => {
       anonymousGift,
       "finance",
     ) as unknown as Record<string, unknown>;
+
     expect(view.donorEmail).toBe("dana@example.com");
   });
 });
@@ -111,10 +116,12 @@ describe("projectGiftForViewer — anonymity fails CLOSED", () => {
       ...namedGift,
       isAnonymous: null as unknown as boolean,
     };
+
     const pub = projectGiftForViewer(flagless, "public") as unknown as Record<
       string,
       unknown
     >;
+
     expect(pub.donorDisplay).toBe("Anonymous");
     expect(JSON.stringify(pub)).not.toContain("Ortiz");
   });
@@ -123,16 +130,19 @@ describe("projectGiftForViewer — anonymity fails CLOSED", () => {
 describe("projectGiftForViewer — finance/admin money precision", () => {
   it("gives finance/admin EXACT cents (no floored dollars) for reconciliation", () => {
     const gift: RawGiftForView = { ...namedGift, amountCents: 999 }; // $9.99
+
     const view = projectGiftForViewer(gift, "finance") as unknown as Record<
       string,
       unknown
     >;
+
     expect(view.amountCents).toBe(999);
     expect(view.amount).toBeCloseTo(9.99, 2);
   });
 
   it("preserves missing privileged amount data instead of coercing it to zero", () => {
     const gift: RawGiftForView = { ...namedGift, amountCents: null };
+
     const view = projectGiftForViewer(gift, "finance") as unknown as Record<
       string,
       unknown

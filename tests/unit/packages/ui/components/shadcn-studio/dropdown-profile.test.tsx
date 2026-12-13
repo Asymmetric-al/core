@@ -130,6 +130,7 @@ describe("initialsOf", () => {
     const administration = screen.getByRole("menuitem", {
       name: "Administration",
     });
+
     const manageTeam = screen.getByRole("menuitem", { name: "Manage team" });
     const about = screen.getByRole("menuitem", { name: "About" });
 
@@ -140,6 +141,7 @@ describe("initialsOf", () => {
     const hrefs = [administration, manageTeam, about].map((item) =>
       item.getAttribute("href"),
     );
+
     expect(new Set(hrefs).size).toBe(hrefs.length);
   });
 });

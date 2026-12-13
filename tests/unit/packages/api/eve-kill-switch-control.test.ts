@@ -39,6 +39,7 @@ describe("Eve kill-switch control", () => {
       },
       error: null,
     });
+
     const client = { rpc } as unknown as AdminSupabaseClient;
 
     const result = await setEveKillSwitch({
@@ -76,6 +77,7 @@ describe("Eve kill-switch control", () => {
   it("rejects service and model-adjacent identities before persistence", async () => {
     const rpc = vi.fn();
     const insert = vi.fn().mockResolvedValue({ error: null });
+
     const client = {
       rpc,
       from: vi.fn().mockReturnValue({ insert }),
@@ -112,9 +114,11 @@ describe("Eve kill-switch control", () => {
 
   it("still fails closed when the rejection audit write itself fails", async () => {
     const rpc = vi.fn();
+
     const insert = vi
       .fn()
       .mockResolvedValue({ error: { message: "insert_denied" } });
+
     const client = {
       rpc,
       from: vi.fn().mockReturnValue({ insert }),

@@ -51,6 +51,7 @@ describe("buildPublicCmsImageRemotePatterns", () => {
       ...cmsPatterns({ protocol: "http", hostname: "127.0.0.1", port: "3030" }),
       VERCEL_BLOB_PUBLIC_PATTERN,
     ];
+
     expect(buildPublicCmsImageRemotePatterns(undefined)).toEqual(expected);
     expect(buildPublicCmsImageRemotePatterns("")).toEqual(expected);
     expect(buildPublicCmsImageRemotePatterns("   ")).toEqual(expected);
@@ -70,6 +71,7 @@ describe("buildPublicCmsImageRemotePatterns", () => {
 
     const originalBaseUrl = process.env.CMS_BASE_URL;
     delete process.env.CMS_BASE_URL;
+
     try {
       const clientDefault = new URL(clientModule.getPublicCmsBaseUrl());
       const [pattern] = buildPublicCmsImageRemotePatterns(undefined);

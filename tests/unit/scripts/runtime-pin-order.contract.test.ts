@@ -13,10 +13,13 @@ import {
 
 const WORKFLOW_DIR = ".github/workflows";
 const RUNTIME_GUARD = "node scripts/verify/bun-version.mjs --runtime";
+
 const RUNTIME_COMMAND =
   /(?:^|[\s;&|(`"'$])(?:bun|bunx|node|npm|npx|pnpm|yarn)(?=[\s;&|)`"']|$)/m;
+
 const REPOSITORY_SCRIPT =
   /(?:^|[\s;&|(`"'$])(?:(?:bash|sh|source|\.)\s+(?:\.\/)?[\w.-]+\/[\w./-]+|\.\/[\w.-]+)/m;
+
 const DATABASE_COMMAND =
   /supabase-migrations\.mjs|cms:migrate|schema-fingerprint\.mjs|release-database\.mjs/;
 
@@ -34,6 +37,7 @@ const isRuntimeGuard = (step: WorkflowStep) =>
 function runsRepositoryCode(step: WorkflowStep): boolean {
   if (typeof step.uses === "string") return step.uses.startsWith("./");
   const run = typeof step.run === "string" ? step.run : "";
+
   return RUNTIME_COMMAND.test(run) || REPOSITORY_SCRIPT.test(run);
 }
 
@@ -44,22 +48,26 @@ function lastIndex(
   for (let index = steps.length - 1; index >= 0; index -= 1) {
     if (test(steps[index]!)) return index;
   }
+
   return -1;
 }
 
 function stepLabel(steps: WorkflowStep[], index: number): string {
   const step = steps[index]!;
   const name = step.name ?? step.uses ?? step.run?.split("\n")[0] ?? "";
+
   return `step ${index + 1} (${name})`;
 }
 
 function runtimeOrderProblems(job: WorkflowJob): string[] {
   const steps = allSteps(job);
   const cli = lastIndex(steps, isSupabaseCli);
+
   if (cli < 0) return [];
 
   const problems: string[] = [];
   const bun = lastIndex(steps, isRepositoryBun);
+
   if (bun < cli) {
     problems.push(
       "the repository's oven-sh/setup-bun step does not come after the last supabase/setup-cli step",
@@ -69,20 +77,24 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
   const guards = steps.flatMap((step, index) =>
     isRuntimeGuard(step) ? [index] : [],
   );
+
   if (guards.length !== 1) {
     problems.push(
       `${guards.length} steps run "${RUNTIME_GUARD}", expected exactly one`,
     );
+
     return problems;
   }
 
   const guard = guards[0]!;
   const guardStep = steps[guard]!;
+
   if (guard < cli || guard < bun) {
     problems.push(
       "the runtime guard runs before the Supabase CLI and the repository's Bun are set up",
     );
   }
+
   if (
     guardStep.if !== undefined ||
     guardStep["continue-on-error"] !== undefined
@@ -91,14 +103,17 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
       "the runtime guard has a condition or continue-on-error, so it may not stop the job",
     );
   }
+
   const early = steps.findIndex(
     (step, index) => index < guard && runsRepositoryCode(step),
   );
+
   if (early >= 0) {
     problems.push(
       `${stepLabel(steps, early)} runs repository code before the runtime guard`,
     );
   }
+
   return problems;
 }
 
@@ -138,11 +153,14 @@ describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", (
       loadWorkflowDocument(`${WORKFLOW_DIR}/release.yml`),
       "release.yml",
     );
+
     const steps = allSteps(jobs.database!);
     const guard = steps.findIndex(isRuntimeGuard);
+
     const firstDatabase = steps.findIndex((step) =>
       DATABASE_COMMAND.test(typeof step.run === "string" ? step.run : ""),
     );
+
     const migrate = steps.findIndex(
       (step) =>
         typeof step.run === "string" &&
@@ -165,17 +183,24 @@ describe("the runtime order check", () => {
         `on: push\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n${steps}`,
       ),
     ).release!;
+
   const checkout =
     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n";
+
   const pin =
     '      - name: Read the pinned Supabase CLI version\n        run: |\n          version="$(sed -n \'s/^x$/y/p\' scripts/supabase-cli.mjs)"\n          test -n "$version"\n';
+
   const cli =
     "      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359\n        with:\n          version: 2.121.0\n";
+
   const bun =
     "      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+
   const guard = `      - name: Require the repository's Bun and Node.js\n        run: ${RUNTIME_GUARD}\n`;
+
   const canvas =
     "      - name: Install system dependencies (canvas)\n        run: bash scripts/github/install-canvas-deps.sh\n";
+
   const install =
     "      - name: Install dependencies\n        run: bun ci --no-cache --backend=copyfile\n";
 

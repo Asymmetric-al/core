@@ -51,12 +51,15 @@ const SORT_FIELDS: CrmGiftHistoryFiltersSortSettings["sortField"][] = [
   "giftDate",
   "amountCents",
 ];
+
 const SORT_DIRECTIONS: CrmGiftHistoryFiltersSortSettings["sortDirection"][] = [
   "asc",
   "desc",
 ];
+
 const PAYMENT_STATUS_FILTERS: CrmGiftHistoryFiltersSortSettings["paymentStatus"][] =
   ["all", "completed", "refunded"];
+
 const ISSUE_FILTERS: CrmGiftHistoryFiltersSortSettings["issue"][] = [
   "all",
   "needs_attention",
@@ -116,6 +119,7 @@ export function resolveCrmGiftHistoryViewSettings(input: {
     : input.tenantDefault?.columns
       ? "tenant_default"
       : "system";
+
   const filtersSortSource: CrmViewSettingsSource = input.user?.filtersSort
     ? "user"
     : input.tenantDefault?.filtersSort
@@ -128,6 +132,7 @@ export function resolveCrmGiftHistoryViewSettings(input: {
       : columnsSource === "tenant_default"
         ? input.tenantDefault?.columns
         : null;
+
   const filtersSortLayer =
     filtersSortSource === "user"
       ? input.user?.filtersSort
@@ -182,8 +187,10 @@ export function previewCrmViewSettingsReset(input: {
   tenantDefault: PreferenceLayerWithPin | null;
 }): CrmViewSettingsResetPreview {
   const resetColumns = input.scope === "columns" || input.scope === "all";
+
   const resetFiltersSort =
     input.scope === "filtersSort" || input.scope === "all";
+
   const resetPin = input.scope === "pinnedAction" || input.scope === "all";
 
   const userAfter: CrmViewSettingsLayer = {
@@ -201,6 +208,7 @@ export function previewCrmViewSettingsReset(input: {
   const userPinAfter = resetPin ? null : (input.user?.pinnedActionId ?? null);
   const tenantPin = input.tenantDefault?.pinnedActionId ?? null;
   const pinnedActionId = userPinAfter ?? tenantPin;
+
   const pinnedActionSource: CrmViewSettingsSource = userPinAfter
     ? "user"
     : tenantPin
@@ -208,16 +216,19 @@ export function previewCrmViewSettingsReset(input: {
       : "system";
 
   const changes: string[] = [];
+
   if (resetColumns) {
     changes.push(
       `Columns return to ${describeFallback(resolved.sources.columns)}.`,
     );
   }
+
   if (resetFiltersSort) {
     changes.push(
       `Filters and sort return to ${describeFallback(resolved.sources.filtersSort)}.`,
     );
   }
+
   if (resetPin) {
     changes.push(
       tenantPin

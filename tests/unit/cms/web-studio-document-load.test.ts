@@ -20,6 +20,7 @@ import { loadDocument } from "../../../apps/admin/src/cms/web-studio-document-lo
 const payloadPrompt = vi.fn((event: Event) => {
   event.preventDefault();
 });
+
 const added: Array<{ listener: unknown; capture: boolean }> = [];
 const originalAdd = window.addEventListener.bind(window);
 
@@ -36,17 +37,21 @@ beforeAll(() => {
           typeof options === "object" ? Boolean(options.capture) : !!options,
       });
     }
+
     return originalAdd(type, listener, options);
   }) as typeof window.addEventListener;
 });
+
 afterAll(() => {
   window.addEventListener = originalAdd;
 });
+
 afterEach(cleanup);
 
 function unload(): Event {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
+
   return event;
 }
 
@@ -55,12 +60,14 @@ function FormWithUnsavedChange() {
   useEffect(() => {
     window.addEventListener("beforeunload", payloadPrompt);
   }, []);
+
   return null;
 }
 
 it("adds the leave guard as the Web Studio document renders, before any form's prompt", async () => {
   const { WebStudioDocument } =
     await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
   render(
     createElement(
       WebStudioDocument,
@@ -96,9 +103,11 @@ it("leaves Payload's prompt in place until the person chose to leave", () => {
 
 it("lets the document unload without Payload's second prompt once the person chose to leave", () => {
   payloadPrompt.mockClear();
+
   const jsdomNavigation = vi
     .spyOn(console, "error")
     .mockImplementation(() => {});
+
   loadDocument("/web-studio/organization?next=%2Fweb-studio", {
     replace: false,
   });
@@ -130,6 +139,7 @@ it("asks again once the task that began the load is over and the document is sti
   const jsdomNavigation = vi
     .spyOn(console, "error")
     .mockImplementation(() => {});
+
   loadDocument("/web-studio/organization?next=%2Fweb-studio", {
     replace: false,
   });
@@ -146,6 +156,7 @@ it("stops only the one prompt of the load it began, even within its task", () =>
   const jsdomNavigation = vi
     .spyOn(console, "error")
     .mockImplementation(() => {});
+
   loadDocument("/web-studio/organization?next=%2Fweb-studio", {
     replace: false,
   });

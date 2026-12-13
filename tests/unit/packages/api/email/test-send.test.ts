@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -33,6 +33,7 @@ const {
     chain.limit = vi.fn(() => {
       const settled = Promise.resolve(result);
       const rows = Promise.resolve(listed);
+
       return {
         maybeSingle: vi.fn(() => settled),
         then: rows.then.bind(rows),
@@ -40,6 +41,7 @@ const {
         finally: rows.finally.bind(rows),
       };
     });
+
     return chain;
   };
 
@@ -50,6 +52,7 @@ const {
         { data: state.donor ? [state.donor] : [], error: null },
       );
     }
+
     if (table === "email_suppressions") {
       return makeQuery(
         state.suppressionsFail
@@ -57,6 +60,7 @@ const {
           : { data: state.suppressions, error: null },
       );
     }
+
     throw new Error(`Unexpected table: ${table}`);
   });
 
@@ -113,6 +117,7 @@ vi.mock("@asym/email", async () => {
     string,
     unknown
   >;
+
   return {
     ...actual,
     sendEmail: sendEmailMock,
@@ -135,14 +140,14 @@ import { mailRpc } from "./mail-gateway-emulation";
 import { POST } from "../../../../../packages/api/src/email/test-send";
 
 function createPostRequest(body: unknown): NextRequest {
-  return new Request("https://example.com/api/email/test-send", {
+  return new NextRequest("https://example.com/api/email/test-send", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       authorization: "Bearer fixture",
     },
     body: JSON.stringify(body),
-  }) as NextRequest;
+  });
 }
 
 const STORED_SENDER = {
@@ -157,6 +162,7 @@ const STORED_SENDER = {
 async function senderAnswer(name: string, args: Record<string, unknown>) {
   if (name !== "mail_read_test_sender") return undefined;
   const row = await testSenderMock(args);
+
   return { data: row ? { ...STORED_SENDER, ...row } : null, error: null };
 }
 
@@ -200,6 +206,7 @@ describe("api/email/test-send", () => {
     rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
       const answer =
         (await senderAnswer(name, args)) ?? (await mailRpc(world, name, args));
+
       return answer ?? { data: null, error: { code: "42883", message: name } };
     });
     getAdminClientMock.mockReturnValue({
@@ -217,6 +224,7 @@ describe("api/email/test-send", () => {
     decryptResendApiKeyMock.mockReturnValueOnce("re_stored_key");
     sendEmailMock.mockImplementationOnce(async () => {
       expect(logs).toEqual([expect.objectContaining({ status: "submitting" })]);
+
       return accepted;
     });
 
@@ -225,6 +233,7 @@ describe("api/email/test-send", () => {
         toEmail: "recipient@example.com",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -262,6 +271,7 @@ describe("api/email/test-send", () => {
         settingsId ? { id: settingsId } : null,
       );
       sendEmailMock.mockResolvedValueOnce(accepted);
+
       const response = await POST(
         createPostRequest({
           apiKey: "fixture",
@@ -270,6 +280,7 @@ describe("api/email/test-send", () => {
           toEmail: "recipient@example.test",
         }),
       );
+
       expect(rpc).toHaveBeenCalledWith("mail_prepare_test_request", {
         p_expected_tenant_id: "tenant_1",
         p_membership_id: "admin-membership",
@@ -300,9 +311,11 @@ describe("api/email/test-send", () => {
         from: { email: "session-from@example.com", name: "Session Sender" },
       }),
     );
+
     const open = rpc.mock.calls.find(
       ([name]) => name === "mail_delivery_open_anchored",
     );
+
     const request = open?.[1]?.p_request as Record<string, unknown>;
     expect(JSON.stringify(request.metadata)).not.toContain("@");
     expect(JSON.stringify(request.consent)).not.toContain("@");
@@ -321,6 +334,7 @@ describe("api/email/test-send", () => {
     const response = await POST(
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(422);
@@ -356,6 +370,7 @@ describe("api/email/test-send", () => {
     const response = await POST(
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(502);
@@ -395,6 +410,7 @@ describe("api/email/test-send", () => {
     const response = await POST(
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(503);
@@ -418,6 +434,7 @@ describe("api/email/test-send", () => {
     const response = await POST(
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(503);
@@ -449,6 +466,7 @@ describe("api/email/test-send", () => {
     const response = await POST(
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(502);
@@ -483,6 +501,7 @@ describe("api/email/test-send", () => {
     const response = await POST(
       createPostRequest({ toEmail: "recipient@example.com" }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -504,6 +523,7 @@ describe("api/email/test-send", () => {
         toEmail: "recipient@example.com",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -533,6 +553,7 @@ describe("api/email/test-send", () => {
         fromName: "Session Sender",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(422);
@@ -563,6 +584,7 @@ describe("api/email/test-send", () => {
         fromName: "Session Sender",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(422);

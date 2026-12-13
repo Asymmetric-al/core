@@ -9,6 +9,7 @@ import {
 export function initSentry() {
   if (!clientEnv.NEXT_PUBLIC_SENTRY_DSN) {
     console.warn("Sentry DSN not configured");
+
     return;
   }
 
@@ -22,6 +23,7 @@ export function initSentry() {
       if (event.exception) {
         console.error("Sentry captured exception:", hint.originalException);
       }
+
       return scrubInviteFragmentsDeep(event);
     },
   });

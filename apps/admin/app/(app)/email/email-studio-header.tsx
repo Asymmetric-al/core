@@ -109,9 +109,11 @@ export function EmailStudioHeader({
   const undoShortcut = useShortcutHint(EMAIL_STUDIO_SHORTCUTS.undo);
   const redoShortcut = useShortcutHint(EMAIL_STUDIO_SHORTCUTS.redo);
   const exportShortcut = useShortcutHint(EMAIL_STUDIO_SHORTCUTS.exportHtml);
+
   const exitFullscreenShortcut = useShortcutHint(
     EMAIL_STUDIO_SHORTCUTS.exitFullscreen,
   );
+
   return (
     <header className="flex flex-wrap items-center gap-3 border-b bg-card px-4 py-2">
       <h1 className="sr-only">Email Studio</h1>
@@ -207,6 +209,7 @@ export function EmailStudioHeader({
         value={[previewDevice]}
         onValueChange={(groupValue) => {
           const next = groupValue[0];
+
           if (next === "desktop" || next === "mobile") {
             onPreviewDeviceChange(next);
           }

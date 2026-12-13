@@ -33,8 +33,10 @@ describe("Eve model-policy store", () => {
       ],
       error: null,
     });
+
     const order = vi.fn().mockReturnValue({ limit });
     const select = vi.fn().mockReturnValue({ order });
+
     const client = {
       from: vi.fn().mockReturnValue({ select }),
     } as unknown as AdminSupabaseClient;
@@ -62,9 +64,11 @@ describe("Eve model-policy store", () => {
       data: { id: "00000000-0000-4000-8000-000000000004" },
       error: null,
     });
+
     const query = { select: vi.fn(), eq: vi.fn(), maybeSingle };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
+
     const client = {
       from: vi.fn().mockReturnValue(query),
     } as unknown as AdminSupabaseClient;

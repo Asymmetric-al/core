@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -15,16 +17,21 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: mocks.success, error: mocks.error },
 }));
+
 import { useResolveSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-resolve-support-conversation";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
+
 afterEach(cleanup);
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.mutateAsync.mockResolvedValue({});
 });
+
 describe("resolve shortcuts", () => {
   it("resolves with Undo restoring status and snooze, and reports failed Undo", async () => {
     const conversation = {
@@ -32,6 +39,7 @@ describe("resolve shortcuts", () => {
       status: "snoozed",
       snoozedUntil: "2026-11-12T00:00:00Z",
     } as SupportConversation;
+
     const { result } = renderHook(useResolveSupportConversation);
     await act(async () => result.current(conversation));
     expect(mocks.mutateAsync).toHaveBeenCalledWith({

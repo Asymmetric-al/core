@@ -20,8 +20,10 @@ import {
 
 const created: string[] = [];
 const linked: string[] = [];
+
 afterEach(() => {
   for (const link of linked.splice(0)) rmSync(link, { force: true });
+
   for (const dir of created.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -100,7 +102,9 @@ function lock(change: (value: Lock) => void = () => {}) {
       vitest: ["vitest@4.0.0", "", {}, "sha512-vitest"],
     },
   };
+
   change(value);
+
   return JSON.stringify(value, null, 2).replace(/\n(\s*)([}\]])/g, ",\n$1$2");
 }
 
@@ -234,11 +238,14 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
 
   it("reads this repository's bun.lock", () => {
     const text = readFileSync("bun.lock", "utf8");
+
     const edit = (key: string, index: number, value: string) => {
       const parsed = JSON.parse(text.replace(/,(\s*[}\]])/g, "$1"));
       parsed.packages[key][index] = value;
+
       return JSON.stringify(parsed, null, 2);
     };
+
     expect(shadcnResolutionChanged("bun.lock", text, text)).toBe(false);
     expect(
       shadcnResolutionChanged(
@@ -281,12 +288,15 @@ describe("the tsconfig extends chain the CLI follows", () => {
   function project(files: Record<string, unknown>) {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-shadcn-tsconfig-"));
     created.push(root);
+
     for (const [relative, value] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       writeFileSync(path.join(root, relative), JSON.stringify(value));
     }
+
     return root;
   }
+
   function link(root: string, relative: string, target: string) {
     mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
     symlinkSync(target, path.join(root, relative), "junction");
@@ -304,6 +314,7 @@ describe("the tsconfig extends chain the CLI follows", () => {
       "tooling/cfg/strict.json": { extends: "./base.json" },
       "tooling/cfg/base.json": {},
     });
+
     link(root, "node_modules/@x/cfg", path.join(root, "tooling", "cfg"));
     expect(shadcnTsconfigChain(root)?.sort()).toEqual(
       [
@@ -328,9 +339,11 @@ describe("the tsconfig extends chain the CLI follows", () => {
       ),
     ).toBeNull();
     const outside = project({ "base.json": {} });
+
     const root = project({
       "packages/ui/tsconfig.json": { extends: "@x/ext/base.json" },
     });
+
     link(root, "node_modules/@x/ext", outside);
     expect(shadcnTsconfigChain(root)).toBeNull();
     const broken = project({});

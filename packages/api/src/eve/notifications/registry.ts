@@ -36,6 +36,7 @@ export function fillEveNotificationChannelDefaults(input: {
   const stored = new Map(
     input.channels.map((config) => [config.channel, config]),
   );
+
   return createEveNotificationChannelDefaults(input)
     .map((fallback) => stored.get(fallback.channel) ?? fallback)
     .sort((left, right) => left.channel.localeCompare(right.channel));

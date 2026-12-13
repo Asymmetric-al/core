@@ -40,6 +40,7 @@ const SITE = "33333333-3333-4333-8333-333333333333";
 
 function memory() {
   const store = new Map<string, string>();
+
   return {
     store,
     getItem: (k: string) => store.get(k) ?? null,
@@ -59,6 +60,7 @@ beforeEach(() => forgetPageGifts());
 function storeWith(refuse: (write: number) => boolean) {
   const base = memory();
   let writes = 0;
+
   return {
     store: base.store,
     getItem: base.getItem,
@@ -66,6 +68,7 @@ function storeWith(refuse: (write: number) => boolean) {
     key: base.key,
     setItem: (k: string, v: string) => {
       writes += 1;
+
       if (refuse(writes))
         throw new DOMException(
           "The quota has been exceeded.",
@@ -82,18 +85,22 @@ function storeWith(refuse: (write: number) => boolean) {
 function laggingTabs(lag: number) {
   const truth = new Map<string, string>();
   const caches: Array<Map<string, string>> = [];
+
   const deliver = (from: Map<string, string>, k: string) => {
     for (const other of caches)
       if (other !== from)
         setTimeout(() => {
           const now = truth.get(k);
+
           if (now === undefined) other.delete(k);
           else other.set(k, now);
         }, lag);
   };
+
   return () => {
     const cache = new Map(truth);
     caches.push(cache);
+
     return {
       getItem: (k: string) => cache.get(k) ?? null,
       setItem: (k: string, v: string) => {
@@ -117,6 +124,7 @@ function laggingTabs(lag: number) {
 function lockManager(): GiftLocks & { held: Set<string> } {
   const held = new Set<string>();
   const waiting = new Map<string, Array<() => void>>();
+
   return {
     held,
     async request(name, options, callback) {
@@ -126,7 +134,9 @@ function lockManager(): GiftLocks & { held: Set<string> } {
           waiting.set(name, [...(waiting.get(name) ?? []), resolve]);
         });
       }
+
       held.add(name);
+
       try {
         return await callback({ name });
       } finally {
@@ -257,11 +267,13 @@ describe("AL-2681 PR 2b: the checkout's words (the coordinator's approved senten
   it("the claim offer is conditional on verification and payment outcomes promise no match or receipt", () => {
     const { claimOffer, ...paymentWords } = CHECKOUT_WORDS;
     expect(claimOffer).toBe("Verify your email to claim your giving history.");
+
     for (const text of Object.values(paymentWords)) {
       expect(text).not.toMatch(
         /receipt|matched|added to your account|claim your giving history/i,
       );
     }
+
     expect(CHECKOUT_WORDS.keyReused).not.toContain("Your card wasn't charged");
     expect(CHECKOUT_WORDS.received).toBe("Your gift was received.");
   });
@@ -319,12 +331,14 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
       key: "key-1",
       reused: true,
     });
+
     const amount = await giftKeyFor(
       inputs({ lines: [{ fundId: FUND, amountCents: 3000 }] }),
       shared,
       3_000,
       next,
     );
+
     expect(amount.key).not.toBe("key-1");
   });
 
@@ -333,6 +347,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     let n = 0;
     const next = () => `key-${(n += 1)}`;
     const base = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+
     const same = await giftKeyFor(
       inputs({
         contact: {
@@ -345,7 +360,9 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
       1_000,
       next,
     );
+
     expect(same.key).toBe(base);
+
     for (const changed of [
       inputs({ contact: { email: "gail@example.org" } }),
       inputs({ contact: { email: "gail@example.test", firstName: "Gale" } }),
@@ -362,6 +379,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     let n = 0;
     const next = () => `key-${(n += 1)}`;
     const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+
     const other = (
       await giftKeyFor(
         inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
@@ -370,6 +388,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         next,
       )
     ).key;
+
     expect(other).not.toBe(first);
     expect((await giftKeyFor(inputs(), shared, 3_000, next)).key).toBe(first);
   });
@@ -380,6 +399,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
     let n = 0;
     const next = () => `key-${(n += 1)}`;
     const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+
     const other = (
       await giftKeyFor(
         inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
@@ -388,6 +408,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         next,
       )
     ).key;
+
     forgetGiftKey(shared, first);
     expect((await giftKeyFor(inputs(), shared, 1_000, next)).key).not.toBe(
       first,
@@ -402,6 +423,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
         )
       ).key,
     ).toBe(other);
+
     for (const [name, value] of shared.store)
       expect(`${name} ${value}`).not.toMatch(/@|Gail|Guest|example/);
     rememberPayment(tab, {
@@ -424,6 +446,7 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
     let n = 0;
     const next = () => `key-${(n += 1)}`;
     const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+
     for (const later of [31 * 60 * 1000, 6 * HOUR, 3 * 24 * HOUR])
       expect(await giftKeyFor(inputs(), shared, 1_000 + later, next)).toEqual({
         key: first,
@@ -434,16 +457,20 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
   it("two tabs that read the store before either writes, each making another gift's key: both keys are kept", async () => {
     const shared = memory();
     const before = new Map(shared.store);
+
     const secondTab = {
       ...shared,
       getItem: (k: string) => before.get(k) ?? null,
     };
+
     let n = 0;
     const next = () => `key-${(n += 1)}`;
     const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
+
     const other = inputs({
       lines: [{ missionaryId: WORKER, amountCents: 2500 }],
     });
+
     const second = (await giftKeyFor(other, secondTab, 1_000, next)).key;
     expect(second).not.toBe(first);
     expect(await giftKeyFor(inputs(), shared, 2_000, next)).toEqual({
@@ -464,12 +491,15 @@ describe("AL-2681 part C item 52: a key is marked once a payment was handed out 
     const tabA = createGiftBook({ locks, events: null, settleMs: 0 });
     const tabB = createGiftBook({ locks, events: null, settleMs: 0 });
     const first = await tabA.claim(inputs(), shared, { newKey: () => "k1" });
+
     if (first.state !== "held") throw new Error(first.state);
+
     const other = await tabA.claim(
       inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
       shared,
       { newKey: () => "k2" },
     );
+
     if (other.state !== "held") throw new Error(other.state);
     expect(tabB.mayHavePayment(shared, "k1")).toBe(false);
     expect(await tabA.markHandedOut(shared, "k1")).toBe(true);
@@ -485,10 +515,12 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   it("finding 1: two tabs, the same gift, storage full: neither can store the gift's record, so neither may ask for a payment", async () => {
     const shared = storeWith(() => true);
     const locks = lockManager();
+
     const claims = await Promise.all([
       book(locks).claim(inputs(), shared, { newKey: () => "kA" }),
       book(locks).claim(inputs(), shared, { newKey: () => "kB" }),
     ]);
+
     expect(claims.map((c) => c.state).sort()).not.toContain("held");
     expect(claims.some((c) => c.state === "unstorable")).toBe(true);
     expect(shared.store.size).toBe(0);
@@ -689,10 +721,12 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   it("two tabs claim one gift at one instant over a lagging store: one holds the claim, the other is told the gift is open elsewhere", async () => {
     const tabStore = laggingTabs(200);
     const locks = lockManager();
+
     const claims = await Promise.all([
       book(locks).claim(inputs(), tabStore(), { newKey: () => "kA" }),
       book(locks).claim(inputs(), tabStore(), { newKey: () => "kB" }),
     ]);
+
     expect(claims.map((c) => c.state).sort()).toEqual(["busy", "held"]);
   });
 });
@@ -703,8 +737,10 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     events: EventTarget | null = null,
     settleMs = 0,
   ) => createGiftBook({ locks, events, settleMs });
+
   const giftName = async () =>
     GIFT_KEY_PREFIX + (await digestGiftInputs(inputs()));
+
   const payment = async (key: string) => ({
     key,
     digest: await digestGiftInputs(inputs()),
@@ -744,11 +780,13 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
   it("item 63: a gift record whose read throws while the listing works is cautious too", async () => {
     const base = memory();
     const blocked = `${GIFT_KEY_PREFIX}blocked`;
+
     const shared = {
       ...base,
       getItem: (k: string) => {
         if (k === blocked)
           throw new DOMException("The read was refused.", "SecurityError");
+
         return base.getItem(k);
       },
       key: base.key,
@@ -756,6 +794,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
         return base.store.size;
       },
     };
+
     base.store.set(blocked, "{}");
     const tab = book(lockManager());
     expect(tab.unknownPaymentFor(shared, "fund:F")).toBe(true);
@@ -767,6 +806,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     const page = new EventTarget();
     const tab = book(locks, page, 60_000);
     const pending = tab.claim(inputs(), memory(), { newKey: () => "k1" });
+
     while (locks.held.size === 0) await settled(1);
     page.dispatchEvent(new Event("pagehide"));
     await settled(0);
@@ -781,10 +821,12 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     const locks = lockManager();
     const tab = book(locks, null, 60_000);
     const gone = new AbortController();
+
     const pending = tab.claim(inputs(), memory(), {
       newKey: () => "k1",
       signal: gone.signal,
     });
+
     while (locks.held.size === 0) await settled(1);
     gone.abort();
     await settled(0);
@@ -824,12 +866,14 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     const locks = lockManager();
     const tab = book(locks, null, 30);
     const shared = memory();
+
     const [first, second] = await Promise.all([
       tab.claim(inputs(), shared, { newKey: () => "k1" }),
       settled(5).then(() =>
         tab.claim(inputs(), shared, { newKey: () => "k2" }),
       ),
     ]);
+
     expect(first).toMatchObject({ state: "held", key: "k1" });
     expect(second).toEqual({ state: "busy" });
     expect(tab.holds("k1")).toBe(true);
@@ -995,9 +1039,11 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     expect(locks.held.has(name)).toBe(true);
     shared.setItem(name, k1Record ?? "");
     let forgot = false;
+
     const forgetting = stale.forget(shared, "k1").then(() => {
       forgot = true;
     });
+
     await settled(0);
     expect(forgot).toBe(false);
     expect(JSON.parse(shared.getItem(name) ?? "null")).toMatchObject({
@@ -1031,11 +1077,13 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
       request: () =>
         Promise.reject(new DOMException("Locks are blocked.", "SecurityError")),
     };
+
     const throwing: GiftLocks = {
       request: () => {
         throw new DOMException("Locks are blocked.", "SecurityError");
       },
     };
+
     expect(await book(rejecting).claim(inputs(), memory())).toEqual({
       state: "unsupported",
     });
@@ -1055,6 +1103,7 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
 describe("AL-2681 part C item zero, item 57: the amount's bounds are the server's", () => {
   it("the page's bounds are the figures the intake refuses outside, read from the latest migration that states them", () => {
     const dir = join(process.cwd(), "supabase/migrations");
+
     const stated = readdirSync(dir)
       .filter((name) => name.endsWith(".sql"))
       .sort()
@@ -1065,6 +1114,7 @@ describe("AL-2681 part C item zero, item 57: the amount's bounds are the server'
         ),
       ])
       .at(-1);
+
     expect(stated).toBeDefined();
     expect(USD_GIFT_BOUNDS_CENTS).toEqual({
       min: Number(stated![1]),
@@ -1180,6 +1230,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
 
   it("the hand-off to Core (AL-2671 N5 part 2 PR 2, invariant 1) goes to Core's hand-off with the Site, the checkout as destination, and every term of the gift and the public return; the home hand-off is gone", () => {
     const back = "https://www.hope-mission.org/checkout?fund_id=x";
+
     const url = new URL(
       giftHandOffHref({
         accountOrigin: "https://give.asymmetric.al",
@@ -1191,6 +1242,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
         returnUrl: back,
       }),
     );
+
     expect(url.origin).toBe("https://give.asymmetric.al");
     expect(url.pathname).toBe("/auth/hand-off");
     expect([...url.searchParams]).toEqual([
@@ -1202,6 +1254,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       ["coverFees", "1"],
       ["return", back],
     ]);
+
     const worker = new URL(
       giftHandOffHref({
         accountOrigin: "https://give.asymmetric.al",
@@ -1213,6 +1266,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
         returnUrl: null,
       }),
     );
+
     expect([...worker.searchParams]).toEqual([
       ["site", SITE],
       ["to", "checkout"],
@@ -1259,6 +1313,7 @@ describe("AL-2681 closing round Q6(a): an amount typed with a comma is never ano
 
 const UNCONFIRMED_ONLY =
   "We could not confirm what happened to your payment. Check your card or bank statement before you give again.";
+
 const SIGN_IN_UNCONFIRMED =
   "Your sign-in has ended, and we could not confirm what happened to your payment. Check your card or bank statement before you sign in again to give.";
 
@@ -1391,6 +1446,7 @@ describe("AL-2681 part C item 57: a 429 shows when to try again", () => {
 describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the session that claimed them", () => {
   function memoryStorage() {
     const map = new Map<string, string>();
+
     return {
       get length() {
         return map.size;
@@ -1415,12 +1471,14 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       const shared = memoryStorage();
       const gift = inputs({ mode: "signed_in", surface: "donor_account" });
       const target = `user:donor-a|fund:${FUND}`;
+
       const slot =
         GIFT_KEY_PREFIX +
         (await digestGiftInputs({
           ...gift,
           contact: { email: "user:donor-a" },
         }));
+
       const stored = JSON.stringify({
         key: "first-payment",
         at: 1,
@@ -1430,13 +1488,17 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
         known: false,
         ...tag,
       });
+
       shared.setItem(slot, stored);
+
       const book = createGiftBook({
         locks: lockManager(),
         events: null,
         settleMs: 0,
       });
+
       const claim = await book.claim(gift, shared, { target, owner: "sig-2" });
+
       if (state === "foreign") {
         expect
           .soft(claim)
@@ -1460,11 +1522,13 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
   it("B2 & B3: createGiftBook binds signed-in keys to an owner", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
+
     const book = createGiftBook({
       locks: lockManager(),
       events: null,
       settleMs: 0,
     });
+
     const base = {
       lines: [{ fundId: "fund-1", amountCents: 2500 }],
       coverFees: false,
@@ -1480,18 +1544,22 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       now: 1,
       newKey: () => "key-a",
     } as never);
+
     const claimB = await book.claim(
       { ...base, contact: { email: "b@example.test" }, mode: "signed_in" },
       shared,
       { tab, owner: "sig-b", now: 2, newKey: () => "key-b" },
     );
+
     expect(claimA.state).toBe("held");
     expect(claimB.state).toBe("held");
 
     const rawEntries: Array<{ key: string; mode?: string; owner?: string }> =
       [];
+
     for (let i = 0; i < shared.length; i += 1) {
       const k = shared.key(i);
+
       if (k)
         rawEntries.push(
           JSON.parse(shared.getItem(k)!) as {
@@ -1501,6 +1569,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
           },
         );
     }
+
     expect(rawEntries.find((e) => e.key === "key-a")?.owner).toBe("sig-a");
     expect(rawEntries.find((e) => e.key === "key-b")?.owner).toBe("sig-b");
   });
@@ -1508,11 +1577,13 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
   it("B2 R2: enforces session ownership on shared-key lookup and kept-key recovery while preserving unresolved-payment refusal and guest recovery", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
+
     const book = createGiftBook({
       locks: lockManager(),
       events: null,
       settleMs: 0,
     });
+
     const sameGift = {
       lines: [{ fundId: "fund-1", amountCents: 2500 }],
       coverFees: false,
@@ -1529,6 +1600,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       now: 1,
       newKey: () => "key-a",
     });
+
     expect(first).toMatchObject({ state: "held", key: "key-a", reused: false });
     book.release("key-a");
 
@@ -1538,6 +1610,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       now: 2,
       newKey: () => "key-b",
     });
+
     expect(secondSameTerms).toMatchObject({
       state: "held",
       key: "key-b",
@@ -1553,6 +1626,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       now: 3,
       newKey: () => "key-c",
     });
+
     expect(blockedByUnresolved).toEqual({
       state: "unstorable",
       mayHavePayment: true,
@@ -1571,17 +1645,20 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
         owner: "sig-a",
       }),
     );
+
     const freshBook = createGiftBook({
       locks: lockManager(),
       events: null,
       settleMs: 0,
     });
+
     const afterKept = await freshBook.claim(sameGift, emptyShared, {
       tab: keptTab,
       owner: "sig-b",
       now: 4,
       newKey: () => "key-fresh-b",
     });
+
     expect(afterKept).toMatchObject({
       state: "held",
       key: "key-fresh-b",
@@ -1601,16 +1678,19 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
         mode: "guest",
       }),
     );
+
     const guestBook = createGiftBook({
       locks: lockManager(),
       events: null,
       settleMs: 0,
     });
+
     const guestClaim = await guestBook.claim(guestGift, guestShared, {
       tab: guestTab,
       now: 5,
       newKey: () => "guest-new-2",
     });
+
     expect(guestClaim).toMatchObject({
       state: "held",
       key: "guest-kept-1",
@@ -1629,6 +1709,7 @@ describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before o
     contact: { email: "donor@example.test" },
     sourceSiteId: null,
   };
+
   const book = () =>
     createGiftBook({ locks: lockManager(), events: null, settleMs: 0 });
 
@@ -1687,6 +1768,7 @@ describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before o
   it("still refuses an unresolved key tagged for another session", async () => {
     const shared = memory();
     const name = GIFT_KEY_PREFIX + (await digestGiftInputs(gift));
+
     const stored = {
       key: "their-key",
       at: 1,
@@ -1696,6 +1778,7 @@ describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before o
       mode: "signed_in",
       owner: "sig-a",
     };
+
     shared.setItem(name, JSON.stringify(stored));
 
     expect(

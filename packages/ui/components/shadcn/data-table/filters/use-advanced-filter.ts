@@ -43,6 +43,7 @@ export function useAdvancedFilter({
   const [filterState, setFilterState] = useState<AdvancedFilterState>(
     initialFilter ?? createEmptyFilterState(),
   );
+
   // Latest filter for event handlers. React may replay state updater
   // functions, so `onFilterChange` must not run inside them; deriving the
   // next state from this ref keeps updaters pure while still letting several
@@ -76,6 +77,7 @@ export function useAdvancedFilter({
   const addCondition = useCallback(
     (fieldId: string) => {
       const field = fields.find((f) => f.id === fieldId);
+
       if (!field) return;
 
       const newCondition: FilterCondition = {
@@ -137,6 +139,7 @@ export function useAdvancedFilter({
   const fromUrlParam = useCallback(
     (param: string) => {
       const parsed = deserializeFilter(param);
+
       if (parsed) {
         commit(parsed);
       }
@@ -200,40 +203,55 @@ export function advancedFilterFn(
       return Number(cellValue) <= Number(value);
     case "between": {
       const range = value as { min: number | null; max: number | null } | null;
+
       if (!range) return true;
       const num = Number(cellValue);
       const minOk = range.min === null || num >= range.min;
       const maxOk = range.max === null || num <= range.max;
+
       return minOk && maxOk;
     }
+
     case "in": {
       const arr = value as string[] | undefined;
+
       return Array.isArray(arr) && arr.includes(String(cellValue));
     }
+
     case "not_in": {
       const arr = value as string[] | undefined;
+
       return Array.isArray(arr) && !arr.includes(String(cellValue));
     }
+
     case "before": {
       const cellDate = new Date(cellValue as string | Date);
       const filterDate = new Date(value as string | Date);
+
       return cellDate < filterDate;
     }
+
     case "after": {
       const cellDate = new Date(cellValue as string | Date);
       const filterDate = new Date(value as string | Date);
+
       return cellDate > filterDate;
     }
+
     case "on_or_before": {
       const cellDate = new Date(cellValue as string | Date);
       const filterDate = new Date(value as string | Date);
+
       return cellDate <= filterDate;
     }
+
     case "on_or_after": {
       const cellDate = new Date(cellValue as string | Date);
       const filterDate = new Date(value as string | Date);
+
       return cellDate >= filterDate;
     }
+
     case "is_true":
       return cellValue === true;
     case "is_false":
@@ -254,6 +272,7 @@ export function createAdvancedFilterFn<TData>(
 
     const results = filter.conditions.map((condition: FilterCondition) => {
       const cellValue = getRowValue(row, condition.field);
+
       return advancedFilterFn({ getValue: () => cellValue }, condition.field, {
         operator: condition.operator,
         value: condition.value,

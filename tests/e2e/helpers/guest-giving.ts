@@ -52,6 +52,7 @@ const label = () => randomUUID().replaceAll("-", "").slice(0, 10);
 
 export function journeyAccounts(): GivingAccounts {
   const account = () => `acct_e2e${label()}`;
+
   return { A1: account(), A2: account(), B1: account() };
 }
 
@@ -104,6 +105,7 @@ async function entityWithAccount(
      VALUES ($1, $2, $3, 'Fee cover', 'fee_cover')`,
     [feeCover, tenant, entity],
   );
+
   return { entity, fund, feeCover };
 }
 
@@ -121,6 +123,7 @@ async function workerOf(
      VALUES ($1, $2, 'Journey legal name', $3, 'standard', 'manual', $4)`,
     [party, tenant, alias, doNotPublish],
   );
+
   return (
     await db.query(
       `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -143,6 +146,7 @@ async function siteWithName(
       [tenant, host.split(".")[0], isDefault],
     )
   ).rows[0].id as string;
+
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${PROOFS})
      VALUES ($1, $2, $3, $4::text[], 'donor', now(), now(), now(), now(), now(), now())`,
@@ -152,6 +156,7 @@ async function siteWithName(
     site,
     host,
   ]);
+
   return site;
 }
 
@@ -161,12 +166,15 @@ export async function createGivingWorld(
 ): Promise<GivingWorld> {
   const run = label();
   const tenants = { A: randomUUID(), B: randomUUID() };
+
   const hosts = {
     siteA: `gg${run}-site-a.localhost`,
     homeA: `gg${run}-home-a.localhost`,
     siteB: `gg${run}-site-b.localhost`,
   };
+
   await db.query("BEGIN");
+
   try {
     for (const [side, tenant] of Object.entries(tenants))
       await db.query(
@@ -197,6 +205,7 @@ export async function createGivingWorld(
         "Unsafe\u202EFund",
       ],
     );
+
     const workers = {
       named: await workerOf(
         db,
@@ -213,6 +222,7 @@ export async function createGivingWorld(
         true,
       ),
     };
+
     const homeA = await siteWithName(
       db,
       tenants.A,
@@ -220,6 +230,7 @@ export async function createGivingWorld(
       ["website", "donor_account"],
       true,
     );
+
     const siteA = await siteWithName(
       db,
       tenants.A,
@@ -227,6 +238,7 @@ export async function createGivingWorld(
       ["website"],
       false,
     );
+
     const siteB = await siteWithName(
       db,
       tenants.B,
@@ -234,6 +246,7 @@ export async function createGivingWorld(
       ["website"],
       true,
     );
+
     await db.query(
       "INSERT INTO public.donor_portal_hosts (tenant_id, primary_domain) VALUES ($1, $2)",
       [tenants.A, hosts.homeA],
@@ -243,6 +256,7 @@ export async function createGivingWorld(
       [tenants.A, `Guest giving A ${run}`],
     );
     await db.query("COMMIT");
+
     return {
       tenants,
       hosts,
@@ -285,23 +299,29 @@ export async function removeLeftWorlds(
       [[accounts.A1, accounts.A2, accounts.B1]],
     )
   ).rows as Array<{ account: string; slug: string }>;
+
   const order = [accounts.A1, accounts.A2, accounts.B1];
   bound.sort((x, y) => order.indexOf(x.account) - order.indexOf(y.account));
   const foreign = bound.find((row) => !PROOF_TENANT.test(row.slug));
+
   if (foreign)
     throw new Error(
       `the TEST account ${foreign.account} is already bound in tenant ${foreign.slug}, which this proof did not make: remove that binding from this disposable stack (or that tenant) and run the proof again`,
     );
+
   const runs = [
     ...new Set(bound.map((row) => PROOF_TENANT.exec(row.slug)![1]!)),
   ];
+
   if (runs.length === 0) return;
+
   const tenants = (
     await db.query(
       "SELECT id FROM public.tenants WHERE slug = ANY($1::text[])",
       [runs.flatMap((run) => [`gg-${run}-a`, `gg-${run}-b`])],
     )
   ).rows.map((row: { id: string }) => row.id);
+
   await removeTenants(db, tenants);
 }
 
@@ -318,9 +338,12 @@ async function removeTenants(db: pg.Client, tenants: string[]) {
           AND c.table_schema IN ('public', 'private', 'authz')`,
     )
   ).rows.map((row: { name: string }) => row.name);
+
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL session_replication_role = replica");
+
     for (const table of tables)
       await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
         tenants,
@@ -372,10 +395,12 @@ function localAuth() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() ?? "";
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   const host = url ? new URL(url).hostname : "";
+
   if (!key || !["127.0.0.1", "localhost", "::1"].includes(host))
     throw new Error(
       "A signed-in journey needs the local stack's Auth (NEXT_PUBLIC_SUPABASE_URL on this machine and SUPABASE_SERVICE_ROLE_KEY).",
     );
+
   return {
     url,
     headers: {
@@ -391,22 +416,30 @@ export async function createDonorLogin(
   password: string,
 ): Promise<string> {
   const auth = localAuth();
+
   const created = await fetch(`${auth.url}/auth/v1/admin/users`, {
     method: "POST",
     headers: auth.headers,
     body: JSON.stringify({ email, password, email_confirm: true }),
   });
+
   if (created.status !== 200)
     throw new Error(`creating the journey login answered ${created.status}`);
+
   return ((await created.json()) as { id: string }).id;
 }
 
 export async function removeDonorLogin(id: string) {
   const auth = localAuth();
-  await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
+
+  const removed = await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
     method: "DELETE",
     headers: auth.headers,
   });
+
+  if (!removed.ok && removed.status !== 404) {
+    throw new Error(`removing the journey login answered ${removed.status}`);
+  }
 }
 
 export const CORE_DONOR_HOST = "localhost";
@@ -416,6 +449,31 @@ export async function joinAsDonor(db: pg.Client, user: string, tenant: string) {
     `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
      VALUES ($1, $2, 'donor', true)`,
     [user, tenant],
+  );
+}
+
+export async function linkNamedDonor(
+  db: pg.Client,
+  user: string,
+  tenant: string,
+  email: string,
+  name: string,
+) {
+  const party = randomUUID();
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name)
+     VALUES ($1, $2, $3)`,
+    [party, tenant, name],
+  );
+  await db.query(
+    `INSERT INTO public.donors (tenant_id, party_id, name, email)
+     VALUES ($1, $2, $3, $4)`,
+    [tenant, party, name, email],
+  );
+  await db.query(
+    `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+     VALUES ($1, $2, $3, 'account_claim')`,
+    [tenant, user, party],
   );
 }
 
@@ -541,6 +599,7 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
     (url) => STRIPE_HOSTS.test(url.hostname),
     async (route: Route) => {
       const url = new URL(route.request().url());
+
       if (
         url.hostname === "js.stripe.com" &&
         url.pathname.endsWith("/stripe.js")
@@ -551,9 +610,11 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
           body: STRIPE_JS_STUB,
         });
       escaped.push(`${url.hostname}${url.pathname}`);
+
       return route.abort();
     },
   );
+
   return escaped;
 }
 
@@ -562,10 +623,12 @@ export async function paymentIntentsOn(
   since: number,
 ): Promise<Array<{ id: string; amount: number; status: string }>> {
   const key = assertStripeTestModeKey(process.env.STRIPE_SECRET_KEY ?? "");
+
   const query = new URLSearchParams({
     "created[gte]": String(since),
     limit: "100",
   });
+
   const response = await fetch(
     `https://api.stripe.com/v1/payment_intents?${query}`,
     {
@@ -576,10 +639,12 @@ export async function paymentIntentsOn(
       },
     },
   );
+
   if (!response.ok)
     throw new Error(
       `Stripe answered ${response.status} for the PaymentIntents of ${account}`,
     );
+
   const page = (await response.json()) as {
     data?: Array<{
       id: string;
@@ -588,9 +653,11 @@ export async function paymentIntentsOn(
       livemode: boolean;
     }>;
   };
+
   return (page.data ?? []).map((intent) => {
     if (intent.livemode !== false)
       throw new Error(`${intent.id} on ${account} is not in test mode`);
+
     return { id: intent.id, amount: intent.amount, status: intent.status };
   });
 }

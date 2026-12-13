@@ -27,6 +27,7 @@ export function ConversationContactSidecar({
 }: ConversationContactSidecarProps) {
   const name =
     conversation.externalContactName ?? conversation.externalContactEmail;
+
   const initials = (name ?? "??").charAt(0).toUpperCase();
 
   return (

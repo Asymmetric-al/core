@@ -8,6 +8,7 @@ const USER = "22222222-2222-4222-8222-222222222222";
 const SCOPE = { tenantId: TENANT, assignmentId: "a-1" };
 
 const ASSET_ID = "88888888-8888-4888-8888-888888888888";
+
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   bearer: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   createBearerSupabaseClient: h.bearer,
   requestScopeOf: () => SCOPE,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -33,6 +35,7 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
+
 vi.mock("../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issueSignedUpload,
   finalizeMediaUpload: h.finalizeMediaUpload,
@@ -50,13 +53,16 @@ function webp(size = 1024) {
     ),
   );
   new DataView(bytes.buffer).setUint32(4, size - 8, true);
+
   return new File([bytes], "photo.webp", { type: "image/webp" });
 }
 
 function cookieRequest(path: string, fields: Record<string, string>) {
   const form = new FormData();
   form.set("file", webp());
+
   for (const [name, value] of Object.entries(fields)) form.set(name, value);
+
   return new Request(`http://localhost:3000${path}`, {
     method: "POST",
     headers: { cookie: "sb-127-auth-token=base64-e30" },
@@ -87,9 +93,11 @@ beforeEach(() => {
     if (name === "start_donor_avatar_upload") {
       return { data: { asset_id: ASSET_ID }, error: null };
     }
+
     if (name === "start_care_media_upload") {
       return { data: USER, error: null };
     }
+
     return { data: null, error: null };
   });
   h.issueSignedUpload.mockReset().mockResolvedValue({
@@ -125,12 +133,14 @@ describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own
       role: "donor",
       memberships: membershipsForRole("donor", TENANT),
     });
+
     const response = await POST(
       cookieRequest("/api/upload/image", {
         bucket: "profiles",
         path: "avatars",
       }),
     );
+
     expect(response.status).toBe(201);
     expect(h.session).toHaveBeenCalledWith(expect.any(Request), SCOPE);
     expect(h.from).toHaveBeenCalledWith("cms-media");
@@ -141,6 +151,7 @@ describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own
     const response = await adminPOST(
       cookieRequest("/api/upload/editor-image", { purpose: "care-note" }),
     );
+
     expect(response.status).toBe(201);
     expect(h.session).toHaveBeenCalledWith(expect.any(Request), SCOPE);
     expect(h.from).toHaveBeenCalledWith("cms-media");
@@ -149,9 +160,11 @@ describe("AL-2671 N6 PR 1, invariant 3: the upload routes take the request's own
 
   it("refuses a signed-out request with 401 before reading the form", async () => {
     h.auth.mockResolvedValue({ isAuthenticated: false, userId: null });
+
     const response = await POST(
       cookieRequest("/api/upload/image", { path: "avatars" }),
     );
+
     expect(response.status).toBe(401);
     expect(h.session).not.toHaveBeenCalled();
   });

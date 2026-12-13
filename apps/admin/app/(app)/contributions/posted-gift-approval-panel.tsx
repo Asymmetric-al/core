@@ -28,6 +28,7 @@ import { useId, useRef, useState } from "react";
 import { invalidateContributionOperationQueries } from "./contribution-detail-query";
 
 const endpoint = "/api/admin/contribution-operations/posted-changes";
+
 const titles: Record<PostedChangeAction, string> = {
   amount_correction: "Change amount",
   fund_correction: "Change fund",
@@ -36,14 +37,19 @@ const titles: Record<PostedChangeAction, string> = {
   imported_void: "Void imported gift",
   refund: "Request refund",
 };
+
 const statusText = {
   pending: "Awaiting a decision.",
   approved: "Request approved.",
   refused: "Request refused. Gift unchanged.",
 };
+
 class IndeterminatePostedChange extends Error {}
+
 class PostedDecisionConflict extends Error {}
+
 class PostedRequestConflict extends Error {}
+
 async function send(body: object, method: "POST" | "PATCH") {
   const response = await ownApiFetch(endpoint, {
     method,
@@ -54,7 +60,9 @@ async function send(body: object, method: "POST" | "PATCH") {
       "Could not confirm whether the change was saved. Retry the same decision.",
     );
   });
+
   const data = await response.json().catch(() => null);
+
   if (!response.ok && response.status >= 500)
     throw new IndeterminatePostedChange(
       (typeof data?.error === "string"
@@ -62,6 +70,7 @@ async function send(body: object, method: "POST" | "PATCH") {
         : "Could not save the request.") +
         " Could not confirm the result. Retry the same decision.",
     );
+
   if (response.status === 409) {
     if (method === "PATCH")
       throw new PostedDecisionConflict(
@@ -73,20 +82,24 @@ async function send(body: object, method: "POST" | "PATCH") {
         : "The gift changed. Review it before submitting again.",
     );
   }
+
   if (!response.ok)
     throw new Error(
       typeof data?.error === "string"
         ? data.error
         : "Could not save the request.",
     );
+
   const parsed =
     method === "PATCH"
       ? postedDecisionResult.safeParse(data)
       : postedExecutionResult.safeParse(data);
+
   if (!parsed.success)
     throw new IndeterminatePostedChange(
       "Could not confirm whether the request was saved. Retry this same decision.",
     );
+
   return parsed.data;
 }
 
@@ -106,6 +119,7 @@ function ReasonFields({
   disabled: boolean;
 }) {
   const id = useId();
+
   return (
     <>
       <Field>
@@ -139,6 +153,7 @@ function validReason(reason: string) {
   const length = Array.from(
     reason.replace(/^[\s\u0085]+|[\s\u0085]+$/gu, ""),
   ).length;
+
   return length >= 3 && length <= 500;
 }
 
@@ -176,6 +191,7 @@ function ChangeRow({
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const sending = useRef(false);
+
   const decide = useMutation({
     mutationFn: (decision: "approve" | "reject") =>
       send({ requestId: request.id, decision, reason, confirmed }, "PATCH"),
@@ -187,16 +203,20 @@ function ChangeRow({
       sending.current = false;
     },
   });
+
   const submitDecision = (decision: "approve" | "reject") => {
     if (sending.current) return;
     sending.current = true;
     decide.mutate(decision);
   };
+
   const proposed = proposalLabel(request, gift);
   const status = postedDecisionResult.safeParse(decide.data);
   const shown = status.success ? status.data.status : request.status;
+
   const pendingLabel =
     decide.variables === "approve" ? "Approving request…" : "Refusing request…";
+
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <p className="font-medium">
@@ -265,31 +285,41 @@ function RequestForm({
   refreshRequests: () => Promise<void>;
 }) {
   const id = useId();
+
   const choices = POSTED_CHANGE_ACTIONS.filter(
     (k) =>
       (gift.canRequest || gift.directActions.includes(k)) &&
       (k !== "refund" || gift.canRefund) &&
       (k !== "imported_void" || gift.imported),
   ).map((k) => [k, titles[k]] as const);
+
   const firstAction = choices[0]?.[0] ?? "amount_correction";
   const [action, setAction] = useState<PostedChangeAction>(firstAction);
   const [value, setValue] = useState("");
   const [reason, setReason] = useState("");
+
   const [confirmation, setConfirmation] = useState<{
     checked: boolean;
     revision: number | undefined;
   }>({ checked: false, revision: undefined });
+
   const [lineId, setLineId] = useState("");
+
   const key = useRef<{ action: PostedChangeAction; value: string } | null>(
     null,
   );
+
   const sending = useRef(false);
   const direct = gift.directActions.includes(action);
+
   const lineAction =
     action === "fund_correction" || action === "designation_correction";
+
   const allocation =
     lineId || (gift.lines.length === 1 ? gift.lines[0]!.id : undefined);
+
   const numeric = action === "refund" || action === "amount_correction";
+
   const proposal = numeric
     ? { amountCents: Number(value) }
     : action === "fund_correction"
@@ -299,11 +329,13 @@ function RequestForm({
         : action === "anonymity_correction"
           ? { anonymous: value === "anonymous" }
           : {};
+
   const valid =
     (!lineAction || Boolean(allocation) || gift.lines.length === 0) &&
     (numeric
       ? /^[1-9][0-9]{0,14}$/.test(value)
       : action === "imported_void" || Boolean(value.trim()));
+
   const make = useMutation({
     mutationFn: (body: Record<string, unknown>) => send(body, "POST"),
     onError: (error) => {
@@ -313,22 +345,29 @@ function RequestForm({
     },
     onSettled: refreshRequests,
   });
+
   const retryBody =
     make.error instanceof IndeterminatePostedChange ? make.variables : null;
+
   const confirmed =
     confirmation.checked && confirmation.revision === gift.revision;
+
   if (confirmation.checked && !confirmed)
     setConfirmation({ checked: false, revision: undefined });
+
   const submit = () => {
     if (sending.current || make.isPending) return;
     let body: Record<string, unknown>;
+
     if (retryBody) {
       body = retryBody;
     } else {
       if (!valid || !confirmed || !validReason(reason)) return;
+
       if (key.current?.action !== action) {
         key.current = { action, value: crypto.randomUUID() };
       }
+
       body = {
         giftId: gift.giftId,
         action,
@@ -342,6 +381,7 @@ function RequestForm({
         ...(direct ? { execute: true } : {}),
       };
     }
+
     sending.current = true;
     make.mutate(body, {
       onSuccess: (_answer, submitted) => {
@@ -357,6 +397,7 @@ function RequestForm({
       },
     });
   };
+
   const edit = (update: () => void) => {
     if (
       sending.current ||
@@ -369,7 +410,9 @@ function RequestForm({
     setConfirmation({ checked: false, revision: undefined });
     make.reset();
   };
+
   if (choices.length === 0) return null;
+
   if (
     !retryBody &&
     !make.isPending &&
@@ -380,16 +423,19 @@ function RequestForm({
     setLineId("");
     setValue("");
   }
+
   const idleLabel = direct
     ? action === "refund"
       ? "Queue refund"
       : "Apply correction"
     : "Submit for approval";
+
   const pendingLabel = direct
     ? action === "refund"
       ? "Queueing refund…"
       : "Applying correction…"
     : "Submitting request…";
+
   return (
     <form
       className="flex flex-col gap-3"
@@ -555,6 +601,7 @@ export function PostedGiftApprovalPanel({
   const scope = useDocumentScope();
   const heading = useId();
   const queryClient = useQueryClient();
+
   const queryKey = [
     "posted-gift-requests",
     scope?.tenantId,
@@ -562,12 +609,14 @@ export function PostedGiftApprovalPanel({
     scope?.assignmentId,
     donationId,
   ];
+
   const refreshGift = async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey }),
       invalidateContributionOperationQueries(queryClient),
     ]);
   };
+
   const query = useQuery({
     queryKey,
     retry: false,
@@ -576,13 +625,19 @@ export function PostedGiftApprovalPanel({
         endpoint + "?donationId=" + encodeURIComponent(donationId),
         { signal },
       );
+
       if (response.status === 403 || response.status === 404) return null;
+
       if (!response.ok) throw new Error("Could not load gift requests.");
+
       return postedChangesViewSchema.parse(await response.json());
     },
   });
+
   const gift = query.data;
+
   if (gift === null) return null;
+
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
       <h3 id={heading} className="font-medium">

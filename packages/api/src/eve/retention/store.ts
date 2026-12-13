@@ -23,6 +23,7 @@ const categorySchema = z.object({
   metadata_only: z.boolean(),
   description: z.string(),
 });
+
 const artifactSchema = z.object({
   id: z.string().uuid(),
   run_id: z.string().uuid().nullable(),
@@ -36,6 +37,7 @@ const artifactSchema = z.object({
   expires_at: z.string(),
   created_at: z.string(),
 });
+
 const holdSchema = z.object({
   id: z.string().uuid(),
   hold_type: z.enum(EVE_RETENTION_HOLD_TYPES),
@@ -46,6 +48,7 @@ const holdSchema = z.object({
   created_at: z.string(),
   cleared_at: z.string().nullable(),
 });
+
 const lifecycleSchema = z.object({
   id: z.string().uuid(),
   action: z.string(),
@@ -57,6 +60,7 @@ const lifecycleSchema = z.object({
 
 function mapCategory(value: unknown): EveRetentionCategory {
   const row = categorySchema.parse(value);
+
   return {
     category: row.category,
     retentionDays: row.retention_days,
@@ -67,8 +71,10 @@ function mapCategory(value: unknown): EveRetentionCategory {
 
 function mapArtifact(value: unknown, nowMs: number): EveReplayArtifact {
   const row = artifactSchema.parse(value);
+
   const abandoned =
     row.status === "upload_pending" && Date.parse(row.expires_at) <= nowMs;
+
   return {
     id: row.id,
     runId: row.run_id ?? undefined,
@@ -86,6 +92,7 @@ function mapArtifact(value: unknown, nowMs: number): EveReplayArtifact {
 
 function mapHold(value: unknown): EveRetentionHold {
   const row = holdSchema.parse(value);
+
   return {
     id: row.id,
     holdType: row.hold_type,
@@ -100,6 +107,7 @@ function mapHold(value: unknown): EveRetentionHold {
 
 function mapLifecycle(value: unknown): EveRetentionLifecycleEvent {
   const row = lifecycleSchema.parse(value);
+
   return {
     id: row.id,
     action: row.action,
@@ -117,7 +125,9 @@ export async function loadEveRetentionAdminView(input: {
   ownerProfileId: string;
 }): Promise<EveRetentionAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) throw new Error("Eve retention store client is unavailable.");
+
   const [categories, artifacts, holds, lifecycle, expired] = await Promise.all([
     input.sessionClient
       ? commandClient(input.sessionClient).rpc(
@@ -160,12 +170,15 @@ export async function loadEveRetentionAdminView(input: {
       .order("created_at", { ascending: false })
       .limit(1),
   ]);
+
   for (const result of [categories, artifacts, holds, lifecycle, expired]) {
     if (result.error) throw new Error(result.error.message);
   }
+
   const categoryRows = Array.isArray(categories.data) ? categories.data : [];
   const newest = expired.data?.[0];
   const nowMs = Date.now();
+
   return {
     categories: categoryRows.map(mapCategory),
     artifacts: (artifacts.data ?? []).map((row) => mapArtifact(row, nowMs)),

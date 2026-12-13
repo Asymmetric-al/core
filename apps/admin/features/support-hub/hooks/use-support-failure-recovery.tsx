@@ -71,11 +71,13 @@ export function SupportFailureRecoveryProvider({ children }: ProviderProps) {
 
 export function useSupportFailureRecovery(): SupportFailureRecoveryContextValue {
   const value = React.use(SupportFailureRecoveryContext);
+
   if (!value) {
     throw new Error(
       "useSupportFailureRecovery must be used inside <SupportFailureRecoveryProvider />.",
     );
   }
+
   return value;
 }
 
@@ -83,5 +85,6 @@ function generateFailureId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }
+
   return `fail-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 }

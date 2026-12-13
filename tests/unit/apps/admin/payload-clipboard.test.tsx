@@ -18,6 +18,7 @@ import {
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard";
 
 const navigation = vi.hoisted(() => ({ pathname: "/web-studio/organization" }));
+
 vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 
 const root = process.cwd();
@@ -27,6 +28,7 @@ const COPIED = '{"type":"blocks"}';
 
 function signOut(signOutOnServer = async () => ({ ok: true })) {
   const redirect = vi.fn();
+
   return {
     redirect,
     result: signOutClientSession({

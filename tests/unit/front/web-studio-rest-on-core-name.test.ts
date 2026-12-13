@@ -38,6 +38,7 @@ const payload = vi.hoisted(() => ({
 }));
 
 vi.mock("@payload-config", () => ({ default: {} }));
+
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
   () => ({
@@ -69,7 +70,9 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
     rpc: async (fn: string) => {
       if (fn === "check_staff_session")
         return { data: { state: "unrestricted" }, error: null };
+
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
@@ -85,6 +88,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const { proxy } = await import("../../../apps/admin/proxy");
+
 const route =
   await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
 
@@ -114,6 +118,7 @@ async function throughProxy(
 ) {
   const stamp = await signFrontStamp(FRONT_ORIGIN, "/admin", key);
   const url = `${ADMIN_INTERNAL}/admin/web-studio/api${path}`;
+
   const headers = {
     [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
     [FRONT_STAMP_HEADER]: stamp,
@@ -121,6 +126,7 @@ async function throughProxy(
     cookie: `__Host-sb-example-auth-token=x; ${cookie}`,
     ...claims,
   };
+
   const admitted = await proxy(
     new NextRequest(url, {
       method,
@@ -128,22 +134,28 @@ async function throughProxy(
       nextConfig: { basePath: "/admin" },
     }),
   );
+
   expect(admitted.headers.get("x-middleware-next"), path).toBe("1");
   const forwarded = new Headers();
+
   for (const name of (
     admitted.headers.get("x-middleware-override-headers") ?? ""
   )
     .split(",")
     .filter(Boolean)) {
     const value = admitted.headers.get(`x-middleware-request-${name}`);
+
     if (value !== null) forwarded.set(name, value);
   }
+
   expect(forwarded.get("x-asym-name-tenant")).toBe("core");
   expect(forwarded.get("x-asym-name-generation")).toBeNull();
+
   const init: RequestInit =
     method === "PATCH"
       ? { method, headers: forwarded, body: "{}" }
       : { method, headers: forwarded };
+
   return route[method](new Request(url, init), {
     params: Promise.resolve({ slug: path.split("/").filter(Boolean) }),
   });
@@ -154,6 +166,7 @@ beforeEach(() => {
   key = randomBytes(32).toString("hex").slice(0, 32);
   state.rows = [staffRow(ROW_A, TA), staffRow(ROW_B, TB)];
   state.lookups = 0;
+
   for (const handler of Object.values(payload)) handler.mockClear();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
@@ -180,10 +193,12 @@ describe("with paths on, Web Studio's REST calls on Core's name pass the real ga
       const read = await throughProxy("GET", "/pages", cookie);
       expect(read.status).toBe(200);
       expect(await read.text()).toBe("served");
+
       const write = await throughProxy("PATCH", "/pages/1", cookie, {
         "x-asym-tenant": tenantId,
         "x-asym-assignment": rowId,
       });
+
       expect(write.status).toBe(200);
       expect(payload.GET).toHaveBeenCalledOnce();
       expect(payload.PATCH).toHaveBeenCalledOnce();
@@ -193,21 +208,25 @@ describe("with paths on, Web Studio's REST calls on Core's name pass the real ga
 
   it("a write that names another organization than the cookie's is refused and Payload never runs", async () => {
     const cookie = await selection(TA, ROW_A);
+
     const write = await throughProxy("PATCH", "/pages/1", cookie, {
       "x-asym-tenant": TB,
       "x-asym-assignment": ROW_B,
     });
+
     expect(write.status).toBe(409);
     expect(payload.PATCH).not.toHaveBeenCalled();
   });
 
   it("a cookie naming an organization the person no longer belongs to is refused and Payload never runs", async () => {
     state.rows = [staffRow(ROW_A, TA)];
+
     const read = await throughProxy(
       "GET",
       "/pages",
       await selection(TB, ROW_B),
     );
+
     expect(read.status).toBe(403);
     expect(payload.GET).not.toHaveBeenCalled();
   });

@@ -26,12 +26,14 @@ import {
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
 }));
+
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const NOT_SET_UP_BODY = {
   error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
   code: WORKER_RECORD_NOT_SET_UP,
 };
+
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
@@ -49,10 +51,13 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
     const failure = await parseJsonResponse(answer(409, NOT_SET_UP_BODY)).catch(
       (error: unknown) => error,
     );
+
     expect(isWorkerRecordNotSetUpError(failure)).toBe(true);
+
     const other = await parseJsonResponse(
       answer(409, { error: "Conflict", code: "SOMETHING_ELSE" }),
     ).catch((error: unknown) => error);
+
     expect(isWorkerRecordNotSetUpError(other)).toBe(false);
   });
 
@@ -111,6 +116,7 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
       failures: number,
       error: unknown,
     ) => boolean;
+
     expect(
       retry(
         0,

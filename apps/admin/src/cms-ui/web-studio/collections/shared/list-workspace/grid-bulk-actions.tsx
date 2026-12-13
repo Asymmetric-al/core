@@ -43,14 +43,18 @@ type DeleteManyOutcome = Record<
 function didBulkDeleteSucceed(result: unknown): boolean {
   if (!result || typeof result !== "object") return false;
   const entries = Object.values(result as DeleteManyOutcome);
+
   if (entries.length === 0) return false;
   let deletedTotal = 0;
+
   for (const entry of entries) {
     if (!entry || typeof entry !== "object") continue;
+
     if (typeof entry.deletedCount === "number" && entry.deletedCount > 0) {
       deletedTotal += entry.deletedCount;
     }
   }
+
   return deletedTotal > 0;
 }
 
@@ -67,9 +71,11 @@ export function GridBulkActions({
   const search = typeof query?.search === "string" ? query.search : undefined;
   const allAvailable = selectAll === "allAvailable";
   const clearSelection = () => toggleAll();
+
   const canDelete = Boolean(
     bulk.hasDeletePermission || bulk.hasTrashPermission,
   );
+
   const shared = {
     collection: bulk.collection,
     count,

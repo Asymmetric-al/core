@@ -10,6 +10,7 @@ import {
   INBOX_LAYOUT_LABELS,
   SAVED_VIEW_SCOPE_LABELS,
 } from "../../../../../../../apps/admin/features/support-hub/lib/status-labels";
+
 it("uses one typed sentence-case settings vocabulary", () => {
   expect(AUTOMATION_TRIGGER_LABELS.past_due_reached).toBe("Past-due reached");
   expect(AUTOMATION_CONDITION_LABELS.assignee_is_present).toBe(

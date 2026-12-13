@@ -42,10 +42,12 @@ vi.mock("next/link", () => ({
 vi.mock("@asym/api/cms/public", () => ({
   readPublicWorkerFrame: async (...args: unknown[]) => {
     state.reads.push(["worker", ...args]);
+
     return state.worker;
   },
   readPublicProjectFrame: async (...args: unknown[]) => {
     state.reads.push(["project", ...args]);
+
     return state.project;
   },
 }));
@@ -53,6 +55,7 @@ vi.mock("@asym/api/cms/public", () => ({
 vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   acceptedGivingTargets: async (...args: unknown[]) => {
     state.asked.push(args);
+
     return state.accepted;
   },
 }));
@@ -104,7 +107,9 @@ afterEach(() => {
 
 async function show(node: Promise<ReactNode>) {
   const rendered = await node;
+
   if (rendered === null) return null;
+
   return render(<>{rendered}</>, { wrapper: DonorPolicyBoundary });
 }
 
@@ -116,6 +121,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
     expect(
       within(frame).getByRole("heading", { level: 2, name: "Alias ok" }),
     ).toBeTruthy();
+
     for (const words of [
       "Water for every village",
       "We dig wells.",
@@ -237,6 +243,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       ],
     };
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const view = await show(WorkerFrame(PROPS));
       const items = view!.container.querySelectorAll("ol > li");

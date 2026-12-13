@@ -10,10 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: the settings list is exercised at its public UI boundary.
 import { SavedViewsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: fixtures use the app's public wire-format types.
 import type { SupportSavedView } from "../../../../../../../apps/admin/features/support-hub/types";
 
 const hooks = vi.hoisted(() => ({
@@ -25,6 +23,7 @@ const hooks = vi.hoisted(() => ({
     options: unknown,
   ) => Promise<boolean>,
 }));
+
 const toasts = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -43,6 +42,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -52,6 +52,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -79,10 +80,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => hooks.confirm }),
 );
+
 vi.mock("sonner", () => ({ toast: toasts }));
 
 function view(
@@ -126,16 +129,20 @@ beforeEach(() => {
     view("shared", "Team queue", "workspace", null),
   ];
 });
+
 afterEach(cleanup);
 
 async function menuItemsFor(name: string): Promise<string[]> {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${name}` }));
   const menu = await screen.findByRole("menu");
+
   const items = within(menu)
     .getAllByRole("menuitem")
     .map((item) => item.textContent?.trim() ?? "");
+
   fireEvent.keyDown(menu, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
   return items;
 }
 
@@ -166,6 +173,7 @@ describe("Saved views settings access", () => {
   it("lets a support admin delete any view", async () => {
     hooks.access = { agentId: null, canManageAll: true };
     render(<SavedViewsList />);
+
     for (const name of ["My open", "Emily only", "Team queue"]) {
       expect(
         screen.getByRole("button", { name: `Delete ${name}` }),

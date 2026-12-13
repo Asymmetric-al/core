@@ -133,11 +133,13 @@ describe("admin/contribution-shared/effective-values", () => {
       createdAt: later,
       effectiveValues: { amountCents: 200 },
     });
+
     const older = adjustment({
       id: "b",
       createdAt: earlier,
       effectiveValues: { amountCents: 100 },
     });
+
     for (const adjustments of [
       [newer, older],
       [older, newer],
@@ -167,11 +169,13 @@ describe("admin/contribution-shared/effective-values", () => {
       createdAt: left,
       effectiveValues: { amountCents: 200 },
     });
+
     const lesser = adjustment({
       id: "a",
       createdAt: right,
       effectiveValues: { amountCents: 100 },
     });
+
     for (const adjustments of [
       [greater, lesser],
       [lesser, greater],
@@ -203,6 +207,7 @@ const staged = {
   missionary_id: null,
   memo: null,
 };
+
 const line = {
   line_number: 1,
   donation_id: "donation",
@@ -222,6 +227,7 @@ it("matches a staged worker fund to its resolved missionary but detects a real t
       originalAllocations: [staged],
       postedLines: [{ ...line, fund_id: fund }],
     });
+
   expect(compare("fund-1").changedFields).toEqual([]);
   expect(compare("fund-2").changedFields).toContain("designationLines");
 });
@@ -237,6 +243,7 @@ it.each([0, 1, 2])(
             line_number: index + 1,
             amount: 25000 / count,
           }));
+
     const result = deriveEffectiveContribution({
       original,
       adjustments: [],
@@ -247,6 +254,7 @@ it.each([0, 1, 2])(
       })),
       postedLines,
     });
+
     expect(result.effective).toMatchObject({
       fundId: count === 1 ? "fund-1" : null,
       missionaryId: count === 1 ? "worker" : null,

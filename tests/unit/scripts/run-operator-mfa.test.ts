@@ -28,15 +28,18 @@ describe("run-operator-mfa", () => {
       .fn()
       .mockReturnValueOnce({ status: 0, stdout: STATUS })
       .mockReturnValueOnce({ status: 0 });
+
     expect(runOperatorMfa([], spawn)).toBe(0);
     const timeouts = spawn.mock.calls.map(([, , options]) => options.timeout);
     expect(timeouts).toHaveLength(2);
+
     for (const timeout of timeouts) expect(timeout).toBeGreaterThan(0);
     expect(timeouts[0] + timeouts[1]).toBeLessThan(600_000);
   });
 
   it("reports a suite startup error without logging stack credentials", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const spawn = vi
         .fn()
@@ -45,6 +48,7 @@ describe("run-operator-mfa", () => {
           status: null,
           error: { code: "ETIMEDOUT", message: STATUS },
         });
+
       expect(runOperatorMfa([], spawn)).toBe(1);
       expect(error).toHaveBeenCalledWith(expect.stringContaining("ETIMEDOUT"));
       expect(error.mock.calls.flat().join(" ")).not.toContain(
@@ -91,11 +95,13 @@ describe("run-operator-mfa", () => {
     ],
   ])("refuses %s, naming no value", (_what, status) => {
     let message = "";
+
     try {
       operatorMfaEnvFromStatus(status);
     } catch (error) {
       message = (error as Error).message;
     }
+
     expect(message).not.toBe("");
     expect(message).not.toContain("fixture");
   });
@@ -114,14 +120,18 @@ describe("run-operator-mfa", () => {
     const steps = loadWorkflowJobs(".github/workflows/local-supabase.yml")[
       "local-supabase"
     ]!.steps!;
+
     const compare = steps.findIndex(
       (s) => s.name === "The replay fingerprints exactly as the stack does",
     );
+
     const proof = steps.findIndex(
       (s) => s.run === "node scripts/e2e/run-operator-mfa.mjs",
     );
+
     expect(compare).toBeGreaterThan(steps.findIndex((s) => s.id === "stack"));
     expect(proof).toBeGreaterThan(compare);
+
     for (const path of [
       "scripts/e2e/run-operator-mfa.mjs",
       "scripts/platform/**",

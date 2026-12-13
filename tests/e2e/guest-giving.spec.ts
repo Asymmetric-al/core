@@ -25,6 +25,7 @@ import {
   JOURNEY_INTERNAL_FUND_NOTE,
   JOURNEY_WORKER_ALIAS,
   journeyAccounts,
+  linkNamedDonor,
   origin,
   paymentIntentsOn,
   removeDonorLogin,
@@ -106,12 +107,14 @@ test.beforeAll(async () => {
   db = new pg.Client({ connectionString: DB_URL });
   await db.connect();
   const accounts = LEVEL_2 ? proofAccounts() : journeyAccounts();
+
   if (LEVEL_2) await removeLeftWorlds(db, accounts);
   world = await createGivingWorld(db, accounts);
 });
 
 test.afterAll(async () => {
   if (!db) return;
+
   try {
     if (world && LEVEL_2 && EVIDENCE)
       writeFileSync(
@@ -144,11 +147,39 @@ async function withDonorLogin(
   const email = `${name}-${Date.now()}@example.test`;
   const password = `Journey-${Date.now()}-pass!`;
   const login = await createDonorLogin(email, password);
+
   try {
-    if (donorOf) await joinAsDonor(db, login, donorOf);
+    if (donorOf) {
+      await joinAsDonor(db, login, donorOf);
+      await linkNamedDonor(db, login, donorOf, email, "Journey Donor");
+    }
+
     await run(email, password, login);
   } finally {
-    await removeDonorLogin(login);
+    let cleanupError: unknown;
+
+    try {
+      await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
+        login,
+      ]);
+    } catch (error) {
+      cleanupError = error;
+    }
+
+    try {
+      await removeDonorLogin(login);
+    } catch (error) {
+      cleanupError = cleanupError
+        ? new AggregateError(
+            [cleanupError, error],
+            "Failed to clean up donor login",
+          )
+        : error;
+    }
+
+    if (cleanupError) {
+      throw cleanupError;
+    }
   }
 }
 
@@ -161,6 +192,7 @@ function configReads(page: Page) {
     )
       reads.push(JSON.parse(request.postData() ?? "{}"));
   });
+
   return reads;
 }
 
@@ -173,6 +205,7 @@ function donatePosts(page: Page) {
     )
       posts.push(JSON.parse(request.postData() ?? "{}"));
   });
+
   return posts;
 }
 
@@ -194,6 +227,7 @@ async function countResets(page: Page) {
     counted.__resets = 0;
     api.reset = (widget?: string) => {
       counted.__resets = (counted.__resets ?? 0) + 1;
+
       return reset(widget);
     };
   });
@@ -202,6 +236,7 @@ async function countResets(page: Page) {
 async function waitForReset(page: Page) {
   await page.waitForFunction(() => {
     const resets: unknown = Reflect.get(window, "__resets");
+
     return typeof resets === "number" && resets >= 1;
   });
 }
@@ -262,6 +297,7 @@ async function numberChallenges(page: Page) {
 async function issuedTokens(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const issued: unknown = Reflect.get(window, "__issuedTokens");
+
     return Array.isArray(issued)
       ? issued.filter((token): token is string => typeof token === "string")
       : [];
@@ -272,10 +308,12 @@ async function expectNoSeriousAxeViolations(page: Page) {
   await expect(page, "the document has its title before the scan").toHaveTitle(
     /\S/,
   );
+
   const scan = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .exclude("iframe")
     .analyze();
+
   expect(
     scan.violations.filter(
       (v) => v.impact === "critical" || v.impact === "serious",
@@ -301,22 +339,27 @@ async function answerIntake(
   const secrets = new Map<string, string>();
   await page.context().route("**/api/donate", (route) => {
     if (route.request().method() !== "POST") return route.continue();
+
     const body = JSON.parse(route.request().postData() ?? "{}") as {
       key?: string;
       lines?: Array<{ amountCents?: number }>;
     };
+
     const key = String(body.key);
+
     if (repeat && secrets.has(key))
       return route.fulfill({
         status: repeat.status,
         contentType: "application/json",
         body: JSON.stringify({ error: repeat.error }),
       });
+
     if (!secrets.has(key))
       secrets.set(
         key,
         [`pi_j${secrets.size + 1}`, "secret", "journey"].join("_"),
       );
+
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -339,6 +382,7 @@ async function planStripe(
     (window as Window & { __stripeStubPlan?: unknown }).__stripeStubPlan =
       value;
   };
+
   if (thisPageOnly) await page.addInitScript(install, plan);
   else await page.context().addInitScript(install, plan);
 }
@@ -391,11 +435,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       }),
     ).not.toBeChecked();
     await expect(page.getByTestId("stripe-stub-payment")).toBeVisible();
+
     for (const absent of [/country/i, /postal/i, /zip/i, /bank/i, /wallet/i])
       await expect(page.getByLabel(absent)).toHaveCount(0);
     await expect(
       page.locator('meta[name="referrer"][content="no-referrer"]'),
     ).toHaveCount(1);
+
     const stub = await page.evaluate(
       () =>
         (
@@ -407,6 +453,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           }
         ).__stripeStub,
     );
+
     expect(stub?.loads[0]?.options).toEqual({
       stripeAccount: world.accounts.A1,
     });
@@ -490,6 +537,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
     await expect(page.getByText(JOURNEY_INTERNAL_FUND_NOTE)).toHaveCount(0);
+
     for (const [fundId, forbiddenName] of [
       [world.funds.hidden, "Hidden Internal Fund"],
       [world.funds.closed, "Closed Legacy Fund"],
@@ -504,6 +552,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       );
       await expect(page.getByText(forbiddenName)).toHaveCount(0);
     }
+
     await page.goto(
       checkoutUrl(
         world.hosts.siteA,
@@ -530,6 +579,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
             "The quota has been exceeded.",
             "QuotaExceededError",
           );
+
         return setItem.call(this, key, value);
       };
     });
@@ -552,18 +602,22 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [LOST] }, true);
     const second = await page.context().newPage();
+
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=31`,
     );
+
     const email = `claim-${Date.now()}@example.test`;
     const firstPosts = donatePosts(page);
     const secondPosts = donatePosts(second);
+
     for (const tab of [page, second]) {
       await tab.goto(url);
       await typeGuest(tab, email);
       await waitForChallenge(tab);
     }
+
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.lostConnection)).toBeVisible();
     await second.getByRole("button", { name: /^Give \$/ }).click();
@@ -627,18 +681,22 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   }) => {
     const before = await givingCounts(db, world.tenants.A);
     const second = await page.context().newPage();
+
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=40`,
     );
+
     const firstPosts = donatePosts(page);
     const secondPosts = donatePosts(second);
     const email = `tabs-${Date.now()}@example.test`;
+
     for (const tab of [page, second]) {
       await tab.goto(url);
       await typeGuest(tab, email);
       await waitForChallenge(tab);
     }
+
     await page.getByRole("button", { name: /^Give \$/ }).click();
     await expect(page.getByText(WORDS.unconfirmed)).toBeVisible();
     await second.getByRole("button", { name: /^Give \$/ }).click();
@@ -787,6 +845,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       control.evaluate(
         (element) => element.getBoundingClientRect().top + scrollY,
       );
+
     const amount = page.getByRole("textbox", { name: "Amount (USD)" });
     const cover = page.getByRole("checkbox", { name: /^Add the card fee/ });
     const give = page.getByRole("button", { name: /^Give \$/ });
@@ -829,6 +888,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       config.resolve();
       stripeScript.resolve();
     }
+
     expect(posts).toHaveLength(1);
     const log = await stubLog(page);
     expect(log.confirms.map((c) => c.clientSecret)).toEqual([
@@ -872,15 +932,19 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [LOST] });
     const email = `two-gifts-${Date.now()}@example.test`;
+
     const first = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=40`,
     );
+
     const second = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=41`,
     );
+
     const keys: unknown[] = [];
+
     for (const url of [first, second, first]) {
       const tab = await page.context().newPage();
       const posts = donatePosts(tab);
@@ -892,6 +956,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       keys.push(posts[0]?.key);
       await tab.close();
     }
+
     expect(keys[1]).not.toBe(keys[0]);
     expect(keys[2]).toBe(keys[0]);
   });
@@ -955,9 +1020,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           coverFees: "0",
           sourceSiteId: world.sites.siteA,
         });
+
         const signInLink = page.getByRole("link", {
           name: "Sign in to give from your account",
         });
+
         await expect(signInLink).toBeVisible();
         await expect(page.locator("#checkout-email")).toHaveCount(0);
         await expect(
@@ -1037,6 +1104,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           coverFees: "1",
           return: `https://${world.hosts.siteA}:${GUEST_GIVING_PORTS.donor}/checkout?${terms}`,
         });
+
         const carried = {
           missionary_id: world.workers.named,
           amount: "29.50",
@@ -1044,6 +1112,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           coverFees: "1",
           sourceSiteId: world.sites.siteA,
         };
+
         await giveSignedIn.click();
         await expect(page).toHaveURL(
           (url) => url.origin === core() && url.pathname === "/checkout",
@@ -1104,10 +1173,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       status: 409,
       error: "gift_already_completed",
     });
+
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=32`,
     );
+
     const email = `again-${Date.now()}@example.test`;
     const first = await page.context().newPage();
     await planStripe(first, { confirms: [LOST] }, true);
@@ -1141,10 +1212,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     page,
   }) => {
     await answerIntake(page, world.accounts.A1);
+
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=34`,
     );
+
     const email = `twice-${Date.now()}@example.test`;
     const firstPosts = donatePosts(page);
     await page.goto(url);
@@ -1189,10 +1262,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     const thanks = page.getByRole("status").filter({ hasText: WORDS.received });
     await expect(thanks).toBeInViewport();
     await expect(thanks).toBeFocused();
+
     const nav = await page
       .getByRole("banner")
       .locator(":scope > :not(a)")
       .boundingBox();
+
     const box = await thanks.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height - 1);
     await expect(page.getByLabel("Amount (USD)")).toHaveCount(0);
@@ -1263,6 +1338,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           `/checkout?fund_id=${world.funds.A1}&amount=31`,
         );
         await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
+
         const shownLogin = (
           await page
             .getByText(/^Giving as /)
@@ -1271,6 +1347,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         )
           ?.trim()
           .replace(/^Giving as /, "");
+
         expect(shownLogin).toBe(email);
         await waitForChallenge(page);
         await page.getByRole("button", { name: /^Give \$/ }).click();
@@ -1328,11 +1405,14 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       await numberChallenges(page);
       await page.context().route("**/api/donate", (route) => {
         if (route.request().method() !== "POST") return route.continue();
+
         const body = JSON.parse(route.request().postData() ?? "{}") as {
           repeatDecision?: string;
           lines?: Array<{ amountCents?: number }>;
         };
+
         const cents = body.lines?.[0]?.amountCents ?? 0;
+
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -1365,9 +1445,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       await waitForChallenge(page);
       const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
       await give.click();
+
       const panel = page.getByRole("region", {
         name: "About your earlier gift",
       });
+
       await expect(panel).toBeVisible();
       await expect(panel).toBeFocused();
       await expect(panel).toContainText(
@@ -1393,9 +1475,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       expect(posts[2]?.key).toBe(posts[1]?.key);
       expect(posts[2]?.repeatDecision).toBe("confirmed_repeat");
       const issued = await issuedTokens(page);
+
       const order = posts.map((post) =>
         issued.indexOf(String(post.challengeToken)),
       );
+
       expect(order[0], "the first send's challenge was issued").toBeGreaterThan(
         -1,
       );
@@ -1416,9 +1500,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     page,
   }) => {
     let releaseFirst = () => {};
+
     const firstAnswer = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+
     try {
       await withDonorLogin(
         "repeat3",
@@ -1439,12 +1525,15 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
             },
             { state: "unavailable", amountCents: 3300 },
           ];
+
           let answered = 0;
           await page.context().route("**/api/donate", async (route) => {
             if (route.request().method() !== "POST") return route.continue();
             const repeatCheck = states[Math.min(answered, states.length - 1)];
             answered += 1;
+
             if (answered === 1) await firstAnswer;
+
             return route.fulfill({
               status: 200,
               contentType: "application/json",
@@ -1458,17 +1547,21 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
             `/checkout?fund_id=${world.funds.A1}&amount=33`,
           );
           const give = page.getByRole("button", { name: /^Give \$[\d.,]+$/ });
+
           const panel = page.getByRole("region", {
             name: "About your earlier gift",
           });
+
           const attempts = [
             ["Don't give again", "Enter"],
             ["Don't give again", "Escape"],
             ["Stop here", "Enter"],
           ] as const;
+
           for (const [attempt, [stop, key]] of attempts.entries()) {
             await waitForChallenge(page);
             await give.click();
+
             if (attempt === 0) {
               try {
                 await expect(
@@ -1481,6 +1574,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
                 releaseFirst();
               }
             }
+
             await expect(panel).toBeVisible();
             await expect(panel).toBeFocused();
             await waitForChallenge(page);
@@ -1500,6 +1594,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
             ).toBeVisible();
             await expect(give).toBeFocused();
           }
+
           expect(answered).toBe(3);
           const log = await stubLog(page);
           expect(log.confirms).toHaveLength(0);
@@ -1513,10 +1608,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test("a world an interrupted proof left behind is removed before the next run, and an account bound in a tenant the proof did not make stops it with a sentence", async () => {
     const left = await createGivingWorld(db, journeyAccounts());
     await removeLeftWorlds(db, left.accounts);
+
     const remaining = await db.query(
       "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
       [[left.tenants.A, left.tenants.B]],
     );
+
     expect(remaining.rows[0].n).toBe(0);
     const foreign = await createGivingWorld(db, journeyAccounts());
     const slug = `ministry-${foreign.tenants.A.slice(0, 8)}`;
@@ -1524,14 +1621,17 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       foreign.tenants.A,
       slug,
     ]);
+
     try {
       await expect(removeLeftWorlds(db, foreign.accounts)).rejects.toThrow(
         `the TEST account ${foreign.accounts.A1} is already bound in tenant ${slug}, which this proof did not make`,
       );
+
       const kept = await db.query(
         "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
         [[foreign.tenants.A, foreign.tenants.B]],
       );
+
       expect(kept.rows[0].n).toBe(2);
     } finally {
       await removeGivingWorld(db, foreign);
@@ -1556,8 +1656,10 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         process.env.CI ?? "",
         "CI runs the claim journey through bun run test:e2e:guest-giving, with its mail catcher",
       ).toBe("");
+
       return;
     }
+
     stub = await mailStub(`http://127.0.0.1:${MAIL_PORT}`);
     savedHosts = (
       await db.query<{ rows: string }>(
@@ -1582,11 +1684,13 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
   test.afterAll(async () => {
     await stub?.close();
     stub = null;
+
     if (!RUN_KEY || !db) return;
     await db.query(
       "DELETE FROM public.tenant_email_settings WHERE tenant_id = $1",
       [world.tenants.A],
     );
+
     if (savedHosts !== null) {
       await db.query("DELETE FROM private.core_surface_hosts");
       await db.query(
@@ -1598,16 +1702,19 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
 
   async function giverDonor(tenant: string, email: string) {
     await db.query("BEGIN");
+
     try {
       await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
         tenant,
       ]);
+
       const party = (
         await db.query<{ p: string }>(
           "SELECT public.donor_party_for_insert($1, null, 'Claim giver', $2) AS p",
           [tenant, email],
         )
       ).rows[0]!.p;
+
       await db.query(
         "SELECT private.insert_giver_donor($1, $2, 'Claim giver', $3, null)",
         [tenant, party, email],
@@ -1647,10 +1754,12 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await joinAsDonor(db, loginId, world.tenants.A);
       await page.goto(core() + "/donor-dashboard");
       await expect(page).toHaveURL(core() + "/auth/claim");
+
       const removed = await db.query(
         "DELETE FROM authz.memberships WHERE user_id = $1 AND tenant_id = $2 AND role = 'donor'",
         [loginId, world.tenants.A],
       );
+
       expect(removed.rowCount).toBe(1);
       await expect(
         page.getByRole("heading", { name: "Add your giving history" }),
@@ -1662,6 +1771,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
           response.request().method() === "POST" &&
           new URL(response.url()).pathname === "/api/account/claim",
       );
+
       await page.getByRole("button", { name: "Email me a link" }).click();
       expect((await asked).status()).toBe(200);
       await expect(
@@ -1695,6 +1805,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
           landed.origin === core() && landed.pathname === "/donor-dashboard",
         { timeout: 120_000 },
       );
+
       const linked = await db.query<{ claims: string[]; donor: boolean }>(
         `SELECT coalesce((SELECT array_agg(c.status ORDER BY c.created_at) FROM public.account_claim_requests c
                             JOIN auth.users u ON u.id = c.requested_by WHERE u.email = $2 AND c.tenant_id = $1), '{}') AS claims,
@@ -1702,6 +1813,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
                          WHERE u.email = $2 AND m.tenant_id = $1 AND m.role = 'donor' AND m.is_active) AS donor`,
         [world.tenants.A, email],
       );
+
       expect(linked.rows[0]).toEqual({ claims: ["verified"], donor: true });
       await expect(
         page.getByRole("navigation", { name: "Donor workspace" }),
@@ -1736,10 +1848,12 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         waitUntil: "commit",
       });
       await expect(dualOrgPage).toHaveURL(core() + "/no-access");
+
       const revoked = await db.query(
         "UPDATE authz.memberships SET is_active=false WHERE user_id=$1 AND role='donor' AND is_active",
         [loginId],
       );
+
       expect(revoked.rowCount).toBe(2);
       await dualOrgPage.goto(core() + "/auth/claim", { waitUntil: "commit" });
       await expect(dualOrgPage).toHaveURL(core() + "/no-access");
@@ -1747,27 +1861,32 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await linkedPage.close();
 
       const elsewhere = await browser.newContext();
+
       try {
         const signedOut = await elsewhere.newPage();
         await signedOut.goto(`${core()}/auth/claim`);
         await expect(
           signedOut.getByRole("link", { name: "Sign in" }),
         ).toHaveAttribute("href", "/login?next=%2Fauth%2Fclaim");
+
         const refused = await signedOut.evaluate(async () => {
           const response = await fetch("/api/account/claim", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: "{}",
           });
+
           return {
             status: response.status,
             code: (await response.json()).code,
           };
         });
+
         expect(refused).toEqual({ status: 401, code: "CLAIM_SIGN_IN" });
       } finally {
         await elsewhere.close();
       }
+
       expect(mailTo(email)).toHaveLength(1);
     });
   });
@@ -1777,10 +1896,12 @@ async function enterCard(page: Page, number: string) {
   const frame = page
     .frameLocator('iframe[title="Secure payment input frame"]')
     .first();
+
   await frame.locator('input[name="number"]').fill(number);
   await frame.locator('input[name="expiry"]').fill("12 / 34");
   await frame.locator('input[name="cvc"]').fill("123");
   const postal = frame.locator('input[name="postalCode"]');
+
   if (await postal.count()) await postal.fill("10001");
 }
 
@@ -1788,10 +1909,13 @@ async function completeCardCheck(page: Page) {
   const find = async (): Promise<Locator | null> => {
     for (const frame of page.frames()) {
       const button = frame.getByRole("button", { name: /complete/i });
+
       if (await button.count().catch(() => 0)) return button.first();
     }
+
     return null;
   };
+
   await expect
     .poll(async () => (await find()) !== null, { timeout: 120_000 })
     .toBe(true);
@@ -1800,14 +1924,17 @@ async function completeCardCheck(page: Page) {
     .poll(
       async () => {
         const button = await find();
+
         if (!button) return true;
         clicks += 1;
         await button.click({ timeout: 5_000 }).catch(() => undefined);
+
         return false;
       },
       { timeout: 120_000, intervals: [1_500] },
     )
     .toBe(true);
+
   if (EVIDENCE)
     writeFileSync(
       path.join(EVIDENCE, "card-check-clicks.json"),
@@ -1853,6 +1980,7 @@ function intakeAnswers(page: Page) {
     )
       answers.push(response.json().catch(() => ({})) as Promise<IntakeAnswer>);
   });
+
   return answers;
 }
 
@@ -1897,15 +2025,18 @@ async function expectRecordedPaid(
   expectedCents?: number,
 ) {
   const received = await Promise.all(answers);
+
   for (const answer of received)
     expect(answer.connectedAccountId).toBe(account);
   const intents = new Map<string, unknown>();
+
   for (const answer of received)
     intents.set(
       String(answer.clientSecret ?? "").split("_secret_")[0]!,
       answer.amountCents,
     );
   expect(intents.size).toBe(gifts);
+
   for (const [intent, amount] of intents) {
     expect(intent).toMatch(/^pi_[A-Za-z0-9]+$/);
     await expect
@@ -1934,6 +2065,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     page,
   }) => {
     const answers = intakeAnswers(page);
+
     for (const host of [world.hosts.siteA, world.hosts.homeA]) {
       await giveWithCard(
         page,
@@ -1944,13 +2076,16 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await expect(page.getByText(WORDS.received)).toBeVisible({
         timeout: 120_000,
       });
+
       const thanks = page
         .getByRole("status")
         .filter({ hasText: WORDS.received });
+
       await expect(thanks).toBeInViewport();
       await expect(thanks).toBeFocused();
       await shot(page, `c01-${host.split(".")[0]}`);
     }
+
     await expectRecordedPaid(answers, world.accounts.A1, 2);
   });
 
@@ -1979,11 +2114,13 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     );
     await expect(page.getByText(WORDS.configUnavailable)).toBeVisible();
     await shot(page, "c07-other-organization");
+
     const touched = await db.query(NAMES_B1, [
       [world.tenants.A, world.tenants.B],
       world.funds.B1,
       world.accounts.B1,
     ]);
+
     expect(touched.rows).toEqual([
       {
         donations: 0,
@@ -1998,37 +2135,47 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     page,
   }) => {
     const since = Math.floor(Date.now() / 1000) - 5;
+
     const url = checkoutUrl(
       world.hosts.siteA,
       `fund_id=${world.funds.A1}&amount=14`,
     );
+
     const email = `c17-${Date.now()}@example.test`;
     const second = await page.context().newPage();
     const firstPosts = donatePosts(page);
     const secondPosts = donatePosts(second);
     const answers = intakeAnswers(page);
     const secondAnswers = intakeAnswers(second);
+
     for (const tab of [page, second]) {
       await tab.goto(url);
       await typeGuest(tab, email);
       await enterCard(tab, "4242424242424242");
       await waitForChallenge(tab);
     }
+
     let releaseFirst!: () => void;
+
     const firstHeld = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+
     await page.route("**/api/donate", async (route) => {
       if (route.request().method() === "POST") await firstHeld;
+
       return route.continue();
     });
+
     const firstSent = page.waitForRequest(
       (request) =>
         request.method() === "POST" &&
         new URL(request.url()).pathname === "/api/donate",
       { timeout: 120_000 },
     );
+
     await page.getByRole("button", { name: /^Give \$/ }).click();
+
     try {
       await firstSent;
       await second.getByRole("button", { name: /^Give \$/ }).click();
@@ -2039,21 +2186,26 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     } finally {
       releaseFirst();
     }
+
     await expect(page.getByText(WORDS.received)).toBeVisible({
       timeout: 120_000,
     });
+
     const shown: Array<[Page, string]> = [
       [page, WORDS.received],
       [second, WORDS.openElsewhere],
     ];
+
     const inView = await Promise.all(
       shown.map(([tab, words]) =>
         tab.getByText(words).evaluate((el) => {
           const r = el.getBoundingClientRect();
+
           return r.top >= 0 && r.bottom <= window.innerHeight;
         }),
       ),
     );
+
     await shot(page, "c17-first-tab");
     await shot(second, "c17-second-tab-open-elsewhere");
     await expectRecordedPaid(answers, world.accounts.A1, 1);
@@ -2065,6 +2217,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     expect(secondPosts).toHaveLength(1);
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
     await shot(second, "c17-second-tab-after-received");
+
     if (EVIDENCE)
       writeFileSync(
         path.join(EVIDENCE, "c17-observed.json"),
@@ -2097,9 +2250,11 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       world.accounts.A1,
       1,
     );
+
     const charged = (await paymentIntentsOn(world.accounts.A1, since)).filter(
       (intent) => intent.amount === 1400,
     );
+
     expect(charged).toHaveLength(1);
     await second.close();
     await third.close();
@@ -2149,9 +2304,11 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       timeout: 120_000,
     });
     await shot(page, "c24-card-check");
+
     const left = pages.some(
       (url) => new URL(url).hostname !== world.hosts.siteA,
     );
+
     if (EVIDENCE)
       writeFileSync(
         path.join(EVIDENCE, "card-check-navigation.json"),
@@ -2160,6 +2317,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
             leftThePage: left,
             mainFrameAddresses: pages.map((url) => {
               const parsed = new URL(url);
+
               return `${parsed.origin}${parsed.pathname}`;
             }),
           },

@@ -27,12 +27,15 @@ export interface SentMail {
 
 function sentBody(raw: string): SentMail["body"] | null {
   let body: Partial<Record<keyof SentMail["body"], unknown>>;
+
   try {
     body = JSON.parse(raw);
   } catch {
     return null;
   }
+
   const texts = [body?.from, body?.subject, body?.text, body?.html];
+
   return texts.every((value) => typeof value === "string") &&
     Array.isArray(body.to) &&
     body.to.length > 0 &&
@@ -45,22 +48,28 @@ export async function mailStub(address: string) {
   const sent: SentMail[] = [];
   const refused: string[] = [];
   const refuseTo = new Set<string>();
+
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       if (request.method !== "POST" || request.url !== "/emails") {
         response.writeHead(404).end();
+
         return;
       }
+
       const body = sentBody(Buffer.concat(chunks).toString("utf8"));
+
       if (!body) {
         refused.push(String(request.headers["content-type"] ?? ""));
         response
           .writeHead(400, { "content-type": "application/json" })
           .end(JSON.stringify({ message: "invalid email request" }));
+
         return;
       }
+
       if (body.to.some((to) => refuseTo.has(to))) {
         response.writeHead(422, { "content-type": "application/json" }).end(
           JSON.stringify({
@@ -69,8 +78,10 @@ export async function mailStub(address: string) {
             message: "The provider refused this message.",
           }),
         );
+
         return;
       }
+
       sent.push({
         authorization: request.headers.authorization,
         idempotencyKey: request.headers["idempotency-key"] as
@@ -83,11 +94,13 @@ export async function mailStub(address: string) {
         .end(JSON.stringify({ id: `n2-on-${randomUUID()}` }));
     });
   });
+
   const url = new URL(address);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(Number(url.port), url.hostname, () => resolve());
   });
+
   return {
     sent,
     refused,
@@ -102,12 +115,17 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))
     .map((cookie) => cookie.value)
     .join("");
+
   if (!value.startsWith("base64-")) return null;
+
   const session = JSON.parse(
     Buffer.from(value.slice(7), "base64url").toString("utf8"),
   ) as { access_token?: string };
+
   const claims = session.access_token?.split(".")[1];
+
   if (!claims) return null;
+
   return (
     JSON.parse(Buffer.from(claims, "base64url").toString("utf8")) as {
       email?: string;
@@ -120,6 +138,7 @@ export function sealSenderKey(plain: string, runKey: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
   return [
     "v1",
     iv.toString("base64url"),
@@ -129,6 +148,7 @@ export function sealSenderKey(plain: string, runKey: string): string {
 }
 
 export const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
+
 export const accountDigest = (email: string) =>
   `encode(sha256(convert_to(${quote(email)}, 'UTF8')), 'hex')`;
 
@@ -147,9 +167,11 @@ export function organizationSender() {
     );
     expect(runKey, "the runner gives the run's sender key").not.toBe("");
     handle.stub = await mailStub(mailUrl);
+
     const snapshot = sql(
       `SELECT coalesce((SELECT row_to_json(s)::text FROM public.tenant_email_settings s WHERE tenant_id = '${TA}'), '')`,
     );
+
     savedSender = snapshot === "" ? null : snapshot;
     const sealed = sealSenderKey(senderKey, runKey);
     sql(
@@ -161,6 +183,7 @@ export function organizationSender() {
 
   test.afterAll(async () => {
     await handle.stub?.close();
+
     if (savedSender === undefined) return;
     sql(
       savedSender

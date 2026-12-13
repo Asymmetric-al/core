@@ -29,8 +29,10 @@ const KEY = ["admin", "crm", "records", "infinite"] as const;
 
 async function load() {
   vi.resetModules();
+
   const { getQueryClient } =
     await import("../../../../packages/database/providers/query-client");
+
   return { queryClient: getQueryClient() };
 }
 

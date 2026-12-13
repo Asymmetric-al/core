@@ -9,6 +9,7 @@ describe("Support settings validation", () => {
   it("uses the largest exact duration unit and refuses invalid minute results", () => {
     expect(toDurationParts(480)).toEqual({ amount: "8", unit: "hours" });
     expect(durationPartsToMinutes({ amount: "2", unit: "days" })).toBe(2880);
+
     for (const amount of [
       "",
       "0",

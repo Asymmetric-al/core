@@ -27,6 +27,7 @@ const shellState = vi.hoisted(() => {
     capabilities,
   };
 });
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   MCProvider: ({ children }: PropsWithChildren) => children,
   useMC: () => ({
@@ -37,10 +38,12 @@ vi.mock("@asym/lib/mission-control/context", () => ({
     signOut: vi.fn(),
   }),
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => shellState.pathname,
   useRouter: () => ({ push: vi.fn() }),
 }));
+
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -53,6 +56,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -66,6 +70,7 @@ afterEach(() => {
 function FullscreenEditor({ active }: { active: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   useStudioFullscreen(active, root);
+
   return (
     <div ref={root}>
       <h1>Studio editor</h1>
@@ -80,6 +85,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>CRM records</h1>
       </MCShell>,
     );
+
     const main = view.getByRole("main", { name: "Mission Control workspace" });
     const skip = view.getByRole("link", { name: "Skip to main content" });
     expect(skip.getAttribute("href")).toBe(`#${main.id}`);
@@ -98,6 +104,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     expect(html).toContain("Open Mission Control search");
     expect(html).toContain("Open profile menu");
     expect(html).toContain("Ctrl+K");
@@ -109,6 +116,7 @@ describe("Mission Control composed navigation names", () => {
         <FullscreenEditor active={false} />
       </MCShell>,
     );
+
     fireEvent.click(
       view.getAllByRole("button", { name: "Toggle Sidebar" })[0]!,
     );
@@ -145,6 +153,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     fireEvent.click(
       view.getAllByRole("button", { name: "Toggle Sidebar" })[0]!,
     );
@@ -170,6 +179,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     shellState.pathname = "/crm/notes";
     view.rerender(
       <MCShell>
@@ -189,11 +199,13 @@ describe("Mission Control composed navigation names", () => {
     "closes the mobile sheet after navigating through %s",
     async (name) => {
       vi.stubGlobal("innerWidth", 390);
+
       const view = render(
         <MCShell>
           <h1>Content</h1>
         </MCShell>,
       );
+
       fireEvent.click(view.getByRole("button", { name: "Toggle Sidebar" }));
       const sheet = await view.findByRole("dialog", { name: "Sidebar" });
       fireEvent.click(
@@ -209,11 +221,13 @@ describe("Mission Control composed navigation names", () => {
   );
   it("uses the product name when the tenant name is empty or whitespace", () => {
     shellState.tenantName = "   ";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     // One line, not "Mission Control / Mission Control".
     expect(view.getAllByText("Mission Control")).toHaveLength(1);
   });
@@ -223,6 +237,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     expect(
       view.getByRole("link", { name: "Moderation" }).getAttribute("href"),
     ).toBe("/feed");
@@ -237,10 +252,13 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     const menus = view.container.querySelectorAll(
       '[data-sidebar="menu"], [data-sidebar="menu-sub"]',
     );
+
     expect(menus.length).toBeGreaterThan(0);
+
     for (const menu of menus) {
       for (const child of Array.from(menu.children)) {
         // axe "list"/"listitem": a ul may only contain li (or script/template).
@@ -255,6 +273,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     // The language, activity and notification menus were demo content
     // (ADR-0027: the bell was hard-coded presentation, not notifications).
     for (const name of [
@@ -264,6 +283,7 @@ describe("Mission Control composed navigation names", () => {
     ]) {
       expect(view.queryByRole("button", { name })).toBeNull();
     }
+
     expect(
       view.getByRole("button", { name: "Open profile menu" }),
     ).toBeTruthy();
@@ -279,17 +299,21 @@ describe("Mission Control composed navigation names", () => {
     "offers %s only the profile shortcuts their sidebar shows",
     async (role, expected) => {
       shellState.role = role;
+
       const view = render(
         <MCShell>
           <h1>Content</h1>
         </MCShell>,
       );
+
       fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
       await view.findByRole("menuitem", { name: "About" });
+
       const names = view
         .getAllByRole("menuitem")
         .filter((item) => item.hasAttribute("href"))
         .map((item) => item.textContent?.trim());
+
       expect(names).toEqual(expected);
     },
   );
@@ -298,11 +322,13 @@ describe("Mission Control composed navigation names", () => {
     "offers %s their own account, outside the administration pages (N4)",
     async (role) => {
       shellState.role = role;
+
       const view = render(
         <MCShell>
           <h1>Content</h1>
         </MCShell>,
       );
+
       fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
       const account = await view.findByRole("menuitem", { name: "Account" });
       expect(account.getAttribute("href")).toBe("/account");
@@ -313,22 +339,28 @@ describe("Mission Control composed navigation names", () => {
     "points %s profile menu shortcuts at /settings and /settings/teams",
     async (role) => {
       shellState.role = role;
+
       const view = render(
         <MCShell>
           <h1>Content</h1>
         </MCShell>,
       );
+
       fireEvent.click(view.getByRole("button", { name: "Open profile menu" }));
+
       const administration = await view.findByRole("menuitem", {
         name: "Administration",
       });
+
       const members = view.getByRole("menuitem", { name: "Members" });
       expect(administration.getAttribute("href")).toBe("/settings");
       expect(members.getAttribute("href")).toBe("/settings/teams");
+
       const hrefs = view
         .getAllByRole("menuitem")
         .map((item) => item.getAttribute("href"))
         .filter((href): href is string => href !== null);
+
       expect(
         hrefs.filter((href) => href === "/admin" || href.startsWith("/admin/")),
       ).toEqual([]);
@@ -344,26 +376,32 @@ describe("Mission Control composed navigation names", () => {
         disconnect() {}
       },
     );
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     const trigger = view.getByRole("button", { name: "Open profile menu" });
     trigger.focus();
     fireEvent.click(trigger);
+
     const item = await view.findByRole("menuitem", {
       name: "Keyboard shortcuts",
     });
+
     const items = view.getAllByRole("menuitem");
     expect(items[items.indexOf(item) - 1]?.textContent).toBe("About");
     expect(item.getAttribute("aria-keyshortcuts")).toBe("Shift+?");
     expect(item.querySelector("kbd")?.textContent).toContain("Shift+?");
 
     fireEvent.click(item);
+
     const help = await view.findByRole("dialog", {
       name: "Keyboard shortcuts",
     });
+
     expect(within(help).getByText("Show keyboard shortcuts")).toBeTruthy();
     fireEvent.keyDown(help, { key: "Escape" });
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
@@ -372,11 +410,13 @@ describe("Mission Control composed navigation names", () => {
 
   it("shows where the page sits with breadcrumbs", () => {
     shellState.pathname = "/crm/notes";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     const trail = view.getByRole("navigation", { name: /breadcrumb/i });
     expect(
       within(trail).getByRole("link", { name: "CRM" }).getAttribute("href"),
@@ -391,46 +431,55 @@ describe("Mission Control composed navigation names", () => {
 
   it("names pages outside the sidebar in the breadcrumb", () => {
     shellState.pathname = "/help/about";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     const trail = view.getByRole("navigation", { name: /breadcrumb/i });
     expect(within(trail).getByText("About")).toBeTruthy();
   });
 
   it("names the account page in the breadcrumb (N4)", () => {
     shellState.pathname = "/account";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     const trail = view.getByRole("navigation", { name: /breadcrumb/i });
     expect(within(trail).getByText("Your account")).toBeTruthy();
   });
 
   it("marks the current page in the sidebar", () => {
     shellState.pathname = "/crm/notes";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     const notes = view
       .getAllByRole("link", { name: "Notes" })
       .find((link) => link.closest('[data-sidebar="menu-sub"]'));
+
     expect(notes?.getAttribute("aria-current")).toBe("page");
   });
 
   it("lists only the destinations the viewer's role works in", () => {
     shellState.role = "finance";
+
     const view = render(
       <MCShell>
         <h1>Content</h1>
       </MCShell>,
     );
+
     expect(view.getByRole("link", { name: "Contributions" })).toBeTruthy();
     expect(view.queryByRole("link", { name: "CRM" })).toBeNull();
   });
@@ -466,6 +515,7 @@ describe("Mission Control composed navigation names", () => {
         <h1>Content</h1>
       </MCShell>,
     );
+
     expect(view.getAllByText("Give Hope").length).toBeGreaterThan(0);
     // The product name stays as the subtitle under a real tenant name.
     expect(view.getAllByText("Mission Control").length).toBeGreaterThan(0);

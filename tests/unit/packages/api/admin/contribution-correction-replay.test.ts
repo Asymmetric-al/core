@@ -5,6 +5,7 @@ const { sendEmailMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
@@ -50,6 +51,7 @@ async function correctWith(
 ) {
   const choice = options.choice ?? "email";
   const actionType = options.actionType ?? "amount_correction";
+
   return applyContributionCorrection({
     supabaseAdmin: stub(state),
     tenantId: TENANT_ID,
@@ -141,10 +143,12 @@ describe("AL-2681 issue 2857 item 30: a key already used for a different correct
       ...committed("historical", { amountCents: 20_000 }),
       receipt_decision: null,
     });
+
     const result = await correctWith(state, {
       key: "historical",
       choice: "email",
     });
+
     expect(result.receiptOutcome).toEqual(BOUNDARY_OUTCOME);
     expect(state.snapshots).toHaveLength(0);
     expect(state.emailSendLogs).toHaveLength(0);
@@ -172,6 +176,7 @@ describe("AL-2681 issue 2857 item 30: a key already used for a different correct
       ...freshState(true),
       winnerRow: committed("key-30-race", { amountCents: 21_000 }),
     };
+
     await expect(
       correctWith(state, { key: "key-30-race" }),
     ).rejects.toMatchObject({
@@ -187,17 +192,21 @@ describe("AL-2681 issue 2857 item 30: a key already used for a different correct
 describe("AL-2681 issue 2857 item 32: a retry whose key commits between the key lookup and the revision check is replayed, not refused", () => {
   it("the key's first attempt commits after the lookup missed it: the retry, with the revision its first attempt was given, replays that correction", async () => {
     const state = freshState(true);
+
     const { revision } = await loadContributionDetailFromSupabase({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     state.commitOnFirstKeyLookup = committed("key-32", { amountCents: 20_000 });
+
     const replay = await correctWith(state, {
       key: "key-32",
       choice: "pdf",
       expectedRevision: revision,
     });
+
     expect(replay).toMatchObject({
       idempotentReplay: true,
       adjustmentId: "adj-1",
@@ -216,10 +225,12 @@ describe("AL-2681 issue 2857 item 32: a retry whose key commits between the key 
       receipt_decision: "not_due",
       receipt_action: null,
     };
+
     const replay = await correctWith(state, {
       key: "race-decision",
       choice: "none",
     });
+
     expect(replay).toMatchObject({
       status: "applied",
       idempotentReplay: true,
@@ -232,11 +243,13 @@ describe("AL-2681 issue 2857 item 32: a retry whose key commits between the key 
 
   it("the same race with other values under the key: 409 for a different correction, and nothing is written or sent", async () => {
     const state = freshState(true);
+
     const { revision } = await loadContributionDetailFromSupabase({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     state.commitOnFirstKeyLookup = committed("key-32-other", {
       amountCents: 21_000,
     });
@@ -277,6 +290,7 @@ describe("AL-2681 issue 2857 item 32: a retry whose key commits between the key 
 describe("AL-2681 issue 2857 item 31: the direct correction's replay answer carries the receipt's state", () => {
   it("a replayed correction answers the receipt outcome its replay reported", async () => {
     const receiptOutcome = { ...BOUNDARY_OUTCOME };
+
     const applyCorrection = vi.fn().mockResolvedValue({
       before: { amount: 1000 },
       after: { amount: 1200 },
@@ -285,6 +299,7 @@ describe("AL-2681 issue 2857 item 31: the direct correction's replay answer carr
       idempotentReplay: true,
       receiptOutcome,
     });
+
     const result = await executeContributionAction({
       tenantId: "tenant_1",
       actorProfileId: "profile_1",
@@ -307,6 +322,7 @@ describe("AL-2681 issue 2857 item 31: the direct correction's replay answer carr
         loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
       },
     });
+
     expect(result).toMatchObject({
       idempotentReplay: true,
       adjustmentId: "adj-1",
@@ -318,19 +334,23 @@ describe("AL-2681 issue 2857 item 31: the direct correction's replay answer carr
 describe("AL-2681 PR 2b A fix round, F3 and F5: replay reloads corrected detail and returns identical WP8c boundary answer for any choice", () => {
   it("the key's correction commits on the second lookup after an unrelated change moved the revision: the answer carries the corrected amount with zero snapshots or mail", async () => {
     const state = freshState(true);
+
     const { revision } = await loadContributionDetailFromSupabase({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     state.stagedGift.review_reason = "an unrelated change";
     state.commitOnSecondKeyLookup = committed("key-f3", {
       amountCents: 20_000,
     });
+
     const replay = await correctWith(state, {
       key: "key-f3",
       expectedRevision: revision,
     });
+
     expect(replay.idempotentReplay).toBe(true);
     expect(JSON.stringify(replay.after)).toContain("20000");
     expect(replay.receiptOutcome).toEqual(BOUNDARY_OUTCOME);
@@ -343,12 +363,14 @@ describe("AL-2681 PR 2b A fix round, F3 and F5: replay reloads corrected detail 
     const state = freshState(true);
     const first = await correctWith(state, { key: "key-f5", choice: "email" });
     expect(first.receiptOutcome).toEqual(BOUNDARY_OUTCOME);
+
     for (const choice of ["email", "pdf", "defer", "none"] as const) {
       const replay = await correctWith(state, { key: "key-f5", choice });
       expect(replay.idempotentReplay, choice).toBe(true);
       expect(replay.adjustmentId, choice).toBe(first.adjustmentId);
       expect(replay.receiptOutcome, choice).toEqual(BOUNDARY_OUTCOME);
     }
+
     expect(state.snapshots).toEqual([]);
     expect(state.emailSendLogs).toEqual([]);
     expect(sendEmailMock).not.toHaveBeenCalled();

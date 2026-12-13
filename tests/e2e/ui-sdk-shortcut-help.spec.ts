@@ -16,9 +16,11 @@ import { expect, test, type Page } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 const fixture = "tests/e2e/fixtures/ui-sdk-shortcut-help.tsx";
 let temporaryDirectory: string;
 let javascript: string;
@@ -81,17 +83,20 @@ async function mount(page: Page, { secondHost = false } = {}) {
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shortcut help</title></head><body><div id="root">${serverHtml}</div></body></html>`,
   );
   await page.addStyleTag({ content: css });
+
   if (secondHost)
     await page.evaluate(() => {
       (window as unknown as { __secondHost: boolean }).__secondHost = true;
     });
   await page.addScriptTag({ content: javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
+
   return errors;
 }
 
 const help = (page: Page) =>
   page.getByRole("dialog", { name: "Keyboard shortcuts" });
+
 /** The descriptions the open help lists, sorted (it lists them oldest first). */
 const rows = async (page: Page) =>
   (
@@ -101,8 +106,10 @@ const rows = async (page: Page) =>
         items.map((item) => item.querySelector("span")?.textContent ?? ""),
       )
   ).sort();
+
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+
 /** Two frames, so a help the key opened has rendered before a "stays closed" check. */
 const settle = (page: Page) =>
   page.evaluate(

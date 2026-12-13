@@ -168,6 +168,7 @@ describe("on: the helpers carry the sub-role, never an ID", () => {
 
 describe("on: decisions over the name's rows", () => {
   const USER = "u";
+
   function row(
     tenantId: string,
     membershipRole: MembershipRole,
@@ -184,6 +185,7 @@ describe("on: decisions over the name's rows", () => {
       isTenantAdmin: false,
     };
   }
+
   const P = [
     row(TA, "staff", "development", 1),
     row(TA, "staff", "finance", 2),
@@ -191,6 +193,7 @@ describe("on: decisions over the name's rows", () => {
     row(TA, "missionary", null, 4),
     row(TB, "missionary", null, 5),
   ];
+
   const Q = [row(TA, "staff", "member_care", 6)];
   const decide = decideNameAddress;
   const list = listNameAddressChoices;
@@ -247,6 +250,7 @@ describe("on: decisions over the name's rows", () => {
         subRole: "finance",
       }),
     ).toEqual({ kind: "allow", assignment: P[1], prefix: "/~finance" });
+
     for (const subRole of [null, "member_care"] as const) {
       expect(
         decide({
@@ -257,6 +261,7 @@ describe("on: decisions over the name's rows", () => {
         }),
       ).toEqual({ kind: "choose" });
     }
+
     expect(
       decide({
         assignments: P,

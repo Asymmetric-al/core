@@ -61,10 +61,13 @@ export function resolvePublicVercelClientSignals(
   const publicEnv = normalizeDeploymentEnvironmentName(
     env.NEXT_PUBLIC_VERCEL_ENV,
   );
+
   const publicTarget = normalizeDeploymentEnvironmentName(
     env.NEXT_PUBLIC_VERCEL_TARGET_ENV,
   );
+
   const serverEnv = normalizeDeploymentEnvironmentName(env.VERCEL_ENV);
+
   const serverTarget = normalizeDeploymentEnvironmentName(
     env.VERCEL_TARGET_ENV,
   );

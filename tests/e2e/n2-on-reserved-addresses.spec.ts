@@ -26,6 +26,7 @@ test("reserved addresses no donor route serves answer HTTP 404, uncached, before
     expect(cacheControl, path).toContain("no-store");
     expect(cacheControl, path).not.toMatch(YEAR_LONG);
   }
+
   for (const path of ["/api/nope", "/auth/nope", "/web-studio/x"]) {
     const answer = await page.evaluate(async (address) => {
       const response = await fetch(address, {
@@ -33,11 +34,13 @@ test("reserved addresses no donor route serves answer HTTP 404, uncached, before
         headers: { "content-type": "application/json" },
         body: "{}",
       });
+
       return {
         status: response.status,
         cacheControl: response.headers.get("cache-control") ?? "",
       };
     }, path);
+
     expect(answer.status, `POST ${path}`).toBe(404);
     expect(answer.cacheControl, `POST ${path}`).toContain("no-store");
   }
@@ -52,18 +55,21 @@ test("on an organization's name, a route under a reserved segment that serves th
   expect(callback?.status()).toBe(404);
   expect(callback?.headers()["cache-control"] ?? "").toContain("no-store");
   expect(new URL(page.url()).pathname).toBe("/auth/callback");
+
   const config = await page.evaluate(async () => {
     const response = await fetch("/api/checkout/config", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}",
     });
+
     return {
       status: response.status,
       cacheControl: response.headers.get("cache-control") ?? "",
       body: await response.text(),
     };
   });
+
   expect(config).toEqual({ status: 404, cacheControl: "no-store", body: "" });
 });
 

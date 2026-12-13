@@ -19,16 +19,19 @@ export function createRpcAssignmentReader(
   return {
     async listActiveAssignments() {
       const { data, error } = await client.rpc("current_user_assignments");
+
       if (error) {
         throw new AssignmentReaderError("current_user_assignments failed", {
           cause: error,
         });
       }
+
       if (!Array.isArray(data)) {
         throw new AssignmentReaderError(
           "current_user_assignments returned a non-array result",
         );
       }
+
       return data as AssignmentRow[];
     },
   };
@@ -39,6 +42,7 @@ export function withReadErrorCause(reader: AssignmentReader): {
   readonly readError: () => unknown;
 } {
   let readError: unknown;
+
   return {
     reader: {
       async listActiveAssignments() {

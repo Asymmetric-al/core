@@ -23,6 +23,7 @@ import type { AuthContext } from "../../../packages/auth/context";
 const POLICY_ROWS = expectedFieldPolicyRows(loadManifest());
 
 type Row = Record<string, unknown>;
+
 const s = vi.hoisted(() => ({
   auth: null as unknown,
   tables: new Map<string, Row[]>(),
@@ -38,20 +39,24 @@ vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => {
   /** Serves `s.tables` by path; an object Accept header means `.single()`. */
   const fetchStub = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     s.requests.push(url);
     s.methods.push(init?.method ?? "GET");
+
     if (s.failDonations && url.pathname.endsWith("/donations")) {
       const message =
         "Could not find a relationship between 'donations' and 'profiles' in the schema cache";
+
       return Response.json(
         { code: "PGRST200", message, details: null },
         { status: 400 },
       );
     }
+
     if (s.failLinks && url.pathname.endsWith("/account_links")) {
       return Response.json(
         {
@@ -62,35 +67,46 @@ vi.mock("@asym/database/supabase/admin", () => {
         { status: 500 },
       );
     }
+
     const table = url.pathname.split("/").pop()!;
+
     if (url.pathname.endsWith("/rpc/donor_own_donations")) {
       const parsedBody =
         typeof init?.body === "string"
           ? (JSON.parse(init.body) as Record<string, unknown>)
           : {};
+
       s.rpcBodies.push({ fn: "donor_own_donations", body: parsedBody });
       const hasDonor = (s.tables.get("donors") ?? []).length > 0;
+
       return Response.json(hasDonor ? (s.tables.get("donations") ?? []) : []);
     }
+
     if (table === "field_policies") {
       const recordType = url.searchParams
         .get("record_type")
         ?.replace(/^eq\./, "");
+
       const surface = url.searchParams.get("surface")?.replace(/^eq\./, "");
+
       const matched = POLICY_ROWS.filter(
         (r: Record<string, unknown>) =>
           (!recordType || r.record_type === recordType) &&
           (!surface || r.surface === surface),
       );
+
       return Response.json(matched);
     }
+
     let rows = s.tables.get(table) ?? [];
+
     for (const [param, rawVal] of url.searchParams.entries()) {
       if (rawVal.startsWith("in.(") && rawVal.endsWith(")")) {
         const values = rawVal
           .slice(4, -1)
           .split(",")
           .map((v) => v.replace(/^"|"$/g, ""));
+
         rows = rows.filter((row) => values.includes(String(row[param] ?? "")));
       } else if (
         (table === "account_links" || table === "donors") &&
@@ -102,37 +118,46 @@ vi.mock("@asym/database/supabase/admin", () => {
         );
       }
     }
+
     const accept = new Headers(init?.headers).get("accept") ?? "";
     const one = accept.includes("vnd.pgrst.object");
+
     if (one && rows.length !== 1) {
       return Response.json(
         { code: "PGRST116", message: "not one row", details: null },
         { status: 406 },
       );
     }
+
     return Response.json(one ? rows[0] : rows);
   };
+
   const client = createClient("http://postgrest.test", "service-key", {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: fetchStub },
   });
+
   return { getAdminClient: () => ({ client, error: null }) };
 });
+
 vi.mock(
   "../../../packages/api/src/shared/request-session-client",
   async (orig) => {
     const actual = await orig<Record<string, unknown>>();
     const { getAdminClient } = await import("@asym/database/supabase/admin");
+
     return {
       ...actual,
       createRequestSessionClient: async () => getAdminClient().client,
     };
   },
 );
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const T = "tenant-a";
 const date = "2026-10-24T00:00:00.000Z";
+
 const profile = (id: string, role: string) => ({
   id,
   tenant_id: T,
@@ -145,6 +170,7 @@ const profile = (id: string, role: string) => ({
   created_at: date,
   updated_at: date,
 });
+
 const missionary = {
   id: "missionary-1",
   tenant_id: T,
@@ -152,6 +178,7 @@ const missionary = {
   created_at: date,
   updated_at: date,
 };
+
 const donation = (id: string, donor: Row) => ({
   id,
   tenant_id: T,
@@ -164,11 +191,13 @@ const donation = (id: string, donor: Row) => ({
   donor,
   missionary,
 });
+
 const profiled = { id: "donor-1", profile: profile("profile-d", "donor") };
 
 const as = (profileId: string, role: string): AuthContext => {
   const memberships = membershipsForRole(role, T);
   const first = memberships[0]!;
+
   return {
     userId: profileId,
     email: null,
@@ -188,11 +217,13 @@ const as = (profileId: string, role: string): AuthContext => {
     isAuthenticated: true,
   };
 };
+
 const rest = (method: "GET") =>
   new NextRequest("http://localhost/api/donations", {
     method,
     headers: { authorization: "Bearer test-token" },
   });
+
 beforeEach(() => {
   s.tables.clear();
   s.requests.length = 0;
@@ -209,9 +240,11 @@ describe("#2269 REST /api/donations (U)", () => {
     s.tables.set("donations", [donation("g1", profiled)]);
     const res = await GET(rest("GET"));
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       donations: Array<Record<string, unknown>>;
     };
+
     expect(body).toEqual({
       donations: [
         expect.objectContaining({
@@ -249,6 +282,7 @@ describe("#2269 REST /api/donations (U)", () => {
         headers: { authorization: "Bearer test-token" },
       }),
     );
+
     expect(zeroRes.status).toBe(200);
     expect(s.rpcBodies.at(-1)?.body).toEqual({ p_limit: 0, p_offset: 0 });
 
@@ -258,6 +292,7 @@ describe("#2269 REST /api/donations (U)", () => {
         { method: "GET", headers: { authorization: "Bearer test-token" } },
       ),
     );
+
     expect(cappedRes.status).toBe(200);
     expect(s.rpcBodies.at(-1)?.body).toEqual({
       p_limit: 2147483647,
@@ -271,6 +306,7 @@ describe("#2269 REST /api/donations (U)", () => {
           { method: "GET", headers: { authorization: "Bearer test-token" } },
         ),
       );
+
       expect(badRes.status, `offset=${badOffset}`).toBe(400);
     }
   });

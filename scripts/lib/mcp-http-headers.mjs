@@ -5,6 +5,7 @@ export function encodeMcpHeader(value) {
     !(value.startsWith("=?base64?") && value.endsWith("?="))
   )
     return value;
+
   return `=?base64?${Buffer.from(value, "utf8").toString("base64")}?=`;
 }
 
@@ -15,7 +16,9 @@ const schemaMaps = new Set([
   "definitions",
   "dependentSchemas",
 ]);
+
 const schemaArrays = new Set(["allOf", "anyOf", "oneOf", "prefixItems"]);
+
 const schemaValues = new Set([
   "items",
   "not",
@@ -34,17 +37,24 @@ const schemaValues = new Set([
 export function mcpToolHeaders(tool, args = {}) {
   const annotations = [];
   const names = new Set();
+
   const pending = [
     { schema: tool?.inputSchema, path: [], reachable: true, depth: 0 },
   ];
+
   let visited = 0;
+
   while (pending.length) {
     const { schema, path, reachable, depth } = pending.pop();
+
     if (!schema || typeof schema !== "object") continue;
+
     if (++visited > 4096 || depth > 32)
       throw new Error("Invalid MCP header annotations");
+
     if (Object.hasOwn(schema, "x-mcp-header")) {
       const name = schema["x-mcp-header"];
+
       if (
         !reachable ||
         !path.length ||
@@ -57,8 +67,10 @@ export function mcpToolHeaders(tool, args = {}) {
       names.add(name.toLowerCase());
       annotations.push({ name, path, type: schema.type });
     }
+
     for (const [keyword, value] of Object.entries(schema)) {
       if (!value || typeof value !== "object") continue;
+
       if (schemaMaps.has(keyword)) {
         for (const [property, nested] of Object.entries(value))
           pending.push({
@@ -85,20 +97,26 @@ export function mcpToolHeaders(tool, args = {}) {
       }
     }
   }
+
   const headers = {};
+
   for (const { name, path, type } of annotations) {
     let value = args;
+
     for (const property of path)
       value =
         value && typeof value === "object" && Object.hasOwn(value, property)
           ? value[property]
           : undefined;
+
     if (value === undefined || value === null) continue;
+
     if (
       type === "integer" ? !Number.isSafeInteger(value) : typeof value !== type
     )
       throw new Error("MCP header argument violates its schema");
     headers[`Mcp-Param-${name}`] = encodeMcpHeader(String(value));
   }
+
   return headers;
 }

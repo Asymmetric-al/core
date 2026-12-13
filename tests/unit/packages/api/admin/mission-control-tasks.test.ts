@@ -41,12 +41,14 @@ class QueryBuilder {
   insert(payload: unknown) {
     this.operation = "insert";
     this.payload = payload;
+
     return this;
   }
 
   upsert(payload: unknown) {
     this.operation = "upsert";
     this.payload = payload;
+
     return this;
   }
 
@@ -54,6 +56,7 @@ class QueryBuilder {
     if (column === "status" && typeof value === "string") {
       this.statusFilter = value;
     }
+
     return this;
   }
 
@@ -66,6 +69,7 @@ class QueryBuilder {
         .filter(Boolean);
       this.state.excludedIssueTypes = this.excludedIssueTypes;
     }
+
     return this;
   }
 
@@ -89,6 +93,7 @@ class QueryBuilder {
       if (this.operation === "upsert") {
         this.state.queues.push(this.payload as Record<string, unknown>);
       }
+
       return { data: { id: "queue_1" }, error: null };
     }
 
@@ -96,6 +101,7 @@ class QueryBuilder {
       if (this.operation === "insert") {
         this.state.tasks.push(this.payload as Record<string, unknown>);
       }
+
       return { data: { id: "task_1" }, error: null };
     }
 
@@ -107,6 +113,7 @@ class QueryBuilder {
             : [this.payload]) as Array<Record<string, unknown>>),
         );
       }
+
       return { data: null, error: null };
     }
 
@@ -114,6 +121,7 @@ class QueryBuilder {
       if (this.operation === "insert") {
         this.state.events.push(this.payload as Record<string, unknown>);
       }
+
       return { data: null, error: null };
     }
 
@@ -373,6 +381,7 @@ describe("mission control needs attention", () => {
 
   it("leaves retired CRM posting failures out of Needs Attention, keeping the rows as history", async () => {
     const state = stubState();
+
     const retired = {
       id: "attention_retired",
       task_id: "task_retired",
@@ -385,6 +394,7 @@ describe("mission control needs attention", () => {
       last_seen_at: "2026-06-01T02:00:00.000Z",
       details: { contributionId: "donation_1" },
     };
+
     state.attentionRows = [
       retired,
       {
@@ -468,6 +478,7 @@ describe("mission control needs attention", () => {
 
   it("route GET_NEEDS_ATTENTION uses withOperation without calling getAdminClient", async () => {
     const { readFileSync } = await import("node:fs");
+
     const routeSrc = readFileSync(
       new URL(
         "../../../../../packages/api/src/admin/mission-control-tasks/route.ts",
@@ -475,6 +486,7 @@ describe("mission control needs attention", () => {
       ),
       "utf8",
     );
+
     expect(routeSrc).toContain("withOperation");
     expect(routeSrc).not.toContain("withPlatformOperation");
     expect(routeSrc).not.toContain("supabaseAdmin");

@@ -85,12 +85,15 @@ function getDateTimeFormat(
     ...options,
     timeZone: options.timeZone ?? environment.timeZone,
   };
+
   const key = JSON.stringify([environment.locale ?? null, resolved]);
   let formatter = formatterCache.get(key);
+
   if (!formatter) {
     formatter = new Intl.DateTimeFormat(environment.locale, resolved);
     formatterCache.set(key, formatter);
   }
+
   return formatter;
 }
 
@@ -117,6 +120,7 @@ function resolveDateOptions(
   if (isDateOnlyIso(value) && options.timeZone === undefined) {
     return { ...options, timeZone: "UTC" };
   }
+
   return options;
 }
 
@@ -126,10 +130,12 @@ function formatWith(
   options: Intl.DateTimeFormatOptions,
 ): string {
   const date = toDate(value);
+
   // Mirror Date#toLocale*String(), which never throws on invalid input.
   if (Number.isNaN(date.getTime())) {
     return "Invalid Date";
   }
+
   return getDateTimeFormat(environment, options).format(date);
 }
 
@@ -158,6 +164,7 @@ const SERVER_FORMATTERS = createLocaleFormatters(
   SERVER_FORMAT_ENVIRONMENT,
   false,
 );
+
 const BROWSER_FORMATTERS = createLocaleFormatters(
   BROWSER_FORMAT_ENVIRONMENT,
   true,
@@ -171,5 +178,6 @@ const BROWSER_FORMATTERS = createLocaleFormatters(
  */
 export function useLocaleFormat(): LocaleFormatters {
   const hydrated = useIsHydrated();
+
   return hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS;
 }

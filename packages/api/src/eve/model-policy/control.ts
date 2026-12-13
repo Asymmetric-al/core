@@ -29,51 +29,61 @@ function mapMutationError(
   error: { message?: string; code?: string } | null,
 ): never {
   const message = error?.message ?? "eve_model_policy_mutation_failed";
+
   if (error?.code === "42501") {
     throw new ApiHttpError(403, "Forbidden: requires ai.settings.manage");
   }
+
   if (message.includes("eve_model_policy_eval_required")) {
     throw new ApiHttpError(
       409,
       "The policy must pass its current eval gate before activation.",
     );
   }
+
   if (message.includes("stale_eve_active_model_policy")) {
     throw new ApiHttpError(
       409,
       "The active model policy changed. Refresh and retry deliberately.",
     );
   }
+
   if (message.includes("stale_eve_model_policy_evaluation")) {
     throw new ApiHttpError(
       409,
       "The model policy changed after evaluation began. Refresh and retry.",
     );
   }
+
   if (message.includes("missing_eve_model_policy_rollback_target")) {
     throw new ApiHttpError(
       409,
       "There is no prior evaluated policy to restore.",
     );
   }
+
   if (message.includes("missing_eve_model_policy")) {
     throw new ApiHttpError(404, "Eve model policy was not found.");
   }
+
   if (message.includes("eve_model_budget_override_identity_reused")) {
     throw new ApiHttpError(
       409,
       "This allowance was already asked for with other contents. Nothing new was applied: start a new allowance instead.",
     );
   }
+
   if (message.includes("eve_model_budget_override_limit_exceeded")) {
     throw new ApiHttpError(
       400,
       "Emergency overrides are limited to 24 hours and the documented hard ceilings.",
     );
   }
+
   if (message.includes("invalid_eve_model_")) {
     throw new ApiHttpError(400, "The Eve model-policy mutation is invalid.");
   }
+
   throw new Error(message);
 }
 
@@ -89,8 +99,11 @@ function readUuidMutationResult(
   error: { message?: string; code?: string } | null,
 ): string {
   if (error) mapMutationError(error);
+
   if (data === null) throwGovernanceBlocked();
+
   if (typeof data !== "string") mapMutationError(null);
+
   return data;
 }
 
@@ -99,7 +112,9 @@ function assertBooleanMutationResult(
   error: { message?: string; code?: string } | null,
 ): void {
   if (error) mapMutationError(error);
+
   if (data === false) throwGovernanceBlocked();
+
   if (data !== true) mapMutationError(null);
 }
 
@@ -121,10 +136,12 @@ export async function createEveModelPolicyDraft(input: {
   });
   const policyHash = await hashEveModelPolicy(input.policy);
   const auditId = crypto.randomUUID();
+
   if (input.sessionClient) {
     const rpcName = input.platformOperator
       ? "platform_create_eve_model_policy_draft"
       : "create_eve_model_policy_draft_for_session";
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       rpcName,
       {
@@ -134,11 +151,14 @@ export async function createEveModelPolicyDraft(input: {
         p_audit_id: auditId,
       },
     );
+
     return readUuidMutationResult(data, error);
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "create_eve_model_policy_draft",
     {
@@ -148,6 +168,7 @@ export async function createEveModelPolicyDraft(input: {
       ...identityParams(input),
     },
   );
+
   return readUuidMutationResult(data, error);
 }
 
@@ -167,26 +188,32 @@ export async function evaluateEveModelPolicyDraft(input: {
     supabaseAdmin: input.supabaseAdmin,
     target: `model_policy:${input.policyId}`,
   });
+
   const policy = await loadEveModelPolicyById({
     policyId: input.policyId,
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.auth.tenantId,
   });
+
   if (!policy) throw new ApiHttpError(404, "Eve model policy was not found.");
 
   const currentHash = await hashEveModelPolicy(policy.policy);
+
   if (currentHash !== policy.policyHash) {
     throw new ApiHttpError(
       409,
       "The stored policy no longer matches its immutable hash.",
     );
   }
+
   const evaluation = evaluateEveModelPolicy(policy.policy);
+
   if (input.sessionClient) {
     const rpcName = input.platformOperator
       ? "platform_evaluate_eve_model_policy_draft"
       : "evaluate_eve_model_policy_draft_for_session";
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       rpcName,
       {
@@ -198,12 +225,16 @@ export async function evaluateEveModelPolicyDraft(input: {
         p_audit_id: crypto.randomUUID(),
       },
     );
+
     assertBooleanMutationResult(data, error);
+
     return;
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "evaluate_eve_model_policy_draft",
     {
@@ -215,6 +246,7 @@ export async function evaluateEveModelPolicyDraft(input: {
       ...identityParams(input),
     },
   );
+
   assertBooleanMutationResult(data, error);
 }
 
@@ -235,10 +267,12 @@ export async function activateEveModelPolicy(input: {
     supabaseAdmin: input.supabaseAdmin,
     target: `model_policy:${input.policyId}`,
   });
+
   if (input.sessionClient) {
     const rpcName = input.platformOperator
       ? "platform_activate_eve_model_policy"
       : "activate_eve_model_policy_for_session";
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       rpcName,
       {
@@ -248,12 +282,16 @@ export async function activateEveModelPolicy(input: {
         p_audit_id: crypto.randomUUID(),
       },
     );
+
     assertBooleanMutationResult(data, error);
+
     return;
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "activate_eve_model_policy",
     {
@@ -263,6 +301,7 @@ export async function activateEveModelPolicy(input: {
       ...identityParams(input),
     },
   );
+
   assertBooleanMutationResult(data, error);
 }
 
@@ -282,10 +321,12 @@ export async function rollbackEveModelPolicy(input: {
     supabaseAdmin: input.supabaseAdmin,
     target: `model_policy:${input.expectedActivePolicyId}`,
   });
+
   if (input.sessionClient) {
     const rpcName = input.platformOperator
       ? "platform_rollback_eve_model_policy"
       : "rollback_eve_model_policy_for_session";
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       rpcName,
       {
@@ -294,12 +335,16 @@ export async function rollbackEveModelPolicy(input: {
         p_audit_id: crypto.randomUUID(),
       },
     );
+
     assertBooleanMutationResult(data, error);
+
     return;
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "rollback_eve_model_policy",
     {
@@ -308,6 +353,7 @@ export async function rollbackEveModelPolicy(input: {
       ...identityParams(input),
     },
   );
+
   assertBooleanMutationResult(data, error);
 }
 
@@ -336,10 +382,12 @@ export async function createEveModelBudgetOverride(input: {
     supabaseAdmin: input.supabaseAdmin,
     target: `${input.scopeType}:${input.scopeId}`,
   });
+
   if (input.sessionClient) {
     const rpcName = input.platformOperator
       ? "platform_apply_eve_model_budget_override"
       : "apply_eve_model_budget_override_for_session";
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       rpcName,
       {
@@ -357,11 +405,14 @@ export async function createEveModelBudgetOverride(input: {
         p_audit_id: crypto.randomUUID(),
       },
     );
+
     return readUuidMutationResult(data, error);
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve model policy store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "apply_eve_model_budget_override",
     {
@@ -379,5 +430,6 @@ export async function createEveModelBudgetOverride(input: {
       ...identityParams(input),
     },
   );
+
   return readUuidMutationResult(data, error);
 }

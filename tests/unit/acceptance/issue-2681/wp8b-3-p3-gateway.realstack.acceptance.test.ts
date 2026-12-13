@@ -32,10 +32,12 @@ describe.skipIf(!ADMIN_URL)(
     let db: pg.Client;
     let files: ReturnType<typeof receiptFiles>;
     const side = (label: string) => files.side(label);
+
     const fileClient = () => ({
       ...serviceClient(replay.url),
       storage: files.storage,
     });
+
     const send = (
       s: { tenant: string; gift: string },
       deps: ReturnType<typeof mailDeps>,
@@ -46,6 +48,7 @@ describe.skipIf(!ADMIN_URL)(
         stagedGiftId: s.gift,
         mail: deps,
       });
+
     const noAddress = (value: unknown) =>
       expect(JSON.stringify(value)).not.toMatch(/@/);
 
@@ -118,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a key the provider says was used for another body makes the record unknown, and the gift stays pending", async () => {
       const s = await side("Conflict");
+
       const conflict: EmailSendResult = {
         success: false,
         correlationId: "c",
@@ -126,10 +130,12 @@ describe.skipIf(!ADMIN_URL)(
         providerErrorName: "invalid_idempotent_request",
         errors: [{ code: "conflict", message: "Same key, different body." }],
       };
+
       const answer = await send(
         s,
         mailDeps(replay.url, provider([conflict]).send),
       );
+
       expect(answer.status).toBe("unknown");
       expect((await recordsOf(db, s.tenant))[0]!.status).toBe("unknown");
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("pending");
@@ -138,15 +144,19 @@ describe.skipIf(!ADMIN_URL)(
     it("p3-two-senders: two staff sends of one receipt at once make one record and one call", async () => {
       const s = await side("Two");
       let release: () => void = () => undefined;
+
       const held = new Promise<void>((resolve) => {
         release = resolve;
       });
+
       const p = provider([
         async () => {
           await held;
+
           return accepted();
         },
       ]);
+
       const deps = mailDeps(replay.url, p.send);
       const first = send(s, deps);
       await vi.waitFor(() => expect(p.calls).toHaveLength(1), {
@@ -191,6 +201,7 @@ describe.skipIf(!ADMIN_URL)(
       noAddress(audits);
 
       const bounced = await side("Bounced");
+
       const suppression = (
         await db.query(
           `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source)
@@ -198,6 +209,7 @@ describe.skipIf(!ADMIN_URL)(
           [bounced.tenant, bounced.email],
         )
       ).rows[0].id as string;
+
       expect((await send(bounced, mailDeps(replay.url, p.send))).status).toBe(
         "suppressed",
       );
@@ -248,6 +260,7 @@ describe.skipIf(!ADMIN_URL)(
       const a = await side("OrgA");
       const b = await side("OrgB");
       const client = fileClient();
+
       const request = {
         purpose: "receipt",
         submission_key: `donation-receipt/${b.tenant}/${a.donation}/${a.gift}`,
@@ -260,6 +273,7 @@ describe.skipIf(!ADMIN_URL)(
         sender_ready: true,
         request_digest: "a".repeat(64),
       };
+
       expect(
         (
           await client.rpc("mail_delivery_open_anchored", {
@@ -269,12 +283,14 @@ describe.skipIf(!ADMIN_URL)(
           })
         ).error,
       ).toMatchObject({ code: "42501", message: "mail_anchor_not_found" });
+
       const ownGiftOtherDonor = {
         ...request,
         submission_key: `donation-receipt/${b.tenant}/${b.donation}/${b.gift}`,
         source_id: b.gift,
         staged_gift_id: b.gift,
       };
+
       expect(
         (
           await client.rpc("mail_delivery_open_anchored", {
@@ -355,6 +371,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("Q2: the record, its verdict, its error text and the gateway's audit hold no address; the call carries only the record mark", async () => {
       const s = await side("NoAddress");
+
       const leaky: EmailSendResult = {
         success: false,
         correlationId: "c",
@@ -365,14 +382,17 @@ describe.skipIf(!ADMIN_URL)(
           { code: "validation_error", message: `Invalid to: ${s.email}` },
         ],
       };
+
       const p = provider([leaky]);
       await send(s, mailDeps(replay.url, p.send));
+
       const raw = (
         await db.query(
           "SELECT row_to_json(l)::text AS row FROM public.email_send_logs AS l WHERE tenant_id = $1",
           [s.tenant],
         )
       ).rows.map((row) => row.row as string);
+
       expect(raw).toHaveLength(1);
       expect(raw[0]).not.toContain("@");
       expect((await giftReceipt(db, s.gift)).last_error_message).not.toContain(

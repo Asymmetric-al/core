@@ -111,9 +111,13 @@ const BINDING_COLUMNS =
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
   if (code === "42501") return 403;
+
   if (code === "P0002") return 404;
+
   if (code === "22023") return 400;
+
   if (code === "23505" || code === "23503") return 409;
+
   return 500;
 }
 
@@ -123,15 +127,20 @@ function safePaymentAccountErrorMessage(
 ): string {
   if (status === 403)
     return "You do not have permission to manage payment accounts.";
+
   if (status === 404) return "Payment account record not found.";
+
   if (status === 400) return "Invalid payment account request.";
+
   if (status === 409) return "Conflict with an existing payment account state.";
+
   return fallback;
 }
 
 function intentOutsideProviderWindow(createdAt: string | null): boolean {
   if (!createdAt) return false;
   const ageMs = Date.now() - new Date(createdAt).getTime();
+
   return ageMs > ONBOARDING_INTENT_PROVIDER_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 }
 
@@ -143,13 +152,16 @@ type KeyState =
 
 function readKeyState(raw: string | undefined): KeyState {
   const trimmed = raw?.trim() ?? "";
+
   if (!trimmed) return { kind: "missing" };
+
   try {
     return { kind: "test", key: assertStripeTestModeKey(trimmed) };
   } catch (error) {
     if (error instanceof StripeLiveModeRefusedError) {
       return { kind: "live_refused" };
     }
+
     return {
       kind: "invalid",
       message: error instanceof Error ? error.message : "Invalid Stripe key.",
@@ -167,6 +179,7 @@ export function createPaymentAccountsHandlers(
   deps: PaymentAccountsHandlerDeps = {},
 ) {
   const getSecretKey = deps.getSecretKey ?? (() => serverEnv.STRIPE_SECRET_KEY);
+
   const createStripe =
     deps.createStripe ??
     ((key: string) =>
@@ -177,6 +190,7 @@ export function createPaymentAccountsHandlers(
       try {
         const session =
           sessionClient as unknown as PaymentAccountsSessionClient;
+
         const keyState = readKeyState(getSecretKey());
 
         const [entitiesRes, bindingsRes, intentsRes] = await Promise.all([
@@ -200,11 +214,14 @@ export function createPaymentAccountsHandlers(
         for (const res of [entitiesRes, bindingsRes, intentsRes]) {
           if (res.error) {
             const staffRefusal = databaseStaffRefusal(res.error);
+
             if (staffRefusal) return staffRefusal;
             const status = mapDatabaseErrorStatus(res.error.code);
+
             if (status >= 500) {
               logApiError("admin.payment_accounts.list", res.error);
             }
+
             return NextResponse.json(
               {
                 error: safePaymentAccountErrorMessage(
@@ -219,22 +236,27 @@ export function createPaymentAccountsHandlers(
         }
 
         const bindingsByEntity = new Map<string, PaymentAccountBindingRow[]>();
+
         for (const binding of bindingsRes.data ?? []) {
           const list = bindingsByEntity.get(binding.legal_entity_id) ?? [];
           list.push(binding);
           bindingsByEntity.set(binding.legal_entity_id, list);
         }
+
         const openIntentByEntity = new Map<string, OnboardingIntentRow>();
+
         for (const intent of intentsRes.data ?? []) {
           openIntentByEntity.set(intent.legal_entity_id, intent);
         }
 
         const legalEntities = (entitiesRes.data ?? []).map((entity) => {
           const bindings = bindingsByEntity.get(entity.id) ?? [];
+
           const currentBinding =
             bindings.find((b) => b.status !== "disconnected") ??
             bindings[0] ??
             null;
+
           return {
             ...entity,
             currentBinding,
@@ -267,6 +289,7 @@ export function createPaymentAccountsHandlers(
       try {
         const rawBody = await ensureJsonBody(request);
         const parsed = beginOnboardingBodySchema.safeParse(rawBody);
+
         if (!parsed.success) {
           return NextResponse.json(
             {
@@ -278,6 +301,7 @@ export function createPaymentAccountsHandlers(
         }
 
         const keyState = readKeyState(getSecretKey());
+
         if (keyState.kind !== "test") {
           return NextResponse.json(
             {
@@ -294,12 +318,14 @@ export function createPaymentAccountsHandlers(
         }
 
         let origin: string;
+
         try {
           origin = deps.getConfiguredOrigin
             ? requireConnectOrigin(deps.getConfiguredOrigin())
             : resolveAdminConfiguredOrigin();
         } catch (originError) {
           logApiError("admin.payment_accounts.origin", originError);
+
           return NextResponse.json(
             {
               error: "Admin origin is not configured.",
@@ -324,11 +350,14 @@ export function createPaymentAccountsHandlers(
 
         if (intentRes.error || !intentRes.data) {
           const staffRefusal = databaseStaffRefusal(intentRes.error);
+
           if (staffRefusal) return staffRefusal;
           const status = mapDatabaseErrorStatus(intentRes.error?.code);
+
           if (status >= 500 && intentRes.error) {
             logApiError("admin.payment_accounts.onboarding", intentRes.error);
           }
+
           return NextResponse.json(
             {
               error: safePaymentAccountErrorMessage(
@@ -376,12 +405,16 @@ export function createPaymentAccountsHandlers(
         const entitiesRes = await session.rpc("list_payment_legal_entities", {
           p_tenant_id: auth.tenantId,
         });
+
         const entity = (entitiesRes.data ?? []).find(
           (row) => row.id === intent.legal_entity_id,
         );
+
         if (entitiesRes.error || !entity) {
           const staffRefusal = databaseStaffRefusal(entitiesRes.error);
+
           if (staffRefusal) return staffRefusal;
+
           return NextResponse.json(
             {
               error: "No legal entity with that id in this organization.",
@@ -392,6 +425,7 @@ export function createPaymentAccountsHandlers(
         }
 
         const stripe = createStripe(keyState.key);
+
         const intentRef = {
           intentId: intent.intent_id,
           livemode: intent.livemode,
@@ -437,6 +471,7 @@ export function createPaymentAccountsHandlers(
             { status: 409 },
           );
         }
+
         return toErrorResponse(
           error,
           "Failed to begin payment account onboarding.",

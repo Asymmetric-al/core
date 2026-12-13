@@ -92,6 +92,7 @@ function submissionWith(calls: string[]): MailSubmission {
     }),
     preCutoverContent: (_time, stamp, amount) => {
       calls.push(preCutoverText(stamp, amount));
+
       return {
         subject: preCutoverText(stamp, amount),
         html: "<p>Receipt</p>",
@@ -105,6 +106,7 @@ function deliverOpenedAs(stored: MailContent) {
   const calls: string[] = [];
   const submission = submissionWith(calls);
   const gift = { id: GIFT_ID, tenant_id: TENANT_ID, status: "posted" };
+
   const world: MailWorld = {
     logs: [
       {
@@ -127,6 +129,7 @@ function deliverOpenedAs(stored: MailContent) {
       tenantId === TENANT_ID && giftId === GIFT_ID ? gift : undefined,
     now: () => new Date("2026-05-01T12:01:00.000Z"),
   };
+
   const client: MailRpcClient = {
     rpc: async (name, args) =>
       (await mailRpc(world, name, args)) ?? {
@@ -134,12 +137,14 @@ function deliverOpenedAs(stored: MailContent) {
         error: { code: "42883", message: name },
       },
   };
+
   const sendEmail = vi.fn().mockResolvedValue({
     success: true,
     correlationId: "corr-claimed",
     recipientCount: 1,
     messageId: "message-claimed",
   });
+
   return {
     calls,
     sendEmail,

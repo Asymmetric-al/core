@@ -38,6 +38,7 @@ describe("Care contact trend", () => {
       ],
       now,
     );
+
     expect(buckets.map((bucket) => bucket.contacts)).toEqual([2, 2, 2, 2]);
     expect(buckets[0]?.range).toBe("Oct 15–Oct 21");
     expect(buckets[3]?.range).toBe("Nov 5–Nov 11");
@@ -55,6 +56,7 @@ describe("Care contact trend", () => {
       ],
       now,
     );
+
     expect(buckets.map((bucket) => bucket.contacts)).toEqual([0, 0, 0, 1]);
   });
 

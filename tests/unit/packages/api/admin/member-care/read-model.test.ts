@@ -20,6 +20,7 @@ function createFakeSession() {
   const limit = vi.fn();
   const or = vi.fn();
   const rpc = vi.fn(async () => rpcRows);
+
   const from = vi.fn((table: string) => {
     const result =
       table === "missionaries"
@@ -27,30 +28,37 @@ function createFakeSession() {
         : table === "member_care_activities"
           ? activity
           : { data: [], error: null };
+
     const chain = {
       select: (...args: unknown[]) => {
         select(table, ...args);
+
         return chain;
       },
       eq: (...args: unknown[]) => {
         eq(table, ...args);
+
         return chain;
       },
       order: (...args: unknown[]) => {
         order(table, ...args);
+
         return chain;
       },
       limit: (...args: unknown[]) => {
         limit(table, ...args);
+
         return chain;
       },
       or: (...args: unknown[]) => {
         or(table, ...args);
+
         return chain;
       },
       then: (resolve: (value: unknown) => unknown) =>
         Promise.resolve(result).then(resolve),
     };
+
     return chain;
   });
 
@@ -125,12 +133,14 @@ describe("Member Care read truth", () => {
       fake.client,
       TENANT_ID,
     );
+
     expect(result.lastContacts).toEqual({
       [MEMBER_ID]: {
         "Video Call": "2026-02-01T12:00:00Z",
         "Pastoral Note": "2026-01-10T12:00:00Z",
       },
     });
+
     for (const type of [
       "video_call",
       "in_person_visit",
@@ -159,6 +169,7 @@ describe("Member Care read truth", () => {
         referencedTable: type,
       });
     }
+
     expect(fake.or).toHaveBeenCalledWith(
       "missionaries",
       "title.is.null,title.neq.Care thread update",
@@ -183,10 +194,12 @@ describe("Member Care read truth", () => {
 
     const finance = createFakeSession();
     finance.lastContactsData.data = [{ id: MEMBER_ID }];
+
     const second = await readMemberCareDashboardSnapshot(
       finance.client,
       TENANT_ID,
     );
+
     expect(finance.rpc).toHaveBeenCalledTimes(1);
     expect(second).toEqual({
       lastContacts: { [MEMBER_ID]: {} },
@@ -203,6 +216,7 @@ describe("Member Care read truth", () => {
       fake.client,
       TENANT_ID,
     );
+
     expect(result.personnel).toHaveLength(1);
     expect(result.total).toBe(290);
 
@@ -217,6 +231,7 @@ describe("Member Care read truth", () => {
       fake.client,
       TENANT_ID,
     );
+
     expect(result.personnel[0]).toMatchObject({
       name: "Name not set",
       nameMissing: true,

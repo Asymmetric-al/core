@@ -18,7 +18,7 @@ import type {
 
 // Re-exported so existing consumers (route handlers) keep importing the patch
 // type from this module while the shared semantics live in @asym/database.
-export type { CrmViewSettingsPatch };
+export type { CrmViewSettingsPatch } from "@asym/database/types";
 
 interface PreferenceRow {
   pinned_action_id: string | null;
@@ -48,18 +48,23 @@ function parseOptionalPreferenceRow(
   if (data === null || data === undefined) {
     return null;
   }
+
   const parsed = preferenceRowSchema.safeParse(data);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
   }
+
   return parsed.data;
 }
 
 function parsePreferenceRpcRow(data: unknown, message: string): PreferenceRow {
   const parsed = preferenceRowSchema.safeParse(firstRpcValue(data));
+
   if (!parsed.success) {
     throw new ApiHttpError(500, message);
   }
+
   return parsed.data;
 }
 
@@ -114,6 +119,7 @@ export async function getCrmTablePreferences(input: {
   if (userResult.error) {
     throw new ApiHttpError(500, userResult.error.message);
   }
+
   if (tenantResult.error) {
     throw new ApiHttpError(500, tenantResult.error.message);
   }
@@ -156,6 +162,7 @@ export async function saveCrmUserTablePreference(
     input.pinnedActionId === undefined
       ? null
       : normalizeCrmPinnedActionId(input.pinnedActionId);
+
   const { data, error } = await input.sessionClient.rpc(
     "save_crm_user_table_preference",
     {
@@ -167,6 +174,7 @@ export async function saveCrmUserTablePreference(
       p_settings_patch: input.settingsPatch ?? {},
     },
   );
+
   if (isNoDataFoundError(error)) {
     throw new ApiHttpError(
       404,
@@ -206,6 +214,7 @@ export async function saveCrmTenantTableDefault(
     input.pinnedActionId === undefined
       ? null
       : normalizeCrmPinnedActionId(input.pinnedActionId);
+
   const { data, error } = await input.sessionClient.rpc(
     "save_crm_tenant_table_default",
     {
@@ -217,6 +226,7 @@ export async function saveCrmTenantTableDefault(
       p_settings_patch: input.settingsPatch ?? {},
     },
   );
+
   if (isInsufficientPrivilegeError(error)) {
     throw new ApiHttpError(
       403,

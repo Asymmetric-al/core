@@ -24,30 +24,37 @@ function recipe<Props extends object>(
   options: { source?: string; fetch?: typeof fetch } = {},
 ) {
   const source = read(options.source ?? "references/ux-patterns.md");
+
   const block = [...source.matchAll(/```tsx\n([\s\S]*?)```/g)].find((match) =>
     match[1].includes(`export function ${name}(`),
   );
+
   if (!block) throw new Error(`Missing executable recipe: ${name}`);
   const exports: Record<string, unknown> = {};
+
   const compiled = ts.transpileModule(block[1], {
     compilerOptions: {
       jsx: ts.JsxEmit.ReactJSX,
       module: ts.ModuleKind.CommonJS,
     },
   });
+
   runInNewContext(compiled.outputText, {
     exports,
     fetch: options.fetch,
     require: (module: string) => {
       if (module === "next/link") return { useLinkStatus: () => ({ pending }) };
+
       if (module === "react" || module === "react/jsx-runtime")
         return load(module);
       throw new Error(`Unexpected recipe import: ${module}`);
     },
   });
   const component = exports[name];
+
   if (typeof component !== "function")
     throw new Error(`Missing export: ${name}`);
+
   return component as ComponentType<Props>;
 }
 
@@ -68,6 +75,7 @@ describe("Next.js architecture executable reference contracts", () => {
       initialLiked: boolean;
       save: (next: boolean) => Promise<boolean>;
     }>("OptimisticToggle");
+
     render(
       createElement(Toggle, { initialLiked: false, save: async () => true }),
     );
@@ -84,9 +92,11 @@ describe("Next.js architecture executable reference contracts", () => {
       initialLiked: boolean;
       save: (next: boolean) => Promise<boolean>;
     }>("OptimisticToggle");
+
     const view = render(
       createElement(Toggle, { initialLiked: false, save: async () => false }),
     );
+
     fireEvent.click(screen.getByRole("button", { name: "Like" }));
     await waitFor(() =>
       expect(
@@ -116,12 +126,15 @@ describe("Next.js architecture executable reference contracts", () => {
     async (failure) => {
       const fetcher = vi.fn<typeof fetch>(async () => {
         if (failure === "network") throw new Error("Unavailable");
+
         return new Response(null, { status: 403 });
       });
+
       const LikeButton = recipe<{ postId: string }>("LikeButton", false, {
         source: "references/queries-actions.md",
         fetch: fetcher,
       });
+
       render(createElement(LikeButton, { postId: "post-one" }));
       fireEvent.click(screen.getByRole("button", { name: "Like" }));
 
@@ -143,13 +156,16 @@ describe("Next.js architecture executable reference contracts", () => {
 
   it("confirms success only after the Core route accepts the write", async () => {
     let accept!: (response: Response) => void;
+
     const response = new Promise<Response>((resolve) => {
       accept = resolve;
     });
+
     const LikeButton = recipe<{ postId: string }>("LikeButton", false, {
       source: "references/queries-actions.md",
       fetch: () => response,
     });
+
     render(createElement(LikeButton, { postId: "post-one" }));
     fireEvent.click(screen.getByRole("button", { name: "Like" }));
     expect(
@@ -166,6 +182,7 @@ describe("Next.js architecture executable reference contracts", () => {
     const section = read("references/pages-suspense.md")
       .split("## Error boundaries\n")[1]
       .split("\n## ")[0];
+
     expect(section).toContain("in a `use client` module");
     expect(section).toContain("fallback");
     expect(section).toContain("page remains a Server Component");
@@ -178,7 +195,9 @@ describe("Next.js architecture executable reference contracts", () => {
         /```tsx\n([\s\S]*?)```/g,
       ),
     ].find((match) => match[1].includes("export type ActionResult"));
+
     if (!block) throw new Error("Missing ActionResult contract");
+
     const source = `${block[1]}
       const empty: ActionResult = { ok: true };
       const payload: ActionResult<{ id: string }> = { ok: true, data: { id: "one" } };
@@ -186,13 +205,16 @@ describe("Next.js architecture executable reference contracts", () => {
       // @ts-expect-error A payload-bearing success cannot silently omit data.
       const missing: ActionResult<{ id: string }> = { ok: true };
     `;
+
     const filename = "/core-reference-action-result.ts";
+
     const options: ts.CompilerOptions = {
       strict: true,
       noEmit: true,
       skipLibCheck: true,
       types: [],
     };
+
     const host = ts.createCompilerHost(options);
     const original = host.getSourceFile;
     host.getSourceFile = (file, version, onError, createNew) =>
@@ -233,6 +255,7 @@ describe("Next.js architecture executable reference contracts", () => {
         /https:\/\/preview\.nextjs\.org/,
       );
     }
+
     const cache = read("references/cache-components.md");
     expect(cache).toContain("cacheHandlers");
     expect(cache).toContain("in-memory");

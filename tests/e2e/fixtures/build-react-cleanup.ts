@@ -5,7 +5,9 @@ import { serveUnderPathsBuildEnv } from "../../../scripts/release/serve-under-pa
 const root = process.cwd();
 const databaseRequire = createRequire(root + "/packages/database/package.json");
 const outdir = process.argv[2];
+
 if (!outdir) throw new Error("An isolated output directory is required.");
+
 const result = await Bun.build({
   entrypoints: [
     process.argv[3] ??
@@ -72,7 +74,9 @@ const result = await Bun.build({
     },
   ],
 });
+
 if (!result.success) throw new Error(result.logs.join("\n"));
+
 console.log(
   "Isolated real-component browser fixture built; " +
     result.outputs.length +

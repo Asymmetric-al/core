@@ -113,8 +113,10 @@ export async function resolveInboundRouteDecision(
   }
 
   const inboxMatches = new Set<string>();
+
   for (const inbox of inboxes ?? []) {
     const address = String(inbox.inbound_address ?? "").toLowerCase();
+
     if (address && recipients.includes(address)) {
       inboxMatches.add(String(inbox.id));
     }
@@ -152,6 +154,7 @@ export async function resolveInboundRouteDecision(
   const domains = recipientDomains(recipients);
 
   const exactMatches = new Set<string>();
+
   for (const route of savedRoutes) {
     if (
       (route.scope === "recipient" || route.scope === "alias") &&
@@ -178,6 +181,7 @@ export async function resolveInboundRouteDecision(
   }
 
   const domainMatches = new Set<string>();
+
   for (const route of savedRoutes) {
     if (
       route.scope === "domain_default" &&
@@ -375,6 +379,7 @@ export async function saveInboundRouteAndResume(
     .eq("status", "pending");
 
   const requestDispatch = deps.requestDispatch ?? requestWorkflowDispatch;
+
   const dispatch = await requestDispatch(
     { client: deps.client },
     {
@@ -439,6 +444,7 @@ async function resumeMatchingPendingReviews(
       cc_recipients: string[];
       bcc_recipients: string[];
     } | null;
+
     if (!email) return false;
 
     const recipients = [
@@ -522,6 +528,7 @@ export async function updateInboundRoute(
   },
 ): Promise<void> {
   const patch: Record<string, unknown> = { ...input.patch };
+
   if (input.patch.is_active === false) {
     patch.disabled_at = new Date().toISOString();
   }

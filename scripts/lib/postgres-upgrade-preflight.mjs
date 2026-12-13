@@ -11,6 +11,7 @@ export function buildPostgresUpgradeProbe() {
     path.join(root, "scripts/sql/postgres17-upgrade-readiness.sql"),
     "utf8",
   );
+
   const probe = readFileSync(
     path.join(
       root,
@@ -18,10 +19,12 @@ export function buildPostgresUpgradeProbe() {
     ),
     "utf8",
   );
+
   if (probe.split(marker).length !== 2)
     throw new Error(
       "Postgres readiness probe requires exactly one query marker",
     );
+
   return probe.replace(
     marker,
     query.trim().replace(/;$/, "") + "\n\\gset readiness_",

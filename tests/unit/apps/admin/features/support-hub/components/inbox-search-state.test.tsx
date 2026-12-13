@@ -9,12 +9,11 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: App regression test at the toolbar's public UI boundary.
 import { InboxToolbar } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/InboxToolbar";
-// eslint-disable-next-line no-restricted-imports -- AL-1965: Fixtures use the app's public route-state contract.
 import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../../../../../../../apps/admin/features/support-hub/types/route-state";
 
 const hooks = vi.hoisted(() => ({ q: "", setState: vi.fn() }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/route-state",
   () => ({
@@ -24,10 +23,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [] }) }),
@@ -37,6 +38,7 @@ beforeEach(() => {
   hooks.q = "";
   vi.useFakeTimers();
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -50,9 +52,11 @@ describe("InboxToolbar search", () => {
   it("shows persisted search and debounces the latest typed draft for 200 ms", () => {
     hooks.q = "receipt";
     render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     expect(search.value).toBe("receipt");
     expect(hooks.setState).not.toHaveBeenCalled();
 
@@ -69,9 +73,11 @@ describe("InboxToolbar search", () => {
   it("clears the visible search immediately and persists it after the debounce", () => {
     hooks.q = "receipt";
     render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search.value).toBe("");
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
@@ -83,9 +89,11 @@ describe("InboxToolbar search", () => {
   it("replaces a pending draft when a saved view or URL changes the persisted search", () => {
     hooks.q = "receipt";
     const { rerender } = render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     search.focus();
     fireEvent.change(search, { target: { value: "unsaved search" } });
     advance(100);
@@ -99,9 +107,11 @@ describe("InboxToolbar search", () => {
 
   it("keeps a cleared search when the earlier debounced query lands late", () => {
     const { rerender } = render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     fireEvent.change(search, { target: { value: "jkes" } });
     advance(200);
     expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({ q: "jkes" });
@@ -124,9 +134,11 @@ describe("InboxToolbar search", () => {
 
   it("keeps typing ahead of debounced queries that land one by one", () => {
     const { rerender } = render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     fireEvent.change(search, { target: { value: "jk" } });
     advance(200);
     fireEvent.change(search, { target: { value: "jkes" } });
@@ -156,9 +168,11 @@ describe("InboxToolbar search", () => {
   it("keeps typing that follows Reset filters before the reset lands", () => {
     hooks.q = "receipt";
     const { rerender } = render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({
       q: "",
@@ -177,9 +191,11 @@ describe("InboxToolbar search", () => {
 
   it("follows back and forward navigation after its own query has landed", () => {
     const { rerender } = render(<InboxToolbar />);
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     }) as HTMLInputElement;
+
     fireEvent.change(search, { target: { value: "receipt" } });
     advance(200);
     hooks.q = "receipt";

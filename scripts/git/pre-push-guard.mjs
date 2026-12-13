@@ -20,6 +20,7 @@ export function parsePrePushUpdates(input) {
     .filter(Boolean)
     .map((line) => {
       const [localRef, localSha, remoteRef, remoteSha] = line.split(/\s+/);
+
       return { localRef, localSha, remoteRef, remoteSha };
     })
     .filter((update) => update.remoteRef);
@@ -50,6 +51,7 @@ export function evaluatePrePushGuard({
   }
 
   const releaseReason = env[RELEASE_REASON_ENV];
+
   const releaseCommandAllowed =
     env[RELEASE_PUSH_ENV] === "1" && isNonEmpty(releaseReason);
 
@@ -86,11 +88,13 @@ function runCli() {
 
   if (result.allowed) {
     console.log(`[pre-push-guard] allowed: ${result.reason}`);
+
     return 0;
   }
 
   console.error(`[pre-push-guard] blocked: ${result.reason}`);
   console.error(`[pre-push-guard] ${result.remediation}`);
+
   return 1;
 }
 

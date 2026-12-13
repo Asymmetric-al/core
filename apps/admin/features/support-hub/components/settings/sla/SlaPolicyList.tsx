@@ -42,6 +42,7 @@ export function SlaPolicyList() {
   const rowActionsRefs = React.useRef(new Map<string, HTMLDivElement>());
 
   const rows = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
@@ -49,6 +50,7 @@ export function SlaPolicyList() {
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportSlaPolicy) => {
     await confirm({
       title: `Delete the ${row.name} SLA policy?`,
@@ -74,8 +76,10 @@ export function SlaPolicyList() {
     // Make default is disabled while this saves and leaves the row once it
     // works, so focus moves to the row's Edit button, its first action.
     const actions = rowActionsRefs.current.get(row.id);
+
     if (actions?.contains(document.activeElement))
       actions.querySelector("button")?.focus();
+
     try {
       await setDefault.mutateAsync({ id: row.id });
       toast.success(`"${row.name}" is now the default policy.`);

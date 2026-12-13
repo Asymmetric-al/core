@@ -6,6 +6,7 @@ describe("existing Button sizes replace redundant consumer overrides", () => {
   it("preserves compact icon geometry through the existing icon-sm API", () => {
     const colors =
       "text-primary-foreground/60 hover:text-primary-foreground hover:bg-primary-foreground/10";
+
     expect(
       cn(
         buttonVariants({
@@ -28,6 +29,7 @@ describe("existing Button sizes replace redundant consumer overrides", () => {
   it("preserves small-button geometry without repeating its h-8 class", () => {
     const colors =
       "text-primary-foreground hover:text-primary-foreground hover:bg-primary-foreground/10";
+
     expect(
       cn(
         buttonVariants({

@@ -54,6 +54,7 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
   const nowIso = useSupportNow();
 
   const effectiveNow = (baseFilter?.now as string | Date | undefined) ?? nowIso;
+
   const rows = baseFilter
     ? selectConversations(conversations.data, {
         ...baseFilter,
@@ -61,6 +62,7 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
         now: effectiveNow,
       })
     : conversations.data;
+
   const counts: Record<SupportInboxView, number> = {
     all: 0,
     mine: 0,
@@ -118,6 +120,7 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
               {TABS.map((tab) => {
                 const count = counts[tab.view];
                 const isActive = value === tab.view;
+
                 return (
                   <TabsTrigger key={tab.view} value={tab.view}>
                     {tab.label}

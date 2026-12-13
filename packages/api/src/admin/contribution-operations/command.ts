@@ -93,6 +93,7 @@ function optionalRecordField(
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
   }
+
   return value as Record<string, unknown>;
 }
 
@@ -122,11 +123,13 @@ function extrasFromPayload(
   representedKeys: ReadonlySet<string>,
 ): ContributionCommandExtras {
   const extras = createNullPrototypeBag();
+
   for (const [key, value] of Object.entries(payload)) {
     if (!representedKeys.has(key)) {
       assignOwnProperty(extras, key, value);
     }
   }
+
   return extras;
 }
 
@@ -157,6 +160,7 @@ export function parseContributionCommand(
   switch (actionType) {
     case "resend_receipt": {
       const rawResendOf = bag.resendOf;
+
       if (
         rawResendOf !== undefined &&
         (typeof rawResendOf !== "string" ||
@@ -165,11 +169,15 @@ export function parseContributionCommand(
           ))
       )
         throw new ApiHttpError(400, "Invalid receipt delivery id.");
+
       const resendOf =
         typeof rawResendOf === "string" ? rawResendOf.toLowerCase() : undefined;
+
       let currentReceipt: ResendReceiptCommand["currentReceipt"];
+
       if (bag.currentReceipt !== undefined) {
         const selection = bag.currentReceipt;
+
         if (
           !isRecord(selection) ||
           typeof selection.adjustmentId !== "string" ||
@@ -180,12 +188,15 @@ export function parseContributionCommand(
         ) {
           throw new ApiHttpError(400, "Invalid current receipt selection.");
         }
+
         currentReceipt = {
           adjustmentId: selection.adjustmentId,
           choice: selection.choice,
         };
       }
+
       const stagedGiftId = optionalStringField(bag.stagedGiftId);
+
       return {
         type: actionType,
         ...(resendOf ? { resendOf } : {}),
@@ -201,8 +212,10 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "approve_staged_gift": {
       const stagedGiftId = optionalStringField(bag.stagedGiftId);
+
       return {
         type: actionType,
         stagedGiftId,
@@ -212,25 +225,31 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "refund": {
       const amount = optionalNumberField(bag.amount);
+
       return {
         type: actionType,
         amount,
         extras: extrasFromPayload(bag, representedKeys([["amount", amount]])),
       };
     }
+
     case "donor_relink": {
       const donorId = optionalStringField(bag.donorId);
+
       return {
         type: actionType,
         donorId,
         extras: extrasFromPayload(bag, representedKeys([["donorId", donorId]])),
       };
     }
+
     case "amount_correction": {
       const amount = optionalNumberField(bag.amount);
       const receiptDelivery = optionalRecordField(bag.receiptDelivery);
+
       return {
         type: actionType,
         amount,
@@ -244,19 +263,23 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "designation_correction":
     case "fund_correction": {
       const fundId = optionalStringField(bag.fundId);
+
       return {
         type: actionType,
         fundId,
         extras: extrasFromPayload(bag, representedKeys([["fundId", fundId]])),
       };
     }
+
     case "allocation_correction": {
       const designationLines = optionalArrayField(bag.designationLines);
       const fundId = optionalStringField(bag.fundId);
       const missionaryId = optionalStringField(bag.missionaryId);
+
       return {
         type: actionType,
         designationLines,
@@ -272,6 +295,7 @@ export function parseContributionCommand(
         ),
       };
     }
+
     case "receipt_correction":
     case "statement_correction":
       return {
@@ -280,12 +304,14 @@ export function parseContributionCommand(
       };
     case "payment_state_correction": {
       const status = optionalStringField(bag.status);
+
       return {
         type: actionType,
         status,
         extras: extrasFromPayload(bag, representedKeys([["status", status]])),
       };
     }
+
     default: {
       const exhaustive: never = actionType;
       throw new ApiHttpError(
@@ -301,14 +327,17 @@ function overlayDefined(
   fields: Record<string, unknown>,
 ): Record<string, unknown> {
   const payload = createNullPrototypeBag();
+
   for (const [key, value] of Object.entries(extras)) {
     assignOwnProperty(payload, key, value);
   }
+
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
       assignOwnProperty(payload, key, value);
     }
   }
+
   return payload;
 }
 
@@ -355,6 +384,7 @@ export function serializeContributionCommand(
       return overlayDefined(command.extras, { status: command.status });
     default: {
       const exhaustive: never = command;
+
       return exhaustive;
     }
   }

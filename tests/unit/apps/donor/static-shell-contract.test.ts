@@ -49,6 +49,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
         ),
       ),
     ).toBe(false);
+
     for (const file of [
       "apps/donor/app/layout.tsx",
       "apps/donor/app/(public)/layout.tsx",
@@ -137,6 +138,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     const publicRoot = fileURLToPath(
       new URL("../../../../apps/donor/app/(public)", import.meta.url),
     );
+
     const pages = readdirSync(publicRoot, {
       recursive: true,
       encoding: "utf8",
@@ -148,6 +150,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
     // Only (solid) pins a navbar variant. A page added directly under
     // (public) renders with no navbar at all, and nothing else would catch it.
     expect(pages.length).toBeGreaterThan(0);
+
     for (const page of pages) {
       expect(page).toMatch(/^\(solid\)\//);
     }
@@ -178,6 +181,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
 
   it("gives every live Navbar consumer a real main skip target", () => {
     const solid = read("apps/donor/app/(public)/layout.tsx");
+
     const dashboard = read(
       "apps/donor/app/(dashboard)/donor-dashboard/layout.tsx",
     );

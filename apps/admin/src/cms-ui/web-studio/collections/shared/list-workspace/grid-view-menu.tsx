@@ -51,16 +51,19 @@ export function GridViewMenu({
   const isMobile = useIsMobile();
   const fixed = columns.filter((column) => !column.movable);
   const byId = new Map(columns.map((column) => [column.id, column]));
+
   // `columns` is rebuilt on every render; hand the list the same array until
   // the order really changes.
   const movableKey = columns
     .filter((column) => column.movable)
     .map((column) => column.id)
     .join("\n");
+
   const movableIds = useMemo(
     () => (movableKey ? movableKey.split("\n") : []),
     [movableKey],
   );
+
   // Phones show cards, not columns: the menu would only take a toolbar row.
   if (isMobile) return null;
 
@@ -105,6 +108,7 @@ export function GridViewMenu({
                 const lockedId = column.canHide
                   ? undefined
                   : `${descriptionId}-${column.id}-locked`;
+
                 return (
                   // One row height (the move buttons' size-8) for every row,
                   // and the handle's width before the checkbox, so fixed
@@ -143,7 +147,9 @@ export function GridViewMenu({
               {({ order, move }) =>
                 order.map((id, position) => {
                   const column = byId.get(id);
+
                   if (!column) return null;
+
                   return (
                     <SortableListItem
                       key={id}

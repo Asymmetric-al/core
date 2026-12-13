@@ -27,6 +27,7 @@ const labels = [
 }));
 
 const macroPrefix = "DonorEscalationWorkflowPrioritySyncPending";
+
 const macros = [
   macroPrefix + "Alpha",
   macroPrefix + "Beta",
@@ -101,7 +102,9 @@ export function useRunSupportMacro() {
   return {
     mutateAsync({ macroId }: { macroId: string }) {
       const result = document.getElementById("support-layout-result");
+
       if (result) result.textContent = "Ran " + macroId;
+
       return Promise.resolve({ outcomes: [] });
     },
   };
@@ -115,6 +118,7 @@ export function useAssignSupportConversation() {
   return {
     mutate({ assigneeAgentId }: { assigneeAgentId: string | null }) {
       const result = document.getElementById("support-layout-result");
+
       if (result) result.textContent = "Assigned " + assigneeAgentId;
     },
     heldFor() {
@@ -122,6 +126,7 @@ export function useAssignSupportConversation() {
     },
     readAgain() {
       const result = document.getElementById("support-layout-result");
+
       if (result) result.textContent = "Read again requested";
     },
   };
@@ -132,7 +137,9 @@ export function useApplyRoundRobinAssignment() {
     isPending: false,
     mutateAsync() {
       const result = document.getElementById("support-layout-result");
+
       if (result) result.textContent = "Round-robin requested";
+
       return Promise.resolve(null);
     },
   };
@@ -140,6 +147,7 @@ export function useApplyRoundRobinAssignment() {
 
 export function useSupportReportRouteState() {
   const [state, setState] = useState(reportState);
+
   return {
     state,
     setState: (patch: Partial<typeof reportState>) => {

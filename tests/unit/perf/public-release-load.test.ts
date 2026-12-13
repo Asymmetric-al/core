@@ -31,9 +31,11 @@ describe("public release load report", () => {
 
   it("counts unexpected statuses, timeout and refusal exactly once each", () => {
     const counts = emptyCounts();
+
     for (const result of [200, 500, 404, "timeout", "network"] as const) {
       countResponse(counts, result, 200);
     }
+
     countResponse(counts, 404, 404);
     countResponse(counts, 200, 404);
     expect(counts).toEqual({
@@ -49,6 +51,7 @@ describe("public release load report", () => {
 
   it("enforces strict latency and inclusive image-count budgets and requires evidence", () => {
     expect(makeReport(sample(), budgets).passed).toBe(true);
+
     for (const delta of [
       { pageMs: [400] },
       { pageMs: [400.1] },

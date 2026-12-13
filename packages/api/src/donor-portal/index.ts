@@ -28,16 +28,19 @@ import { withOperation } from "../shared/with-operation";
 import type { NextRequest } from "next/server";
 
 const DONOR_PORTAL_UPDATE_ERROR = "Unable to update donor profile.";
+
 const DONOR_PORTAL_REFRESH_ERROR =
   "Your changes were saved. Reload to see your latest giving history.";
 
 const AVATAR_CHOICE_ERROR = "Choose a profile photo from your uploads.";
+
 const PROFILE_NOT_FOUND_ERROR =
   "Your account profile was not found. Nothing was saved.";
 
 const getDonorPortal = withOperation(
   async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
+
     const [portal, organizationWebsiteHost] = await Promise.all([
       getDonorPortalSnapshot({
         sessionClient,
@@ -59,6 +62,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (isE2EAuthBypassEnabled()) {
     try {
       const authContext = await getAuthContext(request);
+
       if (
         authContext.isAuthenticated &&
         typeof authContext.userId === "string" &&
@@ -66,6 +70,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         authContext.tenantId
       ) {
         requireRoleClass(authContext, ["donor"]);
+
         return NextResponse.json({
           portal: getDemoDonorPortalSnapshot(authContext.tenantId),
         });
@@ -74,6 +79,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       return toErrorResponse(error);
     }
   }
+
   return getDonorPortal(request);
 }
 
@@ -81,12 +87,15 @@ export const PATCH = withOperation(
   async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const patch = donorPortalPatchSchema.parse(await ensureJsonBody(request));
+
     const { profile, donor, loginId } = await resolveDonorPortalContext(
       sessionClient,
       ctx.profileId,
       ctx.tenantId,
     );
+
     let avatarAssetToSet: string | null | undefined;
+
     if (patch.avatarUrl !== undefined) {
       if (patch.avatarUrl === null) {
         avatarAssetToSet = null;
@@ -108,7 +117,9 @@ export const PATCH = withOperation(
                   }),
                 }
               : { state: "none" as const, url: null };
+
         const isCustodyPatch = Boolean(custodyImagePath(patch.avatarUrl));
+
         const unchanged =
           avatarState.state === "cleared"
             ? false
@@ -117,17 +128,21 @@ export const PATCH = withOperation(
               : patch.avatarUrl === avatarState.url ||
                 patch.avatarUrl === profile.avatar_url ||
                 patch.avatarUrl === donor.avatar_url;
+
         if (!unchanged) {
           const canonical = custodyImagePath(patch.avatarUrl);
+
           if (!canonical || patch.avatarUrl.includes("?")) {
             throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
           }
+
           avatarAssetToSet = canonical.slice("/api/media/".length);
         }
       }
     }
 
     const rpcClient = commandClient(sessionClient);
+
     if (avatarAssetToSet !== undefined && avatarAssetToSet !== null) {
       const { error: admitError } = await rpcClient.rpc(
         "admit_donor_avatar_finalize",
@@ -136,29 +151,36 @@ export const PATCH = withOperation(
           p_asset_id: avatarAssetToSet,
         },
       );
+
       if (admitError) {
         if (admitError.code === "42501" || admitError.code === "22023") {
           throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
         }
+
         logApiError("donor_portal.avatar_admit", admitError);
+
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
           { status: 500 },
         );
       }
+
       const { data: ready, error: readyError } = await rpcClient.rpc(
         "resolve_signed_in_media_access",
         {
           p_asset_id: avatarAssetToSet,
         },
       );
+
       if (readyError) {
         logApiError("donor_portal.avatar_ready", readyError);
+
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
           { status: 500 },
         );
       }
+
       if (ready !== true) {
         throw new ApiHttpError(400, AVATAR_CHOICE_ERROR);
       }
@@ -170,39 +192,50 @@ export const PATCH = withOperation(
     if (patch.firstName !== undefined) {
       profileUpdate.first_name = patch.firstName || null;
     }
+
     if (patch.lastName !== undefined) {
       profileUpdate.last_name = patch.lastName || null;
     }
+
     if (patch.displayName !== undefined) {
       profileUpdate.display_name = patch.displayName || null;
       donorUpdate.name = patch.displayName || null;
     }
+
     if (patch.phone !== undefined) {
       profileUpdate.phone = patch.phone || null;
       donorUpdate.phone = patch.phone || null;
     }
+
     if (patch.preferredContact !== undefined) {
       donorUpdate.preferred_contact = patch.preferredContact;
     }
+
     if (patch.receiptEmailFrequency !== undefined) {
       donorUpdate.receipt_email_frequency = patch.receiptEmailFrequency;
     }
+
     if (patch.defaultUpdateFrequency !== undefined) {
       donorUpdate.default_update_frequency =
         patch.defaultUpdateFrequency || null;
     }
+
     if (patch.preferredLanguage !== undefined) {
       donorUpdate.preferred_language = patch.preferredLanguage;
     }
+
     if (patch.doNotContact !== undefined) {
       donorUpdate.do_not_contact = patch.doNotContact;
     }
+
     if (patch.doNotEmail !== undefined) {
       donorUpdate.do_not_email = patch.doNotEmail;
     }
+
     if (patch.givingPreferences !== undefined) {
       donorUpdate.giving_preferences = patch.givingPreferences;
     }
+
     if (avatarAssetToSet !== undefined) {
       donorUpdate.avatar_asset_id = avatarAssetToSet;
     }
@@ -221,6 +254,7 @@ export const PATCH = withOperation(
         if (error.code === "42501") {
           throw new ApiHttpError(403, "Forbidden");
         }
+
         if (error.code === "22023") {
           throw new ApiHttpError(
             400,
@@ -229,12 +263,14 @@ export const PATCH = withOperation(
               : "Please check your profile details.",
           );
         }
+
         if (error.code === "21000") {
           throw new ApiHttpError(
             409,
             "Multiple donor records for this account",
           );
         }
+
         if (error.code === "P0002" && error.hint === "profile_not_found") {
           throw new ApiHttpError(
             404,
@@ -243,10 +279,13 @@ export const PATCH = withOperation(
             "profile_not_found",
           );
         }
+
         if (error.code === "P0002") {
           throw new ApiHttpError(404, "Donor profile not found");
         }
+
         logApiError("donor_portal.profile_update", error);
+
         return NextResponse.json(
           { error: DONOR_PORTAL_UPDATE_ERROR },
           { status: 500 },
@@ -271,6 +310,7 @@ export const PATCH = withOperation(
       });
     } catch (error) {
       logApiError("donor_portal.refresh_after_save", error);
+
       return NextResponse.json({
         portal: null,
         saved: true,

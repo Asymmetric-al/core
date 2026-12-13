@@ -26,8 +26,10 @@ async function loadPortalDocument(path: string) {
   cleanup();
   vi.resetModules();
   window.history.replaceState(null, "", path);
+
   const scopeModule =
     await import("../../../../packages/database/document-scope");
+
   render(
     createElement(
       scopeModule.DocumentScopeProvider,
@@ -36,6 +38,7 @@ async function loadPortalDocument(path: string) {
     ),
   );
   const { ownApiFetch } = await import("../../../../packages/database/own-api");
+
   return { getDocumentScope: scopeModule.getDocumentScope, ownApiFetch };
 }
 
@@ -60,6 +63,7 @@ describe("the donor portal's document scope, bounded by the portal's path", () =
     const { getDocumentScope } = await loadPortalDocument(
       "/donor-dashboard/history",
     );
+
     expect(getDocumentScope()).toEqual(SCOPE);
 
     window.history.pushState(null, "", "/checkout?amount=50");

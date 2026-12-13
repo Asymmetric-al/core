@@ -26,6 +26,7 @@ function makeTask(overrides: Partial<Task>): Task {
 }
 
 const anna = makeTask({});
+
 const ben = makeTask({
   id: "task-2",
   title: "Email Ben",
@@ -52,9 +53,11 @@ it("names each task card's actions menu for its own task", async () => {
   const annaActions = screen.getByRole("button", {
     name: "Actions for Call Anna",
   });
+
   const benActions = screen.getByRole("button", {
     name: "Actions for Email Ben",
   });
+
   expect(annaActions).not.toBe(benActions);
   expect(screen.queryByRole("button", { name: "Task actions" })).toBeNull();
 
@@ -84,9 +87,11 @@ it("gives a task card's completion checkbox one name in both states", () => {
   const open = screen.getByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   const done = screen.getByRole("checkbox", {
     name: "Mark Email Ben complete",
   });
+
   expect(open.getAttribute("aria-checked")).toBe("false");
   expect(done.getAttribute("aria-checked")).toBe("true");
   expect(screen.queryByRole("checkbox", { name: /^Complete / })).toBeNull();
@@ -113,9 +118,11 @@ it("names each table row's actions menu for its own task", async () => {
   const annaActions = screen.getByRole("button", {
     name: "Actions for Call Anna",
   });
+
   const benActions = screen.getByRole("button", {
     name: "Actions for Email Ben",
   });
+
   expect(annaActions).not.toBe(benActions);
   expect(screen.queryByRole("button", { name: "Open actions" })).toBeNull();
 

@@ -8,6 +8,7 @@ test("donor login screen renders shared auth UI", async ({ page }) => {
     .getByRole("button", { name: "Sign In" })
     .isVisible()
     .catch(() => false);
+
   const demoVisible = await page
     .getByRole("button", { name: "Demo Access" })
     .isVisible()
@@ -25,8 +26,10 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
+
     const refusal =
       "We couldn’t sign you in with that email and password. Check them and try again, or reset your password.";
+
     await page.route("**/api/auth/sign-in", (route) =>
       route.fulfill({ status: 401, json: { ok: false, error: refusal } }),
     );
@@ -44,14 +47,17 @@ for (const viewport of [
     await email.fill("layout-audit@example.test");
     await password.fill("invalid-fixture-password");
     const controls = [email, password, submit];
+
     const before = await Promise.all(
       controls.map((control) => control.boundingBox()),
     );
+
     await submit.click();
     await expect(
       page.getByRole("alert").filter({ hasText: refusal }),
     ).toBeVisible();
     await expect(email).toHaveAccessibleDescription(refusal);
+
     for (const [index, control] of controls.entries()) {
       expect(await control.boundingBox()).toEqual(before[index]);
     }

@@ -99,6 +99,7 @@ export const RosterOpenPartnerContext = React.createContext<{
 function PartnerRowButton({ donor }: { donor: Donor }) {
   const { openId, open } = React.use(RosterOpenPartnerContext);
   const isSelected = openId === donor.id;
+
   return (
     <button
       type="button"

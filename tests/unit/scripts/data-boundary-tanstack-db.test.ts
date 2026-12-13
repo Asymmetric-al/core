@@ -104,6 +104,7 @@ describe("no product module makes a browser database client (AL-2671 N6 part 3a)
 
   it("flags a value import from @supabase/ in a client module, after leading comments and across lines", () => {
     const file = "packages/ui/components/example.tsx";
+
     const source = [
       "// A header comment.",
       '"use client";',
@@ -213,6 +214,7 @@ describe("the ways of loading a database client the gate follows, as its header 
     expect(BROWSER_CLIENT_LOADS.notFollowed).toContain(
       'a comment just before the quoted name, as in from /* note */ "@supabase/ssr" or import(/* note */ "@supabase/ssr")',
     );
+
     for (const source of [
       `${USE_CLIENT}import { createClient } from /* note */ "@supabase/supabase-js";\n`,
       `${USE_CLIENT}export const load = () => import(/* note */ "@supabase/supabase-js");\n`,

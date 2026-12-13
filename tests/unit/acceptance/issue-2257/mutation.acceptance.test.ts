@@ -18,13 +18,18 @@ import { CONCEPTS, EXPECTED, MIG, PARITY, read } from "./harness";
 
 const ENTRY = (id: string) =>
   new RegExp(`\\n  \\{\\n    id: "${id}",[\\s\\S]*?\\n  \\},`);
+
 const drop = (src: string, id: string) => {
   expect(src, `${id} entry exists`).toMatch(ENTRY(id));
+
   return src.replace(ENTRY(id), "");
 };
+
 const tmp = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), "acc2257-"));
+
   for (const [f, s] of Object.entries(files)) writeFileSync(join(dir, f), s);
+
   return dir;
 };
 
@@ -34,6 +39,7 @@ function tscErrors(concepts: string, fixture = "") {
     "concepts.ts": concepts,
     "fixture.ts": `import type * as C from "./concepts";\n${fixture}\nexport {};\n`,
   });
+
   const program = ts.createProgram(
     [join(dir, "concepts.ts"), join(dir, "fixture.ts")],
     {
@@ -47,36 +53,46 @@ function tscErrors(concepts: string, fixture = "") {
       moduleResolution: ts.ModuleResolutionKind.Bundler,
     },
   );
+
   rmSync(dir, { recursive: true, force: true });
+
   return ts.getPreEmitDiagnostics(program).length;
 }
 
 /** Exit status of the permanent parity test run in a mutated mirror of the repo. */
 function parity(mutate: (root: string) => void = () => {}) {
   expect(existsSync(PARITY), `${PARITY} must exist (spec In 3)`).toBe(true);
+
   const root = tmp({
     "vitest.config.mts": `export default { test: { include: [${JSON.stringify(PARITY)}] } };\n`,
   });
+
   for (const p of [MIG, "packages/api/src/crm", PARITY])
     cpSync(p, join(root, p), { recursive: true });
   symlinkSync(resolve("node_modules"), join(root, "node_modules"));
   mutate(root);
   const vitest = resolve("node_modules/vitest/vitest.mjs");
+
   const { status } = spawnSync(
     process.execPath,
     [vitest, "run", "--no-fsModuleCache"],
     { cwd: root },
   );
+
   rmSync(root, { recursive: true, force: true });
+
   return status;
 }
+
 const edit = (f: (s: string) => string) => (r: string) =>
   writeFileSync(join(r, CONCEPTS), f(read(join(r, CONCEPTS))));
+
 const migration = (sql: string) => (r: string) =>
   writeFileSync(
     join(r, MIG, "29991231235959_acc2257_probe.sql"),
     `ALTER TYPE public.crm_link_entity_type ${sql};\n`,
   );
+
 const PROBE = `{ id: "probe_extra", label: "p", owner: "asym", description: "p", linkPolicy: "direct_link", notSameAs: [] },\n]`;
 
 describe("#2257 criteria 2, 4: compile-time exhaustiveness (criterion 8 unit-test byte pin retired per #2706)", () => {

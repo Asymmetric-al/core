@@ -27,6 +27,7 @@ export function useSupportCannedResponses(): {
       ).cannedResponses,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

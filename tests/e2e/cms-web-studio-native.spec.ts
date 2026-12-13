@@ -19,7 +19,9 @@ async function deletePageDirectly(id: string | number) {
   const client = new pg.Client({
     connectionString: process.env.DATABASE_URL,
   });
+
   await client.connect();
+
   try {
     await client.query("delete from cms._pages_v where parent_id = $1", [
       String(id),
@@ -71,6 +73,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     page,
   }) => {
     const renderErrors: string[] = [];
+
     const recordRenderError = (message: string) => {
       if (
         /blocking-prerender-current-time|unstable value.*Date\.now\(\)/s.test(
@@ -110,6 +113,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     try {
       await signInAsAdmin(page);
       const slug = `native-draft-check-${Date.now()}`;
+
       // Payload's REST routes answer under /web-studio/api, and a write
       // carries the document's scope and origin (AL-2675, WP2b slice C).
       const created = await page.request.post(
@@ -135,6 +139,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           },
         },
       );
+
       expect(created.status()).toBe(201);
       documentId = (await created.json()).doc.id;
 
@@ -150,18 +155,22 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       const saveDraft = page.getByRole("button", { name: /^Save Draft$/i });
       await expect(saveDraft).toBeVisible();
       await title.fill("Native draft check saved");
+
       const documentState = page.getByRole("region", {
         name: "Document state",
       });
+
       await expect(
         documentState.getByText("Autosaved draft", { exact: true }),
       ).toBeVisible();
       await expect(saveDraft).toBeDisabled();
+
       // Publication state: an unpublished draft stays with editors and is
       // not readable on the organization's site.
       const publicationRow = documentState.locator("dl > div", {
         has: page.getByRole("term").getByText("Visibility", { exact: true }),
       });
+
       if (signsInThroughStub) {
         await expect(
           publicationRow.getByText("Editors only", { exact: true }),
@@ -185,13 +194,16 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           publicationRow.getByText("Editors only", { exact: true }),
         ).toHaveCount(0);
       }
+
       await expect
         .poll(
           async () => {
             const response = await page.request.get(
               `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
             );
+
             const doc = response.ok() ? await response.json() : null;
+
             return (
               doc?.title === "Native draft check saved" &&
               doc?._status === "draft"
@@ -208,12 +220,14 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       throw error;
     } finally {
       const cleanupErrors: unknown[] = [];
+
       try {
         if (documentId !== undefined) {
           const deleted = await page.request.delete(
             `${adminBaseURL}/web-studio/api/pages/${documentId}`,
             { headers: await writeHeaders(page, adminBaseURL) },
           );
+
           if (signsInThroughStub) {
             expect(deleted.ok()).toBe(true);
           } else {
@@ -224,20 +238,24 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       } catch (error) {
         cleanupErrors.push(error);
       }
+
       try {
         const signedOut = await page.request.post(
           `${adminBaseURL}/api/auth/signout`,
           { headers: { Origin: new URL(adminBaseURL).origin } },
         );
+
         expect(signedOut.ok()).toBe(true);
       } catch (error) {
         cleanupErrors.push(error);
       }
+
       if (cleanupErrors.length) {
         test.info().annotations.push({
           type: "cleanup",
           description: `${cleanupErrors.length} draft cleanup action(s) failed`,
         });
+
         if (!testBodyFailed) {
           throw new AggregateError(cleanupErrors, "Draft cleanup failed");
         }
@@ -256,9 +274,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
   }) => {
     test.setTimeout(150_000);
     let documentId: string | number | undefined;
+
     try {
       await signInAsAdmin(page);
       const headers = await writeHeaders(page, adminBaseURL);
+
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/pages?draft=true`,
         {
@@ -283,25 +303,32 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           },
         },
       );
+
       expect(created.status()).toBe(201);
       documentId = (await created.json()).doc.id;
 
       await page.goto(
         `${adminBaseURL}/web-studio/collections/pages/${documentId}`,
       );
+
       for (const [field, collection] of [
         ["#field-layout__0__backgroundImage", "media"],
       ] as const) {
         const combobox = page.locator(field).getByRole("combobox");
+
         if (!(await combobox.isVisible())) {
           const toggle = page
             .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
             .first();
+
           if (await toggle.isVisible()) await toggle.click();
         }
+
         await combobox.click();
+
         const lookup = page.waitForResponse((response) => {
           const request = response.request();
+
           return (
             new URL(response.url()).pathname ===
               `/web-studio/api/${collection}` &&
@@ -310,6 +337,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             Boolean(request.postData()?.includes("Picker"))
           );
         });
+
         await combobox.fill("Picker");
         const response = await lookup;
         expect(response.status()).toBe(200);
@@ -323,24 +351,30 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             method: "DELETE",
             headers: scope,
           });
+
           return { status: res.status, text: await res.text() };
         },
         { id: documentId, scope: headers },
       );
+
       if (signsInThroughStub) {
         expect(deleted.status).toBe(200);
+
         const gone = await page.request.get(
           `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
         );
+
         expect(gone.ok()).toBe(false);
         documentId = undefined;
       } else {
         expect(deleted.status).toBe(403);
         expect(deleted.text).toContain("signed-in session");
         await deletePageDirectly(documentId!);
+
         const gone = await page.request.get(
           `${adminBaseURL}/web-studio/api/pages/${documentId}?draft=true&depth=0`,
         );
+
         expect(gone.ok()).toBe(false);
         documentId = undefined;
       }

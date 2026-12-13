@@ -21,6 +21,7 @@ export async function requireAnonymousVisitor(params: {
   const nextPath = safeNextParam(firstNext ?? null);
 
   const supabase = await createClient(null);
+
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -45,27 +46,33 @@ export async function readPasswordRecovery(): Promise<PasswordRecoveryRead> {
   await connection();
   const keySet = keySetWatch();
   let read;
+
   try {
     const supabase = await createClient(null, { fetch: keySet.fetch });
     read = await supabase.auth.getClaims();
   } catch {
     return "unavailable";
   }
+
   const { data, error } = read;
+
   if (error) {
     return keySet.failed || providerDidNotAnswer(error) ? "unavailable" : null;
   }
+
   if (!data?.claims) {
     return null;
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
   const secondsLeft = passwordRecoverySecondsLeft(data.claims.amr, nowSeconds);
+
   if (secondsLeft === null) {
     return null;
   }
 
   const { email } = data.claims;
+
   return {
     email: typeof email === "string" && email ? email : null,
     secondsLeft,

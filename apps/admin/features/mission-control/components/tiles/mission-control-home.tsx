@@ -78,6 +78,7 @@ function buildOverviewMetrics(stats: DashboardStats): OverviewMetric[] {
     stats.givingTrend,
     "this month's total",
   );
+
   return [
     {
       id: "revenue",
@@ -112,11 +113,14 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
   const inRole = TILES.filter((tile) =>
     isTileAllowed(tile, role, capabilities),
   );
+
   const notSetUp = inRole.filter((tile) => tile.unavailableReason).length;
   const outsideRole = TILES.length - inRole.length;
+
   const parts = [
     `You can open ${inRole.length - notSetUp} of ${TILES.length} modules.`,
   ];
+
   if (notSetUp > 0) {
     parts.push(
       notSetUp === 1
@@ -124,6 +128,7 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
         : `${notSetUp} are not set up yet.`,
     );
   }
+
   if (outsideRole > 0) {
     parts.push(
       outsideRole === 1
@@ -131,15 +136,18 @@ function moduleCountSummary(role: Role, capabilities: readonly string[]) {
         : `${outsideRole} are not part of your role.`,
     );
   }
+
   return parts.join(" ");
 }
 
 export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
   const { role, capabilities } = useMC();
+
   const canOpenContributions = TILES.some(
     (tile) =>
       tile.id === "contributions" && isTileAllowed(tile, role, capabilities),
   );
+
   const [showAllTools, setShowAllTools] = useState(false);
   const [modulesExpanded, setModulesExpanded] = useState(false);
   const quickActionsHeadingId = useId();
@@ -150,6 +158,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
     (tile) =>
       isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
   );
+
   const allTiles = [...TILES].sort(
     (a, b) =>
       Number(
@@ -159,6 +168,7 @@ export function MissionControlHome({ stats = null }: MissionControlHomeProps) {
         Boolean(b.unavailableReason) || !isTileAllowed(b, role, capabilities),
       ),
   );
+
   const workspaceTiles = [...visibleTiles].sort(
     (first, second) => sidebarRank(first.id) - sidebarRank(second.id),
   );
@@ -337,6 +347,7 @@ function ModuleCatalogDialog({
             const Icon = getIcon(tile.icon);
             const hasAccess = isTileAllowed(tile, role, capabilities);
             const available = hasAccess && !tile.unavailableReason;
+
             return (
               <div
                 key={tile.id}
@@ -431,6 +442,7 @@ function DashboardFiguresUnavailable() {
   const router = useRouter();
   const [isRetrying, startRetry] = useTransition();
   const [hasRetried, setHasRetried] = useState(false);
+
   return (
     <Alert variant="warning">
       <AlertTitle>Dashboard figures couldn&apos;t load</AlertTitle>

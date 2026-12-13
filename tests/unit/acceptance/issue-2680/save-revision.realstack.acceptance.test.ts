@@ -32,6 +32,7 @@ function saveSql(
   const expected = options.expected
     ? `${lit(options.expected)}::timestamptz`
     : "null::timestamptz";
+
   return `select public.save_ministry_update(${lit(tenant)}, ${post ? `${lit(post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(`${title} body`)}, '[]'::jsonb, 'public', null, ${options.publish ?? false}, ${expected}, ${options.expectedDraft ?? false}) as answer`;
 }
 
@@ -46,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
     const secondMissionary = who(id, "UM2", "mM2", "TA");
     const reviewer = who(id, "UST", "mST", "TA");
     const donor = who(id, "UDA", "mDA", "TA");
+
     const missionaryOfBnamingA: Who = {
       sub: "UMBO",
       headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMBO },
@@ -63,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const act = (caller: Who, sql: string) =>
       writeAs("authenticated", caller as never, sql);
+
     const stored = async (post: string) =>
       (
         await db.query(
@@ -70,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
           [post],
         )
       ).rows[0] as { title: string; status: string; revision: string };
+
     const audits = async (post: string) =>
       Number(
         (
@@ -79,11 +83,14 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]!.count,
       );
+
     const save = async (sql: string, caller: Who = missionary) => {
       const r = await act(caller, sql);
       expect(r.code, r.message).toBeNull();
+
       return r.rows[0]!.answer as { id: string; revision: string };
     };
+
     const moveRevision = (post: string) =>
       db.query(
         "update public.posts set updated_at = updated_at - interval '1 minute' where id = $1",
@@ -98,9 +105,11 @@ describe.skipIf(!ADMIN_URL)(
 
       await moveRevision(created.id);
       const before = (await stored(created.id)).revision;
+
       const edited = await save(
         saveSql(id.TA, created.id, "Revision two", { expected: before }),
       );
+
       expect(edited.id).toBe(created.id);
       const after = await stored(created.id);
       expect(after.title).toBe("Revision two");
@@ -112,16 +121,19 @@ describe.skipIf(!ADMIN_URL)(
     it("refuses (40001) an edit whose stored revision moved and an autosave of an update that is no longer a draft, and changes nothing", async () => {
       const draft = await save(saveSql(id.TA, null, "Kept"));
       await moveRevision(draft.id);
+
       const moved = await act(
         missionary,
         saveSql(id.TA, draft.id, "Overwrite", { expected: draft.revision }),
       );
+
       expect(moved.code).toBe("40001");
       expect((await stored(draft.id)).title).toBe("Kept");
 
       const published = await save(
         saveSql(id.TA, null, "Published", { publish: true }),
       );
+
       const autosave = await act(
         missionary,
         saveSql(id.TA, published.id, "Autosaved", {
@@ -129,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
           expectedDraft: true,
         }),
       );
+
       expect(autosave.code).toBe("40001");
       expect(await stored(published.id)).toMatchObject({
         title: "Published",
@@ -138,6 +151,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses (42501) another missionary's edit, a reviewer, a donor and a missionary of B naming A, and writes nothing", async () => {
       const own = await save(saveSql(id.TA, null, "Only mine"));
+
       for (const [name, caller, post] of [
         ["another missionary", secondMissionary, own.id],
         ["a reviewer", reviewer, null],
@@ -148,8 +162,10 @@ describe.skipIf(!ADMIN_URL)(
           caller,
           saveSql(id.TA, post, "Not theirs", { expected: own.revision }),
         );
+
         expect(r.code, name).toBe("42501");
       }
+
       expect((await stored(own.id)).title).toBe("Only mine");
       expect(await audits(own.id)).toBe(1);
     });
@@ -158,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
       const column = await db.query(
         "select is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name = 'posts' and column_name = 'updated_at'",
       );
+
       expect(column.rows[0]).toEqual({
         is_nullable: "NO",
         column_default: "now()",
@@ -172,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).toBe(0);
       await db.query("savepoint null_revision");
+
       const refused = await db
         .query("update public.posts set updated_at = null where id = $1", [
           (await save(saveSql(id.TA, null, "Never null"))).id,
@@ -180,6 +198,7 @@ describe.skipIf(!ADMIN_URL)(
           () => null,
           (error: { code?: string }) => error.code ?? "?",
         );
+
       await db.query("rollback to savepoint null_revision");
       expect(refused).toBe("23502");
     });
@@ -191,12 +210,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(typeof post).toBe("string");
       const revision = (await stored(post)).revision;
       await moveRevision(post);
+
       const moved = await act(
         missionary,
         submitSql(id.TA, post, "Release 8 overwrite", {
           expectedUpdatedAt: revision,
         }),
       );
+
       expect(moved.code).toBe("40001");
     });
 

@@ -97,9 +97,11 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       tenantId: TENANT_A,
       assignmentId: aAssignmentId,
     });
+
     const strings = collectStrings(snapshot);
     expect(aDonorIds.some((id) => strings.has(id))).toBe(true);
     expect(aTaskIds.some((id) => strings.has(id))).toBe(true);
+
     for (const id of [b.donorId, b.taskId, b.missionaryId, b.userId])
       expect(strings.has(id), `tenant B id ${id} in A's snapshot`).toBe(false);
   });
@@ -111,12 +113,15 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       tenantId: b.tenantId,
       assignmentId: bAssignmentId,
     });
+
     const strings = collectStrings(snapshot);
     expect(strings.has(b.donorId)).toBe(true);
     expect(strings.has(b.taskId)).toBe(true);
+
     const leaked = [...aDonorIds, ...aTaskIds, TENANT_A, SEED_USER_A].filter(
       (id) => strings.has(id),
     );
+
     expect(leaked, "tenant A ids in B's snapshot").toEqual([]);
   });
 
@@ -140,6 +145,7 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
       tenantId: b.tenantId,
       assignmentId: bAssignmentId,
     });
+
     expect(tasks.map((t) => t.id)).toEqual([b.taskId]);
     expect(collectStrings(tasks).has(b.donorId)).toBe(true);
   });

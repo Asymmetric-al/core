@@ -11,12 +11,10 @@ import {
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings draft rows are part of the editor's public props.
 import {
   createDraftRows,
   type DraftRow,
 } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: regression test at the macro action editor's public UI boundary.
 import { MacroActionEditor } from "../../../../../../../apps/admin/features/support-hub/components/settings/macros/MacroActionEditor";
 import {
   AgentBridge,
@@ -25,7 +23,6 @@ import {
   type AgentPermission,
 } from "../../../../../../../packages/ui/components/primitives/agent-bridge";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: fixtures use the app's public wire-format types.
 import type { SupportMacroAction } from "../../../../../../../apps/admin/features/support-hub/types";
 
 vi.mock(
@@ -37,6 +34,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({
@@ -48,6 +46,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
@@ -77,6 +76,7 @@ function StatefulEditor({
   onChange: (next: Rows) => void;
 }) {
   const [rows, setRows] = useState(initial);
+
   return (
     <MacroActionEditor
       rows={rows}
@@ -92,10 +92,12 @@ function renderStatefulEditor() {
   const rows = createDraftRows(ACTIONS);
   const onChange = vi.fn<(next: Rows) => void>();
   render(<StatefulEditor initial={rows} onChange={onChange} />);
+
   return { rows, onChange };
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
+
 const announced = () =>
   document.querySelector('[aria-live="assertive"]')?.textContent ?? "";
 
@@ -105,6 +107,7 @@ describe("Macro action editor", () => {
       { kind: "assign_agent", agentId: "" },
       { kind: "snooze", hours: 3 },
     ]);
+
     const onChange = vi.fn();
     render(
       <MacroActionEditor
@@ -128,6 +131,7 @@ describe("Macro action editor", () => {
     const list = screen.getByRole("list", { name: "Macro actions" });
     expect(list.getAttribute("aria-roledescription")).toBe("sortable list");
     expect(list.querySelectorAll(":scope > li")).toHaveLength(3);
+
     for (const name of [
       "Reorder action 1: Set status",
       "Reorder action 2: Snooze",
@@ -283,8 +287,10 @@ describe("Macro action editor", () => {
 
   it("moves focus to the next action, the previous one, then Add action as actions are removed", () => {
     renderStatefulEditor();
+
     const typeOf = (row: number) =>
       screen.getByRole("combobox", { name: `Action ${row} type` });
+
     const firstType = typeOf(1);
     const noteType = typeOf(3);
 
@@ -297,6 +303,7 @@ describe("Macro action editor", () => {
     const removeNote = screen.getByRole("button", {
       name: /^Remove action 2:/,
     });
+
     removeNote.focus();
     fireEvent.click(removeNote);
     expect(document.activeElement).toBe(firstType);
@@ -313,6 +320,7 @@ describe("Macro action editor", () => {
       { kind: "assign_agent", agentId: "" },
       { kind: "snooze", hours: 3 },
     ]);
+
     render(
       <MacroActionEditor
         rows={rows}
@@ -329,6 +337,7 @@ describe("Macro action editor", () => {
     const agent = await screen.findByRole("combobox", {
       name: "Action 2 agent",
     });
+
     expect(agent.getAttribute("aria-invalid")).toBe("true");
     expect(
       document.getElementById(agent.getAttribute("aria-describedby")!)
@@ -385,6 +394,7 @@ describe("Macro action editor for an agent", () => {
   const ALLOW: AgentPermission[] = [
     { component: "sortable-list", label: "Macro actions", actions: ["move"] },
   ];
+
   const TWO_LABELS: SupportMacroAction[] = [
     { kind: "add_label", labelId: "label-urgent" },
     { kind: "add_label", labelId: "label-billing" },
@@ -398,12 +408,15 @@ describe("Macro action editor for an agent", () => {
         steps: [{ ref: "Macro actions", action: "move", args }],
       });
     });
+
     return result;
   }
 
   const itemsOf = async (bridge: AgentBridgeHandle) => {
     const found = await bridge.query({ within: "Macro actions" });
+
     if (!Array.isArray(found)) throw new Error(found.error);
+
     return found[0]?.items;
   };
 

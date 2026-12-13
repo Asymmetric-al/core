@@ -55,14 +55,17 @@ const plain = (text: string | null | undefined) =>
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {
   if (target instanceof HTMLElement) target.focus();
+
   const event = new KeyboardEvent("keydown", {
     bubbles: true,
     cancelable: true,
     ...init,
   });
+
   act(() => {
     (target ?? document.body).dispatchEvent(event);
   });
+
   return event;
 }
 
@@ -77,12 +80,14 @@ function PageShortcut({
   description?: string;
 }) {
   useShortcut(keys, () => {}, { description });
+
   return null;
 }
 
 function Region({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useShortcut("j", () => {}, { description: "Next conversation", within: ref });
+
   return (
     <div ref={ref} role="region" aria-label="Inbox">
       {children}
@@ -118,6 +123,7 @@ function AccountMenu() {
 }
 
 const dialog = () => screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+
 const rows = () =>
   within(dialog())
     .getAllByRole("listitem")
@@ -125,6 +131,7 @@ const rows = () =>
       const name = item.querySelector("span:not(.sr-only)");
       const keys = item.querySelector("kbd");
       const spoken = item.querySelector(".sr-only");
+
       return [name?.textContent, plain(keys?.textContent), spoken?.textContent];
     });
 
@@ -141,9 +148,11 @@ describe("ShortcutHelp", () => {
       ["Toggle sidebar", "Ctrl+B", "Control+B"],
       ["Show keyboard shortcuts", "Shift+?", "Shift+?"],
     ]);
+
     const keys = within(dialog()).getAllByText((_, element) =>
       Boolean(element?.matches("kbd")),
     );
+
     expect(
       keys.every((kbd) => kbd.getAttribute("aria-hidden") === "true"),
     ).toBe(true);
@@ -231,6 +240,7 @@ describe("ShortcutHelp", () => {
     const item = await screen.findByRole("menuitem", {
       name: "Keyboard shortcuts",
     });
+
     expect(item.getAttribute("aria-keyshortcuts")).toBe("Shift+?");
     const hint = item.querySelector("kbd");
     expect(plain(hint?.textContent)).toBe("Shift+?");

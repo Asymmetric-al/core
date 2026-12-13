@@ -13,6 +13,7 @@ export async function GET(request: Request) {
         supportHubOwnership.listNotificationPreferences(context),
         supportHubOwnership.describeAccess(context),
       ]);
+
       return Response.json({ preferences, access });
     } catch (error) {
       return toApiErrorResponse(
@@ -26,12 +27,15 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   return withSupportHubAccess(request, async (context) => {
     const body = await readJsonBody(request, saveNotificationPreferencesSchema);
+
     if (!body.ok) return body.response;
+
     try {
       const preferences = await supportHubOwnership.saveNotificationPreferences(
         context,
         body.body,
       );
+
       return Response.json({ preferences });
     } catch (error) {
       return toApiErrorResponse(

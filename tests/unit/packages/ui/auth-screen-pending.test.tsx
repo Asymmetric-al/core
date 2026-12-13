@@ -18,15 +18,18 @@ import {
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
 }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
@@ -44,6 +47,7 @@ function renderRegistration() {
   fireEvent.change(screen.getByLabelText("Email"), {
     target: { value: "fixture@example.test" },
   });
+
   return view;
 }
 
@@ -62,6 +66,7 @@ beforeEach(() => {
     vi.fn(async () => Response.json({ roles: {} })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -84,9 +89,11 @@ describe("auth form pending submissions", () => {
         <RegisterScreen appId="donor" enabled />
       </>,
     );
+
     const form = screen
       .getByRole("button", { name: "Create account" })
       .closest("form")!;
+
     for (const label of form.querySelectorAll("label")) {
       expect(form.contains(label.control), label.textContent ?? "").toBe(true);
     }
@@ -99,6 +106,7 @@ describe("auth form pending submissions", () => {
     "with the switch %s, registration makes no session in the browser: it asks Core, and the landing step that signs the person in marks the shared origin (N4 2b, ruling D4; AL-2671; base: the browser's sign-up marked it)",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
       try {
         render(<RegisterScreen appId="donor" enabled />);
         fireEvent.change(screen.getByLabelText("Email"), {
@@ -121,10 +129,12 @@ describe("auth form pending submissions", () => {
 
   it("locks login with a natively disabled submit button and unlocks after failure", async () => {
     const pending = deferred<Response>();
+
     const signIn = vi
       .fn<(body: unknown) => Promise<Response>>()
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce(Response.json({ ok: true }));
+
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -135,9 +145,11 @@ describe("auth form pending submissions", () => {
             : Response.json({ roles: {} }),
       ),
     );
+
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+
     const view = render(
       <QueryClientProvider client={client}>
         <LoginScreen
@@ -147,6 +159,7 @@ describe("auth form pending submissions", () => {
         />
       </QueryClientProvider>,
     );
+
     fillCredentials();
     const button = screen.getByRole("button", { name: "Sign in" });
     const form = view.container.querySelector("form")!;
@@ -212,10 +225,12 @@ describe("auth form pending submissions", () => {
 
   it("blocks repeated submissions and allows a retry after a refusal", async () => {
     const pending = deferred<Response>();
+
     const answers = [
       () => pending.promise,
       async () => Response.json({ ok: true }),
     ];
+
     answerRegistration(() => answers.shift()!());
     const view = renderRegistration();
     const form = view.container.querySelector("form")!;
@@ -223,12 +238,14 @@ describe("auth form pending submissions", () => {
       form.requestSubmit();
       form.requestSubmit();
     });
+
     const registrations = () =>
       vi
         .mocked(fetch)
         .mock.calls.filter(([input]) =>
           String(input).endsWith("/api/auth/registration"),
         ).length;
+
     expect(registrations()).toBe(1);
     await act(async () => {
       pending.resolve(

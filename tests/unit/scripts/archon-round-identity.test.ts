@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { inheritRoundIdentity } from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+
 const digest = "a".repeat(64);
+
 const binding = {
   owner: "fixture",
   profile: "/home/fixture/.claude",
   provider: "claude",
   profileDigest: digest,
 };
+
 const fixture = (parent: string | null = "parent-run000") => ({
   runId: "child-run000",
   config: { nativeIdentity: binding },
@@ -17,6 +20,7 @@ const fixture = (parent: string | null = "parent-run000") => ({
     })),
   },
 });
+
 describe("round native identity inheritance", () => {
   it("creates an initial child binding only from its immutable parent and matching current invocation", async () => {
     const round = fixture();
@@ -41,13 +45,16 @@ describe("round native identity inheritance", () => {
         ],
       },
     } as any);
+
     const read = vi.fn(({ runId }: any) => {
       if (runId === round.runId)
         throw Object.assign(new Error("missing"), {
           code: "identity-run-binding-missing",
         });
+
       return { ...binding, v: 1, runId };
     });
+
     const bind = vi.fn((input: any) => input.binding);
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
@@ -108,13 +115,16 @@ describe("round native identity inheritance", () => {
         ],
       },
     } as any);
+
     const read = () => {
       throw Object.assign(new Error("missing"), {
         code: "identity-run-binding-missing",
       });
     };
+
     const bind = vi.fn((input: any) => input.binding);
     const verify = vi.fn(async () => binding);
+
     const run = () =>
       inheritRoundIdentity(round, binding, {
         readIdentity: read,
@@ -129,6 +139,7 @@ describe("round native identity inheritance", () => {
           }),
         },
       });
+
     return { round, bind, verify, run };
   };
 
@@ -177,11 +188,13 @@ describe("round native identity inheritance", () => {
   it("refuses to recreate a resumed root binding from ambient identity", async () => {
     const round = fixture(null);
     const verify = vi.fn();
+
     const read = () => {
       throw Object.assign(new Error("missing"), {
         code: "identity-run-binding-missing",
       });
     };
+
     await expect(
       inheritRoundIdentity(round, binding, {
         readIdentity: read,

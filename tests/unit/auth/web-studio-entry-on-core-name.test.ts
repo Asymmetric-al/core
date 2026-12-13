@@ -29,6 +29,7 @@ function entered(href: string, decision: WebStudioDecision) {
   const request = new NextRequest(`${ORIGIN}/admin${href}`, {
     nextConfig: { basePath: "/admin" },
   });
+
   return webStudioEntryRedirect(request, request.nextUrl.pathname, decision);
 }
 
@@ -49,6 +50,7 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
         assignmentId: ROW_A,
         addressPrefix,
       });
+
       const query = new URL(href, ORIGIN).searchParams;
       expect(query.get("organization")).toBe(TA);
       expect(query.get("assignment")).toBe(ROW_A);
@@ -61,6 +63,7 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
       assignmentId: ROW_A,
       addressPrefix: `/${TA}`,
     });
+
     const target = entered(href, rememberedB);
     expect(target).not.toBeNull();
     expect(target!.pathname).not.toBe("/admin/web-studio/collections/pages");
@@ -73,6 +76,7 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
       assignmentId: ROW_A,
       addressPrefix: "/~development",
     });
+
     const query = new URL(href, ORIGIN).searchParams;
     expect(query.get("role")).toBe("development");
     expect(query.get("organization")).toBeNull();

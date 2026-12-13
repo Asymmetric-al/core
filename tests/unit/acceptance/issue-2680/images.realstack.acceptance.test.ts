@@ -27,6 +27,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const NO_AUTHORITY =
   "tenant_guard: the caller does not hold the authority this command requires";
+
 const NOT_OWN_UPLOAD = "tenant_guard: the upload is not the caller's own";
 const NOT_OWN_IMAGE = "An image in this update is not one of your own";
 
@@ -61,14 +62,17 @@ describe.skipIf(!ADMIN_URL)(
     const follower = who(id, "UDA", "mDA", "TA");
     const nonFollower = who(id, "UD2", "mD2", "TA");
     const staffB = who(id, "UBS", "mBS", "TB");
+
     const staffBnamingA: Who = {
       sub: "UBS",
       headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mBS },
     };
+
     const missionaryOfBnamingA: Who = {
       sub: "UMBO",
       headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMBO },
     };
+
     const revokedAsMissionary = who(id, "UMR", "mMR", "TA");
     const revokedAsDonor = who(id, "UMR", "mMRD", "TA");
 
@@ -86,10 +90,13 @@ describe.skipIf(!ADMIN_URL)(
       caller
         ? queryAs("authenticated", caller as never, sql)
         : queryAs("anon", {}, sql);
+
     const act = (caller: Who, sql: string) =>
       writeAs("authenticated", caller as never, sql);
+
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint s");
+
       try {
         await body();
       } finally {
@@ -99,14 +106,17 @@ describe.skipIf(!ADMIN_URL)(
 
     const startSql = (tenant: string, size = 1000, mime = "image/png") =>
       `select public.start_own_media_upload(${lit(tenant)}, ${size}, ${lit(mime)}) as r`;
+
     const admitSql = (tenant: string, asset: string) =>
       `select public.admit_own_media_finalize(${lit(tenant)}, ${lit(asset)})`;
 
     const start = async (caller: Who = missionary, tenant: string = id.TA) => {
       const r = await act(caller, startSql(tenant));
       expect(r.code, r.message).toBeNull();
+
       return (r.rows[0]!.r as { asset_id: string }).asset_id;
     };
+
     const ready = async (asset: string) => {
       await db.query(
         `update public.media_assets
@@ -116,10 +126,13 @@ describe.skipIf(!ADMIN_URL)(
           where id = $1`,
         [asset],
       );
+
       return asset;
     };
+
     const ownImage = async (caller: Who = missionary, tenant = id.TA) =>
       ready(await start(caller, tenant));
+
     const cmsImage = async () => {
       const r = await db.query(
         `insert into public.media_assets (tenant_id, status, declared_byte_size, declared_mime_type, mime_type, content_hash, master_key, byte_size, width, height, created_by)
@@ -127,6 +140,7 @@ describe.skipIf(!ADMIN_URL)(
          returning id::text as id`,
         [id.TA, id.US],
       );
+
       return r.rows[0].id as string;
     };
 
@@ -151,8 +165,10 @@ describe.skipIf(!ADMIN_URL)(
                 type: "image",
               })),
             );
+
       return `select public.${options.command ?? "submit_ministry_update"}(${lit(tenant)}, ${options.post ? `${lit(options.post)}::uuid` : "null::uuid"}, ${lit(title)}, ${lit(docWith(title, options.content ?? []))}, ${media === null ? "null" : lit(media)}::jsonb, ${lit(options.visibility ?? "public")}, null, ${options.publish ?? true}, null::timestamptz, false) as id`;
     };
+
     const submit = async (
       title: string,
       options: Parameters<typeof submitSqlWith>[2] = {},
@@ -160,23 +176,29 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       const r = await act(caller, submitSqlWith(id.TA, title, options));
       expect(r.code, r.message).toBeNull();
+
       return r.rows[0]!.id as string;
     };
+
     const approve = async (post: string) => {
       const r = await act(
         reviewer,
         approveSql(id.TA, post, await versionOf(db, post)),
       );
+
       expect(r.code, r.message).toBeNull();
     };
+
     const command = (sql: string) =>
       act(admin, sql).then((r) => expect(r.code, r.message).toBeNull());
+
     const restrict = (party: string, level: string) =>
       command(
         level === "standard"
           ? `select public.lift_worker_restriction(${lit(id.TA)}, ${lit(party)}, 'standard', false, 'Returned home') as r`
           : `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(party)}, ${lit(level)}, 'Cedar', null, 'Threat reported') as r`,
       );
+
     const uses = async (asset?: string) =>
       (
         await db.query(
@@ -191,6 +213,7 @@ describe.skipIf(!ADMIN_URL)(
         post_id: string;
         content_version: number;
       }[];
+
     const written = async () =>
       (
         await db.query(
@@ -214,18 +237,24 @@ describe.skipIf(!ADMIN_URL)(
             {},
             `select tenant_id::text from public.resolve_signed_in_media_tenant(${lit(asset)})`,
           );
+
       return r;
     };
+
     const served = async (caller: Who, asset: string) => {
       const tenant = await tenantOf(caller, asset);
       expect(tenant.code, tenant.message).toBeNull();
+
       if (tenant.rows.length === 0) return false;
       expect(tenant.rows).toEqual([{ tenant_id: id.TA }]);
+
       const r = await read(
         caller,
         `select public.resolve_signed_in_media_access(${lit(asset)}) as ok`,
       );
+
       expect(r.code, r.message).toBeNull();
+
       return r.rows[0]!.ok as boolean;
     };
 
@@ -237,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
             and p.proname in ('start_own_media_upload', 'admit_own_media_finalize')
           order by 1`,
       );
+
       expect(r.rows).toEqual([
         {
           fn: "admit_own_media_finalize(uuid,uuid)",
@@ -279,6 +309,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         const before = await written();
+
         const callers: [string, Who][] = [
           ...STAFF_ROLES.map(
             (r) =>
@@ -295,15 +326,18 @@ describe.skipIf(!ADMIN_URL)(
           ["a revoked missionary", revokedAsMissionary],
           ["a revoked missionary as a donor", revokedAsDonor],
         ];
+
         for (const [label, caller] of callers) {
           const r = await act(caller, startSql(id.TA));
           expect(r.code, `${label}: ${r.message}`).toBe("42501");
         }
+
         for (const role of ["anon", "service_role"]) {
           const r = await queryAs(role, {}, startSql(id.TA));
           expect(r.code, role).toBe("42501");
           expect(r.message).toMatch(/^permission denied for function /);
         }
+
         for (const [size, mime] of [
           [0, "image/png"],
           [15728641, "image/png"],
@@ -312,6 +346,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await act(missionary, startSql(id.TA, size, mime));
           expect(r.code, `${size} ${mime}`).toBe("22023");
         }
+
         expect(await written()).toEqual(before);
       }));
 
@@ -327,6 +362,7 @@ describe.skipIf(!ADMIN_URL)(
         const other = await act(secondMissionary, admitSql(id.TA, asset));
         expect(other.code).toBe("42501");
         expect(other.message).toBe(NOT_OWN_UPLOAD);
+
         for (const caller of [
           reviewer,
           admin,
@@ -338,6 +374,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.code, r.message).toBe("42501");
           expect(r.message).toBe(NO_AUTHORITY);
         }
+
         expect(
           (await act(missionaryOfBnamingA, admitSql(id.TA, asset))).code,
         ).toBe("42501");
@@ -366,6 +403,7 @@ describe.skipIf(!ADMIN_URL)(
         const uploading = await start();
         const inB = await ownImage(missionaryInB, id.TB);
         const before = await written();
+
         for (const [label, asset] of [
           ["another missionary's", theirs],
           ["Web Studio's", cms],
@@ -381,15 +419,20 @@ describe.skipIf(!ADMIN_URL)(
                 where === "content" ? { content: [asset] } : { media: [asset] },
               ),
             );
+
             expect(r.code, `${label} in ${where}: ${r.message}`).toBe("22023");
             expect(r.message).toBe(NOT_OWN_IMAGE);
           }
+
         expect(await written()).toEqual(before);
+
         const post = await submit("Names my own", {
           content: [mine],
           media: [mine],
         });
+
         expect(post).toMatch(/^[0-9a-f-]{36}$/);
+
         const edit = await act(
           missionary,
           submitSqlWith(id.TA, "Edited to name theirs", {
@@ -397,6 +440,7 @@ describe.skipIf(!ADMIN_URL)(
             content: [theirs],
           }),
         );
+
         expect(edit.code).toBe("22023");
       }));
 
@@ -416,6 +460,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           const asset = await ownImage();
+
           const result = await act(
             missionary,
             submitSqlWith(id.TA, "Edited", {
@@ -425,11 +470,14 @@ describe.skipIf(!ADMIN_URL)(
               publish: false,
             }),
           );
+
           expect(result.code, result.message).toBeNull();
+
           const stored = await db.query(
             "select image_url, media from public.posts where id = $1",
             [post],
           );
+
           expect(stored.rows).toEqual([
             {
               image_url: null,
@@ -441,6 +489,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("counts only image nodes and image attachments as custody images", async () => {
       const path = (asset: string) => `/api/media/${asset}`;
+
       const content = JSON.stringify({
         type: "doc",
         content: [
@@ -451,12 +500,15 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
+
       const media = [
         { type: "video", url: path(id.mR) },
         { type: "image", url: path(id.mA) },
       ];
+
       const sql =
         "select authz.ministry_update_asset_ids($1, $2::jsonb) as ids";
+
       for (const [doc, attachments] of [
         [content, "[]"],
         ["", JSON.stringify(media)],
@@ -468,15 +520,18 @@ describe.skipIf(!ADMIN_URL)(
 
     it("extracts decoded image addresses from stored content and attachments", async () => {
       const asset = id.mA;
+
       const variants = [
         `/missionary/api/media/${asset}`,
         `/ADMIN/API/MEDIA/${asset}?variant=W960`,
       ];
+
       for (const url of variants) {
         const content = JSON.stringify({
           type: "doc",
           content: [{ type: "image", attrs: { src: url } }],
         });
+
         for (const [doc, media] of [
           [content.replaceAll("/", "\\/"), "[]"],
           [content.replaceAll("/", "\\u002f"), "[]"],
@@ -486,6 +541,7 @@ describe.skipIf(!ADMIN_URL)(
             "select authz.ministry_update_asset_ids($1, $2::jsonb) as ids",
             [doc, media],
           );
+
           expect(r.rows[0].ids).toEqual([asset]);
         }
       }
@@ -496,10 +552,12 @@ describe.skipIf(!ADMIN_URL)(
       (commandName) =>
         inSavepoint(async () => {
           const asset = await ownImage();
+
           const post = await submit("Existing", {
             media: [asset],
             publish: false,
           });
+
           await db.query(
             "update public.posts set media = media || $2::jsonb where id = $1",
             [
@@ -509,6 +567,7 @@ describe.skipIf(!ADMIN_URL)(
               ]),
             ],
           );
+
           for (const media of [null, []]) {
             const r = await act(
               missionary,
@@ -519,11 +578,14 @@ describe.skipIf(!ADMIN_URL)(
                 publish: false,
               }),
             );
+
             expect(r.code, r.message).toBeNull();
+
             const stored = await db.query(
               "select media from public.posts where id = $1",
               [post],
             );
+
             expect(stored.rows[0].media).toEqual(
               media ?? [{ type: "image", url: `/api/media/${asset}` }],
             );
@@ -535,6 +597,7 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const foreign = await ownImage(secondMissionary);
         const before = await written();
+
         const result = await act(
           missionary,
           submitSqlWith(id.TA, "Foreign image", {
@@ -542,6 +605,7 @@ describe.skipIf(!ADMIN_URL)(
             content: [foreign],
           }),
         );
+
         expect(result.code).toBe("22023");
         expect(await written()).toEqual(before);
       }));
@@ -552,6 +616,7 @@ describe.skipIf(!ADMIN_URL)(
         await command(
           `select public.set_publication_policy(${lit(id.TA)}, ${lit(id.mA)}, 'update', 'automatic', 'Trusted writer')`,
         );
+
         const result = await act(
           missionary,
           submitSqlWith(id.TA, "Automatic image", {
@@ -559,12 +624,15 @@ describe.skipIf(!ADMIN_URL)(
             media: [asset],
           }),
         );
+
         expect(result.code, result.message).toBeNull();
         const saved = result.rows[0]!.id as { id: string; revision: string };
+
         const revision = await db.query(
           "select updated_at = $2::timestamptz as matches from public.posts where id = $1",
           [saved.id, saved.revision],
         );
+
         expect(revision.rows).toEqual([{ matches: true }]);
         expect(await uses(asset)).toEqual([
           {
@@ -582,17 +650,21 @@ describe.skipIf(!ADMIN_URL)(
           await ownImage(),
           await ownImage(),
         ];
+
         const post = await submit("With two images", {
           content: [x],
           media: [y],
         });
+
         expect(await uses()).toEqual([]);
         await approve(post);
         const v1 = await versionOf(db, post);
+
         const firstUses = [
           { asset_id: x, post_id: post, content_version: v1 },
           { asset_id: y, post_id: post, content_version: v1 },
         ].sort((a, b) => a.asset_id.localeCompare(b.asset_id));
+
         expect(await uses()).toEqual(firstUses);
 
         await restrict(id.pMA, "restricted");
@@ -617,14 +689,17 @@ describe.skipIf(!ADMIN_URL)(
           reviewer,
           withdrawSql(id.TA, post, "Names a village"),
         );
+
         expect(pulled.code, pulled.message).toBeNull();
         expect(await uses()).toEqual(afterSecond);
 
         const rejected = await submit("To be rejected", { content: [x] });
+
         const reject = await act(
           reviewer,
           rejectSql(id.TA, rejected, await versionOf(db, rejected), "No"),
         );
+
         expect(reject.code, reject.message).toBeNull();
         const own = await submit("Withdrawn by its author", { content: [y] });
         const withdrawn = await act(missionary, withdrawOwnSql(id.TA, own));
@@ -634,11 +709,14 @@ describe.skipIf(!ADMIN_URL)(
         await command(
           `select public.set_publication_policy(${lit(id.TA)}, ${lit(id.mA)}, 'update', 'automatic', 'Trusted writer')`,
         );
+
         const automatic = await submit("Approved by the policy", {
           content: [z],
         });
+
         const byPost = (rows: { post_id: string }[]) =>
           [...rows].sort((a, b) => a.post_id.localeCompare(b.post_id));
+
         expect(byPost(await uses(z))).toEqual(
           byPost([
             { asset_id: z, post_id: post, content_version: v2 },
@@ -649,10 +727,12 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]),
         );
+
         const draft = await submit("A draft under automatic", {
           content: [x],
           publish: false,
         });
+
         expect((await uses()).filter((u) => u.post_id === draft)).toEqual([]);
       }));
 
@@ -662,6 +742,7 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit("One image", { content: [asset] });
         await approve(post);
         const before = await uses();
+
         for (const sql of [
           "delete from public.media_uses",
           "update public.media_uses set content_version = content_version + 1",
@@ -671,11 +752,13 @@ describe.skipIf(!ADMIN_URL)(
             const r = await act(caller, sql);
             expect(r.code, `${sql}: ${r.message}`).toBe("42501");
           }
+
           for (const role of ["anon", "service_role", "tenant_guard"]) {
             const r = await writeAs(role, {} as never, sql);
             expect(r.code, `${role} ${sql}: ${r.message}`).toBe("42501");
           }
         }
+
         expect(await uses()).toEqual(before);
       }));
 
@@ -690,6 +773,7 @@ describe.skipIf(!ADMIN_URL)(
           draft: await ownImage(),
           unused: await ownImage(),
         };
+
         await submit("Waiting", { content: [image.waiting] });
         await approve(await submit("Public", { content: [image.public] }));
         await approve(
@@ -698,9 +782,11 @@ describe.skipIf(!ADMIN_URL)(
             visibility: "partners_only",
           }),
         );
+
         const rejected = await submit("Rejected", {
           content: [image.rejected],
         });
+
         expect(
           (
             await act(
@@ -709,9 +795,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).code,
         ).toBeNull();
+
         const withdrawn = await submit("Withdrawn", {
           content: [image.withdrawn],
         });
+
         await approve(withdrawn);
         expect(
           (await act(reviewer, withdrawSql(id.TA, withdrawn, "Names a place")))
@@ -728,6 +816,7 @@ describe.skipIf(!ADMIN_URL)(
           ["member of another organization", staffB],
           ["revoked missionary keeping a donor row", revokedAsDonor],
         ];
+
         const expected: Record<keyof typeof image, string[]> = {
           waiting: ["author", "reviewer"],
           public: [
@@ -744,21 +833,27 @@ describe.skipIf(!ADMIN_URL)(
           draft: ["author"],
           unused: ["author"],
         };
+
         const table: Record<string, string[]> = {};
+
         for (const kind of Object.keys(image) as (keyof typeof image)[]) {
           table[kind] = [];
+
           for (const [label, caller] of callers)
             if (await served(caller, image[kind])) table[kind]!.push(label);
         }
+
         expect(table).toEqual(expected);
 
         for (const kind of Object.keys(image) as (keyof typeof image)[]) {
           const anon = await tenantOf(null, image[kind]);
           expect(anon.code).toBe("42501");
+
           const named = await read(
             staffBnamingA,
             `select public.resolve_signed_in_media_access(${lit(image[kind])}) as ok`,
           );
+
           expect(named.code === "42501" || named.rows[0]?.ok === false).toBe(
             true,
           );
@@ -771,6 +866,7 @@ describe.skipIf(!ADMIN_URL)(
         await approve(await submit("Before restriction", { content: [asset] }));
         expect(await served(follower, asset)).toBe(true);
         await restrict(id.pMA, "restricted");
+
         for (const caller of [
           follower,
           nonFollower,
@@ -828,17 +924,21 @@ describe.skipIf(!ADMIN_URL)(
         );
         const asset = await ownImage();
         await submit("For review", { media: [asset] });
+
         const result = await queryAs(
           "authenticated",
           { sub: "UST" } as never,
           `select reviewer_assignment_id from public.resolve_signed_in_media_tenant(${lit(asset)})`,
         );
+
         expect(result.code, result.message).toBeNull();
         expect(result.rows).toHaveLength(1);
+
         const selected = await db.query(
           "select 'updates.review' = any(authz.assignment_capabilities($1)) as can_review",
           [result.rows[0]!.reviewer_assignment_id],
         );
+
         expect(selected.rows).toEqual([{ can_review: true }]);
       }));
 
@@ -848,7 +948,9 @@ describe.skipIf(!ADMIN_URL)(
           "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1,$2,'donor',true) returning id",
           [id.UM, id.TA],
         );
+
         const asset = await ownImage();
+
         const donor = {
           sub: "UM",
           headers: {
@@ -856,6 +958,7 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": member.rows[0].id,
           },
         };
+
         expect(await served(missionary, asset)).toBe(true);
         expect(await served(donor, asset)).toBe(false);
       }));
@@ -865,12 +968,14 @@ describe.skipIf(!ADMIN_URL)(
         const asset = await ownImage();
         await approve(await submit("Public", { content: [asset] }));
         const cms = await cmsImage();
+
         const staffRead = (assetId: string) =>
           queryAs(
             "authenticated",
             { sub: "UST" } as never,
             `select tenant_id::text from public.resolve_staff_media_access(${lit(assetId)})`,
           );
+
         const ministry = await staffRead(asset);
         expect(ministry.code, ministry.message).toBeNull();
         expect(ministry.rows).toEqual([]);
@@ -882,10 +987,12 @@ describe.skipIf(!ADMIN_URL)(
     it("scopes the image and commenter helpers to the caller's organization and update audience", () =>
       inSavepoint(async () => {
         const asset = await ownImage();
+
         const post = await submit("For partners", {
           visibility: "partners_only",
           content: [asset],
         });
+
         await approve(post);
         await db.query(
           "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
@@ -893,6 +1000,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const candidates = `select exists(select 1 from authz.media_asset_candidates(${lit(asset)})) as visible`;
         const names = `select exists(select 1 from authz.post_comment_author_names(${lit(post)})) as visible`;
+
         for (const [caller, sql, visible] of [
           [follower, candidates, true],
           [staffB, candidates, false],
@@ -908,15 +1016,19 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps a ministry asset ready when a Web Studio editor tries to delete it", () =>
       inSavepoint(async () => {
         const asset = await ownImage();
+
         const result = await act(
           who(id, "U_finance", "m_finance", "TA"),
           `select public.delete_media_asset(${lit(id.TA)}, ${lit(asset)})`,
         );
+
         expect(result.code).toBe("P0002");
+
         const stored = await db.query(
           "select status from public.media_assets where id = $1",
           [asset],
         );
+
         expect(stored.rows).toEqual([{ status: "ready" }]);
       }));
 
@@ -931,21 +1043,26 @@ describe.skipIf(!ADMIN_URL)(
         const partners = await submit("For partners", {
           visibility: "partners_only",
         });
+
         await approve(partners);
+
         const waiting = await submit("Waiting for partners", {
           visibility: "partners_only",
         });
+
         const pub = await submit("For everyone");
         await approve(pub);
         await db.query(
           "update public.profiles set display_name = 'Ana Lee' where id = $1",
           [id.UDA],
         );
+
         for (const target of [partners, waiting, pub])
           await db.query(
             "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
             [target, id.UDA, id.TA],
           );
+
         for (const caller of [follower, missionary, reviewer]) {
           const r = await commentAuthors(caller, partners);
           expect(r.code, r.message).toBeNull();
@@ -953,6 +1070,7 @@ describe.skipIf(!ADMIN_URL)(
             { user_id: id.UDA, display_name: "Ana Lee" },
           ]);
         }
+
         for (const caller of [
           nonFollower,
           secondMissionary,
@@ -964,11 +1082,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.code, r.message).toBeNull();
           expect(r.rows).toEqual([]);
         }
+
         for (const caller of [follower, missionary, reviewer]) {
           const r = await commentAuthors(caller, waiting);
           expect(r.code, r.message).toBeNull();
           expect(r.rows).toEqual([]);
         }
+
         const r = await commentAuthors(nonFollower, pub);
         expect(r.rows).toEqual([{ user_id: id.UDA, display_name: "Ana Lee" }]);
         expect((await commentAuthors(null, partners)).code).toBe("42501");
@@ -981,6 +1101,7 @@ describe.skipIf(!ADMIN_URL)(
         const partners = await submit("For partners", {
           visibility: "partners_only",
         });
+
         await approve(partners);
         await db.query(
           "update public.profiles set display_name = 'Login Name', avatar_url = 'https://example.test/w.png' where id = $1",
@@ -991,10 +1112,12 @@ describe.skipIf(!ADMIN_URL)(
           [partners, id.UM2, id.TA],
         );
         await restrict(id.pM2, "restricted");
+
         const r = await read(
           follower,
           `select user_id::text, display_name, avatar_url from public.post_comment_authors(${lit(partners)})`,
         );
+
         expect(r.code, r.message).toBeNull();
         expect(r.rows).toEqual([
           { user_id: id.UM2, display_name: "Cedar", avatar_url: null },
@@ -1008,16 +1131,19 @@ describe.skipIf(!ADMIN_URL)(
             "select authz.ministry_update_asset_ids($1, '[]'::jsonb) as ids",
             [fixture.content(id.mA, id.mB)],
           );
+
           expect(rows[0].ids, fixture.label).toEqual(
             fixture.expected(id.mA, id.mB),
           );
         }
 
         const waitingPhoto = await ownImage();
+
         const submittedProfile = await act(
           missionary,
           `select public.submit_profile_revision(${lit(id.TA)}, 'Waiting story', 'Serving', 'Field Name', ${lit(waitingPhoto)}) as id`,
         );
+
         expect(submittedProfile.code, submittedProfile.message).toBeNull();
         expect(await served(follower, waitingPhoto)).toBe(false);
 
@@ -1036,10 +1162,12 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         });
+
         const update = await act(
           missionary,
           `select public.submit_ministry_update(${lit(id.TA)}, null::uuid, 'Crafted update', ${lit(crafted)}, '[]'::jsonb, 'public', null, true, null::timestamptz, false) as id`,
         );
+
         expect(update.code, update.message).toBeNull();
         const postId = update.rows[0]!.id as string;
         await approve(postId);

@@ -9,7 +9,9 @@ export async function readBearerStaffSession(
   touch = false,
 ): Promise<StaffSessionState> {
   const { url, key } = getSupabasePublicConfig();
+
   if (!url || !key) return { state: "unavailable" };
   const client = createClient(url, key, { accessToken: async () => token });
+
   return readStaffSession(client, tenantId, touch);
 }

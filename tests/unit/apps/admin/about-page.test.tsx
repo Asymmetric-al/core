@@ -16,9 +16,12 @@ vi.mock("@asym/lib/build-info", async (importOriginal) => ({
     buildDate: null,
   }),
 }));
+
 afterEach(cleanup);
+
 it("names source and license links and announces new tabs without losing deployment disclosures", () => {
   render(<AboutPage />);
+
   for (const [name, href] of [
     [
       "View the source for this deployment (opens in a new tab)",
@@ -31,6 +34,7 @@ it("names source and license links and announces new tabs without losing deploym
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.getAttribute("rel")).toBe("noreferrer");
   }
+
   expect(screen.getByText("Mission Control, by asymmetric.al")).toBeTruthy();
   expect(screen.getByText("Not recorded")).toBeTruthy();
   expect(screen.getByText(/This build has no recorded commit/)).toBeTruthy();

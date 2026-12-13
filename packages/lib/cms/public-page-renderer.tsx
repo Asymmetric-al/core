@@ -35,7 +35,9 @@ export function renderReleaseImage(
   if (!image || !isReleaseAssetId(image.assetId)) return null;
   const width = slot === "banner" ? 1600 : slot === "photo" ? 320 : 960;
   const src = custodyImagePath(`/api/media/${image.assetId}?variant=w${width}`);
+
   if (!src) return null;
+
   return (
     <Image
       unoptimized
@@ -65,17 +67,20 @@ export function renderPublicCmsPageContent(
   }
 
   const root = (content as { root?: unknown }).root;
+
   if (!isLexicalNode(root)) {
     return null;
   }
 
   const children = getChildren(root);
+
   if (!children.length) {
     return null;
   }
 
   const rendered = children.flatMap((node, index) => {
     const result = renderLexicalNode(node, `${pageId}-${index}`);
+
     return result ? [result] : [];
   });
 
@@ -112,10 +117,12 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
         node.relationTo === "media"
           ? readReleaseImage(node.mediaId, node.alt)
           : null;
+
       return image ? (
         <figure key={key}>{renderReleaseImage(image, "feature")}</figure>
       ) : null;
     }
+
     case "linebreak":
       return <br key={key} />;
     case "tab":
@@ -141,17 +148,20 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
           </ol>
         );
       }
+
       if (node.listType === "check") {
         return (
           <ul key={key}>
             {getChildren(node).map((child, index) => {
               const itemKey = `${key}-${index}`;
+
               if (
                 child.type !== "listitem" ||
                 typeof child.checked !== "boolean"
               ) {
                 return renderLexicalNode(child, itemKey);
               }
+
               return (
                 <li key={itemKey}>
                   <input
@@ -168,6 +178,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
           </ul>
         );
       }
+
       return <ul key={key}>{renderChildren(node, key)}</ul>;
     case "ul":
       return <ul key={key}>{renderChildren(node, key)}</ul>;
@@ -197,10 +208,13 @@ function renderLink(node: LexicalNode, key: string) {
   const fields: { url?: unknown; newTab?: unknown } = isLexicalNode(node.fields)
     ? node.fields
     : {};
+
   const href = readPublicLinkAddress(fields.url ?? node.url);
+
   if (href === null) {
     return <Fragment key={key}>{renderChildren(node, key)}</Fragment>;
   }
+
   return fields.newTab === true ? (
     <a key={key} href={href} target="_blank" rel="noopener noreferrer">
       {renderChildren(node, key)}

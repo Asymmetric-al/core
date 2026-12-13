@@ -26,19 +26,24 @@ type Call = [method: string, ...args: unknown[]];
 function recordingClient(rows: unknown[] = []) {
   const calls: Call[] = [];
   const query: Record<string, unknown> = {};
+
   for (const method of ["select", "order", "range", "eq", "ilike", "is"]) {
     query[method] = (...args: unknown[]) => {
       calls.push([method, ...args]);
+
       return query;
     };
   }
+
   query.then = (resolve: (value: unknown) => unknown) =>
     resolve({ data: rows, error: null });
+
   return {
     calls,
     client: {
       from: (table: string) => {
         calls.push(["from", table]);
+
         return query;
       },
     },
@@ -52,12 +57,15 @@ async function callDirectory(
   auth: { role: string; tenantId: string },
 ) {
   const { calls, client } = recordingClient([{ id: "fund-1" }]);
+
   const response = await handler({
     sessionClient: client,
     auth,
     request: new Request(url),
   });
+
   expect(getAdminClientMock).not.toHaveBeenCalled();
+
   return { calls, response };
 }
 
@@ -70,9 +78,11 @@ describe("admin fund directory", () => {
 
     expect(response.status).toBe(200);
     expect(calls).toContainEqual(["is", "system_purpose", null]);
+
     const tenantFilters = calls.filter(
       ([method, column]) => method === "eq" && column === "tenant_id",
     );
+
     expect(tenantFilters).toEqual([["eq", "tenant_id", "tenant-own"]]);
   });
 
@@ -83,9 +93,11 @@ describe("admin fund directory", () => {
     );
 
     expect(response.status).toBe(200);
+
     const tenantFilters = calls.filter(
       ([method, column]) => method === "eq" && column === "tenant_id",
     );
+
     expect(tenantFilters).toEqual([["eq", "tenant_id", "tenant-own"]]);
   });
 

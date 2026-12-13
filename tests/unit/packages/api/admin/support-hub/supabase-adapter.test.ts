@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const queryRows = vi.hoisted((): Record<string, unknown>[] => []);
+
 const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
   const eq = vi.fn();
   const order = vi.fn();
   const selectAfterUpsert = vi.fn();
   const single = vi.fn();
+
   const query = {
     eq,
     order,
@@ -13,10 +15,12 @@ const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
       resolve({ data: queryRows, error: null });
     },
   };
+
   eq.mockReturnValue(query);
   order.mockReturnValue(query);
   single.mockImplementation(() => {
     const payload = upsert.mock.calls.at(-1)?.[0] ?? {};
+
     return Promise.resolve({
       data: {
         created_at: "2026-05-15T00:00:00.000Z",
@@ -28,6 +32,7 @@ const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
   });
   selectAfterUpsert.mockReturnValue({ single });
   const upsert = vi.fn(() => ({ select: selectAfterUpsert }));
+
   const from = vi.fn(() => ({
     select: vi.fn(() => query),
     upsert,
@@ -44,6 +49,7 @@ import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/ad
 import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
 const sessionClient = { from: fromMock } as never;
+
 const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
   runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);
 

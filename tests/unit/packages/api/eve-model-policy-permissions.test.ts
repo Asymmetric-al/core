@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -9,13 +10,26 @@ vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
   hasEveAiSettingsGrant: hasGrantMock,
 }));
 
+function createPermissionClient() {
+  return createClient("https://example.test", "unit-test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async () => {
+        throw new Error("Unexpected database request");
+      },
+    },
+  });
+}
+
 function createAuditInsertClient(insertResult: {
   error: { message: string } | null;
 }) {
   const insert = vi.fn().mockResolvedValue(insertResult);
+
   const client = {
     from: vi.fn().mockReturnValue({ insert }),
   } as unknown as AdminSupabaseClient;
+
   return { client, insert };
 }
 
@@ -46,7 +60,7 @@ describe("Eve model-policy permission", () => {
       canManageEveModelPolicy({
         auth: auth("admin"),
         platformOperator: true,
-        supabaseAdmin: {} as AdminSupabaseClient,
+        supabaseAdmin: createPermissionClient(),
       }),
     ).resolves.toBe(true);
     expect(hasGrantMock).not.toHaveBeenCalled();
@@ -54,13 +68,14 @@ describe("Eve model-policy permission", () => {
 
   it("gives a super_admin role name nothing without the operator check or a grant", async () => {
     hasGrantMock.mockResolvedValue(false);
+
     const { canManageEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
 
     await expect(
       canManageEveModelPolicy({
         auth: auth("super_admin"),
-        supabaseAdmin: {} as AdminSupabaseClient,
+        supabaseAdmin: createPermissionClient(),
       }),
     ).resolves.toBe(false);
     expect(hasGrantMock).toHaveBeenCalledTimes(1);
@@ -68,9 +83,11 @@ describe("Eve model-policy permission", () => {
 
   it("recognizes an app-owned dedicated grant for a general admin", async () => {
     hasGrantMock.mockResolvedValue(true);
+
     const { canManageEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
-    const client = {} as AdminSupabaseClient;
+
+    const client = createPermissionClient();
 
     await expect(
       canManageEveModelPolicy({ auth: auth("admin"), supabaseAdmin: client }),
@@ -85,6 +102,7 @@ describe("Eve model-policy permission", () => {
   it("refuses a general admin without the grant and records the attempt", async () => {
     hasGrantMock.mockResolvedValue(false);
     const { client, insert } = createAuditInsertClient({ error: null });
+
     const { assertEveModelPolicyPermission } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
 
@@ -116,9 +134,11 @@ describe("Eve model-policy permission", () => {
 
   it("still refuses with 403 when the denial audit write itself fails", async () => {
     hasGrantMock.mockResolvedValue(false);
+
     const { client, insert } = createAuditInsertClient({
       error: { message: "insert_denied" },
     });
+
     const { assertEveModelPolicyPermission } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
 

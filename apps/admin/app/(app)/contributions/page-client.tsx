@@ -53,6 +53,7 @@ const USE_MOCK_CONTRIBUTIONS_UI =
 /** For a failure whose cause is unknown (a 500, a failed query). */
 const LOAD_ERROR_NEXT_STEP =
   "Something went wrong while loading. Retry, or try again in a few minutes.";
+
 /** Only when the request never reached the server. */
 const NETWORK_ERROR_NEXT_STEP = "Check your connection, then retry.";
 
@@ -63,13 +64,16 @@ const NETWORK_ERROR_NEXT_STEP = "Check your connection, then retry.";
  */
 const GENERIC_LOAD_ERROR =
   /^(could ?n[o']t|failed to|unable to) load (the )?contributions\.?$/i;
+
 /** Messages browsers use when a request never reached the server. */
 const NETWORK_FAILURE =
   /^(failed to fetch|load failed|network ?error( when attempting to fetch resource)?|network request failed)\.?$/i;
 
 function describeLoadError(message: string | null): string {
   const trimmed = message?.trim() ?? "";
+
   if (NETWORK_FAILURE.test(trimmed)) return NETWORK_ERROR_NEXT_STEP;
+
   return trimmed && !GENERIC_LOAD_ERROR.test(trimmed)
     ? trimmed
     : LOAD_ERROR_NEXT_STEP;
@@ -128,21 +132,27 @@ export default function ContributionsPage({
   // Home links to one needs-attention kind with ?attention=<group key>.
   const attentionKeys = searchParams.getAll("attention").filter(Boolean);
   const fundScope = useContributionFundScope(searchParams);
+
   const selectedGiftParam = isContributionGiftParam(giftParam)
     ? giftParam
     : null;
+
   const hasInvalidGiftParam = giftParam != null && selectedGiftParam == null;
+
   const [giftSelection, setGiftSelection] = useState({
     giftParam,
     donationId: selectedGiftParam,
   });
+
   if (giftSelection.giftParam !== giftParam) {
     setGiftSelection({ giftParam, donationId: selectedGiftParam });
   }
+
   const selectedDonationId =
     giftSelection.giftParam === giftParam
       ? giftSelection.donationId
       : selectedGiftParam;
+
   const { markFreshness, showFreshness } = useContributionFreshness();
   const openerElementRef = useRef<HTMLElement | null>(null);
 
@@ -150,11 +160,13 @@ export default function ContributionsPage({
     if (selectedDonationId || !openerElementRef.current) {
       return;
     }
+
     // Wait for the sheet to close before returning focus, so its
     // focus-trap cleanup cannot clobber the opener (ADR-CD-023).
     const opener = openerElementRef.current;
     openerElementRef.current = null;
     const timeout = window.setTimeout(() => opener.focus(), 0);
+
     return () => window.clearTimeout(timeout);
   }, [selectedDonationId]);
 
@@ -229,6 +241,7 @@ export default function ContributionsPage({
 
   const isError = contributionsQuery.isError;
   const isPagePending = contributionsQuery.isPending || fundScope.isLoading;
+
   const contributionRows = scopeContributionsToFund(
     isError
       ? []
@@ -237,11 +250,13 @@ export default function ContributionsPage({
         : (contributionsQuery.data ?? []),
     fundScope,
   );
+
   // The server leaves retired kinds (CRM posting) out of Needs Attention;
   // their old failures stay on each gift as history only.
   const needsAttentionGroups = isError
     ? []
     : (needsAttentionQuery.data?.groups ?? []);
+
   // Read on its own: a failed check must not pass for "nothing needs
   // attention". A failed gifts load already replaces the whole workspace.
   const needsAttentionFailed = !isError && needsAttentionQuery.isError;
@@ -252,8 +267,10 @@ export default function ContributionsPage({
       : contributionsQuery.error != null
         ? String(contributionsQuery.error)
         : null;
+
   const isLoadingOlder =
     !USE_MOCK_CONTRIBUTIONS_UI && Boolean(contributionsQuery.isLoadingOlder);
+
   // A failed older page (or refresh) keeps the gifts on screen; only a
   // failed first load replaces the workspace with the error above.
   const loadIssue = USE_MOCK_CONTRIBUTIONS_UI

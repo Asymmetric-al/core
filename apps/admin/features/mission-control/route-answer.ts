@@ -44,6 +44,7 @@ export function isIncompleteWrite(
 export function readRefusalError(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null;
   const { error } = payload as { error?: unknown };
+
   return typeof error === "string" && error.trim() ? error : null;
 }
 
@@ -86,12 +87,16 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const said = readRefusal(payload);
     throw new Error(said?.trim() ? said : words.refused);
   }
+
   const parsed = schema.safeParse(payload);
+
   if (!parsed.success) throw new Error(words.unread);
+
   return parsed.data;
 }
 
@@ -102,11 +107,13 @@ export async function readRoute<Schema extends z.ZodType>(
   readRefusal: RefusalReader = readRefusalError,
 ): Promise<z.output<Schema>> {
   let response: Response;
+
   try {
     response = await send();
   } catch {
     throw new Error(words.unread);
   }
+
   return readRouteAnswer(response, schema, words, readRefusal);
 }
 
@@ -123,33 +130,44 @@ export async function writeRoute<Schema extends z.ZodType>(
 ): Promise<z.output<Schema>> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
   let response: Response;
+
   try {
     response = await send();
   } catch {
     throw new UnknownOutcomeError(unknown);
   }
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const incomplete = words.incomplete?.(payload);
+
     if (incomplete) throw new IncompleteWriteError(incomplete);
+
     if (outcomeUnknown(response.status, payload)) {
       throw new UnknownOutcomeError(unknown);
     }
+
     const said = readRefusal(payload);
+
     if (
       words.onlyRouteRefuses &&
       (said === null || !markedWriteRefusal(response))
     ) {
       throw new UnknownOutcomeError(unknown);
     }
+
     throw new RefusedWrite(
       said?.trim() ? said : words.refused,
       response.status,
       payload,
     );
   }
+
   const parsed = schema.safeParse(payload);
+
   if (!parsed.success) throw new UnknownOutcomeError(unknown);
+
   return parsed.data;
 }
 
@@ -160,23 +178,29 @@ export async function writeRouteNoContent(
 ): Promise<void> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
   let response: Response;
+
   try {
     response = await send();
   } catch {
     throw new UnknownOutcomeError(unknown);
   }
+
   if (response.status === 204) return;
   const payload: unknown = await response.json().catch(() => null);
+
   if (response.ok || outcomeUnknown(response.status, payload)) {
     throw new UnknownOutcomeError(unknown);
   }
+
   const said = readRefusal(payload);
+
   if (
     words.onlyRouteRefuses &&
     (said === null || !markedWriteRefusal(response))
   ) {
     throw new UnknownOutcomeError(unknown);
   }
+
   throw new RefusedWrite(
     said?.trim() ? said : words.refused,
     response.status,
@@ -195,15 +219,19 @@ export async function writeRouteWithRefusal<
 ): Promise<z.output<Schema>> {
   const unknown = words.unknown ?? UNKNOWN_CHANGE;
   let response: Response;
+
   try {
     response = await send();
   } catch {
     throw new UnknownOutcomeError(unknown);
   }
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     if (response.status === 408) throw new UnknownOutcomeError(unknown);
     const refused = refusal.safeParse(payload);
+
     if (refused.success) {
       throw new RefusedWrite(
         refused.data.error.trim() ? refused.data.error : words.refused,
@@ -211,16 +239,21 @@ export async function writeRouteWithRefusal<
         refused.data,
       );
     }
+
     if (outcomeUnknown(response.status, payload)) {
       throw new UnknownOutcomeError(unknown);
     }
+
     throw new RefusedWrite(
       readRefusalError(payload) ?? words.refused,
       response.status,
       payload,
     );
   }
+
   const parsed = schema.safeParse(payload);
+
   if (!parsed.success) throw new UnknownOutcomeError(unknown);
+
   return parsed.data;
 }

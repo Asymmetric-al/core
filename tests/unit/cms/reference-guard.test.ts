@@ -4,11 +4,13 @@ type Collected = {
   references: Array<{ path: string; relationTo: string; id: string }>;
   refusals: Array<{ path: string; message: string }>;
 };
+
 type Collect = (
   fields: unknown[],
   document: Record<string, unknown>,
   blocks?: unknown[],
 ) => Collected;
+
 type Check = (
   req: unknown,
   references: Array<{ path: string; relationTo: string; id: string }>,
@@ -81,6 +83,7 @@ describe("note 2: the reference walker finds every Lexical tree in the saved dat
         },
       ],
     });
+
     expect(refusals.map((item) => item.path)).toEqual([
       "layout.0.notes.0.text.root.children.0.children.0",
     ]);
@@ -137,6 +140,7 @@ describe("note 2: the reference walker finds every Lexical tree in the saved dat
     const { references, refusals } = collectReferences(fields, {
       content: state([node]),
     });
+
     expect(references).toEqual([]);
     expect(refusals).toHaveLength(1);
   });
@@ -156,6 +160,7 @@ describe("note 2: the reference walker finds every Lexical tree in the saved dat
         { type: "link", fields: { linkType: "custom", url: "https://x.test" } },
       ]),
     });
+
     expect(refusals).toEqual([]);
     expect(references.map((item) => [item.relationTo, item.id])).toEqual([
       ["media", MEDIA],
@@ -169,6 +174,7 @@ describe("note 2: the reference walker finds every Lexical tree in the saved dat
       createdBy: { relationTo: "principal-links", value: PAGE },
       layout: [{ blockType: "pasted-unknown", media: MEDIA }],
     });
+
     expect(references).toEqual([
       { path: "site", relationTo: "site-presentations", id: PAGE },
     ]);
@@ -177,16 +183,19 @@ describe("note 2: the reference walker finds every Lexical tree in the saved dat
 });
 
 const OTHER_MEDIA = "00000000-0000-4000-8000-00000000e003";
+
 const relationship = (value: string) => ({
   type: "relationship",
   relationTo: "media",
   value,
 });
+
 const internalLink = (value: string) => ({
   type: "link",
   fields: { linkType: "internal", doc: { relationTo: "pages", value } },
   children: [{ type: "text", text: "x" }],
 });
+
 const blockNode = { type: "block", fields: { blockType: "x" } };
 const spoof = { root: { children: [] } };
 
@@ -226,9 +235,11 @@ describe("F1: a rich-text field is read as rich text because its configuration s
     (_l, value) => {
       const top = collectReferences(fields, { content: value });
       expect(top.refusals.map((item) => item.path)).toEqual(["content"]);
+
       const nested = collectReferences(fields, {
         layout: [{ blockType: "rich-text", body: value }],
       });
+
       expect(nested.refusals.map((item) => item.path)).toEqual([
         "layout.0.body",
       ]);
@@ -240,6 +251,7 @@ describe("F1: a rich-text field is read as rich text because its configuration s
       const { references, refusals } = collectReferences(fields, {
         content: value,
       });
+
       expect(references).toEqual([]);
       expect(refusals).toEqual([]);
     }
@@ -258,6 +270,7 @@ describe("F1: a rich-text field is read as rich text because its configuration s
         },
       ]),
     });
+
     expect(references).toEqual([
       {
         path: "content.root.children.0.children.0.fields.note.root.children.0.children.0",
@@ -272,6 +285,7 @@ describe("F1: a rich-text field is read as rich text because its configuration s
       content: state([relationship(MEDIA)]),
       pasted: state([relationship(OTHER_MEDIA)]),
     });
+
     expect(references).toEqual([
       {
         path: "content.root.children.0.children.0",
@@ -294,21 +308,25 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
   it("reads as the actor with overrideAccess: false and the actor as user", async () => {
     const calls: Array<Record<string, unknown>> = [];
     const user = { id: "u", collection: "principal-links" };
+
     const req = {
       user,
       context: {},
       payload: {
         find: async (args: Record<string, unknown>) => {
           calls.push(args);
+
           return { docs: [{ id: MEDIA, tenant }] };
         },
       },
     };
+
     const refusals = await checkReferences(req, references, {
       tenant,
       site: null,
       asActor: true,
     });
+
     expect(refusals).toEqual([]);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ overrideAccess: false, user });
@@ -316,16 +334,19 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
 
   it("refuses to read as the service for a request the service port did not make", async () => {
     let finds = 0;
+
     const req = {
       user: null,
       context: {},
       payload: {
         find: async () => {
           finds += 1;
+
           return { docs: [{ id: MEDIA, tenant }] };
         },
       },
     };
+
     await expect(
       checkReferences(req, references, { tenant, site: null, asActor: false }),
     ).rejects.toThrow();
@@ -366,6 +387,7 @@ describe("the guard refuses a reference to another organization or another Site"
       [{ path: "content", relationTo: "media", id: MEDIA }],
       { tenant, site, asActor: true },
     );
+
     expect(refusals).toEqual(refused);
   });
 
@@ -380,6 +402,7 @@ describe("the guard refuses a reference to another organization or another Site"
       [{ path: "content", relationTo: "pages", id: PAGE }],
       { tenant, site, asActor: true },
     );
+
     expect(refusals).toEqual(
       refusedPaths.map((path) => ({
         path,

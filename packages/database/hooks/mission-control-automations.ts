@@ -6,7 +6,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
 
-export type { MissionControlAutomationActivationStatus };
+export type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
 
 export interface MissionControlAutomationRuleDto {
   id?: string;
@@ -69,6 +69,7 @@ async function loadMissionControlAutomations(): Promise<MissionControlAutomation
     const body = (await response.json().catch(() => null)) as {
       error?: string;
     } | null;
+
     throw new Error(body?.error ?? "Could not load automations.");
   }
 

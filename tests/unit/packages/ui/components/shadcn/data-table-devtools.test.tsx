@@ -51,9 +51,11 @@ beforeAll(() => {
       disconnect() {}
     },
   );
+
   if (typeof Element.prototype.scrollIntoView !== "function") {
     Element.prototype.scrollIntoView = () => {};
   }
+
   if (typeof window.matchMedia !== "function") {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,

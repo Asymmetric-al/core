@@ -16,13 +16,16 @@ export function redactExternalReference(reference: string): string {
 
   try {
     const url = new URL(trimmed);
+
     return `${url.origin}/…`;
   } catch {
     // Not a URL: treat as a storage object key, keep bucket + first segment.
     const segments = trimmed.split("/").filter(Boolean);
+
     if (segments.length <= 1) {
       return segments[0] ?? "(unnamed reference)";
     }
+
     return `${segments[0]}/${segments[1]}/…`;
   }
 }

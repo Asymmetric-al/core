@@ -3,12 +3,9 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the report surface's public UI boundary.
 import { OverviewReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/OverviewReport";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test for the shared duration format.
 import { formatSupportDuration } from "../../../../../../../apps/admin/features/support-hub/lib/format-duration";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the module's public boundary.
 import type { SupportReportSeries } from "../../../../../../../apps/admin/features/support-hub/types";
 
 function series(
@@ -72,6 +69,7 @@ vi.mock(
     useSupportReport: (slice: string) => ({ data: SERIES[slice] }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/report-state",
   () => ({
@@ -81,6 +79,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
   () => ({
@@ -89,14 +88,17 @@ vi.mock(
     ),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
   () => ({ ReportExportMenu: exportMenu }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart",
   () => ({ ReportLineChart: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
   () => ({
@@ -141,6 +143,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -227,10 +230,12 @@ describe("Support overview report", () => {
 
   it("gives the customer waiting chart a table of the same values with named columns", () => {
     render(<OverviewReport />);
+
     // The shared grid's region carries the caption; the table sits inside.
     const table = within(
       screen.getByRole("region", { name: "Customer waiting" }),
     ).getByRole("table");
+
     expect(
       within(table)
         .getAllByRole("columnheader")
@@ -247,33 +252,41 @@ describe("Support overview report", () => {
   it("keeps the short Customer waiting table its own height beside a long period table", () => {
     render(<OverviewReport />);
     const waiting = screen.getByRole("region", { name: "Customer waiting" });
+
     const created = screen.getByRole("region", {
       name: "Conversations created",
     });
+
     // Both tables share one grid row, which aligns its cards to the top
     // instead of stretching the three-row card to a month of days.
     let grid: HTMLElement | null = waiting.parentElement;
+
     while (grid && !grid.contains(created)) grid = grid.parentElement;
     expect(grid!.className.split(" ")).toContain("items-start");
   });
 
   it("offers to hide periods with no activity in the selected grouping, keeping them by default", () => {
     render(<OverviewReport />);
+
     const created = screen.getByRole("region", {
       name: "Conversations created",
     });
+
     const toggle = within(created).getByRole("switch", {
       name: "Hide weeks with no activity",
     });
+
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(within(created).getByText("Nov 7")).toBeTruthy();
   });
 
   it("splits the active conversations into open and pending, as A's table did", () => {
     render(<OverviewReport />);
+
     const summary = screen.getByRole("region", {
       name: "Current support summary",
     });
+
     expect(within(summary).getByText("9")).toBeTruthy();
     expect(within(summary).getByText("6 open · 3 pending")).toBeTruthy();
   });

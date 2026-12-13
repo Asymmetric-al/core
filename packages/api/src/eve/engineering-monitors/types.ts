@@ -19,6 +19,7 @@ export const EVE_ENGINEERING_FINDING_SEVERITIES = [
   "high",
   "critical",
 ] as const;
+
 export type EveEngineeringFindingSeverity =
   (typeof EVE_ENGINEERING_FINDING_SEVERITIES)[number];
 
@@ -28,6 +29,7 @@ export const EVE_ENGINEERING_FINDING_STATUSES = [
   "resolved",
   "stale",
 ] as const;
+
 export type EveEngineeringFindingStatus =
   (typeof EVE_ENGINEERING_FINDING_STATUSES)[number];
 

@@ -55,8 +55,10 @@ async function expectRedirect(pathname: string) {
     if (error instanceof RedirectError) {
       return error.target;
     }
+
     throw error;
   }
+
   throw new Error("expected requireAdminAccess to redirect, but it resolved");
 }
 

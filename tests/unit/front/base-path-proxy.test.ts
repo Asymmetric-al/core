@@ -54,6 +54,7 @@ vi.mock("@supabase/ssr", () => ({
             state.refreshHeaders ?? undefined,
           );
         }
+
         return {
           data: { user: state.userId ? { id: state.userId } : null },
         };
@@ -77,11 +78,15 @@ vi.mock("@asym/database/supabase/server", () => ({
 
 const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
+
 const { resolveUserRoleFromDatabase } =
   await import("../../../packages/auth/resolve-user-role");
+
 const { safeNextParam } = await import("../../../packages/auth/demo-login");
+
 const { GET: authCallbackGet } =
   await import("../../../packages/api/src/auth/callback");
+
 const { GET: passwordRecoveryCallbackGet } =
   await import("../../../packages/api/src/auth/password-recovery");
 
@@ -129,6 +134,7 @@ function req(basePath: string, path: string) {
 function pathOf(value: string | null) {
   if (!value) return null;
   const url = new URL(value, "http://localhost:25051");
+
   return `${url.pathname}${url.search}`;
 }
 
@@ -186,9 +192,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
     expect(pathOf(unauthOff.headers.get("location"))).toBe("/no-access");
 
     state.rows = [row(ROW_A, TA, "staff", "finance")];
+
     const canonicalOn = await adminProxy()(
       req("/admin", `/${TA}~finance/care`),
     );
+
     expect(pathOf(canonicalOn.headers.get("location"))).toBe(
       `/admin/${TA}/care`,
     );
@@ -199,9 +207,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
       row(ROW_A_FINANCE, TA, "staff", "finance"),
       row(ROW_A, TA, "staff", "member_care"),
     ];
+
     const subRoleOn = await adminProxy()(
       req("/admin", `/${TA}~finance/care/directory`),
     );
+
     expect(subRoleOn.status).toBe(200);
     expect(pathOf(subRoleOn.headers.get("x-middleware-rewrite"))).toBe(
       "/admin/care/directory",
@@ -216,9 +226,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
       row(ROW_A, TA, "staff", "development"),
       row(ROW_B, TB, "staff", "development"),
     ];
+
     const studioChooserOn = await adminProxy()(
       req("/admin", "/web-studio/collections/pages"),
     );
+
     expect(pathOf(studioChooserOn.headers.get("location"))).toBe(
       "/admin/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );
@@ -227,12 +239,14 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
       kind: "selected",
       selection: { tenantId: TA, assignmentId: ROW_A },
     };
+
     const entryOn = await adminProxy()(
       req(
         "/admin",
         `/web-studio/collections/pages?organization=${TA}&assignment=${ROW_A}`,
       ),
     );
+
     expect(pathOf(entryOn.headers.get("location"))).toBe(
       "/admin/web-studio/collections/pages",
     );
@@ -243,6 +257,7 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
         `/web-studio/collections/pages?organization=${TA}&assignment=${ROW_A}`,
       ),
     );
+
     expect(pathOf(entryOff.headers.get("location"))).toBe(
       "/web-studio/collections/pages",
     );
@@ -265,9 +280,11 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
     expect(cacheControl).toContain("private");
     expect(cacheControl).toContain("no-store");
     expect(cacheControl).not.toContain("immutable");
+
     const sessionCookies = res.headers
       .getSetCookie()
       .filter((c) => c.startsWith("sb-example-auth-token="));
+
     expect(sessionCookies).toHaveLength(1);
     expect(sessionCookies[0]).toMatch(/;\s*Path=\/(?:;|$)/i);
     expect(sessionCookies[0]).not.toMatch(/;\s*Domain=/i);
@@ -280,34 +297,41 @@ describe("auth and password-recovery callbacks under basePath (on and off)", () 
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
     state.rows = [row(ROW_A, TA, "staff", "development")];
+
     const staffRes = await authCallbackGet(
       new Request("http://localhost:25051/admin/auth/callback?code=abc", {
         headers: { "x-asym-role-class": "staff", "x-asym-name-tenant": TA },
       }),
     );
+
     expect(staffRes.status).toBe(307);
     expect(staffRes.headers.get("location")).toBe("/admin");
 
     state.rows = [row(ROW_A, TA, "donor")];
+
     const donorRes = await authCallbackGet(
       new Request("http://localhost:25051/admin/auth/callback?code=abc", {
         headers: { "x-asym-role-class": "staff", "x-asym-name-tenant": TA },
       }),
     );
+
     expect(donorRes.status).toBe(307);
     expect(donorRes.headers.get("location")).toBe("/donor-dashboard");
 
     state.rows = [];
+
     const nextRes = await authCallbackGet(
       new Request(
         "http://localhost:25051/admin/auth/callback?code=abc&next=%2Finvite%2Fsel1",
       ),
     );
+
     expect(nextRes.headers.get("location")).toBe("/admin/invite/sel1");
 
     const failRes = await authCallbackGet(
       new Request("http://localhost:25051/admin/auth/callback"),
     );
+
     expect(failRes.headers.get("location")).toBe(
       "/admin/login?error=Could%20not%20authenticate",
     );
@@ -317,6 +341,7 @@ describe("auth and password-recovery callbacks under basePath (on and off)", () 
         "http://localhost:25051/admin/forgot-password/callback?code=abc",
       ),
     );
+
     expect(recoveryRes.headers.get("location")).toBe(
       "/admin/forgot-password/reset",
     );
@@ -327,16 +352,19 @@ describe("auth and password-recovery callbacks under basePath (on and off)", () 
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
     state.rows = [row(ROW_A, TA, "staff", "development")];
+
     const staffRes = await authCallbackGet(
       new Request("http://localhost:3030/auth/callback?code=abc", {
         headers: { "x-asym-role-class": "staff" },
       }),
     );
+
     expect(staffRes.headers.get("location")).toBe("/");
 
     const recoveryRes = await passwordRecoveryCallbackGet(
       new Request("http://localhost:3030/forgot-password/callback?code=abc"),
     );
+
     expect(recoveryRes.headers.get("location")).toBe("/forgot-password/reset");
   });
 });

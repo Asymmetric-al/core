@@ -5,8 +5,10 @@ const URL_BASE = "https://links-fixture.supabase.co";
 const SECRET = "sb_secret_links-fixture-secret";
 const PUBLIC_KEY = "fixture-publishable-key";
 const VISITOR = "203.0.113.7";
+
 const TOKEN_HASH =
   "pkce_9d3e7a5b1c2f4e6a8b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c";
+
 const USER_ID = "4a1d2c3b-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 vi.mock("@asym/database/supabase/config", () => ({
@@ -24,6 +26,7 @@ const generateBody = z.object({
   email: z.string(),
   password: z.string().optional(),
 });
+
 const generateSignupBody = generateBody.extend({
   type: z.literal("signup"),
   password: z.string(),
@@ -39,16 +42,20 @@ function stubProvider(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : null;
+
       const call: Call = {
         url: request ? request.url : String(input),
         method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
         headers: new Headers(init?.headers ?? request?.headers),
         body: init?.body ? JSON.parse(String(init.body)) : null,
       };
+
       calls.push(call);
+
       return respond(call);
     }),
   );
+
   return calls;
 }
 
@@ -63,6 +70,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
   beforeEach(() => {
     logs.length = 0;
+
     for (const level of ["log", "info", "warn", "error", "debug"] as const)
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
         logs.push(args.map(String).join(" "));
@@ -74,6 +82,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+
     for (const line of logs) {
       expect(line).not.toContain(TOKEN_HASH);
       expect(line).not.toContain(SECRET);
@@ -115,6 +124,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         verification_type: "recovery",
       }),
     );
+
     expect(
       await links.generateProviderToken(
         "recovery",
@@ -201,6 +211,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         user: { id: USER_ID },
       }),
     );
+
     expect(
       await links.redeemProviderToken("recovery", TOKEN_HASH, VISITOR),
     ).toEqual({
@@ -233,6 +244,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
             hashed_token: TOKEN_HASH,
           }),
     );
+
     for (let i = 0; i < 2; i += 1)
       expect(
         await links.generateProviderToken("signup", "new@example.test", null),
@@ -253,8 +265,10 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       "signup",
       "signup",
     ]);
+
     for (const body of bodies) expect(body.password).toHaveLength(64);
     expect(new Set(bodies.map((body) => body.password)).size).toBe(3);
+
     for (const line of logs)
       for (const body of bodies) expect(line).not.toContain(body.password);
   });
@@ -273,6 +287,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
             hashed_token: TOKEN_HASH,
           }),
     );
+
     await links.generateProviderToken("recovery", "known@example.test", null);
     expect(calls[0]!.body).toEqual({
       type: "recovery",
@@ -380,6 +395,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         }),
       ).rejects.toThrow("Visitor forwarding refuses provider administration.");
     }
+
     expect(calls).toHaveLength(0);
 
     for (const path of ["logout", "settings", "invite", "sso", "token/x"]) {
@@ -389,7 +405,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         body: "{}",
       });
     }
+
     expect(calls).toHaveLength(5);
+
     for (const call of calls) {
       expect(call.headers.get("apikey")).toBe(PUBLIC_KEY);
       expect(call.headers.has("sb-forwarded-for")).toBe(false);
@@ -409,11 +427,14 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         body: "{}",
       });
     }
+
     expect(calls).toHaveLength(10);
+
     for (const call of calls.slice(5)) {
       expect(call.headers.get("apikey")).toBe(SECRET);
       expect(call.headers.get("sb-forwarded-for")).toBe(VISITOR);
     }
+
     expect(
       vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => init?.redirect),
     ).toEqual([...Array(5).fill(undefined), ...Array(5).fill("error")]);
@@ -437,6 +458,7 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
     const calls = stubProvider(() =>
       json(200, { id: USER_ID, email: "next@example.test" }),
     );
+
     expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
       "changed",
     );
@@ -464,6 +486,7 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
     expect(await links.setLoginAddress(USER_ID, "next@example.test")).toBe(
       "refused",
     );
+
     for (const answer of [
       json(503, {}),
       json(401, { message: "Invalid API key" }),

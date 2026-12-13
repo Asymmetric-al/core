@@ -18,20 +18,26 @@ vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: async (_input: unknown, init?: RequestInit) => {
     if ((init?.method ?? "GET") === "GET") {
       answers.getCalls += 1;
+
       if (answers.getHandler) return answers.getHandler(init);
+
       return new Response(JSON.stringify(answers.getBody), {
         status: answers.getStatus,
       });
     }
+
     return new Response(JSON.stringify(answers.body), { status: 200 });
   },
 }));
 
 const { useDonorPortalSnapshot, useUpdateDonorPortal } =
   await import("../../../../packages/database/hooks/donor-portal");
+
 import type { DonorPortalSnapshot } from "../../../../packages/database/hooks/donor-portal";
+
 const { getQueryClient } =
   await import("../../../../packages/database/providers/query-client");
+
 const { QueryProvider } =
   await import("../../../../packages/database/providers/query-provider");
 
@@ -116,9 +122,11 @@ beforeEach(() => {
 
 function deferredResponse() {
   let resolve!: (response: Response) => void;
+
   const promise = new Promise<Response>((settle) => {
     resolve = settle;
   });
+
   return { promise, resolve };
 }
 
@@ -132,9 +140,11 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const shown = { summary: { giftCount: 3 } };
     getQueryClient().setQueryData(DONOR_PORTAL_QUERY_KEY, shown);
     answers.body = { portal: null, saved: true, refreshError: "Try again." };
+
     const { result } = renderHook(() => useUpdateDonorPortal(), {
       wrapper: Wrapper,
     });
+
     await act(async () => {
       await result.current.mutateAsync({ doNotEmail: true });
     });
@@ -148,6 +158,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
   it("applies committed profile, preference, and address fields onto the cached snapshot when portal is null", async () => {
     getQueryClient().setQueryData(DONOR_PORTAL_QUERY_KEY, makeSnapshot());
     answers.body = { portal: null, saved: true, refreshError: "Try again." };
+
     const { result } = renderHook(() => useUpdateDonorPortal(), {
       wrapper: Wrapper,
     });
@@ -172,6 +183,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const cached = getQueryClient().getQueryData<DonorPortalSnapshot>(
       DONOR_PORTAL_QUERY_KEY,
     );
+
     expect(cached?.profile).toMatchObject({
       displayName: "Janet Smith",
       phone: "555-0199",
@@ -211,6 +223,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const updated = getQueryClient().getQueryData<DonorPortalSnapshot>(
       DONOR_PORTAL_QUERY_KEY,
     );
+
     expect(updated?.profile.displayName).toBe("Dr. Janet Smith");
     expect(updated?.donor.address).toBeNull();
   });
@@ -219,12 +232,16 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const withNames = (profile: Partial<DonorPortalSnapshot["profile"]>) => {
       const snapshot = makeSnapshot();
       snapshot.profile = { ...snapshot.profile, ...profile };
+
       return snapshot;
     };
+
     answers.body = { portal: null, saved: true, refreshError: "Try again." };
+
     const { result } = renderHook(() => useUpdateDonorPortal(), {
       wrapper: Wrapper,
     });
+
     const cachedProfile = () =>
       getQueryClient().getQueryData<DonorPortalSnapshot>(DONOR_PORTAL_QUERY_KEY)
         ?.profile;
@@ -271,6 +288,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const initial = makeSnapshot();
     answers.getStatus = 200;
     answers.getBody = { portal: initial };
+
     const { result } = renderHook(
       () => ({
         snapshot: useDonorPortalSnapshot(),
@@ -314,9 +332,11 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
   it("stores the refreshed portal when the save returns one", async () => {
     const fresh = { summary: { giftCount: 4 } };
     answers.body = { portal: fresh, saved: true };
+
     const { result } = renderHook(() => useUpdateDonorPortal(), {
       wrapper: Wrapper,
     });
+
     await act(async () => {
       await result.current.mutateAsync({ doNotEmail: false });
     });
@@ -327,14 +347,17 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
   it("prevents an in-flight Save 1 background refetch from overwriting Save 2's fresh portal", async () => {
     const initial = makeSnapshot();
+
     const staleAfterSave1: DonorPortalSnapshot = {
       ...makeSnapshot(),
       donor: { ...initial.donor, doNotEmail: true },
     };
+
     const freshAfterSave2: DonorPortalSnapshot = {
       ...makeSnapshot(),
       donor: { ...initial.donor, doNotEmail: false },
     };
+
     const save1Refetch = deferredResponse();
     let save1Signal: AbortSignal | null | undefined;
 
@@ -344,7 +367,9 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
           status: 200,
         });
       }
+
       save1Signal = init?.signal;
+
       return save1Refetch.promise;
     };
 
@@ -405,11 +430,13 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
 
   it("prevents an in-flight Save 1 background refetch from overwriting Save 2's committed patch when Save 2 also returns portal null", async () => {
     const initial = makeSnapshot();
+
     const staleAfterSave1: DonorPortalSnapshot = {
       ...makeSnapshot(),
       profile: { ...initial.profile, displayName: "Jane Doe" },
       donor: { ...initial.donor, doNotEmail: true },
     };
+
     const save1Refetch = deferredResponse();
     const save2Refetch = deferredResponse();
     let save1Signal: AbortSignal | null | undefined;
@@ -420,10 +447,13 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
           status: 200,
         });
       }
+
       if (answers.getCalls === 2) {
         save1Signal = init?.signal;
+
         return save1Refetch.promise;
       }
+
       return save2Refetch.promise;
     };
 
@@ -470,6 +500,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     const cached = getQueryClient().getQueryData<DonorPortalSnapshot>(
       DONOR_PORTAL_QUERY_KEY,
     );
+
     expect(cached?.donor.doNotEmail).toBe(false);
     expect(cached?.profile.displayName).toBe("Janet Smith");
 
@@ -478,6 +509,7 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
       profile: { ...initial.profile, displayName: "Janet Smith" },
       donor: { ...initial.donor, doNotEmail: false },
     };
+
     await act(async () => {
       save2Refetch.resolve(
         new Response(JSON.stringify({ portal: freshAfterSave2 }), {

@@ -54,9 +54,11 @@ describe("POST /api/invitations/accept", () => {
 
   it("refuses requests without a real Supabase session before touching the database", async () => {
     h.hasSession.mockReturnValue(false);
+
     const res = await POST(
       jsonPost({ selector: "a".repeat(32), verifier: "b".repeat(43) }),
     );
+
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toMatchObject({ code: "UNAUTHENTICATED" });
@@ -75,9 +77,11 @@ describe("POST /api/invitations/accept", () => {
       },
       rpc,
     });
+
     const res = await POST(
       jsonPost({ selector: "a".repeat(32), verifier: "b".repeat(43) }),
     );
+
     expect(res.status).toBe(401);
     expect(h.createSessionClient).toHaveBeenCalledWith(
       expect.any(Request),
@@ -88,6 +92,7 @@ describe("POST /api/invitations/accept", () => {
 
   it("calls accept_membership_invitation on the caller token with null scope and returns redirectPath", async () => {
     h.hasSession.mockReturnValue(true);
+
     const rpc = vi.fn().mockResolvedValue({
       data: {
         invitation_id: INV_ID,
@@ -102,6 +107,7 @@ describe("POST /api/invitations/accept", () => {
       },
       error: null,
     });
+
     h.createSessionClient.mockResolvedValue({
       auth: {
         getUser: vi
@@ -163,6 +169,7 @@ describe("POST /api/invitations/accept", () => {
         data: null,
         error: { code: pgCode, message: pgMessage },
       });
+
       h.createSessionClient.mockResolvedValue({
         auth: {
           getUser: vi
@@ -171,9 +178,11 @@ describe("POST /api/invitations/accept", () => {
         },
         rpc,
       });
+
       const res = await POST(
         jsonPost({ selector: "a".repeat(32), verifier: "b".repeat(43) }),
       );
+
       expect(res.status, pgCode).toBe(expectedStatus);
       expect(await res.json(), pgCode).toMatchObject({ code: expectedCode });
     }
@@ -181,6 +190,7 @@ describe("POST /api/invitations/accept", () => {
 
   it("maps a worker invitation's refusals distinctly: a worker that already has a login (55006) to 409 WORKER_HAS_LOGIN and a login tied to another person there (21000) to 409 LOGIN_TIED_ELSEWHERE, each with a fixed text and never the database's; READ COMMITTED's 25001 is the generic failure (WP5 rest 2b, invariant 11; red: both are 500)", async () => {
     h.hasSession.mockReturnValue(true);
+
     for (const [pgCode, expectedStatus, expectedCode, text] of [
       [
         "55006",
@@ -200,6 +210,7 @@ describe("POST /api/invitations/accept", () => {
         data: null,
         error: { code: pgCode, message: "database text" },
       });
+
       h.createSessionClient.mockResolvedValue({
         auth: {
           getUser: vi
@@ -208,9 +219,11 @@ describe("POST /api/invitations/accept", () => {
         },
         rpc,
       });
+
       const res = await POST(
         jsonPost({ selector: "a".repeat(32), verifier: "b".repeat(43) }),
       );
+
       expect(res.status, pgCode).toBe(expectedStatus);
       expect(res.headers.get("cache-control"), pgCode).toBe("no-store");
       expect(await res.json(), pgCode).toEqual({
@@ -247,9 +260,11 @@ describe("POST /api/invitations/accept", () => {
         error: null,
       }),
     });
+
     const res = await POST(
       jsonPost({ selector: "a".repeat(32), verifier: "b".repeat(43) }),
     );
+
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       role: "missionary",
@@ -274,9 +289,11 @@ describe("POST /api/invitations/accept", () => {
           error: { code: pgCode, message: "database text" },
         }),
       });
+
       const res = await POST(
         jsonPost({ selector: "a".repeat(32), verifier: "b".repeat(43) }),
       );
+
       expect(res.status).toBe(503);
       expect(res.headers.get("cache-control")).toBe("no-store");
       expect(await res.json()).toEqual({

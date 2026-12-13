@@ -31,10 +31,12 @@ describe("donor history rows", () => {
       { ...gift, currency: "CAD", refundedAmount: 12.25 },
       { ...gift, id: "older", date: "2025-12-31" },
     ];
+
     const [newer, older] = toDonorHistoryTransactions({
       donations,
       donationsComplete: false,
     });
+
     expect(newer).toMatchObject({
       amount: 50,
       currency: "CAD",

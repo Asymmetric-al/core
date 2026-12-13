@@ -36,10 +36,12 @@ export function Performance({ active }: { active: boolean }) {
   const { scope, paused, now } = useConsole();
   const read = usePerformance(scope, { paused, active });
   const view = read.data ?? null;
+
   // Measured on the browser clock from when this read arrived.
   const stale = Boolean(
     view && now && now - read.dataUpdatedAt > 2 * PERFORMANCE_REFRESH_MS,
   );
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {stale && !read.isError ? (
@@ -250,6 +252,7 @@ function StatisticText({ value, min }: { value: Statistic; min: number }) {
         ) : null}
       </span>
     );
+
   return (
     <span>
       Median {duration(value.median)}; middle half {duration(value.low)} to{" "}

@@ -33,6 +33,7 @@ import {
 } from "../packages/api/document-cutover-test-fixture";
 
 const createClientCalls = vi.hoisted(() => ({ count: 0 }));
+
 const approvalCalls = vi.hoisted(() => ({
   authorizations: [] as unknown[],
 }));
@@ -46,12 +47,14 @@ vi.mock(
       await importOriginal<
         typeof import("../../../packages/api/src/document-cutover")
       >();
+
     return {
       ...actual,
       recordDocumentCutoverApproval: (
         input: Parameters<typeof actual.recordDocumentCutoverApproval>[0],
       ) => {
         approvalCalls.authorizations.push(input.authorization);
+
         return actual.recordDocumentCutoverApproval(input);
       },
     };
@@ -60,6 +63,7 @@ vi.mock(
 
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   return {
     ...actual,
     createClient: () => {
@@ -73,12 +77,14 @@ const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
+
 const SCRIPT_PATH = path.join(
   REPO_ROOT,
   "scripts/document-cutover/assess-document-cutover.ts",
 );
 
 const LOOPBACK_URL = "http://127.0.0.1:54321";
+
 /** Obviously fake, built at runtime; never a real credential. */
 const FAKE_DB_PASSWORD = ["seam", "2067", "not", "a", "password"].join("-");
 const HOSTED_URL = "https://seam2066hostedproject.supabase.co";
@@ -90,18 +96,22 @@ beforeEach(() => {
   createClientCalls.count = 0;
   output = [];
   savedEnv = { ...process.env };
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+
   for (const key of Object.keys(process.env)) {
     if (!(key in savedEnv)) delete process.env[key];
   }
+
   Object.assign(process.env, savedEnv);
 });
 
@@ -177,7 +187,9 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
         "utf8",
       ),
     ) as { owners: Array<{ id: string; role: string }> };
+
     const [owner] = allowlist.owners;
+
     if (!owner) throw new Error("allowlist.json lists no owner");
     approvalCalls.authorizations = [];
     const store = new InMemoryDocumentCutoverProofStore();
@@ -214,13 +226,16 @@ describe("#2067 --verify on a malformed proof", () => {
     // --verify only reads proofs inside docs/ops/document-cutover/proofs/.
     const dir = path.join(REPO_ROOT, "docs/ops/document-cutover/proofs");
     mkdirSync(dir, { recursive: true });
+
     const file = path.join(
       dir,
       `seam-2067-malformed-${randomBytes(6).toString("hex")}.json`,
     );
+
     writeFileSync(file, JSON.stringify({ proofSchemaVersion: "2" }), {
       flag: "wx",
     });
+
     try {
       const exitCode = await runDocumentCutoverCommand({
         argv: ["--verify", file],
@@ -242,6 +257,7 @@ describe("#2067 --verify on a malformed proof", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "seam-2067-proof-"));
     const file = path.join(dir, "proof.json");
     writeFileSync(file, JSON.stringify({ proofSchemaVersion: "2" }));
+
     try {
       const exitCode = await runDocumentCutoverCommand({
         argv: ["--verify", file],

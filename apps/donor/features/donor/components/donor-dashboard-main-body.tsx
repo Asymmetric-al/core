@@ -57,6 +57,7 @@ const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
 });
+
 const CANONICAL_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -64,17 +65,20 @@ function organizationGivingHref(
   host: string | null | undefined,
 ): string | null {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
   )
     return null;
+
   return `https://${normalized}/#support-our-ministry`;
 }
 
 function dateOnly(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
+
   return new Date(year!, (month ?? 1) - 1, day ?? 1);
 }
 
@@ -82,13 +86,17 @@ function dateOnly(value: string) {
 function whenFrom(date: string, today: Date) {
   const day = dateOnly(date);
   const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+
   if (diff === 0) return "today";
+
   if (diff === 1) return "tomorrow";
+
   return `on ${LONG_DAY.format(day)}`;
 }
 
 function givenTotals(year: ReturnType<typeof givenThisYear>) {
   if (year.totals.length === 0) return formatGiftMoney(0);
+
   return year.totals.map(({ currency, paidUnits }) => (
     <span key={currency} className="block">
       {year.complete ? "" : "At least "}
@@ -128,6 +136,7 @@ function StatCard({
   loading: boolean;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId} className="h-full gap-3">
       <CardHeader>
@@ -181,6 +190,7 @@ function SupportedCard({
 }) {
   const titleId = React.useId();
   const people = today === null ? [] : supportedMissionaries(snapshot, today);
+
   return (
     <Card
       role="region"
@@ -269,10 +279,12 @@ function RecentUpdatesCard({
   errorView: React.Ref<HTMLDivElement>;
 }) {
   const titleId = React.useId();
+
   // The newest update is the featured one; the list shows the next few.
   const updates = feedQuery.data
     .slice(1, 5)
     .map((post) => mapToRecentUpdate(post));
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -361,6 +373,7 @@ function RecentUpdatesCard({
 
 function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
   const titleId = React.useId();
+
   if (alerts.length === 0) return null;
 
   return (
@@ -400,6 +413,7 @@ export function DonorDashboardMainBody() {
   const today = dayKey === null ? null : calendarStart(dayKey);
   const portal = portalQuery.data;
   const firstName = portal?.profile.displayName.split(" ")[0];
+
   const alerts =
     today === null
       ? []
@@ -408,31 +422,41 @@ export function DonorDashboardMainBody() {
           wallet: walletQuery.data,
           now: today,
         });
+
   const year = today === null ? null : givenThisYear(portal, today);
   const next = today === null ? null : nextScheduledGift(portal, today);
+
   const nextDetail =
     next === null || today === null
       ? noNextGiftNote(portal)
       : `To ${next.name} ${whenFrom(next.date, today)}`;
+
   const showStatementSlot =
     today !== null && statementSeasonYear(today) !== null;
+
   const statementYear =
     today === null ? null : statementPromptYear(portal, today);
+
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
   const giveAgain = lastSupported(portal);
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not failed or empty.
   const portalLoading = portalQuery.isPending;
+
   const attentionPending =
     (portalLoading && !portalQuery.isFetched) ||
     (walletQuery.isPending && !walletQuery.isFetched);
+
   const summaryLoading = portalLoading || attentionPending || year === null;
+
   const feedLoading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
+
   // Both retries, and any recovery, land on the same page heading: however a
   // load recovers, focus on its error view moves there.
   const pageRef = React.useRef<HTMLDivElement>(null);
   const heading = () => pageRef.current?.querySelector("h1");
+
   const { failureView: summaryView, ...summaryRetry } = useLoadRetry({
     // A summary that never arrived counts as a failure too.
     error: Boolean(portalQuery.error) || !portal,
@@ -440,6 +464,7 @@ export function DonorDashboardMainBody() {
     onRetry: portalQuery.refetch,
     landing: heading,
   });
+
   const { failureView: feedView, ...feedRetry } = useLoadRetry({
     error: feedQuery.error,
     loading: feedLoading,

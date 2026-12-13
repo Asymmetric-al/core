@@ -30,12 +30,16 @@ function calculateTimeAgo(
 
   if (shortFormat) {
     if (diffMins < 60) return `${diffMins}m ago`;
+
     if (diffHours < 24) return `${diffHours}h ago`;
+
     if (diffDays < 7) return `${diffDays}d ago`;
   } else {
     if (diffMins < 60) return `${diffMins} min ago`;
+
     if (diffHours < 24)
       return `${diffHours} hour${diffHours > 1 ? "s" : ""} ago`;
+
     if (diffDays < 7) return `${diffDays} day${diffDays > 1 ? "s" : ""} ago`;
   }
 
@@ -52,6 +56,7 @@ function useNow(updateInterval?: number): number {
       }
 
       const timer = window.setInterval(onStoreChange, intervalMs);
+
       return () => window.clearInterval(timer);
     },
     [intervalMs],
@@ -95,6 +100,7 @@ export function TimeAgo({
   className,
 }: TimeAgoProps) {
   const timeAgo = useTimeAgo(date, { shortFormat, updateInterval });
+
   return <span className={className}>{timeAgo}</span>;
 }
 

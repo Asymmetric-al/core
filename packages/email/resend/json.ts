@@ -8,6 +8,7 @@ export function asString(value: unknown): string | null {
   if (typeof value === "string") {
     return value;
   }
+
   return null;
 }
 
@@ -15,9 +16,11 @@ export function asIdString(value: unknown): string | null {
   if (typeof value === "string" && value.length > 0) {
     return value;
   }
+
   if (typeof value === "number" && Number.isFinite(value)) {
     return String(value);
   }
+
   return null;
 }
 
@@ -25,12 +28,15 @@ export function asNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
   }
+
   if (typeof value === "string" && value.trim().length > 0) {
     const parsed = Number(value);
+
     if (Number.isFinite(parsed)) {
       return parsed;
     }
   }
+
   return null;
 }
 
@@ -48,6 +54,7 @@ export function extractRows(value: unknown): JsonRecord[] {
   }
 
   const maybeData = value.data;
+
   if (Array.isArray(maybeData)) {
     return maybeData.filter(isJsonRecord);
   }

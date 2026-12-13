@@ -7,11 +7,13 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+
 const RUNTIME_SKILL_ROOTS = [
   ".agents/skills",
   ".cursor/skills",
   ".claude/skills",
 ] as const;
+
 const EXPECTED_EXA_TOOLS = [
   "web_fetch_exa",
   "web_search_advanced_exa",
@@ -19,12 +21,15 @@ const EXPECTED_EXA_TOOLS = [
 ] as const;
 
 const recordSchema = z.record(z.string(), z.unknown());
+
 const tomlMcpConfigSchema = z.looseObject({
   mcp_servers: z.record(z.string(), recordSchema).optional(),
 });
+
 const jsonMcpConfigSchema = z.looseObject({
   mcpServers: z.record(z.string(), z.unknown()).optional(),
 });
+
 const jsonClientExampleSchema = z.object({
   mcpServers: z.object({
     exa: z.object({
@@ -34,6 +39,7 @@ const jsonClientExampleSchema = z.object({
     }),
   }),
 });
+
 const skillAuditSchema = z.looseObject({
   skills: z.array(
     z.looseObject({
@@ -67,7 +73,9 @@ function parseTomlMcpServers(
     ],
     { input: toml, encoding: "utf8" },
   );
+
   const parsed = tomlMcpConfigSchema.parse(JSON.parse(stdout));
+
   return parsed.mcp_servers ?? {};
 }
 
@@ -75,6 +83,7 @@ function assertCuratedExaUrl(rawUrl: unknown, label: string): void {
   if (typeof rawUrl !== "string") {
     expect.fail(`${label}: expected string URL, got ${typeof rawUrl}`);
   }
+
   const parsed = new URL(rawUrl);
   expect(parsed.protocol, label).toBe("https:");
   expect(parsed.hostname, label).toBe("mcp.exa.ai");
@@ -84,6 +93,7 @@ function assertCuratedExaUrl(rawUrl: unknown, label: string): void {
     .split(",")
     .filter(Boolean)
     .sort();
+
   expect(tools, label).toEqual([...EXPECTED_EXA_TOOLS]);
   expect(tools, label).not.toContain("agent_run");
 
@@ -108,19 +118,23 @@ function extractClientBlock(
     0,
   );
   const rest = markdown.slice(startIndex);
+
   const nextHeadingOffset = rest
     .slice(sectionLabel.length)
     .search(/\r?\n(?:Standalone |#{1,6}\s)/);
+
   const sectionSlice =
     nextHeadingOffset >= 0
       ? rest.slice(0, sectionLabel.length + nextHeadingOffset)
       : rest;
+
   const regex = new RegExp("```" + language + "\\r?\\n([\\s\\S]*?)```");
   const match = regex.exec(sectionSlice);
   expect(
     match?.[1],
     `missing ${language} block for ${sectionLabel}`,
   ).toBeDefined();
+
   return match?.[1] ?? "";
 }
 
@@ -129,6 +143,7 @@ describe("Exa external research integration", () => {
   const routing = readRepoFile("docs/ai/rules/agent-skill-routing.md");
   const exaGuide = readRepoFile("docs/ai/exa.md");
   const researchSkill = readRepoFile("docs/ai/skills/research/SKILL.md");
+
   const researchUpstream = readRepoFile(
     "docs/ai/skills/research/references/upstream.md",
   );
@@ -147,7 +162,9 @@ describe("Exa external research integration", () => {
       exaGuide.matchAll(/https:\/\/mcp\.exa\.ai\/[^\s`'")]+/g),
       (match) => match[0],
     );
+
     expect(guideUrls.length).toBeGreaterThanOrEqual(5);
+
     for (const [index, url] of guideUrls.entries()) {
       assertCuratedExaUrl(url, `docs/ai/exa.md URL #${index + 1}`);
     }
@@ -157,6 +174,7 @@ describe("Exa external research integration", () => {
         extractClientBlock(exaGuide, "Standalone Claude Code", "json"),
       ),
     );
+
     expect(claudeConfig.mcpServers.exa.type).toBe("http");
     assertCuratedExaUrl(
       claudeConfig.mcpServers.exa.url,
@@ -169,6 +187,7 @@ describe("Exa external research integration", () => {
     const cursorConfig = jsonClientExampleSchema.parse(
       JSON.parse(extractClientBlock(exaGuide, "Standalone Cursor", "json")),
     );
+
     assertCuratedExaUrl(
       cursorConfig.mcpServers.exa.url,
       "Standalone Cursor url",
@@ -225,12 +244,15 @@ describe("Exa external research integration", () => {
     const audit = skillAuditSchema.parse(
       JSON.parse(readRepoFile("docs/ai/skill-source-audit.json")),
     );
+
     const researchAudit = audit.skills.find(
       (entry) => entry.name === "research",
     );
+
     const upstreamComparison = researchAudit?.reviewEvidence?.find(
       (entry) => entry.kind === "immutable-upstream-entrypoint",
     );
+
     expect(researchAudit?.adaptations?.length ?? 0).toBeGreaterThan(0);
     expect(upstreamComparison?.matchesAfterRepositoryMarkdownFormatting).toBe(
       false,
@@ -255,6 +277,7 @@ describe("Exa external research integration", () => {
       const parsed = jsonMcpConfigSchema.parse(
         JSON.parse(readRepoFile(configPath)),
       );
+
       for (const [serverName, serverConfig] of Object.entries(
         parsed.mcpServers ?? {},
       )) {
@@ -272,6 +295,7 @@ describe("Exa external research integration", () => {
     const codexToml = readRepoFile(".codex/config.toml");
     const codexServers = parseTomlMcpServers(codexToml);
     expect(Object.keys(codexServers).length).toBeGreaterThan(0);
+
     for (const [serverName, serverConfig] of Object.entries(codexServers)) {
       expect(
         serverName.toLowerCase(),
@@ -282,12 +306,14 @@ describe("Exa external research integration", () => {
         `.codex/config.toml:${serverName}`,
       ).not.toMatch(/mcp\.exa\.ai|exa-mcp-server|EXA_API_KEY|exaApiKey/i);
     }
+
     expect(codexToml).not.toMatch(
       /mcp\.exa\.ai|exa-mcp-server|EXA_API_KEY|exaApiKey/i,
     );
 
     const exampleToml = readRepoFile("docs/mcp-config.example.toml");
     const activeExampleServers = parseTomlMcpServers(exampleToml);
+
     for (const [serverName, serverConfig] of Object.entries(
       activeExampleServers,
     )) {
@@ -303,10 +329,12 @@ describe("Exa external research integration", () => {
 
     const exaExampleStart = exampleToml.indexOf("# [mcp_servers.exa]");
     expect(exaExampleStart).toBeGreaterThanOrEqual(0);
+
     const uncommentedExample = exampleToml
       .slice(exaExampleStart)
       .split(/\r?\n\r?\n/)[0]!
       .replace(/^#\s?/gm, "");
+
     const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
     expect(parsedExampleServers.exa).toBeDefined();
     assertCuratedExaUrl(
@@ -319,6 +347,7 @@ describe("Exa external research integration", () => {
     const contributing = readRepoFile(
       "docs/guides/development/contributing.md",
     );
+
     expect(contributing).toContain("docs/ai/exa.md");
     expect(contributing).toContain("docs/ai/skills/research/SKILL.md");
   });
@@ -341,6 +370,7 @@ describe("Exa external research integration", () => {
     const inlineServers = parseTomlMcpServers(
       'mcp_servers = { exa = { command = "local-wrapper" } }',
     );
+
     expect(inlineServers.exa?.command).toBe("local-wrapper");
 
     expect(() =>

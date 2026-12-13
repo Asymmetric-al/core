@@ -3,11 +3,8 @@ import { ShortcutHelp } from "@asym/ui/components/primitives/shortcut-help";
 import React from "react";
 import { createRoot } from "react-dom/client";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual audit layout without live governance requests.
 import { EveGovernanceView } from "../../../apps/admin/app/(app)/settings/eve/page-client";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual independent tile actions.
 import { TileCard } from "../../../apps/admin/features/mission-control/components/tiles/tile-card";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual standalone Studio shell with inert Payload preferences.
 import { TemplateGalleryView } from "../../../apps/admin/src/cms-ui/web-studio/flows/TemplateGalleryView";
 
 import "virtual:base-ui-styles";

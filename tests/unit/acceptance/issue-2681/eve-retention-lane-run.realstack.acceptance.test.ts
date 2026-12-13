@@ -48,6 +48,7 @@ describe.skipIf(!ADMIN_URL)(
 
     function runClient(removed: string[], failing: Set<string>) {
       const service = serviceClient(ADMIN_URL);
+
       return {
         ...service,
         rpc: (name: string, params?: Record<string, unknown>) =>
@@ -58,13 +59,16 @@ describe.skipIf(!ADMIN_URL)(
           from: (bucket: string) => ({
             remove: async (paths: string[]) => {
               const path = `${bucket}/${paths.join(",")}`;
+
               if ([...failing].some((id) => path.includes(id))) {
                 return {
                   data: null,
                   error: { message: "storage refused", status: 403 },
                 };
               }
+
               removed.push(path);
+
               return { data: [], error: null };
             },
           }),
@@ -94,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
       const unowned = await unownedLifecycleCount(db);
 
       const removed: string[] = [];
+
       const result = await runEveRetentionExpiry({
         auth: {} as AuthenticatedContext,
         limit: 500,
@@ -126,6 +131,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBeUndefined();
 
       expect(await unownedLifecycleCount(db)).toBe(unowned);
+
       const rows = await lifecycleOf(db, [
         artifactA,
         failingA,
@@ -135,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
         summaryA,
         summaryB,
       ]);
+
       expect(
         rows.map((row) => `${String(row.target_id)}:${String(row.action)}`),
       ).toEqual(

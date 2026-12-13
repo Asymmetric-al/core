@@ -21,15 +21,18 @@ type Fixture = { tenant: string; who: Caller; ctx: HumanContext };
 
 const SET_EMAIL =
   "SELECT public.set_eve_notification_channel('email', true, NULL, NULL, NULL, $1::uuid) AS r";
+
 const NOT_AN_ADMINISTRATOR =
   "eve: an Eve command needs the operator's administrator row in this organization";
 
 async function settle(call: Promise<unknown>): Promise<Outcome> {
   try {
     await call;
+
     return { ok: true };
   } catch (error) {
     const e = error as { code?: string; message?: string };
+
     return { ok: false, code: e.code, message: e.message };
   }
 }
@@ -50,8 +53,10 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       for (const client of sessions) await client.end().catch(() => undefined);
+
       for (const { tenant, who } of fixtures) {
         await db.query("BEGIN");
+
         try {
           await db.query(
             "DELETE FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
@@ -78,6 +83,7 @@ describe.skipIf(!ADMIN_URL)(
           throw error;
         }
       }
+
       await db.end();
     });
 
@@ -85,11 +91,13 @@ describe.skipIf(!ADMIN_URL)(
       const client = new pg.Client({ connectionString: ADMIN_URL });
       await client.connect();
       sessions.push(client);
+
       return { client, pid: await backendPid(client) };
     }
 
     async function committedOperator(): Promise<Fixture> {
       await db.query("BEGIN");
+
       try {
         const tenant = await eveOrg(db, "demotion lock");
         const who = await verifiedOperator(db, tenant);
@@ -103,6 +111,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("COMMIT");
         const fixture = { tenant, who, ctx };
         fixtures.push(fixture);
+
         return fixture;
       } catch (error) {
         await db.query("ROLLBACK");
@@ -134,9 +143,11 @@ describe.skipIf(!ADMIN_URL)(
 
       await a.client.query("BEGIN");
       await a.client.query("SET LOCAL lock_timeout = '15s'");
+
       const command = settle(
         asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()]),
       );
+
       const seen = await waitsOrSettles(db, command, a.pid, b.pid);
       await b.client.query("COMMIT");
       const outcome = await command;
@@ -165,9 +176,11 @@ describe.skipIf(!ADMIN_URL)(
 
       await a.client.query("BEGIN");
       await a.client.query("SET LOCAL lock_timeout = '15s'");
+
       const command = settle(
         asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()]),
       );
+
       const heldAtWrite = await waitsOrSettles(db, command, a.pid, c.pid);
 
       await b.client.query("BEGIN");
@@ -187,9 +200,11 @@ describe.skipIf(!ADMIN_URL)(
       await demote(b.client, who);
       await b.client.query("COMMIT");
       await a.client.query("BEGIN");
+
       const next = await settle(
         asHumanInTx(a.client, ctx, SET_EMAIL, [randomUUID()]),
       );
+
       await a.client.query("ROLLBACK");
       expect(next).toEqual({
         ok: false,

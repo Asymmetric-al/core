@@ -8,12 +8,14 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("next/image", () => ({
   default: (props: Record<string, unknown>) => {
     const { priority: _priority, sizes: _sizes, ...imgProps } = props;
+
     return <img {...(imgProps as Record<string, never>)} />;
   },
 }));
 
 type PublicPageMediaModule =
   typeof import("../../../apps/donor/components/cms/public-page-media");
+
 type PublicPageMediaBlocksModule =
   typeof import("../../../apps/donor/components/cms/public-page-media-blocks");
 
@@ -23,8 +25,10 @@ let readMediaBearingBlocks: PublicPageMediaBlocksModule["readMediaBearingBlocks"
 beforeAll(async () => {
   const pageMediaModule =
     await import("../../../apps/donor/components/cms/public-page-media");
+
   const pageMediaBlocksModule =
     await import("../../../apps/donor/components/cms/public-page-media-blocks");
+
   PublicCmsPageMedia = pageMediaModule.PublicCmsPageMedia;
   readMediaBearingBlocks = pageMediaBlocksModule.readMediaBearingBlocks;
 });

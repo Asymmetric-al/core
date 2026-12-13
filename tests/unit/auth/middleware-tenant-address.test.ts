@@ -17,12 +17,14 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const TC = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 let nextId = 0x100;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -70,12 +72,15 @@ vi.mock("@supabase/ssr", () => ({
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
+
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return {
         data: state.rpcError ? null : state.rows,
         error: state.rpcError,
@@ -86,6 +91,7 @@ vi.mock("@supabase/ssr", () => ({
 
 const { createAuthMiddleware } =
   await import("../../../packages/auth/middleware");
+
 const { resolveUserRoleFromDatabase } =
   await import("../../../packages/auth/resolve-user-role");
 
@@ -128,13 +134,16 @@ function forwarded(response: Response, name: string) {
 
 function rewriteTarget(response: Response) {
   const value = response.headers.get("x-middleware-rewrite");
+
   return value ? new URL(value).pathname + new URL(value).search : null;
 }
 
 function location(response: Response) {
   const value = response.headers.get("location");
+
   if (!value) return null;
   const url = new URL(value, "http://localhost:3330");
+
   return url.pathname + url.search;
 }
 
@@ -241,6 +250,7 @@ describe("a tenant address: the membership decision before the page shell", () =
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("VERCEL_TARGET_ENV", "preview");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     try {
       state.rpcError = {
         code: "42501",
@@ -259,6 +269,7 @@ describe("a tenant address: the membership decision before the page shell", () =
         code: "42501",
       });
       const logged = JSON.stringify(warn.mock.calls);
+
       for (const secret of [USER, TA, "secret-token", "permission denied"]) {
         expect(logged).not.toContain(secret);
       }
@@ -281,6 +292,7 @@ describe("a tenant address: the membership decision before the page shell", () =
       vi.stubEnv("VERCEL_TARGET_ENV", vercelEnv);
       const error = vi.spyOn(console, "error").mockImplementation(() => {});
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
       try {
         state.rpcError = {
           code: "PGRST002",
@@ -300,6 +312,7 @@ describe("a tenant address: the membership decision before the page shell", () =
         });
         expect(warn).not.toHaveBeenCalled();
         const logged = JSON.stringify(error.mock.calls);
+
         for (const secret of [USER, TA, "secret-token", "schema cache ("]) {
           expect(logged).not.toContain(secret);
         }
@@ -318,6 +331,7 @@ describe("a tenant address: the membership decision before the page shell", () =
       const response = await adminProxy()(
         request(`/${TA}~${subRole}/care?tab=open`),
       );
+
       expect(response.status).toBe(307);
       expect(location(response)).toBe(`/${TA}/care?tab=open`);
     }
@@ -354,6 +368,7 @@ describe("a tenant address: the membership decision before the page shell", () =
     const finance = row(TA, "staff", "finance");
     const care = row(TA, "staff", "member_care");
     state.rows = [finance, care];
+
     const forged = {
       "x-asym-tenant": TB,
       "x-asym-assignment": care.id,
@@ -364,6 +379,7 @@ describe("a tenant address: the membership decision before the page shell", () =
     const tenantPage = await adminProxy()(
       request(`/${TA}~finance/care`, forged),
     );
+
     expect(forwarded(tenantPage, "x-asym-tenant")).toBe(TA);
     expect(forwarded(tenantPage, "x-asym-assignment")).toBe(finance.id);
     expect(forwarded(tenantPage, "x-asym-address-prefix")).toBe(
@@ -372,6 +388,7 @@ describe("a tenant address: the membership decision before the page shell", () =
     expect(forwarded(tenantPage, "x-asym-tenant-rewrite")).not.toBe("forged");
 
     const chooser = await adminProxy()(request("/choose-organization", forged));
+
     for (const name of Object.keys(forged)) {
       expect(
         chooser.headers.get("x-middleware-override-headers"),
@@ -482,6 +499,7 @@ describe("a signed-in page address without a tenant: the landing rule", () => {
     const chooser = await adminProxy()(
       request("/choose-organization?next=%2F"),
     );
+
     expect(chooser.status).toBe(200);
     expect(location(chooser)).toBeNull();
 
@@ -530,8 +548,10 @@ describe("the rewrite stays inside the server (record D-19)", () => {
 
     vi.resetModules();
     const other = await import("../../../packages/auth/middleware");
+
     const otherResolve =
       await import("../../../packages/auth/resolve-user-role");
+
     const otherProxy = other.createAuthMiddleware({
       publicRoutes: ["/auth/callback", "/login", "/no-access"],
       protectedRoutePrefixes: ["/"],
@@ -571,6 +591,7 @@ describe("an E2E bypass identity is judged by the rows its signed cookie names",
 
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
+
     if (originalSecret === undefined) delete process.env.E2E_AUTH_SECRET;
     else process.env.E2E_AUTH_SECRET = originalSecret;
   });
@@ -578,6 +599,7 @@ describe("an E2E bypass identity is judged by the rows its signed cookie names",
   it("admits each organization only under its own address", async () => {
     const inA = "00000000-0000-4000-8000-0000000e2e0a";
     const inB = "00000000-0000-4000-8000-0000000e2e0b";
+
     const cookie = await createE2EAuthCookieValue({
       userId: "e2e-two-tenants-user",
       role: "staff",
@@ -599,6 +621,7 @@ describe("an E2E bypass identity is judged by the rows its signed cookie names",
         },
       ],
     });
+
     const withCookie = (path: string) =>
       request(path, {
         cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
@@ -626,6 +649,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area lies outside the tenant se
       isOutsideTenantSegment,
       withTenantAddress,
     } = await import("../../../packages/auth/tenant-address");
+
     expect(OUTSIDE_TENANT_SEGMENT_ROOTS).toContain("/operator");
     expect(isOutsideTenantSegment("/operator")).toBe(true);
     expect(isOutsideTenantSegment("/operator/x")).toBe(true);

@@ -35,6 +35,7 @@ function mapSortField(sorting: SortingState): {
   sort: CrmNoteSortField;
 } {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc", sort: "updatedAt" };
   }
@@ -63,9 +64,11 @@ function buildNotesSearchParams({
   const sort = mapSortField(sorting);
 
   searchParams.set("limit", "50");
+
   if (after) {
     searchParams.set("after", after);
   }
+
   searchParams.set("sort", sort.sort);
   searchParams.set("dir", sort.dir);
 
@@ -96,6 +99,7 @@ async function fetchCrmNotes({
   sorting: SortingState;
 }) {
   const searchParams = buildNotesSearchParams({ after, search, sorting });
+
   const response = await ownApiFetch(`/api/admin/crm/notes?${searchParams}`, {
     credentials: "same-origin",
     headers: {
@@ -119,9 +123,11 @@ async function fetchCrmNotes({
 export function useAdminCrmNotesGrid() {
   const queryClient = useQueryClient();
   const [search, setSearch] = React.useState("");
+
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "updatedAt", desc: true },
   ]);
+
   const debouncedSearch = useDebouncedValue(search, 250);
 
   // Pages follow the API's cursor so the grid can continue past the first
@@ -156,6 +162,7 @@ export function useAdminCrmNotesGrid() {
   });
 
   const firstPage = notesQuery.data?.pages[0];
+
   const notes = React.useMemo(
     () =>
       (notesQuery.data?.pages ?? []).flatMap(
@@ -163,7 +170,9 @@ export function useAdminCrmNotesGrid() {
       ) as CrmNoteRow[],
     [notesQuery.data],
   );
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
+
   const loadMore = React.useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
       void fetchNextPage();

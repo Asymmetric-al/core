@@ -47,11 +47,13 @@ function expectSameOrigin(href: string | null | undefined) {
     "https://app.test",
   );
   let decoded = value;
+
   try {
     decoded = decodeURIComponent(value);
   } catch {
     // A malformed escape decodes to nothing a browser would follow.
   }
+
   expect(/^[/\\]{2}/.test(decoded), `${value} decoded`).toBe(false);
 }
 
@@ -62,18 +64,22 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   redirect: (to: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { to });
   },
 }));
+
 // `redirectInTenant` reads the request's address prefix; these pages and
 // gates have none, so it is the plain redirect (council round 1, A10).
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
@@ -81,6 +87,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -90,6 +97,7 @@ vi.mock("@supabase/ssr", () => ({
     },
     rpc: async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
@@ -97,14 +105,20 @@ vi.mock("@supabase/ssr", () => ({
 
 const { parseTenantAddress } =
   await import("../../../packages/auth/tenant-address");
+
 const { safeNextParam } = await import("../../../packages/auth/demo-login");
+
 const { loadOrganizationChoices } =
   await import("../../../packages/api/src/auth/organization-choices");
+
 const { default: AdminChooserPage } =
   await import("../../../apps/admin/app/(auth)/choose-organization/page");
+
 const { default: MissionaryChooserPage } =
   await import("../../../apps/missionary/app/choose-organization/page");
+
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -141,6 +155,7 @@ const ONE_ROW = {
   staff: [assignment(DEMO, "staff", "development", 1)],
   missionary: [assignment(DEMO, "missionary", null, 2)],
 };
+
 const SEVERAL_ROWS = {
   staff: [
     assignment(DEMO, "staff", "finance", 3),
@@ -163,7 +178,9 @@ async function openChooser(
       children: { type: (p: unknown) => Promise<unknown>; props: unknown };
     };
   };
+
   const choices = element.props.children;
+
   try {
     const rendered = (await choices.type(choices.props)) as {
       props: {
@@ -172,6 +189,7 @@ async function openChooser(
         };
       };
     };
+
     return {
       hrefs: rendered.props.children.props.organizations.flatMap((o) =>
         o.options.map((option) => option.href),
@@ -179,6 +197,7 @@ async function openChooser(
     };
   } catch (error) {
     const to = (error as { to?: string }).to;
+
     if (typeof to === "string") return { redirectedTo: to };
     throw error;
   }
@@ -219,7 +238,9 @@ describe.each([
         signedIn(rows);
         const choices = await loadOrganizationChoices({ roleClass, next });
         expect(choices.kind).toBe("ok");
+
         if (choices.kind !== "ok") continue;
+
         for (const organization of choices.organizations) {
           for (const option of organization.options) {
             expectSameOrigin(option.href);
@@ -235,6 +256,7 @@ describe.each([
       signedIn(ONE_ROW[roleClass]);
       const opened = await openChooser(Page, next);
       expect("redirectedTo" in opened).toBe(true);
+
       if ("redirectedTo" in opened) expectSameOrigin(opened.redirectedTo);
     },
   );
@@ -245,6 +267,7 @@ describe.each([
       signedIn(SEVERAL_ROWS[roleClass]);
       const opened = await openChooser(Page, next);
       expect("hrefs" in opened).toBe(true);
+
       if ("hrefs" in opened) {
         expect(opened.hrefs.length).toBeGreaterThan(1);
         opened.hrefs.forEach(expectSameOrigin);
@@ -273,6 +296,7 @@ describe.each([
       const response = await proxy(
         new NextRequest(new URL(address, "http://localhost:3330")),
       );
+
       const location = response.headers.get("location");
       expect(location).not.toBeNull();
       const url = new URL(location!, "http://localhost:3330");
@@ -280,6 +304,7 @@ describe.each([
       const next = url.searchParams.get("next");
       // What sign-in returns to is only ever what safeNextParam lets through.
       const returnTo = safeNextParam(next);
+
       if (returnTo !== null) expectSameOrigin(returnTo);
     },
   );
@@ -289,6 +314,7 @@ describe.each([
     async (next) => {
       state.userId = USER;
       state.rows = [row];
+
       const response = await proxy(
         new NextRequest(
           new URL(
@@ -297,6 +323,7 @@ describe.each([
           ),
         ),
       );
+
       const location = response.headers.get("location");
       expect(location).not.toBeNull();
       expect(new URL(location!, "http://localhost:3330").origin).toBe(

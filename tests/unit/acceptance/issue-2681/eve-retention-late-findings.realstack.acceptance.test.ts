@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
     const summaryOf = async (initiator: string) => {
       const summary = await runSummary(db, initiator);
       summaries.push(summary);
+
       return summary;
     };
 
@@ -64,7 +65,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
         [artifact],
       );
+
       expect(answer.error).toBeNull();
+
       return answer.rows[0]?.res as Record<string, unknown>;
     };
 
@@ -88,6 +91,7 @@ describe.skipIf(!ADMIN_URL)(
       const caller = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
       await caller.connect();
+
       try {
         await holder.query("BEGIN");
         await holder.query(
@@ -95,11 +99,14 @@ describe.skipIf(!ADMIN_URL)(
           [findingId],
         );
         let settled = false;
+
         const answer = call(caller).finally(() => {
           settled = true;
         });
+
         const waited = await untilLockWait(db, fn, () => settled);
         await holder.query("COMMIT");
+
         return { waited, answer: await answer };
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
@@ -140,6 +147,7 @@ describe.skipIf(!ADMIN_URL)(
       const dispatched: string[] = [];
       const outstanding: Array<() => void> = [];
       let next: "removed" | "transport_failure" | "refused" = "removed";
+
       return {
         present,
         dispatched,
@@ -153,16 +161,20 @@ describe.skipIf(!ADMIN_URL)(
           remove: async (paths: string[]) => {
             const key = `${bucket}/${paths.join(",")}`;
             dispatched.push(key);
+
             if (next === "refused")
               return {
                 data: null,
                 error: { message: "Forbidden", status: 403, statusCode: "403" },
               };
+
             if (next === "transport_failure") {
               outstanding.push(() => present.delete(key));
               throw new TypeError("fetch failed: socket hang up");
             }
+
             present.delete(key);
+
             return { data: [{ name: paths[0] }], error: null };
           },
         }),
@@ -174,12 +186,14 @@ describe.skipIf(!ADMIN_URL)(
       storage: ReturnType<typeof storageDouble>,
     ) => {
       const service = serviceClient(ADMIN_URL);
+
       return expireEveReplayArtifacts({
         limit: 10,
         supabaseAdmin: {
           ...service,
           rpc: async (name: string, params?: Record<string, unknown>) => {
             const answer = await service.rpc(name, params);
+
             return name === "expired_eve_replay_artifacts" &&
               Array.isArray(answer.data)
               ? {
@@ -198,6 +212,7 @@ describe.skipIf(!ADMIN_URL)(
     const legalHold = (scope: "artifact" | "category", target: string) =>
       inTx(db, async () => {
         const admin = await verifiedOperator(db, store.tenant);
+
         return asCaller(
           db,
           admin,
@@ -216,6 +231,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const objectOf = async (artifact: string) => {
       const row = await rowOf(db, "eve_replay_artifacts", artifact);
+
       return {
         category: String(row?.category),
         key: `${String(row?.storage_bucket)}/${String(row?.storage_path)}`,
@@ -227,10 +243,12 @@ describe.skipIf(!ADMIN_URL)(
       const { category, key } = await objectOf(artifact);
       const storage = storageDouble();
       storage.present.add(key);
+
       const refused = {
         ok: false,
         message: "eve_replay_artifact_deletion_in_progress",
       };
+
       const startOf = async () =>
         (await rowOf(db, "eve_replay_artifacts", artifact))
           ?.deletion_started_at;
@@ -320,20 +338,24 @@ describe.skipIf(!ADMIN_URL)(
       "while A holds a summary (a %s hold), a new initiator of B leaves it in A, and A's hold still keeps it from expiry",
       async (scope) => {
         const summary = await summaryOf(a.profile);
+
         const held = await hold(
           db,
           a,
           scope,
           scope === "run_summary" ? summary : "run_summary",
         );
+
         try {
           expect(await tenantOf(summary)).toBe(a.tenant);
           expect((await newInitiator(summary, b.profile)).error).toBeNull();
           expect(await tenantOf(summary)).toBe(a.tenant);
+
           const expired = await service(
             "SELECT public.expire_eve_run_summary($1) AS res",
             [summary],
           );
+
           expect(expired.error).toBeNull();
           expect(expired.rows[0]?.res).toMatchObject({
             tenant_id: a.tenant,
@@ -353,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
       const free = await summaryOf(a.profile);
       const kept = await summaryOf(a.profile);
       const held = await hold(db, a, "run_summary", kept);
+
       try {
         for (const summary of [free, kept]) {
           expect((await newInitiator(summary, none.profile)).error).toBeNull();
@@ -379,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a release clears only the start its own claim wrote: a repeated release after another worker's claim changes nothing, a release with no start releases nothing, and B cannot release A's artifact", async () => {
       const artifact = await replayArtifact(db, a);
+
       const release = async (start?: string) => {
         const answer = await service(
           start === undefined
@@ -386,9 +410,12 @@ describe.skipIf(!ADMIN_URL)(
             : "SELECT public.release_eve_replay_artifact_deletion($1, $2::timestamptz) AS res",
           start === undefined ? [artifact] : [artifact, start],
         );
+
         expect(answer.error).toBeNull();
+
         return answer.rows[0]?.res as Record<string, unknown>;
       };
+
       const startIs = async (start: string | null) =>
         (
           await db.query(
@@ -425,10 +452,12 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT tenant_guard.release_eve_replay_artifact_deletion($1, $2, $3::timestamptz) AS res",
         [b.tenant, artifact, secondStart],
       );
+
       const missing = await service(
         "SELECT tenant_guard.release_eve_replay_artifact_deletion($1, $2, $3::timestamptz) AS res",
         [b.tenant, randomUUID(), secondStart],
       );
+
       expect(foreign.error?.code).toBe("42501");
       expect(foreign.error?.message).toBe(missing.error?.message);
       expect(await startIs(secondStart)).toBe(true);
@@ -446,19 +475,25 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.finalize_eve_replay_artifact_expiry($1) AS res",
           [artifact],
         );
+
         expect(answer.error).toBeNull();
+
         return answer.rows[0]?.res as Record<string, unknown>;
       };
+
       const kept = await replayArtifact(db, a);
       expect(await claim(kept)).toMatchObject({ claimed: true });
       const held = await hold(db, a, "artifact", kept);
       const notPending = await replayArtifact(db, a);
       const other = await replayArtifact(db, a);
       expect(await claim(other)).toMatchObject({ claimed: true });
+
       const category = String(
         (await rowOf(db, "eve_replay_artifacts", other))?.category,
       );
+
       const heldInB = await hold(db, b, "category", category);
+
       try {
         expect(await finalize(kept)).toEqual({
           tenant_id: a.tenant,
@@ -489,6 +524,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("channel setup waits for a concurrent delete of its finding, then refuses it (42501) and writes no channel", async () => {
       const found = await finding(db, a);
+
       const { waited, answer } = await whileDeleted(
         found.finding,
         "ensure_eve_notification_channels",
@@ -500,6 +536,7 @@ describe.skipIf(!ADMIN_URL)(
             [found.finding],
           ),
       );
+
       expect({ waited, code: answer.error?.code }).toEqual({
         waited: true,
         code: "42501",
@@ -517,6 +554,7 @@ describe.skipIf(!ADMIN_URL)(
     it("an enqueue waits for a concurrent delete of its finding, then refuses it with 42501, not 23503, and writes no record", async () => {
       const found = await finding(db, a);
       const seed = randomUUID();
+
       const { waited, answer } = await whileDeleted(
         found.finding,
         "enqueue_eve_notification_record",
@@ -533,6 +571,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
       );
+
       expect({ waited, code: answer.error?.code }).toEqual({
         waited: true,
         code: "42501",
@@ -552,12 +591,14 @@ describe.skipIf(!ADMIN_URL)(
       const foundB = await finding(db, b);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         await holder.query("BEGIN");
         await holder.query(
           "SELECT 1 FROM public.eve_engineering_findings WHERE id = $1 FOR UPDATE",
           [foundB.finding],
         );
+
         for (const [name, ask] of [
           [
             "ensure",
@@ -575,6 +616,7 @@ describe.skipIf(!ADMIN_URL)(
               setTimeout(() => resolve("waited"), 4_000),
             ),
           ]);
+
           expect({ name, waited: answer === "waited" }).toEqual({
             name,
             waited: false,

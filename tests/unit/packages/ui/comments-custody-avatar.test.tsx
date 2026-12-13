@@ -14,10 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngagementTransport } from "../../../../packages/ui/components/ministry-update/engagement-transport";
 
 const ownApi = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/own-api", () => ownApi);
 
 const ASSET_ID = "11111111-1111-4111-8111-111111111111";
 const WORKER_AVATAR = `/api/media/${ASSET_ID}`;
+
 const DONOR_AVATAR =
   "https://proj.supabase.co/storage/v1/object/public/profiles/avatars/donor.webp";
 
@@ -72,10 +74,12 @@ beforeEach(() => {
       this._src = value;
       queueMicrotask(() => {
         this.onload?.();
+
         for (const fn of this.listeners.get("load") ?? []) fn();
       });
     }
   }
+
   globalThis.Image = InstantImage as unknown as typeof Image;
 });
 
@@ -88,13 +92,16 @@ afterEach(() => {
 describe("comment custody avatars under app base paths (R11)", () => {
   it("prefixes worker custody avatar_url with CORE_APP_BASE_PATH in @asym/ui CommentsDialog while preserving donor URLs", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
     const { CommentsDialog } =
       await import("../../../../packages/ui/components/ministry-update/comments-dialog");
+
     const transport: EngagementTransport = {
       listComments: vi.fn().mockResolvedValue(COMMENTS),
       addComment: vi.fn(),
       setReaction: vi.fn().mockResolvedValue({ applied: true }),
     };
+
     render(
       <QueryClientProvider
         client={
@@ -117,6 +124,7 @@ describe("comment custody avatars under app base paths (R11)", () => {
           '[data-slot="avatar-image"]',
         ),
       ).map((img) => img.getAttribute("src"));
+
       expect(srcs).toEqual([`/admin/api/media/${ASSET_ID}`, DONOR_AVATAR]);
     });
   });
@@ -124,8 +132,10 @@ describe("comment custody avatars under app base paths (R11)", () => {
   it("prefixes worker custody avatar_url with CORE_APP_BASE_PATH in missionary CommentsDialog while preserving donor URLs", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     ownApi.ownApiFetch.mockResolvedValue(Response.json({ comments: COMMENTS }));
+
     const { CommentsDialog } =
       await import("../../../../apps/missionary/features/feed/components/comments-dialog");
+
     render(
       <MissionaryQueryClientProvider
         client={
@@ -144,6 +154,7 @@ describe("comment custody avatars under app base paths (R11)", () => {
           '[data-slot="avatar-image"]',
         ),
       ).map((img) => img.getAttribute("src"));
+
       expect(srcs).toEqual([`/missionary/api/media/${ASSET_ID}`, DONOR_AVATAR]);
     });
   });

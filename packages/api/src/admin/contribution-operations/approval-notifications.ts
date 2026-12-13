@@ -19,10 +19,12 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 type SupabaseAdmin = AdminSupabaseClient;
 
 type JsonRecord = Record<string, unknown>;
+
 type ApprovalSlaDeliveryResult = {
   notificationsCreated: number;
   stamped: boolean;
 };
+
 type EligibleApprover = {
   profileId: string;
   preference: ApproverNotificationPreference;
@@ -32,10 +34,13 @@ function parseRpcObject<T extends Record<string, unknown>>(
   value: unknown,
 ): T | null {
   if (!value) return null;
+
   if (Array.isArray(value)) {
     const first = value[0];
+
     return first && typeof first === "object" ? (first as T) : null;
   }
+
   return typeof value === "object" ? (value as T) : null;
 }
 
@@ -127,6 +132,7 @@ export function planApprovalNotifications(input: {
         dedupeKey: `correction-request/${input.requestId}/${kind}/in_app/${approver.profileId}${suffix}`,
       });
     }
+
     if (input.settings.emailEnabled && approver.preference.emailEnabled) {
       notifications.push({
         recipientProfileId: approver.profileId,
@@ -181,8 +187,10 @@ export function evaluatePendingApprovalSla(input: {
   const lastReminderAt = input.lastReminderAt
     ? new Date(input.lastReminderAt).getTime()
     : null;
+
   const hoursSinceReminder =
     lastReminderAt === null ? null : (now - lastReminderAt) / hourMs;
+
   const reminderDue =
     pendingTooLong &&
     (hoursSinceReminder === null || hoursSinceReminder >= input.reminderHours);
@@ -239,6 +247,7 @@ export async function listEligibleApprovers(
         .range(from, to),
     ),
   ]);
+
   const approverProfileIds = [
     ...new Set(
       members
@@ -332,6 +341,7 @@ async function insertApprovalNotifications(
   if (!Array.isArray(data)) {
     return [];
   }
+
   return data
     .map((row) => (typeof row.dedupe_key === "string" ? row.dedupe_key : null))
     .filter((key): key is string => key !== null);
@@ -342,6 +352,7 @@ function filterNotificationsByDedupeKeys(
   insertedDedupeKeys: string[],
 ): PlannedApprovalNotification[] {
   const inserted = new Set(insertedDedupeKeys);
+
   return notifications.filter((notification) =>
     inserted.has(notification.dedupeKey),
   );
@@ -388,6 +399,7 @@ async function dismissUnlinkedApprovalTask(input: {
   taskId: string;
 }): Promise<void> {
   const now = new Date().toISOString();
+
   const { error } = await input.supabaseAdmin
     .from("mission_control_tasks")
     .update({
@@ -446,6 +458,7 @@ async function ensurePendingCorrectionRequestSlaNotifications(input: {
     notifications_created?: unknown;
     stamped?: unknown;
   }>(data);
+
   const notificationsCreated =
     typeof result?.notifications_created === "number"
       ? result.notifications_created
@@ -469,6 +482,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
   dependencies?: ApprovalEmailDependencies;
 }): Promise<{ approvalTaskId: string | null; notificationsCreated: number }> {
   const request = await loadContributionCorrectionRequest(input);
+
   if (request.status !== "pending") {
     return {
       approvalTaskId: request.approvalTaskId,
@@ -481,6 +495,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
     loadCorrectionApprovalPolicy(input.supabaseAdmin, input.tenantId),
     listEligibleApprovers(input.supabaseAdmin, input.tenantId),
   ]);
+
   const eligibleApprovers = filterEligibleApproversForRequest({
     eligibleApprovers: allEligibleApprovers,
     requestedByProfileId: request.requestedByProfileId,
@@ -496,6 +511,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
 
   let approvalTaskId = request.approvalTaskId;
   let approvalTaskLinked = false;
+
   if (plan.createTask) {
     const createdTask = await createMissionControlTaskInSupabase({
       supabaseAdmin: input.supabaseAdmin,
@@ -507,6 +523,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
       assignmentMode: "queue_only",
       linkedRecords: [{ type: "contribution", id: request.donationId }],
     });
+
     approvalTaskId = createdTask.taskId;
 
     const { data, error } = await input.supabaseAdmin
@@ -520,11 +537,13 @@ export async function ensureCorrectionApprovalWorkflow(input: {
       .eq("status", "pending")
       .is("approval_task_id", null)
       .select("approval_task_id");
+
     if (error) {
       throw new Error(error.message);
     }
 
     const updatedRow = Array.isArray(data) ? data[0] : null;
+
     const updatedApprovalTaskId = isRecord(updatedRow)
       ? asString(updatedRow.approval_task_id)
       : null;
@@ -540,9 +559,11 @@ export async function ensureCorrectionApprovalWorkflow(input: {
       });
       const currentRequest = await loadContributionCorrectionRequest(input);
       approvalTaskId = currentRequest.approvalTaskId;
+
       if (currentRequest.status !== "pending") {
         return { approvalTaskId, notificationsCreated: 0 };
       }
+
       if (!approvalTaskId) {
         throw new Error(
           "Failed to link contribution correction request to an approval task.",
@@ -554,6 +575,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
   if (plan.notifications.length > 0) {
     const currentRequest = await loadContributionCorrectionRequest(input);
     approvalTaskId = currentRequest.approvalTaskId ?? approvalTaskId;
+
     if (currentRequest.status !== "pending") {
       return { approvalTaskId, notificationsCreated: 0 };
     }
@@ -569,6 +591,7 @@ export async function ensureCorrectionApprovalWorkflow(input: {
       actionType: request.actionType,
     },
   );
+
   const notificationsCreated = insertedDedupeKeys.length;
 
   if (approvalTaskLinked || notificationsCreated > 0) {
@@ -629,6 +652,7 @@ export async function recordCorrectionApprovalOutcome(input: {
 }): Promise<void> {
   if (input.request.approvalTaskId) {
     const completedAt = new Date().toISOString();
+
     const { error } = await input.supabaseAdmin
       .from("mission_control_tasks")
       .update({
@@ -638,6 +662,7 @@ export async function recordCorrectionApprovalOutcome(input: {
       })
       .eq("tenant_id", input.tenantId)
       .eq("id", input.request.approvalTaskId);
+
     if (error) {
       throw new Error(error.message);
     }
@@ -653,6 +678,7 @@ export async function recordCorrectionApprovalOutcome(input: {
     // failing a decision that has already applied.
     let settings = resolveApprovalNotificationSettings(null);
     let requesterPreference = resolveApproverNotificationPreference(null);
+
     try {
       [settings, requesterPreference] = await Promise.all([
         loadApprovalNotificationSettings(input.supabaseAdmin, input.tenantId),
@@ -675,6 +701,7 @@ export async function recordCorrectionApprovalOutcome(input: {
         dedupeKey: `correction-request/${input.request.id}/outcome/${input.decision}/requester`,
       },
     ];
+
     if (settings.emailEnabled && requesterPreference.emailEnabled) {
       outcomeNotifications.push({
         recipientProfileId: requesterProfileId,
@@ -754,6 +781,7 @@ export async function processCorrectionApprovalSla(input: {
   dependencies?: ApprovalEmailDependencies;
 }): Promise<{ remindersSent: number; escalationsSent: number }> {
   const now = input.now ?? new Date().toISOString();
+
   const { data, error } = await input.supabaseAdmin
     .from("contribution_correction_requests")
     .select(
@@ -778,8 +806,10 @@ export async function processCorrectionApprovalSla(input: {
 
   for (const row of (data ?? []) as JsonRecord[]) {
     const requestId = asString(row.id) ?? "";
+
     try {
       const createdAt = asString(row.created_at) ?? now;
+
       const sla = evaluatePendingApprovalSla({
         status: asString(row.status) ?? "pending",
         createdAt,
@@ -796,10 +826,12 @@ export async function processCorrectionApprovalSla(input: {
           requestedByProfileId: asString(row.requested_by_profile_id),
           ownershipMode: policy.ownershipMode,
         });
+
         const reminderRound = Math.floor(
           (new Date(now).getTime() - new Date(createdAt).getTime()) /
             (input.policy.reminderHours * 60 * 60 * 1000),
         );
+
         const plan = planApprovalNotifications({
           requestId,
           settings,
@@ -808,6 +840,7 @@ export async function processCorrectionApprovalSla(input: {
           kind: "reminder",
           dedupeSuffix: `round-${reminderRound}`,
         });
+
         const reminderDelivery =
           await ensurePendingCorrectionRequestSlaNotifications({
             supabaseAdmin: input.supabaseAdmin,
@@ -818,9 +851,11 @@ export async function processCorrectionApprovalSla(input: {
             notifications: plan.notifications,
             payload: { reminderRound },
           });
+
         if (!reminderDelivery.stamped) {
           continue;
         }
+
         remindersSent += reminderDelivery.notificationsCreated;
 
         if (reminderDelivery.notificationsCreated > 0) {
@@ -844,6 +879,7 @@ export async function processCorrectionApprovalSla(input: {
           requestedByProfileId: asString(row.requested_by_profile_id),
           ownershipMode: policy.ownershipMode,
         });
+
         const plan = planApprovalNotifications({
           requestId,
           settings,
@@ -851,6 +887,7 @@ export async function processCorrectionApprovalSla(input: {
           existingTaskId: "task-exists",
           kind: "escalation",
         });
+
         const escalationDelivery =
           await ensurePendingCorrectionRequestSlaNotifications({
             supabaseAdmin: input.supabaseAdmin,
@@ -861,9 +898,11 @@ export async function processCorrectionApprovalSla(input: {
             notifications: plan.notifications,
             payload: { escalatedAt: now },
           });
+
         if (!escalationDelivery.stamped) {
           continue;
         }
+
         escalationsSent += escalationDelivery.notificationsCreated;
 
         if (escalationDelivery.notificationsCreated > 0) {
@@ -892,6 +931,7 @@ export async function processCorrectionApprovalSla(input: {
     const details = failures
       .map((failure) => `${failure.requestId}: ${failure.message}`)
       .join("; ");
+
     throw new Error(
       `Failed to process ${failures.length} correction approval SLA request(s): ${details}`,
     );

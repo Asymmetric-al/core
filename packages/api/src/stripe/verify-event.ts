@@ -36,6 +36,7 @@ export function constructVerifiedStripeEvent(params: {
       "Missing Stripe signature.",
     );
   }
+
   if (!params.secret) {
     throw new StripeWebhookVerificationError(
       "not_configured",

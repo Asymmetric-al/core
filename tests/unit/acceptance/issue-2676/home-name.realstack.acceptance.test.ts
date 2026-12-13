@@ -57,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
     async function fixture(run: (f: Fixture) => Promise<void>) {
       const ta = randomUUID();
       const tb = randomUUID();
+
       const f: Fixture = {
         ta,
         tb,
@@ -69,7 +70,9 @@ describe.skipIf(!ADMIN_URL)(
         homeRecordA: randomUUID(),
         homeRecordB: randomUUID(),
       };
+
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants(id,name,slug) values ($1::uuid,'Home A','home-'||$1::uuid::text),($2::uuid,'Home B','home-'||$2::uuid::text)",
@@ -79,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.sites(id,tenant_id,name,is_default) values ($1,$2,'Default A',true),($3,$4,'Default B',true)",
           [f.siteA, f.ta, f.siteB, f.tb],
         );
+
         for (const [tenant, home, site, name] of [
           [f.ta, f.homeA, f.siteA, f.siteNameA],
           [f.tb, f.homeB, f.siteB, f.siteNameB],
@@ -90,6 +94,7 @@ describe.skipIf(!ADMIN_URL)(
             claimSql({ host: name, tenant, site, surfaces: ["website"] }),
           );
         }
+
         await db.query(
           "insert into public.donor_portal_hosts(id,tenant_id,primary_domain) values ($1,$2,$3),($4,$5,$6)",
           [f.homeRecordA, f.ta, f.homeA, f.homeRecordB, f.tb, f.homeB],
@@ -137,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const long = `${f.siteNameA}:${"0".repeat(300 - f.siteNameA.length)}`;
         expect(Buffer.byteLength(long)).toBe(301);
+
         for (const asked of [
           f.homeA,
           ready,
@@ -161,6 +167,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
         expect(await homeAsAnon(db, ascii)).toEqual(home(f.homeA));
+
         for (const asked of [
           "",
           "bücher.example.org",
@@ -228,6 +235,7 @@ describe.skipIf(!ADMIN_URL)(
         const at300 = `${f.siteNameA}:${"0".repeat(299 - f.siteNameA.length)}`;
         const at301 = `${at300}0`;
         expect(Buffer.byteLength(at300)).toBe(300);
+
         const spellings: Array<[string, boolean]> = [
           [f.siteNameA.toUpperCase(), true],
           [`${f.siteNameA}.`, true],
@@ -238,20 +246,25 @@ describe.skipIf(!ADMIN_URL)(
           [at300, true],
           [at301, false],
         ];
+
         for (const [spelling, answers] of spellings) {
           const lookup = await resolveAsAnon(db, spelling);
+
           const lookupAnswers = lookup.some(
             (row) =>
               row.state === "active" &&
               (row.surfaces as string[]).includes("website") &&
               row.is_home === false,
           );
+
           const homeRows = await homeAsAnon(db, spelling);
           expect(lookupAnswers, spelling).toBe(answers);
           expect(homeRows.length === 1, spelling).toBe(answers);
         }
+
         expect(await homeAsAnon(db, null)).toEqual([]);
         await db.query("savepoint null_lookup");
+
         try {
           await db.query("set local role anon");
           expect(
@@ -272,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
                            from aclexplode(p.proacl) a where a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner) g) as grantees
            from pg_proc p where p.oid = 'public.resolve_home_host(text)'::regprocedure`,
       );
+
       expect(rows[0]).toEqual({
         prosecdef: true,
         provolatile: "s",
@@ -287,9 +301,11 @@ describe.skipIf(!ADMIN_URL)(
     it("holds the five field-policy rows of donor_portal_hosts.primary_domain to the manifest: public, visible on Mission Control and the public surface only", async () => {
       const column = MANIFEST.record_types.donor_portal_hosts!.primary_domain!;
       expect(column.category).toBe("public");
+
       const { rows } = await db.query(
         "select surface, visible, editable, exportable, sensitivity_category::text as category from public.field_policies where record_type='donor_portal_hosts' and field_key='primary_domain' and tenant_id is null order by surface",
       );
+
       expect(rows).toEqual(
         [...MANIFEST.surfaces].sort().map((surface) => ({
           surface,
@@ -312,6 +328,7 @@ describe.skipIf(!ADMIN_URL)(
           where has_table_privilege(r.role_name, 'public.'||t.table_name, 'SELECT')`,
         [[...SITE_TABLES]],
       );
+
       expect(rows).toEqual([]);
     });
   },

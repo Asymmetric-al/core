@@ -24,6 +24,7 @@ vi.mock(
     const actual = await vi.importActual<
       typeof import("../../../../../../packages/api/src/admin/support-hub/adapter")
     >("../../../../../../packages/api/src/admin/support-hub/adapter");
+
     return {
       ...actual,
       supportHubAdapter: actual.inMemorySupportHubAdapter,
@@ -71,7 +72,9 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
     const [conversation] = await inMemorySupportHubAdapter.conversations.list(
       {},
     );
+
     if (!conversation) throw new Error("seed missing");
+
     const macro = await inMemorySupportHubAdapter.macros.save({
       name: "Add internal note",
       description: null,
@@ -104,12 +107,15 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
     );
 
     expect(response.status).toBe(200);
+
     const messages = await inMemorySupportHubAdapter.conversations.listMessages(
       conversation.id,
     );
+
     const note = messages.find((message) =>
       message.body.text.includes("Server-side attribution check."),
     );
+
     expect(note?.author.name).toBe("Emily Thompson");
     expect(note?.author.name).not.toBe("Rachel Kim");
   });

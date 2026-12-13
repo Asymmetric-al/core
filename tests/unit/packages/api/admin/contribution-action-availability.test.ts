@@ -10,9 +10,11 @@ function availabilityFor(
   actionType: string,
 ) {
   const entry = entries.find((item) => item.actionType === actionType);
+
   if (!entry) {
     throw new Error(`No availability entry for ${actionType}`);
   }
+
   return entry;
 }
 
@@ -74,6 +76,7 @@ describe("admin/contribution-operations/action-availability", () => {
       },
       paymentStatus: "completed",
     });
+
     const suppressedEntry = availabilityFor(suppressed, "resend_receipt");
     expect(suppressedEntry.available).toBe(false);
     expect(suppressedEntry.blockedReason).toMatch(/suppressed/i);
@@ -86,6 +89,7 @@ describe("admin/contribution-operations/action-availability", () => {
       },
       paymentStatus: "pending",
     });
+
     const pendingEntry = availabilityFor(pendingPayment, "resend_receipt");
     expect(pendingEntry.available).toBe(false);
     expect(pendingEntry.blockedReason).toMatch(/not completed/i);
@@ -183,9 +187,11 @@ describe("admin/contribution-operations/action-availability", () => {
       const entry = detail.actionAvailability.find(
         (item) => item.actionType === "refund",
       );
+
       if (!entry) {
         throw new Error("No refund availability entry.");
       }
+
       return entry;
     }
 
@@ -250,6 +256,7 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
   it("is the same rule the resend_receipt availability entry applies", async () => {
     const { getContributionReceiptSendBlock } =
       await import("../../../../../packages/api/src/admin/contribution-operations/catalog");
+
     const cases = [
       { receiptStatus: "pending", paymentStatus: "completed" },
       { receiptStatus: "pending", paymentStatus: "succeeded" },
@@ -258,6 +265,7 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
       { receiptStatus: "sent", paymentStatus: "refunded" },
       { receiptStatus: "suppressed", paymentStatus: "completed" },
     ];
+
     for (const input of cases) {
       const entry = availabilityFor(
         buildContributionActionAvailability({
@@ -270,11 +278,13 @@ describe("admin/contribution-operations/catalog receipt send eligibility", () =>
         }),
         "resend_receipt",
       );
+
       const block = getContributionReceiptSendBlock(input);
       expect(block === null).toBe(entry.available);
       expect(block?.blockedReason ?? null).toBe(entry.blockedReason);
       expect(block?.nextStep ?? null).toBe(entry.nextStep);
     }
+
     expect(
       getContributionReceiptSendBlock({
         receiptStatus: "pending",
@@ -288,6 +298,7 @@ describe("posted line-based gift availability guidance", () => {
   it("keeps legacy refund and correction executors blocked while directing eligible staff to Posted gift requests instead of waiting for a future release", async () => {
     const { buildInlineContributionActions } =
       await import("../../../../../packages/api/src/admin/contribution-operations/inline-actions");
+
     const { buildCorrectionActionAvailability } =
       await import("../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability");
 
@@ -318,6 +329,7 @@ describe("posted line-based gift availability guidance", () => {
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
     });
+
     for (const entry of corrections) {
       expect(entry.available).toBe(false);
       expect(entry.blockedReason).toMatch(/Posted gift requests/i);
@@ -336,6 +348,7 @@ describe("posted line-based gift availability guidance", () => {
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
     });
+
     for (const actionType of [
       "refund",
       "amount_correction",
@@ -344,6 +357,7 @@ describe("posted line-based gift availability guidance", () => {
       const entry = inline.entries.find(
         (candidate) => candidate.actionType === actionType,
       );
+
       expect(entry?.available, actionType).toBe(false);
       expect(entry?.blockedReason, actionType).toMatch(/Posted gift requests/i);
       expect(entry?.nextStep, actionType).toMatch(/Posted gift requests/i);
@@ -369,6 +383,7 @@ describe("posted line-based gift availability guidance", () => {
         hasProviderCharge: false,
       },
     });
+
     expect(availabilityFor(offline, "refund")).toMatchObject({
       available: false,
       blockedReason:
@@ -391,6 +406,7 @@ describe("posted line-based gift availability guidance", () => {
         hasProviderCharge: true,
       },
     });
+
     expect(availabilityFor(fullyRefunded, "refund")).toMatchObject({
       available: false,
       blockedReason: "This gift is already fully refunded.",
@@ -411,6 +427,7 @@ describe("posted line-based gift availability guidance", () => {
         hasProviderCharge: true,
       },
     });
+
     expect(availabilityFor(uncompleted, "refund")).toMatchObject({
       available: false,
       blockedReason: "Only completed payments can be refunded.",
@@ -426,6 +443,7 @@ describe("posted line-based gift availability guidance", () => {
       isLineBasedGift: true,
       isPostedLineBasedGift: true,
     });
+
     expect(
       inlineOffline.entries.find((entry) => entry.actionType === "refund")
         ?.blockedReason,

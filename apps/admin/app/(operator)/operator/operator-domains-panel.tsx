@@ -53,7 +53,9 @@ function unknownTitle(thing: string) {
   if (thing.startsWith("attach:")) {
     return "The attachment may have been recorded";
   }
+
   if (thing.startsWith("check:")) return "The check may have been recorded";
+
   return "The first challenge may have been started";
 }
 
@@ -96,7 +98,9 @@ export function OperatorDomainsPanel() {
     options?: { preserveFeedback?: boolean },
   ): Promise<OperatorDomains | null> {
     const trimmed = targetTenantId.trim();
+
     if (!trimmed) return null;
+
     if (trimmed !== loadedTenantId) {
       setLoadedTenantId(null);
       setState(null);
@@ -104,20 +108,27 @@ export function OperatorDomainsPanel() {
       setStartReason("");
       setAttachReason("");
     }
+
     const load = ++lastLoad.current;
+
     const current = () =>
       load === lastLoad.current && selectedTenantId.current === trimmed;
+
     setLoading(true);
+
     if (!options?.preserveFeedback) {
       setError(null);
       setMessage(null);
     }
+
     try {
       const read = await readOperatorDomains(trimmed);
+
       if (current()) {
         setLoadedTenantId(trimmed);
         setState(read);
       }
+
       return read;
     } catch (caught) {
       if (current()) {
@@ -127,6 +138,7 @@ export function OperatorDomainsPanel() {
             : "Could not load organization domains.",
         );
       }
+
       return null;
     } finally {
       if (load === lastLoad.current) setLoading(false);
@@ -136,6 +148,7 @@ export function OperatorDomainsPanel() {
   const reread = useRereadAfterUnknown(operatorDomainsKey(loadedTenantId), {
     refetch: async () => {
       const read = loadedTenantId ? await loadTenant(loadedTenantId) : null;
+
       return read ? { isSuccess: true, data: read } : { isSuccess: false };
     },
   });
@@ -148,13 +161,16 @@ export function OperatorDomainsPanel() {
     setActing(true);
     setError(null);
     setMessage(null);
+
     try {
       const outcome = await send(loadedTenantId);
+
       if (outcome.passed) {
         setMessage(outcome.said);
       } else {
         setError(outcome.said);
       }
+
       await loadTenant(loadedTenantId, { preserveFeedback: true });
     } catch (caught) {
       if (isUnconfirmedWrite(caught)) {
@@ -204,6 +220,7 @@ export function OperatorDomainsPanel() {
                   const nextValue = event.target.value;
                   setTenantId(nextValue);
                   selectedTenantId.current = nextValue.trim();
+
                   if (
                     loadedTenantId !== null &&
                     nextValue.trim() !== loadedTenantId
@@ -321,6 +338,7 @@ export function OperatorDomainsPanel() {
                             siteId: defaultSiteId,
                             reason: startReason,
                           });
+
                           return {
                             passed: true,
                             said: started.resumed
@@ -340,6 +358,7 @@ export function OperatorDomainsPanel() {
                 .filter((item) => item.attempt_status === "pending")
                 .map((attempt) => {
                   const checkHeld = reread.held(checkThing(attempt.host));
+
                   return (
                     <div
                       key={attempt.id}
@@ -407,6 +426,7 @@ export function OperatorDomainsPanel() {
               {state.domains.map((domain) => {
                 const attachHeld = reread.held(attachThing(domain.host));
                 const checkHeld = reread.held(checkThing(domain.host));
+
                 return (
                   <div
                     key={domain.host}
@@ -473,6 +493,7 @@ export function OperatorDomainsPanel() {
                                     host: domain.host,
                                     reason: attachReason,
                                   });
+
                                   return {
                                     passed: true,
                                     said: `Recorded manual attachment for ${domain.host}.`,

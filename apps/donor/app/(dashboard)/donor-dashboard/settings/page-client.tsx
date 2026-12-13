@@ -136,28 +136,37 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const [activeSaves, setActiveSaves] = useState(0);
   const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
   const { refetch } = snapshot;
+
   const recoveredAfterRefreshFailure =
     refreshFailedAfterSave &&
     activeSaves === 0 &&
     Boolean(snapshot.data) &&
     !snapshot.error &&
     !snapshot.isFetching;
+
   if (recoveredAfterRefreshFailure) {
     setRefreshFailedAfterSave(false);
   }
+
   const effectiveRefreshFailedAfterSave =
     refreshFailedAfterSave && !recoveredAfterRefreshFailure;
+
   const snapshotErrorStatus = responseStatus(snapshot.error);
+
   const isAuthOrScopeRefusal =
     snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
+
   const keepFormOnRefreshError =
     Boolean(snapshot.data) &&
     !isAuthOrScopeRefusal &&
     (activeSaves > 0 || effectiveRefreshFailedAfterSave);
+
   const handleRetry = useCallback(() => {
     setRefreshFailedAfterSave(false);
+
     return refetch();
   }, [refetch]);
+
   const retry = useLoadRetry({
     error:
       !snapshot.data || (Boolean(snapshot.error) && !keepFormOnRefreshError),
@@ -165,13 +174,17 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
     onRetry: handleRetry,
     landing: tabPanel,
   });
+
   const beginSaveRefreshGuard = useCallback(() => {
     setActiveSaves((count) => count + 1);
   }, []);
+
   const endSaveRefreshGuard = useCallback((refreshFailed?: boolean) => {
     setActiveSaves((count) => Math.max(0, count - 1));
+
     if (refreshFailed !== undefined) setRefreshFailedAfterSave(refreshFailed);
   }, []);
+
   return (
     <SettingsRetryContext
       value={{
@@ -188,7 +201,9 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
 
 function useSettingsRetry(): SettingsRetryState {
   const state = useContext(SettingsRetryContext);
+
   if (!state) throw new Error("Settings tabs need a SettingsRetryProvider.");
+
   return state;
 }
 
@@ -226,29 +241,37 @@ export async function uploadDonorAvatar(file: File): Promise<string> {
   formData.append("file", file, file.name || "photo.webp");
   formData.append("bucket", "profiles");
   formData.append("path", "avatars");
+
   const response = await ownApiFetch("/api/upload/image", {
     method: "POST",
     body: formData,
   });
+
   const body: unknown = await response.json().catch(() => null);
+
   const record =
     typeof body === "object" && body !== null
       ? (body as Record<string, unknown>)
       : null;
+
   if (!response.ok) {
     const message =
       typeof record?.error === "string" && record.error.trim().length > 0
         ? record.error
         : "Upload failed.";
+
     throw new Error(message);
   }
+
   const canonical =
     typeof record?.url === "string" && !record.url.includes("?")
       ? custodyImagePath(record.url)
       : null;
+
   if (!canonical) {
     throw new Error("Upload failed.");
   }
+
   return canonical;
 }
 
@@ -265,6 +288,7 @@ function PhotoCard({
 }) {
   const uploadRef = useRef<HTMLButtonElement>(null);
   const avatarSrc = custodyImageSource(avatarUrl) ?? (avatarUrl || undefined);
+
   return (
     <SettingsCard
       title="Photo"
@@ -345,10 +369,13 @@ function DetailsCard({
       : lastNameRef
     ).current?.focus();
   }, [nameError]);
+
   const firstNameError =
     nameError?.field === "firstName" ? nameError.message : null;
+
   const lastNameError =
     nameError?.field === "lastName" ? nameError.message : null;
+
   // A disabled submit button would drop focus to the page, so focus waits on
   // the form while the save runs and then returns to the button.
   useLayoutEffect(() => {
@@ -359,6 +386,7 @@ function DetailsCard({
       saveRef.current?.focus();
     }
   }, [saveDisabled]);
+
   return (
     <form
       ref={formRef}
@@ -484,6 +512,7 @@ function DetailsCard({
 function ProfileTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
+
   const {
     retry,
     keepFormOnRefreshError,
@@ -493,9 +522,11 @@ function ProfileTab() {
 
   const retained =
     useRetainedDraft<Omit<ProfileFormFields, "email">>("donor-profile");
+
   const { revokeRead } = retained;
   useEffect(() => {
     const status = responseStatus(snapshot.error);
+
     if (status === 401 || status === 403) revokeRead();
   }, [snapshot.error, revokeRead]);
   const baseline = buildProfileFormState({ ...snapshot.data?.profile });
@@ -506,12 +537,14 @@ function ProfileTab() {
 
   const setField = (key: TextField, value: string) => {
     if (key === "email" || !retained.canWrite) return;
+
     const current = retained.read() ?? {
       firstName: form.firstName,
       lastName: form.lastName,
       phone: form.phone,
       avatarUrl: form.avatarUrl,
     };
+
     const next = { ...current, [key]: value };
     retained.update(next, {
       dirty:
@@ -522,19 +555,25 @@ function ProfileTab() {
     });
     setSaveStatus("idle");
     setErrorMessage(null);
+
     if (nameError?.field === key) setNameError(null);
   };
+
   const handleSave = async () => {
     if (!retained.canWrite || retained.isSaving || update.isPending) return;
     setErrorMessage(null);
     const savePatch = buildDonorProfileSettingsPatch(form, baseline);
+
     if (!savePatch.ok) {
       if (!form.firstName.trim()) {
         setNameError({ field: "firstName", message: savePatch.errorMessage });
       } else setErrorMessage(savePatch.errorMessage);
+
       return;
     }
+
     setNameError(null);
+
     if (!retained.read())
       retained.update({
         firstName: form.firstName,
@@ -543,14 +582,17 @@ function ProfileTab() {
         avatarUrl: form.avatarUrl,
       });
     const save = retained.beginSave();
+
     if (!save) return;
     beginSaveRefreshGuard();
+
     try {
       const result = await update.mutateAsync(savePatch.patch);
       const refreshFailed = Boolean(result?.refreshError);
       endSaveRefreshGuard(refreshFailed);
       const current = save.isCurrent();
       const matched = retained.finishSave(save, true);
+
       if (current) {
         setSaveStatus(
           matched ? (refreshFailed ? "saved_refresh_failed" : "saved") : "idle",
@@ -559,9 +601,12 @@ function ProfileTab() {
     } catch (error) {
       endSaveRefreshGuard();
       retained.finishSave(save, false);
+
       if (!save.isCurrent()) return;
       const status = responseStatus(error);
+
       if (status === 401) retained.revokeRead();
+
       if (status === 403) retained.revokeWrite();
       setErrorMessage("Couldn’t save your changes. Try again.");
     }
@@ -575,10 +620,12 @@ function ProfileTab() {
         </CardContent>
       </Card>
     );
+
   // With nothing cached, a retry loads afresh; the error view stays so Try
   // again keeps focus. The form never starts from settings that did not load.
   if (settingsLoading(snapshot) && !retry.retrying)
     return <TabLoading label="Loading profile" />;
+
   if (
     !snapshot.data ||
     (snapshot.error && !keepFormOnRefreshError) ||
@@ -638,6 +685,7 @@ function PreferenceSwitch({
   onCheckedChange: (checked: boolean) => void;
 }) {
   const id = useId();
+
   return (
     <Field orientation="horizontal">
       <FieldContent>
@@ -659,19 +707,23 @@ function PreferenceSwitch({
 function EmailPrivacyTab() {
   const snapshot = useDonorPortalSnapshot();
   const update = useUpdateDonorPortal();
+
   const [status, setStatus] = useState<
     "idle" | "saved" | "saved_refresh_failed" | "error"
   >("idle");
+
   // Shown optimistically while a save is in flight; the snapshot wins after.
   const [pending, setPending] = useState<{
     news?: boolean;
     showName?: boolean;
   }>({});
+
   // Every preference save waits for the one before it, across both switches.
   // Each save answers with the whole donor snapshot, so two in flight at once
   // could land out of order and restore a value the donor already changed.
   const queue = useRef<Promise<void>>(Promise.resolve());
   const latest = useRef<Partial<Record<"news" | "showName", number>>>({});
+
   const {
     retry,
     keepFormOnRefreshError,
@@ -681,6 +733,7 @@ function EmailPrivacyTab() {
 
   if (settingsLoading(snapshot) && !retry.retrying)
     return <TabLoading label="Loading email settings" />;
+
   if (
     !snapshot.data ||
     (snapshot.error && !keepFormOnRefreshError) ||
@@ -692,6 +745,7 @@ function EmailPrivacyTab() {
   const donor = snapshot.data.donor;
   const givingPreferences = donor?.givingPreferences ?? {};
   const news = pending.news ?? !donor?.doNotEmail;
+
   // Missionaries see a donor's name only after an explicit choice, or when their
   // missionary added them by hand; otherwise it stays hidden and the switch off.
   const showName =
@@ -706,17 +760,21 @@ function EmailPrivacyTab() {
     setStatus("idle");
     const turn = (latest.current[key] ?? 0) + 1;
     latest.current[key] = turn;
+
     const run = queue.current.then(async () => {
       beginSaveRefreshGuard();
+
       try {
         const result = await update.mutateAsync(patch);
         const refreshFailed = Boolean(result?.refreshError);
         endSaveRefreshGuard(refreshFailed);
+
         if (latest.current[key] === turn) {
           setStatus(refreshFailed ? "saved_refresh_failed" : "saved");
         }
       } catch {
         endSaveRefreshGuard();
+
         if (latest.current[key] === turn) setStatus("error");
       } finally {
         if (latest.current[key] === turn) {
@@ -724,6 +782,7 @@ function EmailPrivacyTab() {
         }
       }
     });
+
     queue.current = run;
     await run;
   };

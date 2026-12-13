@@ -1,6 +1,5 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -14,6 +13,7 @@ const evaluateDraftMock = vi.fn();
 const activateMock = vi.fn();
 const rollbackMock = vi.fn();
 const createOverrideMock = vi.fn();
+
 /** AL-2675 (WP2c): the shared operator check, on the caller's own session client. */
 const operatorRpcMock = vi.fn();
 
@@ -63,14 +63,17 @@ vi.mock("../../../../packages/api/src/eve/model-policy/control", () => ({
 
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
 function request(method = "GET", body?: unknown): NextRequest {
-  return new Request("https://admin.example.test/api/admin/eve/model-policy", {
-    method,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers: {
-      cookie: "__Host-sb-127-auth-token=session",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
+  return new NextRequest(
+    "https://admin.example.test/api/admin/eve/model-policy",
+    {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        cookie: "__Host-sb-127-auth-token=session",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
     },
-  }) as NextRequest;
+  );
 }
 
 describe("Eve model-policy admin route", () => {
@@ -131,7 +134,9 @@ describe("Eve model-policy admin route", () => {
   it("creates a valid platform policy draft", async () => {
     const { createDefaultEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/schema");
+
     createDraftMock.mockResolvedValue("00000000-0000-4000-8000-000000000004");
+
     const { POST } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 
@@ -161,9 +166,12 @@ describe("Eve model-policy admin route", () => {
       data: { operator_id: "user_1" },
       error: null,
     });
+
     const { createDefaultEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/schema");
+
     createDraftMock.mockResolvedValue("00000000-0000-4000-8000-000000000004");
+
     const { POST } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 
@@ -184,6 +192,7 @@ describe("Eve model-policy admin route", () => {
   it("answers an emergency allowance with the identity it was applied under, its receipt (R1)", async () => {
     const overrideId = "00000000-0000-4000-8000-000000000010";
     createOverrideMock.mockResolvedValue(overrideId);
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 
@@ -222,8 +231,10 @@ describe("Eve model-policy admin route", () => {
         message: "platform: the caller is not a platform operator",
       },
     });
+
     const { createDefaultEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/schema");
+
     const { GET, PATCH, POST } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 

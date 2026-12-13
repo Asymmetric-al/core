@@ -92,13 +92,16 @@ describe("deliveryKey", () => {
       policyRevision: POLICY,
       now: T1,
     });
+
     const claimed = doc(active.value, 11, { runId: "run-4", live: true });
+
     const finish = planFinish(claimed, {
       runId: "run-4",
       now: T1,
       outcome: "continue",
       route: "repair",
     });
+
     expect(deliveryKey(finish.value, finish.ifRevision + 1)).toBe(
       "a12-0123456789ab:r5:v12",
     );
@@ -157,6 +160,7 @@ describe("a refused claim leaves the item with a new dispatch key", () => {
       11,
       { runId: "run-9", live: true },
     );
+
     expect(refuse(active, "lease-held")).toMatchObject({ noop: true });
   });
 
@@ -166,6 +170,7 @@ describe("a refused claim leaves the item with a new dispatch key", () => {
       doc({ ...assign(), status: "PR_READY", route: null }, 5),
       doc({ ...assign(), status: "waiting", control: "hold" }, 5),
     ];
+
     expect(cases.map((item) => refuse(item, "held").noop)).toEqual([
       true,
       true,
@@ -224,6 +229,7 @@ describe("planSweep", () => {
   it("re-fires under a new key after a refused claim (factory stop, then resume)", () => {
     const item = waitingAfterRound3();
     const first = planSweep(item, { factory: RUNNING, reservations: {} });
+
     const marker = planClaimRefusal(item, {
       runId: "run-4",
       assignmentId: ASSIGNMENT,
@@ -231,6 +237,7 @@ describe("planSweep", () => {
       detail: "Factory does not permit rounds: factory-stopped",
       now: T1,
     });
+
     const after = doc(marker.value, marker.ifRevision + 1, item.lease);
     const second = planSweep(after, { factory: RUNNING, reservations: {} });
     expect([first.deliveryId, second.deliveryId]).toEqual([
@@ -241,13 +248,16 @@ describe("planSweep", () => {
 
   it("re-fires under a new key after a hold is released", () => {
     const item = waitingAfterRound3();
+
     const held = planControl(item, {
       action: "hold",
       requestId: "req-hold-0001",
       by: "ops",
       now: T1,
     });
+
     const heldDoc = doc(held.value, 11, item.lease);
+
     const released = planControl(heldDoc, {
       action: "release",
       requestId: "req-release-0001",
@@ -255,6 +265,7 @@ describe("planSweep", () => {
       now: T1,
       installed: { policyRevision: heldDoc.value.assignment.policyRevision },
     });
+
     const after = doc(released.value, 12, item.lease);
     expect(planSweep(after, { factory: RUNNING, reservations: {} })).toEqual({
       action: "fire",
@@ -297,6 +308,7 @@ describe("planSweep", () => {
 describe("fireRound", () => {
   const SIGNING_KEY = Buffer.alloc(32, 9);
   const SECRET = `whsec_${SIGNING_KEY.toString("base64")}`;
+
   const config = {
     archon: { port: 3190 },
     webhooks: { secretFile: "/unused" },
@@ -305,9 +317,11 @@ describe("fireRound", () => {
   it("delivers the round to the deliver source keyed by assignment, round and revision", async () => {
     const fetchImpl = vi.fn(async () => Response.json({ receiptId: "r-1" }));
     const item = waitingAfterRound3();
+
     const verifyIdentity = vi.fn(async () => ({
       profileDigest: item.value.assignment.profileDigest,
     }));
+
     const fired = await fireRound({
       config,
       value: item.value,
@@ -318,19 +332,24 @@ describe("fireRound", () => {
       verifyIdentity,
       liveIssues: async () => [{ issue: 12 }],
     });
+
     expect(verifyIdentity).toHaveBeenCalledWith({
       config,
       owner: item.value.assignment.owner,
       expectedDigest: item.value.assignment.profileDigest,
     });
+
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [
       string,
       RequestInit & { headers: Record<string, string> },
     ];
+
     const timestamp = init.headers["webhook-timestamp"];
+
     const expected = createHmac("sha256", SIGNING_KEY)
       .update(`a12-0123456789ab:r4:v10.${timestamp}.${init.body}`)
       .digest("base64");
+
     expect({
       ok: fired.ok,
       deliveryId: fired.deliveryId,
@@ -354,6 +373,7 @@ describe("delivery lanes", () => {
     archon: { port: 3190 },
     webhooks: { secretFile: "/unused" },
   };
+
   const SECRET = `whsec_${Buffer.alloc(32, 9).toString("base64")}`;
 
   // One round (one delivery id) must always start on one lane: the same id
@@ -380,6 +400,7 @@ describe("delivery lanes", () => {
   it("starts a round on the lane the work item records", async () => {
     const fetchImpl = vi.fn(async () => Response.json({ receiptId: "r-1" }));
     const item = waitingAfterRound3();
+
     const fire = (value: Record<string, unknown>) =>
       fireRound({
         config: { ...config, limits: { admittedIssues: 2 } },
@@ -389,6 +410,7 @@ describe("delivery lanes", () => {
         secret: SECRET,
         verifyIdentity: async () => ({}),
       });
+
     const first = await fire({ ...item.value, lane: 2 });
     const again = await fire({ ...item.value, lane: 2 });
     expect([first.lane, again.lane, first.deliveryId]).toEqual([
@@ -405,6 +427,7 @@ describe("delivery lanes", () => {
   it("starts an issue without a recorded lane on its fixed lane", async () => {
     const fetchImpl = vi.fn(async () => Response.json({ receiptId: "r-1" }));
     const item = waitingAfterRound3();
+
     const fired = await fireRound({
       config: { ...config, limits: { admittedIssues: 2 } },
       value: item.value,
@@ -413,6 +436,7 @@ describe("delivery lanes", () => {
       secret: SECRET,
       verifyIdentity: async () => ({}),
     });
+
     expect(fired.lane).toBe((item.value.issue % 2) + 1);
     expect(String(fetchImpl.mock.calls[0]?.[0])).toBe(
       `http://127.0.0.1:3190/webhooks/sources/core-factory-deliver-${fired.lane}`,
@@ -441,6 +465,7 @@ describe("delivery lanes", () => {
       now: T1,
       lane: 2,
     });
+
     expect(value.lane).toBe(2);
   });
 
@@ -452,9 +477,11 @@ describe("delivery lanes", () => {
       control: "/control",
       lanes: 2,
     });
+
     const deliver = sources.filter((source) =>
       source.sourceInstanceId.startsWith("core-factory-deliver"),
     );
+
     expect(
       deliver.map((source) => [
         source.sourceInstanceId,

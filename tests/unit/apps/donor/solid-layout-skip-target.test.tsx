@@ -13,9 +13,11 @@ vi.mock("../../../../apps/donor/app/(public)/site-chrome", async () => {
   const { use } = await import("react");
   const { SiteNavbar } = await import("@asym/ui/components/public/navbar");
   const neverResolves = new Promise<never>(() => {});
+
   return {
     SiteHeader: function SiteHeader() {
       if (!header.streamed) use(neverResolves);
+
       return (
         <SiteNavbar
           site={{
@@ -41,6 +43,7 @@ function renderLayout() {
       <p data-testid="route-child">Route content</p>
     </PublicLayout>,
   );
+
   return container;
 }
 
@@ -63,6 +66,7 @@ it.each([
     const skipLinks = [...container.querySelectorAll("a")].filter(
       (link) => link.textContent === "Skip to main content",
     );
+
     expect(skipLinks).toHaveLength(1);
     const href = skipLinks[0]!.getAttribute("href") ?? "";
     expect(href.startsWith("#")).toBe(true);
@@ -72,6 +76,7 @@ it.each([
     expect(container.querySelector(`[id="${href.slice(1)}"]`)).toBe(main);
 
     const headerText = container.querySelector("header")?.textContent ?? "";
+
     if (streamed) {
       expect(headerText).toContain(SITE_NAME);
     } else {

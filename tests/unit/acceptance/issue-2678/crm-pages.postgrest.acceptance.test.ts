@@ -23,6 +23,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "record_export_audit")
         throw new Error(`Unexpected privileged call ${fn}`);
+
       return createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).rpc(fn, args);
@@ -34,6 +35,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 
 const PEOPLE = ["staff", "admin", "care", "staffB"] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
@@ -45,6 +47,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const token = {} as Record<Person, string>;
     const membership = {} as Record<Person, string>;
     const db = new pg.Client({ connectionString: database });
+
     const api = (path: string, init: RequestInit & { key: string }) =>
       fetch(`${url}/${path}`, {
         ...init,
@@ -70,28 +73,35 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anon);
+
       for (const who of PEOPLE) {
         const credentials = {
           email: `r6-${who}-${TA}@example.test`,
           password: randomUUID(),
         };
+
         const created = await api("auth/v1/admin/users", {
           key: service,
           method: "POST",
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
+
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
           method: "POST",
           body: JSON.stringify(credentials),
         });
+
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
         token[who] = (await login.json()).access_token;
       }
+
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'r6 A', 'r6-a-' || $1::text), ($2::uuid, 'r6 B', 'r6-b-' || $2::text)",
@@ -105,6 +115,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [Object.values(user)],
         );
+
         for (const who of PEOPLE) {
           membership[who] = randomUUID();
           await db.query(
@@ -118,6 +129,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ],
           );
         }
+
         await db.query(
           `insert into public.crm_notes (tenant_id, title, body, visibility, created_at, updated_at)
            select $1, 'Note ' || (g % 7), 'Body ' || g, case when g <= 50 then 'restricted' else 'standard' end,
@@ -164,8 +176,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     afterAll(async () => {
       vi.unstubAllEnvs();
+
       try {
         await db.query("begin");
+
         for (const sql of [
           "delete from public.member_care_activities where tenant_id = any($1::uuid[])",
           "delete from public.crm_notes where tenant_id = any($1::uuid[])",
@@ -186,14 +200,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       } finally {
         await db.end();
         const failures: string[] = [];
+
         for (const who of PEOPLE)
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
               key: service!,
               method: "DELETE",
             });
+
             if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
           }
+
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
     });
@@ -224,6 +241,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ) {
       const pages: Answer[] = [];
       let after: string | null = null;
+
       for (let guard = 0; guard < 40; guard += 1) {
         const path = `${base}${base.includes("?") ? "&" : "?"}limit=100${after ? `&after=${after}` : ""}`;
         const response = await route(request(path, who));
@@ -232,10 +250,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         delete body.requestId;
         pages.push(body);
         after = body.nextCursor;
+
         if (!after) break;
       }
+
       return pages;
     }
+
     const ids = (pages: Answer[]) =>
       pages.flatMap((page) => page.rows.map((row) => row.id as string));
 
@@ -255,17 +276,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(pages.every((page) => page.totalCount === expected)).toBe(true);
         expect(JSON.stringify(pages)).not.toContain("Tenant B note");
       }
+
       const staffPages = await allPages(notes, "/api/admin/crm/notes", "staff");
       expect(
         staffPages
           .flatMap((page) => page.rows)
           .some((row) => row.visibility === "restricted"),
       ).toBe(false);
+
       const titled = await allPages(
         notes,
         "/api/admin/crm/notes?q=note%203&sort=title&dir=asc",
         "staff",
       );
+
       expect(titled[0]!.totalCount).toBe(
         Array.from({ length: 1500 }, (_, i) => i + 1).filter(
           (g) => g > 50 && g % 7 === 3,
@@ -280,11 +304,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "/api/admin/crm/relationships",
         "staff",
       );
+
       const seen = ids(pages);
       expect(pages[0]!.totalCount).toBe(1150);
       expect([seen.length, new Set(seen).size]).toEqual([1150, 1150]);
       expect((pages[0]!.report as { totalRows: number }).totalRows).toBe(1150);
       expect(JSON.stringify(pages)).not.toContain("Tenant B donor");
+
       const byName = ids(
         await allPages(
           relationships,
@@ -292,12 +318,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "staff",
         ),
       );
+
       expect([byName.length, new Set(byName).size]).toEqual([1150, 1150]);
+
       const filtered = await allPages(
         relationships,
         "/api/admin/crm/relationships?domain=households",
         "staff",
       );
+
       expect(filtered[0]!.totalCount).toBe(100);
       expect(filtered[0]!.report).toEqual(pages[0]!.report);
     });
@@ -309,16 +338,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "/api/admin/crm/relationships?q=check",
         "/api/admin/crm/relationships?sort=status&dir=asc",
       ];
+
       const capture = async (who: Person) => {
         const out: Record<string, Answer[]> = {};
+
         for (const listing of listings)
           out[listing] = await allPages(relationships, listing, who);
+
         return out;
       };
+
       const before = {
         staff: await capture("staff"),
         admin: await capture("admin"),
       };
+
       await db.query(
         `insert into public.member_care_activities (tenant_id, missionary_id, author_user_id, type, title, description, occurred_at)
          select $1, (select m.id from public.missionaries m where m.tenant_id = $1 order by m.id limit 1), $2, v.type, v.title, v.description, v.at::timestamptz
@@ -348,6 +382,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "/api/admin/crm/relationships?domain=activity",
         "care",
       );
+
       expect(
         reader
           .flatMap((page) => page.rows.map((row) => row.displayName))

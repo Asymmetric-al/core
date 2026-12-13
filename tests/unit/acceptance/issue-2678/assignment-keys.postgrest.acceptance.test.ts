@@ -26,6 +26,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "record_export_audit")
         throw new Error(`Unexpected privileged call ${fn}`);
+
       return createClient(
         process.env.WP5_IDENTITY_IT_URL!,
         process.env.WP5_IDENTITY_IT_SERVICE_KEY!,
@@ -41,6 +42,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 }));
 
 const PEOPLE = ["P", "Q", "Q2", "R", "staffA", "staffB"] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 type GridRow = {
@@ -55,6 +57,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const TA = randomUUID();
     const TB = randomUUID();
     const marker = `r3-${randomUUID()}`;
+
     const ids = Object.fromEntries(
       [
         "mSA",
@@ -73,6 +76,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "DR",
       ].map((k) => [k, randomUUID()]),
     ) as Record<string, string>;
+
     const user = {} as Record<Person, string>;
     const token = {} as Record<Person, string>;
     let db: pg.Client | undefined;
@@ -111,29 +115,36 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw Error("A disposable local Supabase stack is required");
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
+
       for (const who of PEOPLE) {
         const credentials = {
           email: `wp5r3-${who.toLowerCase()}-${TA}@example.test`,
           password: randomUUID(),
         };
+
         const created = await api("auth/v1/admin/users", {
           key: service,
           bearer: service,
           body: { ...credentials, email_confirm: true },
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
+
         if (who.startsWith("staff") || who === "P") {
           const login = await api("auth/v1/token?grant_type=password", {
             body: credentials,
           });
+
           expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
           token[who] = (await login.json()).access_token;
         }
       }
+
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'WP5 r3 A', 'wp5r3-a-' || $1::text), ($2::uuid, 'WP5 r3 B', 'wp5r3-b-' || $2::text)",
@@ -168,6 +179,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             TB,
           ],
         );
+
         for (const [who, name] of [
           ["P", "Pat Assignment"],
           ["Q", "Quinn Twice"],
@@ -216,9 +228,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(async () => {
       vi.unstubAllEnvs();
       const failures: string[] = [];
+
       try {
         if (db) {
           await db.query("rollback");
+
           if (planted)
             try {
               await db.query(
@@ -227,6 +241,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             } catch (error) {
               failures.push(`repair: ${String(error)}`);
             }
+
           for (const sql of [
             "delete from public.audit_logs where tenant_id = any($1::uuid[])",
             "delete from public.missionary_tasks where tenant_id = any($1::uuid[])",
@@ -244,6 +259,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             } catch (error) {
               failures.push(`${sql}: ${String(error)}`);
             }
+
           await db.end();
         }
       } finally {
@@ -255,11 +271,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 bearer: service,
                 method: "DELETE",
               });
+
               if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
             } catch (error) {
               failures.push(`${who}: ${String(error)}`);
             }
       }
+
       expect(failures, "the fixture's cleanup").toEqual([]);
     });
 
@@ -279,10 +297,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const response = await detail(
         request(`/api/admin/crm/records/${donor}`, who),
       );
+
       const text = await response.text();
       expect(response.status, text).toBe(200);
       const body = JSON.parse(text);
       expect(body.donor).not.toHaveProperty("missionaryId");
+
       return {
         text,
         missionaryName: body.donor.missionaryName as string | null,
@@ -294,6 +314,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const response = await records(request(`/api/admin/crm?${query}`, who));
       const text = await response.text();
       expect(response.status, text).toBe(200);
+
       return {
         text,
         byId: new Map(
@@ -321,11 +342,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ids.MA,
       ]);
       expect(ids.MA).not.toBe(user.P);
+
       for (const donor of [ids.DQ!, ids.DR!])
         expect(await owner("staffA", donor)).toMatchObject({
           missionaryName: null,
           ownerAssignmentId: null,
         });
+
       for (const query of PATHS) {
         const list = await rows("staffA", query);
         expect(
@@ -348,6 +371,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ids.MB,
       ]);
       expect(b.text).not.toContain(ids.MA);
+
       for (const query of PATHS) {
         const list = await rows("staffB", query);
         expect(list.byId.get(ids.DB!), query).toEqual([
@@ -375,6 +399,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const a = await owner("staffA", ids.DA!);
       expect([a.missionaryName, a.ownerAssignmentId]).toEqual([null, null]);
       expect(a.text).not.toContain(ids.MB);
+
       for (const query of PATHS) {
         const list = await rows("staffA", query);
         expect(list.byId.get(ids.DA!), query).toEqual([null, null]);
@@ -393,35 +418,42 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       });
+
       const scope = {
         sessionClient: client as never,
         profileId: user.P,
         tenantId: TA,
         assignmentId: ids.mPA!,
       };
+
       const created = (await writeMissionaryTask(scope, "create", null, {
         title: "Call the donor",
         sort_key: 3,
       })) as { id: string };
+
       const listed = await listMissionaryTasks(scope);
       expect(listed.map((task) => [task.id, task.title])).toEqual([
         [created.id, "Call the donor"],
       ]);
       expect(Object.keys(listed[0]!)).not.toContain("ministry_assignment_id");
+
       const args = {
         p_profile_id: user.P,
         p_tenant_id: TA,
         p_assignment_id: ids.mPA,
       };
+
       const read = await api(
         `rest/v1/rpc/missionary_owned_tasks?${new URLSearchParams({ select: "id,ministry_assignment_id" })}`,
         { key: service, bearer: service, body: args },
       );
+
       const readBody = await read.json();
       expect(read.status, JSON.stringify(readBody)).toBe(200);
       expect(readBody).toEqual([
         { id: created.id, ministry_assignment_id: ids.MA },
       ]);
+
       const update = await api(
         `rest/v1/rpc/missionary_task_write?${new URLSearchParams({ select: "id,title,ministry_assignment_id" })}`,
         {
@@ -435,6 +467,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       const updateBody = await update.json();
       expect(update.status, JSON.stringify(updateBody)).toBe(200);
       expect(updateBody).toEqual([

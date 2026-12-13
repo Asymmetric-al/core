@@ -40,7 +40,9 @@ async function adminView(input: {
     sessionClient: input.sessionClient,
     tenantId: input.tenantId,
   });
+
   if (!governance) throw new Error("Eve governance state is unavailable.");
+
   return loadEveNotificationAdminView({
     policyVersion: governance.stateVersion,
     sessionClient: input.sessionClient,
@@ -69,12 +71,14 @@ export const GET = withOperation(
 export const PATCH = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid Eve notification request.", requestId },
         { status: 400 },
       );
     }
+
     try {
       if (parsed.data.kind === "channel") {
         await updateEveNotificationChannel({
@@ -89,6 +93,7 @@ export const PATCH = withOperation(
           sessionClient,
         });
       }
+
       return NextResponse.json({
         ...(await adminView({ sessionClient, tenantId: auth.tenantId })),
         requestId,

@@ -57,7 +57,9 @@ export function DataGridSearch({
 
   const commit = (next: string) => {
     setDraft(next);
+
     if (timer.current) clearTimeout(timer.current);
+
     if (debounceMs > 0 && next !== "") {
       timer.current = setTimeout(() => onValueChange(next), debounceMs);
     } else {
@@ -115,7 +117,9 @@ export function DataGridViewOptions<TData extends object>({
   table: Table<DataGridFeatures, TData>;
 }) {
   const cards = useDataGridPanelShowsCards();
+
   if (cards) return null;
+
   return (
     <div data-slot="data-grid-view-options" className="hidden md:flex">
       <DataGridColumnVisibility
@@ -140,6 +144,7 @@ export function DataGridResetFilters({
   onReset: () => void;
 }) {
   if (!visible) return null;
+
   return (
     <Button variant="ghost" size="sm" onClick={onReset}>
       Reset
@@ -172,6 +177,7 @@ export function DataGridViewToggle({
         value={[value]}
         onValueChange={(next: unknown[]) => {
           const [view] = next;
+
           if (view === "table" || view === "list") onValueChange(view);
         }}
       >

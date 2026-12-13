@@ -64,11 +64,13 @@ const KEPT_RUNTIME_WORKERS = [
 
 function profilesTenantIdReads(source: string): string[] {
   const names = new Set(["profiles"]);
+
   for (const match of source.matchAll(
     /(?<![\w$])"?profiles"?\s+(?:AS\s+)?"?(\w+)/gi,
   )) {
     names.add(match[1]!.toLowerCase());
   }
+
   return [...names]
     .filter((name) =>
       new RegExp(`(?<![\\w$])"?${name}"?\\s*\\.\\s*"?tenant_id\\b`, "i").test(
@@ -91,10 +93,12 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     expect(
       commandScan.findings.some((f) => f.rule === "service_role_material"),
     ).toBe(true);
+
     const writeScan = scanEveSandboxWrite({
       path: "notes.txt",
       content: leaked,
     });
+
     expect(
       writeScan.findings.some((f) => f.rule === "service_role_material"),
     ).toBe(true);
@@ -106,9 +110,11 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     ) as {
       entries: Array<{ file: string; kind: string; count: number }>;
     };
+
     const eveApiEntries = allowlist.entries.filter((e) =>
       e.file.startsWith("packages/api/src/eve/"),
     );
+
     expect(eveApiEntries.map((e) => [e.file, e.kind, e.count])).toEqual([
       [
         "packages/api/src/eve/launch-readiness/route.ts",
@@ -116,9 +122,11 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
         1,
       ],
     ]);
+
     const eveApiCeiling = [...CEILING.entries()].filter(([k]) =>
       k.startsWith("packages/api/src/eve/"),
     );
+
     expect(eveApiCeiling).toEqual([
       [
         "packages/api/src/eve/launch-readiness/route.ts operation_admin_context",
@@ -129,12 +137,14 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     const runtimeEntries = allowlist.entries.filter((e) =>
       e.file.startsWith("packages/eve-runtime/"),
     );
+
     expect(runtimeEntries.filter((e) => e.kind === "service_role_key")).toEqual(
       [],
     );
     expect(runtimeEntries.map((e) => e.file).sort()).toEqual(
       [...KEPT_RUNTIME_WORKERS].sort(),
     );
+
     for (const entry of runtimeEntries) {
       expect(entry.kind).toBe("admin_client");
       expect(entry.count).toBe(1);
@@ -149,7 +159,9 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
     const exceptions = JSON.parse(
       readFileSync("docs/security/rls-deny-by-default-exceptions.json", "utf8"),
     ) as { entries: Array<{ table: string }> };
+
     const listed = new Set(exceptions.entries.map((e) => e.table));
+
     for (const table of RETIRED_EXCEPTIONS) {
       expect(listed.has(table), table).toBe(false);
     }
@@ -170,10 +182,12 @@ describe.skipIf(!ADMIN_URL)(
       aal = "aal2",
     ): Promise<Answer> {
       const ctx = await humanContext(db, who);
+
       const claims = JSON.stringify({
         ...(JSON.parse(ctx.claims) as Record<string, unknown>),
         aal,
       });
+
       await db.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -187,6 +201,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
       );
+
       return answer;
     }
 
@@ -199,6 +214,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "SELECT set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.role', '', true), set_config('app.current_tenant_id', '', true)",
       );
+
       return answer;
     }
 
@@ -220,6 +236,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
       );
+
       return answer;
     }
 
@@ -231,6 +248,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE schemaname = 'public' AND tablename = $1`,
           [table],
         );
+
         expect(
           policies.rows.some(
             (p) =>
@@ -267,13 +285,16 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
           [A, sessionA],
         );
+
         expect(claimedA.ok).toBe(true);
+
         const claimedB = await asCaller(
           db,
           adminB,
           "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
           [B, sessionB],
         );
+
         expect(claimedB.ok).toBe(true);
 
         const crossClaim = await asCaller(
@@ -282,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
           [B, `eve-forged-${randomUUID()}`],
         );
+
         expect(crossClaim.ok).toBe(false);
         expect(crossClaim.code).toBe("42501");
 
@@ -291,6 +313,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
           [A, sessionA],
         );
+
         expect(ownAssert.ok).toBe(true);
 
         const crossAssert = await asCaller(
@@ -299,12 +322,14 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
           [A, sessionB],
         );
+
         const missingAssert = await asCaller(
           db,
           adminA,
           "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
           [A, `eve-missing-${randomUUID()}`],
         );
+
         expect(crossAssert.ok).toBe(false);
         expect(missingAssert.ok).toBe(false);
         expect(crossAssert.code).toBe("42501");
@@ -317,14 +342,17 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Tone', 'Prefer brief summaries', 'manual', $2::uuid) AS id",
           [A, randomUUID()],
         );
+
         expect(memA.ok).toBe(true);
         const memAId = String(memA.rows[0]?.id);
+
         const memB = await asCaller(
           db,
           adminB,
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'B Secret', 'Tenant B note', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
+
         expect(memB.ok).toBe(true);
         const memBId = String(memB.rows[0]?.id);
 
@@ -334,14 +362,17 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
           [memAId],
         );
+
         expect(ownReadA.ok).toBe(true);
         expect(ownReadA.rows).toEqual([{ id: memAId }]);
+
         const ownReadB = await asCaller(
           db,
           adminB,
           "SELECT id FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
           [memBId],
         );
+
         expect(ownReadB.ok).toBe(true);
         expect(ownReadB.rows).toEqual([{ id: memBId }]);
 
@@ -351,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Cross', 'Cross tenant', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
+
         expect(crossMemWrite.ok).toBe(false);
         expect(crossMemWrite.code).toBe("42501");
 
@@ -360,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.delete_eve_admin_memory_entry($1::uuid, $2::uuid, 1, $3::uuid) AS ok",
           [A, memBId, randomUUID()],
         );
+
         expect(crossMemDelete.ok).toBe(false);
 
         const approvalB = await asCaller(
@@ -368,6 +401,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:b', $2::uuid) AS id",
           [B, randomUUID()],
         );
+
         expect(approvalB.ok).toBe(true);
         const approvalBId = String(approvalB.rows[0]?.id);
 
@@ -377,9 +411,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Cross decide', $3::uuid) AS ok",
           [A, approvalBId, randomUUID()],
         );
+
         expect(crossApprovalDecide.ok).toBe(false);
 
         const claimIdB = randomUUID();
+
         const sharedB = await asCaller(
           db,
           adminB,
@@ -405,6 +441,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(sharedB.ok).toBe(true);
 
         await db.query(
@@ -423,6 +460,7 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1::uuid`,
             [B],
           );
+
         for (const table of [
           "eve_admin_memory_entries",
           "eve_admin_memory_history",
@@ -443,6 +481,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
           [memAId],
         );
+
         expect(otherAdminSameTenant.ok).toBe(true);
         expect(otherAdminSameTenant.rows[0]?.n).toBe(0);
 
@@ -452,6 +491,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
           [memBId],
         );
+
         expect(crossReadMemB.ok).toBe(true);
         expect(crossReadMemB.rows[0]?.n).toBe(0);
 
@@ -459,6 +499,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT is_deleted FROM public.eve_admin_memory_entries WHERE id = $1",
           [memBId],
         );
+
         expect(memBStillThere.rows[0]?.is_deleted).toBe(false);
       }));
 
@@ -486,6 +527,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Denied', 'Should fail', 'manual', $2::uuid) AS id",
             [A, randomUUID()],
           );
+
           expect(deniedMem.ok).toBe(false);
           expect(deniedMem.code).toBe("42501");
 
@@ -507,6 +549,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ],
           );
+
           expect(deniedAudit.ok).toBe(false);
           expect(deniedAudit.code).toBe("42501");
         }
@@ -517,6 +560,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, stateVersion, randomUUID()],
           "aal2",
         );
+
         expect(nonOpKillSwitch.ok).toBe(false);
         expect(nonOpKillSwitch.code).toBe("42501");
 
@@ -526,6 +570,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, stateVersion, randomUUID()],
           "aal1",
         );
+
         expect(aal1KillSwitch.ok).toBe(false);
         expect(aal1KillSwitch.code).toBe("42501");
 
@@ -535,6 +580,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, stateVersion, randomUUID()],
           "aal2",
         );
+
         expect(opKillSwitch.ok).toBe(true);
 
         const nonOpExpiry = await asOperator(
@@ -543,6 +589,7 @@ describe.skipIf(!ADMIN_URL)(
           [],
           "aal2",
         );
+
         expect(nonOpExpiry.ok).toBe(false);
         expect(nonOpExpiry.code).toBe("42501");
 
@@ -552,6 +599,7 @@ describe.skipIf(!ADMIN_URL)(
           [],
           "aal1",
         );
+
         expect(aal1Expiry.ok).toBe(false);
         expect(aal1Expiry.code).toBe("42501");
 
@@ -561,6 +609,7 @@ describe.skipIf(!ADMIN_URL)(
           [],
           "aal2",
         );
+
         expect(opExpiry.ok).toBe(true);
       }));
 
@@ -579,12 +628,15 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before suspend', 'Visible now', 'manual', $2::uuid) AS id",
           [A, randomUUID()],
         );
+
         expect(createdA.ok).toBe(true);
+
         const createdB = await asHumanCtx(
           ctxB,
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Before revoke', 'Visible now', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
+
         expect(createdB.ok).toBe(true);
 
         const readBeforeSuspend = await asHumanCtx(
@@ -592,6 +644,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
           [String(createdA.rows[0]?.id)],
         );
+
         expect(readBeforeSuspend.ok).toBe(true);
         expect(readBeforeSuspend.rows[0]?.n).toBe(1);
 
@@ -600,36 +653,45 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries WHERE id = $1::uuid",
           [String(createdB.rows[0]?.id)],
         );
+
         expect(readBeforeRevoke.ok).toBe(true);
         expect(readBeforeRevoke.rows[0]?.n).toBe(1);
 
         await suspend(db, A);
+
         const readAfterSuspend = await asHumanCtx(
           ctxA,
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries",
         );
+
         expect(readAfterSuspend.ok).toBe(true);
         expect(readAfterSuspend.rows[0]?.n).toBe(0);
+
         const writeAfterSuspend = await asHumanCtx(
           ctxA,
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'After suspend', 'Must fail', 'manual', $2::uuid) AS id",
           [A, randomUUID()],
         );
+
         expect(writeAfterSuspend.ok).toBe(false);
         expect(writeAfterSuspend.code).toBe("42501");
 
         await revoke(db, adminB);
+
         const readAfterRevoke = await asHumanCtx(
           ctxB,
           "SELECT count(*)::int AS n FROM public.eve_admin_memory_entries",
         );
+
         expect(readAfterRevoke.ok).toBe(true);
         expect(readAfterRevoke.rows[0]?.n).toBe(0);
+
         const writeAfterRevoke = await asHumanCtx(
           ctxB,
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'After revoke', 'Must fail', 'manual', $2::uuid) AS id",
           [B, randomUUID()],
         );
+
         expect(writeAfterRevoke.ok).toBe(false);
         expect(writeAfterRevoke.code).toBe("42501");
       }));
@@ -675,6 +737,7 @@ describe.skipIf(!ADMIN_URL)(
             [],
           ],
         ];
+
         for (const [sql, params] of workerCalls) {
           const authRes = await asCaller(db, adminA, sql, params);
           expect(authRes.ok, sql).toBe(false);
@@ -688,6 +751,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.read_eve_notification_worker_context($1::uuid) AS r",
           [notifIdA],
         );
+
         expect(workerCtx.ok).toBe(true);
         const payload = workerCtx.rows[0]?.r as Record<string, unknown>;
         expect(payload.tenant_id).toBe(A);
@@ -699,6 +763,7 @@ describe.skipIf(!ADMIN_URL)(
             rpc: async () => ({ data: payload, error: null }),
           } as never,
         });
+
         expect(parsedWorkerCtx).toMatchObject({
           tenantId: A,
           channel: "discord",
@@ -710,17 +775,21 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const unknownNotifId = randomUUID();
+
         const unknownCtx = await asService(
           "SELECT public.read_eve_notification_worker_context($1::uuid) AS r",
           [unknownNotifId],
         );
+
         expect(unknownCtx.ok).toBe(true);
+
         const parsedUnknown = await loadEveNotificationWorkerContext({
           notificationId: unknownNotifId,
           supabaseAdmin: {
             rpc: async () => ({ data: unknownCtx.rows[0]?.r, error: null }),
           } as never,
         });
+
         expect(parsedUnknown).toBeNull();
       }));
 
@@ -736,13 +805,16 @@ describe.skipIf(!ADMIN_URL)(
           [A],
           "aal2",
         );
+
         expect(viewRes.ok, viewRes.message).toBe(true);
+
         const parsedView = await loadEveGovernanceOperatorView({
           tenantId: A,
           sessionClient: {
             rpc: async () => ({ data: viewRes.rows[0]?.r, error: null }),
           } as never,
         });
+
         expect(parsedView.system.source).toBe("persisted");
         expect(Array.isArray(parsedView.recentRuns)).toBe(true);
         expect(Array.isArray(parsedView.auditHistory)).toBe(true);
@@ -753,6 +825,7 @@ describe.skipIf(!ADMIN_URL)(
           [],
           "aal2",
         );
+
         expect(emptyManifests.ok, emptyManifests.message).toBe(true);
         expect(emptyManifests.rows[0]?.r).toEqual([]);
 
@@ -783,12 +856,14 @@ describe.skipIf(!ADMIN_URL)(
               $3, $4, 'launch_manifest', now() - interval '1 day', now() - interval '2 days')`,
           [manifestId, A, auditId, opA.user],
         );
+
         const populatedManifests = await asOperator(
           opA,
           "SELECT public.platform_eve_retention_list_expired_manifests(10) AS r",
           [],
           "aal2",
         );
+
         expect(populatedManifests.ok, populatedManifests.message).toBe(true);
         expect(populatedManifests.rows[0]?.r).toEqual([
           { id: manifestId, tenant_id: A },
@@ -826,12 +901,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const sessionId = `eve-budget-session-${randomUUID()}`;
+
         const claimed = await asCaller(
           db,
           adminA,
           "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
           [A, sessionId],
         );
+
         expect(claimed.ok, claimed.message).toBe(true);
 
         const configuredConsult = await asCaller(
@@ -840,7 +917,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.consult_eve_runtime_budget_for_session($1::uuid, 'engineering.shared_context.write', 'shared:test', $2::uuid, $3::uuid, $4) AS r",
           [A, randomUUID(), randomUUID(), sessionId],
         );
+
         expect(configuredConsult.ok, configuredConsult.message).toBe(true);
+
         const parsedConfigured = await executeEveRuntimePolicyConsult({
           actionId: "engineering.shared_context.write",
           identity: {
@@ -861,6 +940,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           } as never,
         });
+
         expect(parsedConfigured).toMatchObject({
           actionId: "engineering.shared_context.write",
           decision: "allow",
@@ -872,12 +952,14 @@ describe.skipIf(!ADMIN_URL)(
               SET budget_scope_id = 'missing-budget-scope'
             WHERE action_id = 'engineering.shared_context.write'`,
         );
+
         const unconfiguredConsult = await asCaller(
           db,
           adminA,
           "SELECT public.consult_eve_runtime_budget_for_session($1::uuid, 'engineering.shared_context.write', 'shared:nobudget', $2::uuid, $3::uuid, $4) AS r",
           [A, randomUUID(), randomUUID(), sessionId],
         );
+
         expect(unconfiguredConsult.ok, unconfiguredConsult.message).toBe(true);
         expect(unconfiguredConsult.rows[0]?.r).toMatchObject({
           actionId: "engineering.shared_context.write",
@@ -888,6 +970,7 @@ describe.skipIf(!ADMIN_URL)(
         const claim1 = randomUUID();
         const claim2 = randomUUID();
         const conflictId = randomUUID();
+
         const append1 = await asCaller(
           db,
           adminA,
@@ -913,6 +996,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(append1.ok, append1.message).toBe(true);
 
         const append2 = await asCaller(
@@ -947,6 +1031,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(append2.ok, append2.message).toBe(true);
 
         const resolved = await asCaller(
@@ -964,9 +1049,11 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(resolved.ok, resolved.message).toBe(true);
 
         const runSummaryId = randomUUID();
+
         const decisionInsert = await asCaller(
           db,
           adminA,
@@ -986,6 +1073,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(decisionInsert.ok, decisionInsert.message).toBe(true);
 
         const decisionUpdate = await asCaller(
@@ -1007,13 +1095,16 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(decisionUpdate.ok, decisionUpdate.message).toBe(true);
+
         const updatedStatus = (
           await db.query(
             "SELECT status, summary FROM public.eve_run_summaries WHERE id = $1",
             [runSummaryId],
           )
         ).rows[0];
+
         expect(updatedStatus).toEqual({
           status: "completed",
           summary: { phase: 2 },
@@ -1025,6 +1116,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Auto note', 'Saved under lock', 'auto_save', $2::uuid) AS id",
           [A, randomUUID()],
         );
+
         expect(autoSaved.ok, autoSaved.message).toBe(true);
         const autoSavedId = String(autoSaved.rows[0]?.id);
 
@@ -1034,6 +1126,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.update_eve_admin_memory_entry($1::uuid, $2::uuid, NULL::bigint, 'preference', 'Title', 'Body', $3::uuid) AS v",
           [A, autoSavedId, randomUUID()],
         );
+
         expect(nullVersionUpdate.ok).toBe(false);
         expect(nullVersionUpdate.code).toBe("40001");
 
@@ -1043,6 +1136,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.delete_eve_admin_memory_entry($1::uuid, $2::uuid, NULL::bigint, $3::uuid) AS v",
           [A, autoSavedId, randomUUID()],
         );
+
         expect(nullVersionDelete.ok).toBe(false);
         expect(nullVersionDelete.code).toBe("40001");
 
@@ -1052,18 +1146,21 @@ describe.skipIf(!ADMIN_URL)(
           [A, randomUUID()],
           "aal1",
         );
+
         expect(opApprovalReqAal1).toMatchObject({
           ok: false,
           code: "42501",
           message:
             "platform: a platform command needs a session verified with a second factor",
         });
+
         const opApprovalReq = await asOperator(
           opA,
           "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:aal', $2::uuid) AS id",
           [A, randomUUID()],
           "aal2",
         );
+
         expect(opApprovalReq.ok, opApprovalReq.message).toBe(true);
         const opApprovalId = String(opApprovalReq.rows[0]?.id);
 
@@ -1073,6 +1170,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, opApprovalId, randomUUID()],
           "aal1",
         );
+
         expect(opDecideAal1.ok).toBe(false);
         expect(opDecideAal1.code).toBe("42501");
 
@@ -1082,6 +1180,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, opApprovalId, randomUUID()],
           "aal2",
         );
+
         expect(opDecideAal2NoGrant.ok).toBe(false);
         expect(opDecideAal2NoGrant.code).toBe("42501");
 
@@ -1098,6 +1197,7 @@ describe.skipIf(!ADMIN_URL)(
           [A, opApprovalId, randomUUID()],
           "aal2",
         );
+
         expect(opDecideWithGrant.ok, opDecideWithGrant.message).toBe(true);
       }));
 
@@ -1133,6 +1233,7 @@ describe.skipIf(!ADMIN_URL)(
             [adminA.user],
           )
         ).rows[0]?.pid;
+
         expect(resolvedForAdmin).toBe(distinctProfileId);
 
         const resolvedForStolenId = (
@@ -1141,6 +1242,7 @@ describe.skipIf(!ADMIN_URL)(
             [distinctProfileId],
           )
         ).rows[0]?.pid;
+
         expect(resolvedForStolenId).toBeNull();
 
         const legacySession = `eve-legacy-${randomUUID()}`;
@@ -1158,6 +1260,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.assert_eve_session_ownership_for_session($1::uuid, $2) AS r",
           [A, legacySession],
         );
+
         expect(asserted.ok, asserted.message).toBe(true);
 
         const reclaimed = await asCaller(
@@ -1166,9 +1269,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.claim_eve_session_ownership_for_session($1::uuid, $2, 'authenticated_admin') AS r",
           [A, legacySession],
         );
+
         expect(reclaimed.ok, reclaimed.message).toBe(true);
 
         const auditId = randomUUID();
+
         const appended = await asCaller(
           db,
           adminA,
@@ -1187,13 +1292,16 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ],
         );
+
         expect(appended.ok, appended.message).toBe(true);
+
         const storedAudit = (
           await db.query(
             "SELECT actor_id, actor_profile_id, initiator_id FROM public.eve_audit_events WHERE id = $1",
             [auditId],
           )
         ).rows[0];
+
         expect(storedAudit).toEqual({
           actor_id: adminA.user,
           actor_profile_id: distinctProfileId,
@@ -1208,6 +1316,7 @@ describe.skipIf(!ADMIN_URL)(
         const defaultDoc = createDefaultEveModelPolicy();
         const activeId = randomUUID();
         const activeHash = "1".repeat(64);
+
         const evalSummary = {
           status: "passed",
           evaluatedAt: new Date().toISOString(),
@@ -1254,13 +1363,16 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.read_eve_model_policy_catalog($1::uuid, 30) AS r",
           [A],
         );
+
         expect(catalogRes.ok, catalogRes.message).toBe(true);
+
         const binding = await loadActiveEveModelPolicyBinding({
           tenantId: A,
           sessionClient: {
             rpc: async () => ({ data: catalogRes.rows[0]?.r, error: null }),
           } as never,
         });
+
         expect(binding).toEqual({ revision: activeHash, version: 1 });
 
         const byIdRes = await asCaller(
@@ -1269,7 +1381,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.read_eve_model_policy_by_id($1::uuid, $2::uuid) AS r",
           [A, activeId],
         );
+
         expect(byIdRes.ok, byIdRes.message).toBe(true);
+
         const loadedById = await loadEveModelPolicyById({
           tenantId: A,
           policyId: activeId,
@@ -1277,6 +1391,7 @@ describe.skipIf(!ADMIN_URL)(
             rpc: async () => ({ data: byIdRes.rows[0]?.r, error: null }),
           } as never,
         });
+
         expect(loadedById?.id).toBe(activeId);
         expect(loadedById?.version).toBe(1);
 
@@ -1286,6 +1401,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.read_eve_model_policy_by_id($1::uuid, $2::uuid) AS r",
           [A, randomUUID()],
         );
+
         expect(missingRes.ok, missingRes.message).toBe(true);
         expect(missingRes.rows[0]?.r).toBeNull();
       }));
@@ -1296,17 +1412,22 @@ describe.skipIf(!ADMIN_URL)(
           "supabase/migrations/20270137010000_wp4b_wave2b_eve.sql",
           "utf8",
         );
+
         const lines = sql.split(/\r?\n/);
         const startIdx = lines.findIndex((l) => /^--\s+BEGIN;\s*$/.test(l));
+
         const endIdx = lines.findIndex(
           (l, idx) => idx > startIdx && /^--\s+COMMIT;\s*$/.test(l),
         );
+
         expect(startIdx).toBeGreaterThan(-1);
         expect(endIdx).toBeGreaterThan(startIdx);
+
         const downSql = lines
           .slice(startIdx + 1, endIdx)
           .map((l) => l.replace(/^--\s{0,3}/, ""))
           .join("\n");
+
         expect(downSql).toContain(
           "CREATE OR REPLACE FUNCTION private.derive_eve_run_summary_tenant()",
         );
@@ -1319,6 +1440,7 @@ describe.skipIf(!ADMIN_URL)(
                     has_table_privilege('tenant_guard', 'public.eve_notification_records', 'DELETE') AS del`,
           )
         ).rows[0];
+
         expect(notifPrivs).toEqual({ sel: true, del: true });
 
         const summaryPrivs = (
@@ -1329,6 +1451,7 @@ describe.skipIf(!ADMIN_URL)(
                     has_column_privilege('tenant_guard', 'public.eve_run_summaries', 'action', 'SELECT') AS sel_action`,
           )
         ).rows[0];
+
         expect(summaryPrivs).toEqual({
           sel_id: true,
           upd_exp: true,
@@ -1346,6 +1469,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].prosrc,
         );
+
         expect(profilesTenantIdReads(src)).toEqual([]);
         expect(src).toMatch(/\bm\.tenant_id\b/);
 
@@ -1363,12 +1487,14 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'wp5.probe', 'allowed', 'governance_allowed', 'completed', $2)`,
           [summaryId, adminA.user],
         );
+
         const derived = (
           await db.query(
             "SELECT tenant_id FROM public.eve_run_summaries WHERE id = $1",
             [summaryId],
           )
         ).rows[0]?.tenant_id;
+
         expect(derived).toBe(A);
       }));
 
@@ -1381,6 +1507,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]?.def,
         );
+
         expect(runtimeBudgetDef).toContain(
           "private.eve_lock_governance_snapshot()",
         );
@@ -1405,6 +1532,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.request_eve_policy_approval_for_session($1::uuid, 'engineering.github_operation.write', 'repo:cross-admin', $2::uuid) AS id",
           [A, randomUUID()],
         );
+
         expect(reqRes.ok, reqRes.message).toBe(true);
         const approvalId = String(reqRes.rows[0]?.id);
 
@@ -1414,6 +1542,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Wrong tenant', $3::uuid) AS ok",
           [B, approvalId, randomUUID()],
         );
+
         expect(crossTenantDecide.ok).toBe(false);
         expect(crossTenantDecide.code).toBe("P0002");
 
@@ -1423,6 +1552,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.decide_eve_policy_approval_for_session($1::uuid, $2::uuid, true, 'Authorized approver', $3::uuid) AS ok",
           [A, approvalId, randomUUID()],
         );
+
         expect(crossAdminDecide.ok, crossAdminDecide.message).toBe(true);
 
         await db.query(
@@ -1461,6 +1591,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           evalGate: { suiteId: "eve-core", minimumScoreBps: 9000 },
         };
+
         const invalidPolicy = {
           schemaVersion: 1,
           scope: "platform",
@@ -1470,13 +1601,16 @@ describe.skipIf(!ADMIN_URL)(
           roles: { agent: baseRole, review: baseRole, judge: baseRole },
           subagentOverrides: {},
         };
+
         const invalidHash = "a".repeat(64);
+
         const badDraft = await asCaller(
           db,
           approverA,
           "SELECT public.create_eve_model_policy_draft_for_session($1::uuid, $2::jsonb, $3, $4::uuid) AS id",
           [A, JSON.stringify(invalidPolicy), invalidHash, randomUUID()],
         );
+
         expect(badDraft.ok, badDraft.message).toBe(true);
         const badPolicyId = String(badDraft.rows[0]?.id);
 
@@ -1486,13 +1620,16 @@ describe.skipIf(!ADMIN_URL)(
           'SELECT public.evaluate_eve_model_policy_draft_for_session($1::uuid, $2::uuid, $3, \'passed\', \'{"status":"passed","checks":[]}\'::jsonb, $4::uuid) AS ok',
           [A, badPolicyId, invalidHash, randomUUID()],
         );
+
         expect(forgedEval.ok, forgedEval.message).toBe(true);
+
         const badStored = (
           await db.query(
             "SELECT eval_status FROM public.eve_model_policies WHERE id = $1",
             [badPolicyId],
           )
         ).rows[0]?.eval_status;
+
         expect(badStored).toBe("failed");
 
         const activateBad = await asCaller(
@@ -1501,19 +1638,23 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.activate_eve_model_policy_for_session($1::uuid, $2::uuid, NULL::uuid, $3::uuid) AS ok",
           [A, badPolicyId, randomUUID()],
         );
+
         expect(activateBad.ok).toBe(false);
 
         const validPolicy = {
           ...invalidPolicy,
           judgeRole: "judge",
         };
+
         const validHash = "b".repeat(64);
+
         const goodDraft = await asCaller(
           db,
           approverA,
           "SELECT public.create_eve_model_policy_draft_for_session($1::uuid, $2::jsonb, $3, $4::uuid) AS id",
           [A, JSON.stringify(validPolicy), validHash, randomUUID()],
         );
+
         expect(goodDraft.ok, goodDraft.message).toBe(true);
         const goodPolicyId = String(goodDraft.rows[0]?.id);
 
@@ -1523,16 +1664,20 @@ describe.skipIf(!ADMIN_URL)(
           'SELECT public.evaluate_eve_model_policy_draft_for_session($1::uuid, $2::uuid, $3, \'failed\', \'{"status":"failed","checks":[]}\'::jsonb, $4::uuid) AS ok',
           [A, goodPolicyId, validHash, randomUUID()],
         );
+
         expect(goodEval.ok, goodEval.message).toBe(true);
         const malformedHash = "c".repeat(64);
+
         const malformedDraft = await asCaller(
           db,
           approverA,
           "SELECT public.create_eve_model_policy_draft_for_session($1::uuid, '{}'::jsonb, $2, $3::uuid) AS id",
           [A, malformedHash, randomUUID()],
         );
+
         expect(malformedDraft.ok).toBe(false);
         expect(malformedDraft.code).toBe("22023");
+
         const malformedCount = Number(
           (
             await db.query(
@@ -1541,6 +1686,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]?.n,
         );
+
         expect(malformedCount).toBe(0);
 
         const attestState = (
@@ -1551,6 +1697,7 @@ describe.skipIf(!ADMIN_URL)(
                     has_function_privilege('service_role', 'public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)', 'EXECUTE') AS service_role_can_attest`,
           )
         ).rows[0];
+
         expect(attestState).toEqual({
           operator_wrapper_removed: true,
           platform_fn_removed: true,
@@ -1564,6 +1711,7 @@ describe.skipIf(!ADMIN_URL)(
             [goodPolicyId],
           )
         ).rows[0]?.eval_status;
+
         expect(goodStored).toBe("passed");
       }));
   },

@@ -18,17 +18,22 @@ function twoDigits(value: number): string {
 
 function calendarKey(date: Date, grain: CalendarGrain): string {
   const year = String(date.getFullYear()).padStart(4, "0");
+
   if (grain === "year") return year;
   const month = `${year}-${twoDigits(date.getMonth() + 1)}`;
+
   if (grain === "month") return month;
+
   return `${month}-${twoDigits(date.getDate())}`;
 }
 
 function nextBoundary(date: Date, grain: CalendarGrain): Date {
   if (grain === "year") return new Date(date.getFullYear() + 1, 0, 1);
+
   if (grain === "month") {
     return new Date(date.getFullYear(), date.getMonth() + 1, 1);
   }
+
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
 }
 
@@ -38,6 +43,7 @@ function createCalendarStore(grain: CalendarGrain): CalendarStore {
 
   function refresh() {
     clearTimeout(timer);
+
     for (const listener of listeners) listener();
     const now = new Date();
     const wait = nextBoundary(now, grain).getTime() - now.getTime();
@@ -55,13 +61,16 @@ function createCalendarStore(grain: CalendarGrain): CalendarStore {
     getSnapshot: () => calendarKey(new Date(), grain),
     subscribe(listener) {
       listeners.add(listener);
+
       if (listeners.size === 1) {
         refresh();
         document.addEventListener("visibilitychange", refresh);
         globalThis.addEventListener("focus", refresh);
       }
+
       return () => {
         listeners.delete(listener);
+
         if (listeners.size === 0) stop();
       };
     },
@@ -80,6 +89,7 @@ function serverSnapshot(): null {
 
 export function useCalendarNow(grain: CalendarGrain): string | null {
   const store = CALENDAR_STORES[grain];
+
   return useSyncExternalStore<string | null>(
     store.subscribe,
     store.getSnapshot,
@@ -89,7 +99,9 @@ export function useCalendarNow(grain: CalendarGrain): string | null {
 
 export function calendarStart(key: string): Date {
   const match = CALENDAR_KEY.exec(key);
+
   if (!match) throw new Error(`Not a calendar key: ${key}`);
   const [, year, month = "01", day = "01"] = match;
+
   return new Date(Number(year), Number(month) - 1, Number(day));
 }

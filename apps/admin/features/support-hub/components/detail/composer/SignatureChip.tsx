@@ -26,6 +26,7 @@ export function SignatureChip({
 }: SignatureChipProps) {
   if (!agent) return null;
   const id = `support-signature-${agent.id}`;
+
   return (
     <label
       htmlFor={id}

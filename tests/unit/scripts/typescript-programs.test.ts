@@ -135,6 +135,7 @@ describe("root, scripts and tooling programs", () => {
     const manifest: unknown = JSON.parse(
       readFileSync(path.join(root, "package.json"), "utf8"),
     );
+
     expect(manifest).toMatchObject({
       scripts: {
         typecheck: "turbo run typecheck",
@@ -142,9 +143,11 @@ describe("root, scripts and tooling programs", () => {
           "tsc -p tsconfig.root.json && tsc -p scripts/tsconfig.json && tsc -p tooling/tsconfig.json",
       },
     });
+
     const turbo: unknown = JSON.parse(
       readFileSync(path.join(root, "turbo.json"), "utf8"),
     );
+
     expect(turbo).toMatchObject({
       tasks: {
         typecheck: {
@@ -153,10 +156,12 @@ describe("root, scripts and tooling programs", () => {
         "//#typecheck:programs": { outputs: [] },
       },
     });
+
     const workflow = readFileSync(
       path.join(root, ".github/workflows/ci.yml"),
       "utf8",
     );
+
     // The same-repository unit matrix also covers changes that select no workspace.
     expect(workflow).toContain("run: bunx turbo run typecheck --affected");
   });
@@ -176,6 +181,7 @@ describe("root, scripts and tooling programs", () => {
     )
       .split("\n")
       .filter((file) => /(?:^|\/)tsconfig[^/]*\.json$/.test(file));
+
     expect(() =>
       checkProgramCoverage(discoverPrograms(), configs),
     ).not.toThrow();

@@ -4,7 +4,9 @@ import { existsSync, readFileSync } from "node:fs";
 /** Spec §6: the one migration this issue adds, by exact name. */
 export const MIGRATION =
   "supabase/migrations/20261024163000_authz_definer_execute_lockdown.sql";
+
 export const DOC = "docs/security/function-execute-grants.md";
+
 export const read = (f: string) =>
   existsSync(f) ? readFileSync(f, "utf8") : "";
 
@@ -35,6 +37,7 @@ export const POLICIES: [string, string][] = [
   ["crm_merge_candidates", "insert"],
   ["crm_merge_candidates", "update"],
 ];
+
 export const CRM_TABLES = [...new Set(POLICIES.map(([t]) => t))];
 
 /** Spec §1.4, verbatim (normative). */

@@ -9,6 +9,7 @@ test.beforeEach(async ({ request }) => {
 
 async function controlCalls(page: Page) {
   const response = await page.request.get(`${FIXTURE}/fixture/calls`);
+
   return ((await response.json()) as { calls: string[][] }).calls;
 }
 
@@ -53,9 +54,11 @@ test("snapshot decodes through the real HTTP server with gzip or identity", asyn
   request,
 }) => {
   const snapshot = "/api/console/snapshot";
+
   const gzip = await request.get(snapshot, {
     headers: { "accept-encoding": "gzip" },
   });
+
   const identity = await request.get(snapshot, {
     headers: { "accept-encoding": "identity" },
   });
@@ -90,6 +93,7 @@ test("connection controls and tabs stay put as the first observation arrives", a
     const refresh = connection.getByRole("button", { name: "Refresh now" });
     const overview = page.getByRole("tab", { name: "Overview", exact: true });
     const factory = page.getByRole("heading", { name: "Factory", exact: true });
+
     const positions = () =>
       Promise.all([
         refresh.boundingBox(),
@@ -132,12 +136,14 @@ test("requires owner authentication on every read and same-origin writes", async
       password: "not-the-owner-password-at-all",
     },
   });
+
   expect(
     (
       await anonymous.get("http://127.0.0.1:3093/api/console/snapshot")
     ).status(),
   ).toBe(401);
   await anonymous.dispose();
+
   const crossOrigin = await playwright.request.newContext({
     httpCredentials: {
       username: "fixture",
@@ -145,6 +151,7 @@ test("requires owner authentication on every read and same-origin writes", async
     },
     extraHTTPHeaders: { origin: "https://attacker.invalid" },
   });
+
   expect(
     (
       await crossOrigin.post("http://127.0.0.1:3093/api/console/request-ids", {
@@ -247,11 +254,14 @@ test("a lost response is retried with the same request id and applied once", asy
     ids.push(
       (route.request().postDataJSON() as { requestId: string }).requestId,
     );
+
     if (!aborted) {
       aborted = true;
       await route.abort("connectionreset");
+
       return;
     }
+
     await route.continue();
   });
   await page.getByRole("button", { name: "Hold merges", exact: true }).click();
@@ -271,17 +281,21 @@ test("the live work map shows lanes from real node states and an equivalent list
 }) => {
   await ready(page);
   await open(page, "Live work map");
+
   const lane = page.getByRole("region", {
     name: "#101 · round 2 · repair route",
   });
+
   await expect(lane).toBeVisible();
   await expect(
     lane.getByText("Returned from round 1", { exact: false }),
   ).toBeVisible();
   await expect(lane.getByText("claude-opus-fixture").first()).toBeVisible();
+
   const reviews = page.getByRole("region", {
     name: "#102 · round 1 · initial route",
   });
+
   await expect(
     reviews.getByText("in parallel", { exact: false }),
   ).toBeVisible();
@@ -310,6 +324,7 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
     },
     { times: 1 },
   );
+
   try {
     await page.goto("/#issues");
     const scope = page.getByRole("heading", { name: "Authorized scope" });
@@ -327,10 +342,13 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
   } finally {
     snapshot.resolve();
   }
+
   await noSeriousAxe(page);
+
   const trigger = page
     .getByRole("button", { name: "#103", exact: true })
     .first();
+
   const issueRead = Promise.withResolvers<void>();
   await page.route(
     "**/api/console/issues/103",
@@ -341,6 +359,7 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
     { times: 1 },
   );
   const sheet = page.getByRole("dialog");
+
   try {
     await trigger.click();
     await expect(
@@ -354,6 +373,7 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
   } finally {
     issueRead.resolve();
   }
+
   await expect(sheet.getByText("thread-1")).toBeVisible();
   await expect(sheet.getByText("Fixture evidence one")).toBeVisible();
   await expect(sheet.getByText("SECRET")).toHaveCount(0);
@@ -451,10 +471,12 @@ test("Samson chat: send, wait for the recorded reply, apply the proposal explici
   await open(page, "Samson");
   const composer = page.getByLabel("Message to Samson");
   const send = page.getByRole("button", { name: "Send to Samson" });
+
   const composerPosition = () =>
     composer.evaluate(
       (element) => element.getBoundingClientRect().top + window.scrollY,
     );
+
   await composer.fill("Please hold #104 while I look at it");
   await expect(send).toBeEnabled();
   const before = await composerPosition();
@@ -519,8 +541,10 @@ test("disconnection and unavailable factory state disable controls without inven
   await ready(page);
   const refresh = page.getByRole("button", { name: "Refresh now" });
   const overview = page.getByRole("tab", { name: "Overview", exact: true });
+
   const positions = () =>
     Promise.all([refresh.boundingBox(), overview.boundingBox()]);
+
   const before = await positions();
   await request.post(`${FIXTURE}/fixture/state-failure`, {
     data: { reason: "fixture outage" },
@@ -576,10 +600,12 @@ test("a stale read is announced inside the issue sheet and the run dialog", asyn
   await open(page, "Phases & issues");
   await page.getByRole("button", { name: "#102", exact: true }).first().click();
   const sheet = page.getByRole("dialog");
+
   const hold = sheet.getByRole("button", {
     name: "Hold issue #102",
     exact: true,
   });
+
   await expect(hold).toBeEnabled();
   // The sheet is modal, so the page's connection status is out of reach: its
   // own polite region is mounted and empty until the read goes stale.
@@ -622,10 +648,13 @@ test("a stale read is announced inside the issue sheet and the run dialog", asyn
   const nodeStates = dialog.getByRole("table", { name: "Engine node states" });
   await nodeStates.focus();
   await expect(nodeStates).toBeFocused();
+
   const scrolls = await nodeStates.evaluate((table) => {
     const container = table.parentElement;
+
     return container !== null && container.scrollWidth > container.clientWidth;
   });
+
   await nodeStates.press("ArrowRight");
   await expect
     .poll(() =>
@@ -663,6 +692,7 @@ test("every section passes axe serious/critical checks in dark mode and keeps ke
   await ready(page);
   await page.getByRole("switch", { name: "Toggle dark mode" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
+
   for (const tab of [
     "Overview",
     "Live work map",
@@ -681,6 +711,7 @@ test("every section passes axe serious/critical checks in dark mode and keeps ke
     await noHorizontalOverflow(page);
     await noSeriousAxe(page);
   }
+
   await open(page, "Phases & issues");
   await page.getByRole("button", { name: "#103", exact: true }).first().click();
   await expect(
@@ -747,15 +778,18 @@ test("the app icon is linked from the document and served only to the owner", as
   playwright,
 }) => {
   await ready(page);
+
   const href = await page
     .locator('link[rel="icon"]')
     .first()
     .getAttribute("href");
+
   expect(href).toMatch(/^\/icon\.svg/);
   const icon = await page.request.get(href ?? "");
   expect(icon.status()).toBe(200);
   expect(icon.headers()["content-type"]).toContain("image/svg+xml");
   expect(await icon.text()).toContain("Core Factory Console");
+
   // A new request context inherits the owner's credentials from the config,
   // so the other party is named explicitly (as in the first test).
   const intruder = await playwright.request.newContext({
@@ -764,6 +798,7 @@ test("the app icon is linked from the document and served only to the owner", as
       password: "not-the-owner-password-at-all",
     },
   });
+
   expect(
     (await intruder.get(`http://127.0.0.1:3093${href ?? ""}`)).status(),
   ).toBe(401);

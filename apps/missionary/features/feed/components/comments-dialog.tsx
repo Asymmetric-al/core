@@ -61,6 +61,7 @@ function authorName(comment: Comment): string {
 function authorInitials(comment: Comment): string | null {
   const first = comment.user?.first_name?.charAt(0) ?? "";
   const last = comment.user?.last_name?.charAt(0) ?? "";
+
   return `${first}${last}`.trim() || null;
 }
 
@@ -82,7 +83,9 @@ export function CommentsDialog({
     queryKey: ["comments", postId],
     queryFn: async () => {
       const res = await ownApiFetch(`/api/posts/${postId}/comments`);
+
       if (!res.ok) throw new Error("Failed to fetch comments");
+
       return res.json();
     },
     enabled: open,
@@ -96,7 +99,9 @@ export function CommentsDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content }),
       });
+
       if (!res.ok) throw new Error("Failed to add comment");
+
       return res.json();
     },
     onSuccess: () => {
@@ -108,6 +113,7 @@ export function CommentsDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
     if (content.trim()) {
       addComment.mutate(content.trim());
     }

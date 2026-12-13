@@ -42,6 +42,7 @@ describe("the auth email suite's environment", () => {
     const partial = STATUS.split("\n")
       .filter((line) => !line.startsWith("MAILPIT_URL"))
       .join("\n");
+
     expect(() => authMailEnvFromStatus(partial)).toThrow(/MAILPIT_URL/);
     expect(() => authMailEnvFromStatus(partial)).not.toThrow(/jwt\.value/);
     expect(() => authMailEnvFromStatus("")).toThrow(
@@ -172,6 +173,7 @@ it("keeps migrations and browser requests on the stack selected for the CMS jour
     AUTH_MAIL_ADMIN_PORT: "39911",
     AUTH_MAIL_DONOR_PORT: "39912",
   };
+
   const env = { ...inherited, ...authMailCmsEnv(inherited) };
   expect(resolveCmsMigrationDatabaseUrl(env).markerUrl).toBe(
     inherited.E2E_AUTH_MAIL_DB_URL,
@@ -183,9 +185,11 @@ it("keeps migrations and browser requests on the stack selected for the CMS jour
 it("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
   const seeded = authMailCmsEnv({});
   expect(Boolean(seeded.DEMO_ADMIN_EMAIL && seeded.DEMO_PASSWORD)).toBe(true);
+
   const explicit = {
     DEMO_ADMIN_EMAIL: "staff@example.test",
     DEMO_PASSWORD: "fixture-only",
   };
+
   expect(authMailCmsEnv(explicit)).toMatchObject(explicit);
 });

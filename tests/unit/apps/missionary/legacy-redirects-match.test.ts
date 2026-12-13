@@ -17,30 +17,36 @@ const TB = "00000000-0000-0000-0000-000000000002";
 function nextMatch(redirects: readonly Redirect[], pathname: string) {
   for (const redirect of redirects) {
     const keys: Key[] = [];
+
     const regexp = pathToRegexp(redirect.source, keys, {
       delimiter: "/",
       sensitive: false,
       strict: true,
     });
+
     const matched = regexpToFunction<Record<string, string | string[]>>(
       regexp,
       keys,
     )(pathname);
+
     if (matched) {
       const to = compile(redirect.destination, { validate: false })(
         matched.params,
       );
+
       return {
         destination: to === "" ? "/" : to,
         permanent: redirect.permanent,
       };
     }
   }
+
   return null;
 }
 
 function mine(redirects: readonly Redirect[], pathname: string) {
   const matched = matchConfigRedirect(redirects, pathname);
+
   return matched
     ? { destination: matched.destination, permanent: matched.permanent }
     : null;

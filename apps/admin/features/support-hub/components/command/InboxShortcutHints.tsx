@@ -9,6 +9,7 @@ import { SUPPORT_INBOX_KEYMAP } from "../../lib/keymap";
 
 function InboxShortcut({ label, keys }: { label: string; keys: string }) {
   const { ariaKeyshortcuts } = useShortcutHint(keys);
+
   return (
     <li className="flex items-center justify-between gap-2">
       <span>{label}</span>

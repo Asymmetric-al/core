@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 
 type ColumnVisibility = Record<string, boolean>;
+
 type ColumnVisibilityUpdater =
   | ColumnVisibility
   | ((current: ColumnVisibility) => ColumnVisibility);
@@ -17,6 +18,7 @@ export interface CrmGridLayoutColumn {
 
 /** TanStack's default column size when a definition sets none. */
 const DEFAULT_COLUMN_SIZE = 150;
+
 /** The panel Card's 1px border on each side; the table sits inside it. */
 const PANEL_BORDER_WIDTH = 2;
 
@@ -34,6 +36,7 @@ export function crmGridLayoutColumns<TData extends object>(
       ("accessorKey" in column && typeof column.accessorKey === "string"
         ? column.accessorKey
         : undefined);
+
     return id
       ? [
           {
@@ -52,10 +55,13 @@ export function diffCrmColumnVisibility(
   defaults: ColumnVisibility,
 ): ColumnVisibility {
   const changed: ColumnVisibility = {};
+
   for (const id of new Set([...Object.keys(next), ...Object.keys(defaults)])) {
     const value = isVisible(next, id);
+
     if (value !== isVisible(defaults, id)) changed[id] = value;
   }
+
   return changed;
 }
 
@@ -66,9 +72,11 @@ function withKeptColumns(
 ): ColumnVisibility {
   if (keepVisible.length === 0) return tier;
   const next = { ...tier };
+
   for (const id of keepVisible) {
     if (next[id] === false) next[id] = true;
   }
+
   return next;
 }
 
@@ -112,6 +120,7 @@ export function resolveCrmGridLayout({
 } {
   const tiers = declaredTiers.map((tier) => withKeptColumns(tier, keepVisible));
   const widest = tiers[0] ?? {};
+
   if (width == null || width <= 0) {
     return {
       columnVisibility: { ...widest, ...overrides },
@@ -131,22 +140,27 @@ export function resolveCrmGridLayout({
             : column.size),
         0,
       );
+
   const defaults =
     tiers.find((tier, index) => minimumWidth(tier, index) <= width) ??
     tiers[tiers.length - 1] ??
     {};
+
   const columnVisibility = { ...defaults, ...overrides };
 
   const fill = columns.find((column) => column.id === fillColumnId);
+
   if (!fill) {
     return { columnVisibility, columnSizing: {}, defaults };
   }
+
   const others = columns
     .filter(
       (column) =>
         column.id !== fillColumnId && isVisible(columnVisibility, column.id),
     )
     .reduce((sum, column) => sum + column.size, 0);
+
   return {
     columnVisibility,
     columnSizing: {
@@ -182,22 +196,29 @@ export function useCrmGridLayout<TData extends object>({
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
+
     if (!panel) return;
+
     const measure = () => {
       const next =
         Math.floor(panel.getBoundingClientRect().width) - PANEL_BORDER_WIDTH;
+
       setWidth(next > 0 ? next : null);
     };
+
     // Measure before the first paint so the grid never flashes the widest
     // column set on a narrower panel.
     measure();
+
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
+
     return () => observer.disconnect();
   }, []);
 
   const layoutColumns = useMemo(() => crmGridLayoutColumns(columns), [columns]);
+
   const { columnVisibility, columnSizing, defaults } = resolveCrmGridLayout({
     width,
     columns: layoutColumns,
@@ -212,8 +233,10 @@ export function useCrmGridLayout<TData extends object>({
     (updater: ColumnVisibilityUpdater) => {
       setOverrides((current) => {
         const effective = { ...defaults, ...current };
+
         const next =
           typeof updater === "function" ? updater(effective) : updater;
+
         return diffCrmColumnVisibility(next, defaults);
       });
     },

@@ -15,6 +15,7 @@ import {
 export type AuthMarker = (page: Page) => Locator;
 
 type AuthResponse = { method: string; status: number; url: string };
+
 const authResponses = new WeakMap<Page, AuthResponse[]>();
 
 /** Observe only bounded request metadata, never headers, cookies or bodies. */
@@ -24,7 +25,9 @@ export function observeAuthenticationRequests(page: Page): void {
   authResponses.set(page, responses);
   page.on("response", (response) => {
     const request = response.request();
+
     if (!["document", "fetch", "xhr"].includes(request.resourceType())) return;
+
     try {
       const url = new URL(response.url());
       responses.push({
@@ -32,6 +35,7 @@ export function observeAuthenticationRequests(page: Page): void {
         status: response.status(),
         url: `${url.origin}${url.pathname}`,
       });
+
       if (responses.length > 50) responses.shift();
     } catch {
       // Non-URL responses cannot contribute safe navigation evidence.
@@ -64,6 +68,7 @@ export function getQaCredentials(): QaCredentials {
       "Missing QA_TEST_EMAIL. Set it in .claude/settings.local.json (env object).",
     );
   }
+
   if (!password) {
     throw new Error(
       "Missing QA_TEST_PASSWORD. Set it in .claude/settings.local.json (env object).",
@@ -95,6 +100,7 @@ async function fillLoginFields(
     .getByLabel(/email/i)
     .or(page.locator('input[type="email"]'))
     .first();
+
   const passwordInput = page
     .getByLabel(/password/i)
     .or(page.locator('input[type="password"]:not([aria-hidden="true"])'))
@@ -117,6 +123,7 @@ async function clickSubmit(page: Page): Promise<void> {
   const submit = page
     .getByRole("button", { name: /^(sign in|log ?in)$/i })
     .first();
+
   await submit.click();
 }
 
@@ -168,6 +175,7 @@ async function waitForAuthenticatedState(
         state: "visible",
         timeout: Math.max(1_000, deadline - Date.now()),
       });
+
     // If we got the marker but the URL has since bounced back, that's still a
     // failure — the marker may have rendered transiently before the redirect.
     if (isOnLoginRoute(page)) {
@@ -175,11 +183,13 @@ async function waitForAuthenticatedState(
         "Authenticated marker appeared but page bounced back to /login.",
       );
     }
+
     return;
   }
 
   // No marker: the URL must leave /login and stay off it for a short window.
   const stabilityWindowMs = options.stabilityWindowMs ?? 2_500;
+
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
@@ -197,6 +207,7 @@ async function waitForAuthenticatedState(
       await page
         .waitForLoadState("domcontentloaded", { timeout: 5_000 })
         .catch(() => {});
+
       return;
     }
   }
@@ -231,6 +242,7 @@ export async function loginThroughForm(
         authenticatedMarker,
         timeoutMs: 25_000,
       });
+
       return;
     } catch {
       // First attempt: fall through to retry. Second attempt: handled below.
@@ -245,6 +257,7 @@ export async function loginThroughForm(
     // different kind of failure; do not loop.
     const rejected = await rejectionVisible(page);
     const stillOnLogin = isOnLoginRoute(page);
+
     if (!rejected && !stillOnLogin) break;
   }
 
@@ -291,10 +304,12 @@ export async function ensureAuthenticated(
       },
 ): Promise<void> {
   observeAuthenticationRequests(page);
+
   const options =
     typeof pathOrOptions === "string"
       ? { targetPath: pathOrOptions }
       : (pathOrOptions ?? {});
+
   const targetPath = options.targetPath ?? "/";
 
   await page.goto(targetPath);
@@ -348,6 +363,7 @@ export async function assertNoVisibleLoginPrompt(page: Page): Promise<void> {
   const visiblePassword = page.locator(
     'input[type="password"]:visible:not([aria-hidden="true"])',
   );
+
   await expect(visiblePassword).toHaveCount(0);
 }
 
@@ -389,6 +405,7 @@ export async function collectFailureEvidence(
         document.querySelectorAll('input[type="password"]'),
       ).filter((el) => {
         const e = el as HTMLElement;
+
         return !!(e.offsetWidth || e.offsetHeight);
       }).length,
     }))

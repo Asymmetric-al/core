@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   sender: vi.fn(),
   mail: vi.fn(),
 }));
+
 vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
   readInvitationDispatch: h.prepare,
   recordInvitationFailure: h.record,
@@ -17,10 +18,12 @@ vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
   invitationSubmissionStatus: h.status,
   invitationInviterProfile: h.profile,
 }));
+
 vi.mock("../../../../../packages/api/src/auth/invitation-link", () => ({
   readInvitationSender: h.sender,
   mailInvitationLink: h.mail,
 }));
+
 import { processMemberInvitation } from "../../../../../packages/api/src/workflows/functions/member-invitation";
 
 const event = {
@@ -30,9 +33,12 @@ const event = {
   workflowName: "membership/invitation.requested",
   schemaVersion: 1,
 };
+
 const eventId = event.workflowName + ":" + event.dispatchRequestId;
+
 const issuer = randomUUID(),
   profile = randomUUID();
+
 describe("member invitation dispatch", () => {
   beforeEach(() => {
     vi.resetAllMocks();

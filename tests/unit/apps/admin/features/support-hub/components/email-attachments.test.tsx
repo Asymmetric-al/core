@@ -10,16 +10,20 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { EmailMessage } from "../../../../../../../apps/admin/features/support-hub/components/detail/timeline/EmailMessage";
 import type { SupportMessage } from "../../../../../../../apps/admin/features/support-hub/types";
+
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", () => ({
   RichTextViewer: () => null,
 }));
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-11-11T12:00:00.000Z",
 }));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
 function message(overrides: Partial<SupportMessage> = {}): SupportMessage {
   return {
     id: "message-1",
@@ -47,6 +51,7 @@ function message(overrides: Partial<SupportMessage> = {}): SupportMessage {
     ...overrides,
   };
 }
+
 it("shows sizes but never opens unverified attachment destinations", () => {
   render(
     <EmailMessage
@@ -75,6 +80,7 @@ it("shows sizes but never opens unverified attachment destinations", () => {
   expect(screen.getByText("0 B · Not available to download")).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });
+
 it("preserves tenant-server recovery for failed inbound attachments", async () => {
   const retry = vi.fn().mockResolvedValue({ ok: true });
   vi.stubGlobal("fetch", retry);
@@ -102,6 +108,7 @@ it("preserves tenant-server recovery for failed inbound attachments", async () =
   );
   expect(await screen.findByText("Attachments retrying")).toBeTruthy();
 });
+
 it("announces the retry and moves focus to the message when Retry goes away", async () => {
   let finish: ((response: { ok: boolean }) => void) | undefined;
   vi.stubGlobal(
@@ -137,6 +144,7 @@ it("announces the retry and moves focus to the message when Retry goes away", as
     screen.getByRole("article", { name: "Inbound email" }),
   );
 });
+
 it("keeps focus on Retry when the retry fails", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false }));
   render(
@@ -155,6 +163,7 @@ it("keeps focus on Retry when the retry fails", async () => {
   ).toBe(retry);
   expect(document.activeElement).toBe(retry);
 });
+
 it("labels stored-only queued replies honestly instead of Queued", () => {
   render(
     <EmailMessage
@@ -177,6 +186,7 @@ it("labels stored-only queued replies honestly instead of Queued", () => {
     screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
   ).toBeTruthy();
 });
+
 it("reads the stored delivery state a stored-only reply now carries as Stored only", () => {
   render(
     <EmailMessage
@@ -194,12 +204,14 @@ it("reads the stored delivery state a stored-only reply now carries as Stored on
     screen.getByRole("article", { name: "Stored reply (not sent by email)" }),
   ).toBeTruthy();
 });
+
 it("preserves sent, delivered, and failed delivery badges", () => {
   const { rerender } = render(
     <EmailMessage
       message={message({ direction: "outbound", deliveryState: "delivered" })}
     />,
   );
+
   expect(screen.getByText("Delivered")).toBeTruthy();
   rerender(
     <EmailMessage

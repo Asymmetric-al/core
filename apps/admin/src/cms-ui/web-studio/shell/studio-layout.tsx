@@ -48,11 +48,14 @@ export function StudioLayout({
           className="sr-only focus:not-sr-only focus:rounded-md focus:bg-background focus:p-3 focus:text-foreground focus:outline-2 focus:outline-ring"
           onClick={(event) => {
             const records = document.getElementById(recordsId);
+
             if (!records) return;
             event.preventDefault();
+
             const firstRecord = Array.from(
               records.querySelectorAll<HTMLElement>("[data-grid-row-primary]"),
             ).find((element) => !element.closest("[hidden]"));
+
             (firstRecord ?? records).focus();
           }}
         >

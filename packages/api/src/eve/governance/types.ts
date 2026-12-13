@@ -32,6 +32,7 @@ export const EVE_AUTONOMOUS_DOMAINS = [
 ] as const;
 
 export type EveAutonomousDomain = (typeof EVE_AUTONOMOUS_DOMAINS)[number];
+
 export type EveKillSwitchState = Record<EveKillSwitchKey, boolean>;
 
 export const eveKillSwitchStateSchema = z.object(

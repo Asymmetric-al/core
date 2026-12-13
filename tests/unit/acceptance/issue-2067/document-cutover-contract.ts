@@ -132,7 +132,9 @@ export function functionForRoute(
   const fn = (
     DOCUMENT_CUTOVER_FUNCTIONS as ReadonlyArray<DocumentCutoverFunction>
   ).find((candidate) => candidate.route === route);
+
   if (!fn) throw new Error(`contract has no function for route ${route}`);
+
   return fn;
 }
 

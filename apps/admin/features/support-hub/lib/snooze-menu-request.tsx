@@ -1,11 +1,15 @@
 "use client";
+
 import * as React from "react";
+
 interface SnoozeMenuRequest {
   requestedId: string | null;
   request: (id: string) => void;
   clear: () => void;
 }
+
 const Context = React.createContext<SnoozeMenuRequest | null>(null);
+
 export function SupportSnoozeMenuRequestProvider({
   children,
   selectedConversationId,
@@ -17,8 +21,10 @@ export function SupportSnoozeMenuRequestProvider({
     selection: string | null;
     requestedId: string | null;
   }>({ selection: selectedConversationId, requestedId: null });
+
   if (requestState.selection !== selectedConversationId)
     setRequestState({ selection: selectedConversationId, requestedId: null });
+
   const value: SnoozeMenuRequest = {
     requestedId:
       requestState.selection === selectedConversationId
@@ -29,8 +35,10 @@ export function SupportSnoozeMenuRequestProvider({
     clear: () =>
       setRequestState({ selection: selectedConversationId, requestedId: null }),
   };
+
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
+
 export function useSupportSnoozeMenuRequest() {
   return React.useContext(Context);
 }

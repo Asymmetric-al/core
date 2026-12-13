@@ -20,9 +20,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: mocks.ownApiFetch,
 }));
+
 vi.mock("@asym/database/document-reload", () => ({
   loadDocument: mocks.loadDocument,
 }));
+
 vi.mock("sonner", () => ({
   toast: {
     error: mocks.toastError,
@@ -82,6 +84,7 @@ beforeEach(() => {
     }),
   });
 });
+
 afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
@@ -99,6 +102,7 @@ async function startOnboarding() {
 
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const UNKNOWN_ONBOARDING =
   "Stripe onboarding may have started, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -110,9 +114,11 @@ const cutOff = (body: string, status = 200) =>
 
 function heldRead() {
   let answer: (response: Response) => void = () => {};
+
   const promise = new Promise<Response>((resolve) => {
     answer = resolve;
   });
+
   return { promise, answer: (response: Response) => answer(response) };
 }
 
@@ -495,9 +501,11 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const reasons = screen.getAllByLabelText("Audit reason");
     fireEvent.change(reasons[0]!, { target: { value: "Connect the US" } });
     fireEvent.change(reasons[1]!, { target: { value: "Connect Canada" } });
+
     const starts = screen.getAllByRole("button", {
       name: /start stripe onboarding/i,
     });
+
     fireEvent.click(starts[0]!);
     fireEvent.click(starts[1]!);
     await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
@@ -525,12 +533,14 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const taxIds = screen.getAllByLabelText("Tax identifier");
     const reasons = screen.getAllByLabelText("Tax ID audit reason");
     const saves = screen.getAllByRole("button", { name: "Save tax ID" });
+
     for (const index of [0, 1]) {
       fireEvent.change(taxIds[index]!, { target: { value: "98-7654321" } });
       fireEvent.change(reasons[index]!, {
         target: { value: "Recorded the determination letter" },
       });
     }
+
     fireEvent.click(saves[0]!);
     fireEvent.click(saves[1]!);
 
@@ -547,10 +557,12 @@ describe("a payment account write whose outcome is unknown is never offered agai
   it("shows each entity's stored tax identifier once one read newer than both unconfirmed saves releases them (note 11)", async () => {
     const firstRead = heldRead();
     const secondRead = heldRead();
+
     const stored = accounts([
       { ...entity, tax_id: "11-1111111" },
       { ...canada, tax_id: "22-2222222" },
     ]);
+
     mocks.ownApiFetch
       .mockResolvedValueOnce(json(stored))
       .mockResolvedValueOnce(cutOff('{"result":'))
@@ -559,9 +571,11 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockImplementationOnce(() => secondRead.promise);
     render(<PaymentAccountsPage />);
     await screen.findByText("GiveHope Canada");
+
     const taxIds = screen.getAllByLabelText(
       "Tax identifier",
     ) as HTMLInputElement[];
+
     const reasons = screen.getAllByLabelText("Tax ID audit reason");
     const saves = screen.getAllByRole("button", { name: "Save tax ID" });
 

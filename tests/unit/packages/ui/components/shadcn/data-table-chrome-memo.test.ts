@@ -30,12 +30,14 @@ describe("areChromeTablePropsInterchangeable", () => {
   it("treats fresh wrappers as interchangeable when atoms and option inputs match", () => {
     const data: Person[] = [];
     const columnDefs = [{ id: "name" }];
+
     const previous = makeTableWrapper(atoms, {
       columns: columnDefs,
       data,
       pageCount: 2,
       rowCount: 10,
     });
+
     const next = makeTableWrapper(atoms, {
       columns: columnDefs,
       data,
@@ -48,10 +50,12 @@ describe("areChromeTablePropsInterchangeable", () => {
 
   it("returns false when columns change without a new atoms map", () => {
     const data: Person[] = [];
+
     const previous = makeTableWrapper(atoms, {
       columns: [{ id: "name" }],
       data,
     });
+
     const next = makeTableWrapper(atoms, {
       columns: [{ id: "email" }],
       data,

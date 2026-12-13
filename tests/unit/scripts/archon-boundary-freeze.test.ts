@@ -50,21 +50,26 @@ const gitExecutable =
         .trim()
         .split(/\r?\n/)[0]
     : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+
 const RUN = "run-0123456789abcdef";
 const EARLIER = "run-fedcba9876543210";
+
 const blob = (text: string) =>
   createHash("sha1")
     .update(`blob ${Buffer.byteLength(text)}\0`)
     .update(text)
     .digest("hex");
+
 const BRIEF = {
   source_paths: ["packages/api/src/**"],
   test_paths: ["tests/x/**"],
 };
+
 const TEST = "tests/x/a.test.ts";
 const TEST_TEXT = "expect(total).toBe(100);\n";
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -74,11 +79,13 @@ function repository() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-freeze-")),
   ).replace(/\\/g, "/");
+
   roots.push(root);
   const repo = `${root}/repo`;
   mkdirSync(`${repo}/packages/api/src`, { recursive: true });
   mkdirSync(`${repo}/tests/x`, { recursive: true });
   mkdirSync(`${repo}/docs`, { recursive: true });
+
   const run = (...args: string[]) =>
     execFileSync(
       gitExecutable,
@@ -95,6 +102,7 @@ function repository() {
         },
       },
     ).trim();
+
   run("init", "--quiet");
   writeFileSync(
     `${repo}/packages/api/src/total.ts`,
@@ -105,6 +113,7 @@ function repository() {
   run("add", ".");
   run("commit", "--quiet", "-m", "base");
   const base = run("rev-parse", "HEAD");
+
   const commit = (
     files: Record<string, string | null>,
     message = "candidate",
@@ -116,10 +125,13 @@ function repository() {
         writeFileSync(`${repo}/${file}`, text);
       }
     }
+
     run("add", "-A");
     run("commit", "--quiet", "-m", message);
+
     return run("rev-parse", "HEAD");
   };
+
   return {
     repo,
     base,
@@ -142,6 +154,7 @@ const acceptance = (
 describe("candidateDiff", () => {
   it("produces the reviewers' stat and patch with real Git", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "packages/api/src/total.ts": "export const total = 100;\n",
     });
@@ -157,6 +170,7 @@ describe("candidateDiff", () => {
 describe("verifyCandidate", () => {
   it("accepts a repair that changes only assigned source paths", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "packages/api/src/total.ts": "export const total = 100;\n",
     });
@@ -182,6 +196,7 @@ describe("verifyCandidate", () => {
   it("refuses a candidate in which a writer changed a recorded acceptance test", async () => {
     const { repo, base, commit, git } = repository();
     const weakened = "expect(total).toBeDefined();\n";
+
     const candidate = commit({
       "packages/api/src/total.ts": "export const total = 100;\n",
       [TEST]: weakened,
@@ -205,6 +220,7 @@ describe("verifyCandidate", () => {
 
   it("refuses committed changes outside the assigned paths, including the old side of a rename", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "docs/readme.md": null,
       "packages/api/src/readme.md": "docs\n",
@@ -248,6 +264,7 @@ describe("verifyCandidate", () => {
 
   it("refuses a candidate that lost a recorded acceptance test", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       [TEST]: null,
       "packages/api/src/total.ts": "x\n",
@@ -290,6 +307,7 @@ describe("verifyCandidate", () => {
 
   it("accepts a candidate that removes the test Ezra removed", async () => {
     const { repo, base, commit, git } = repository();
+
     const candidate = commit({
       "packages/api/src/total.ts": "x\n",
       [TEST]: null,
@@ -313,6 +331,7 @@ describe("verifyCandidate", () => {
     const recorded = "expect(total).toBe( 100 )\n";
     const formatted = "expect(total).toBe(100);\n";
     const fresh = "tests/x/new.test.ts";
+
     const candidate = commit({
       [fresh]: formatted,
       "packages/api/src/total.ts": "x\n",
@@ -366,6 +385,7 @@ describe("freshTestDrift", () => {
     const { repo } = repository();
     writeFileSync(`${repo}/tests/x/b.test.ts`, "b\n");
     writeFileSync(`${repo}/${TEST}`, "expect(total).toBeDefined();\n");
+
     const recorded = acceptance(RUN, [
       [TEST, blob(TEST_TEXT)],
       ["tests/x/b.test.ts", blob("b\n")],
@@ -436,11 +456,13 @@ describe("stagingScope", () => {
       acceptance: acceptance(RUN),
       runId: RUN,
     });
+
     const later = stagingScope({
       brief: BRIEF,
       acceptance: acceptance(EARLIER),
       runId: RUN,
     });
+
     expect({
       source: [fresh("packages/api/src/a.ts"), later("packages/api/src/a.ts")],
       recorded: [fresh(TEST), later(TEST)],
@@ -464,6 +486,7 @@ describe("stagingScope", () => {
       runId: RUN,
       removals: new Set([TEST]),
     });
+
     expect([scope(TEST), scope("tests/x/other.test.ts")]).toEqual([
       true,
       false,
@@ -477,6 +500,7 @@ describe("stagingScope", () => {
       runId: RUN,
       pending: new Set([TEST]),
     });
+
     expect([later(TEST), later("tests/x/other.test.ts")]).toEqual([
       true,
       false,
@@ -530,6 +554,7 @@ describe("acceptance records", () => {
 describe("freezeCandidate", () => {
   const ORACLE =
     "AC1 must expect 101: the issue says the total includes the fee";
+
   const built = (extra: Record<string, unknown> = {}) => ({
     task_status: "DONE",
     changed_paths: ["packages/api/src/total.ts"],
@@ -539,20 +564,24 @@ describe("freezeCandidate", () => {
     questions: [],
     ...extra,
   });
+
   const MESSAGE = "fix(#7): factory round 2";
 
   function setup() {
     const fixture = repository();
     const entries: Record<string, unknown> = {};
+
     const ledger = {
       entries,
       write: (name: string, entry: unknown) => {
         entries[name] = entry;
       },
     };
+
     const commit = vi.fn(async (files: string[], message: string) => {
       fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
       fixture.run("commit", "--quiet", "-m", message);
+
       return {
         status: "passed",
         exitCode: 0,
@@ -561,6 +590,7 @@ describe("freezeCandidate", () => {
         receipt: { status: "passed", ran: true },
       };
     });
+
     const freeze = (input: Record<string, unknown>) =>
       freezeCandidate({
         git: fixture.git,
@@ -572,7 +602,9 @@ describe("freezeCandidate", () => {
         commit,
         ...input,
       });
+
     const count = () => fixture.run("rev-list", "--count", "HEAD");
+
     return {
       ...fixture,
       commitFiles: fixture.commit,
@@ -598,10 +630,12 @@ describe("freezeCandidate", () => {
     "$scenario after running the normal hook shim and dependency",
     async ({ hookTest, accepted }) => {
       const fixture = setup();
+
       const base = fixture.commitFiles({
         ".gitignore": "node_modules/\n.husky/_/\n",
         ".husky/pre-commit": `"${process.execPath.replace(/\\/g, "/")}" node_modules/lint-staged/fixture.cjs\n`,
       });
+
       fixture.run("config", "user.name", "Fixture");
       fixture.run("config", "user.email", "fixture@example.invalid");
       const recorded = acceptance(RUN);
@@ -627,6 +661,7 @@ describe("freezeCandidate", () => {
         commit: async (files: string[], message: string) => {
           fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
           restoreHookShims(fixture.repo);
+
           const child = spawnSync(
             gitExecutable,
             hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
@@ -634,24 +669,30 @@ describe("freezeCandidate", () => {
             ),
             { cwd: fixture.repo, encoding: "utf8" },
           );
+
           expect(child.status).toBe(0);
+
           const receipt = {
             status: "passed",
             exitCode: child.status,
             stdout: child.stdout,
             stderr: child.stderr,
           };
+
           const evidence = {
             ...receipt,
             ...hookEvidence("pre-commit", receipt),
           };
+
           receipts.push(evidence);
+
           return { ...receipt, receipt: evidence };
         },
       });
 
       expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
       expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
+
       if (accepted) {
         expect(result.stop).toBeUndefined();
         expect(result.fields).toMatchObject({
@@ -664,6 +705,7 @@ describe("freezeCandidate", () => {
         });
         expect(result.fields).toBeUndefined();
       }
+
       expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
     },
   );
@@ -671,11 +713,14 @@ describe("freezeCandidate", () => {
   describe("review-only route", () => {
     const RECOVERY =
       "Inspect the issue clone (nothing was committed); once its HEAD is the recorded head and its tree is clean, retry the issue";
+
     it("adopts the recorded head as the candidate without committing and without a build", async () => {
       const { base, commitFiles, run, freeze, commit, count } = setup();
+
       const head = commitFiles({
         "packages/api/src/total.ts": "export const total = 100;\n",
       });
+
       const commits = count();
 
       const result = await freeze({
@@ -718,9 +763,11 @@ describe("freezeCandidate", () => {
       "refuses a dirty working tree (%s) and leaves it untouched",
       async (_case, file) => {
         const { base, commitFiles, repo, run, freeze, commit } = setup();
+
         const head = commitFiles({
           "packages/api/src/total.ts": "export const total = 100;\n",
         });
+
         writeFileSync(`${repo}/${file}`, "uncommitted\n");
 
         const result = await freeze({
@@ -757,6 +804,7 @@ describe("freezeCandidate", () => {
 
     it("refuses when HEAD moved away from the recorded head", async () => {
       const { base, commitFiles, freeze, commit } = setup();
+
       const moved = commitFiles({
         "packages/api/src/total.ts": "export const total = 100;\n",
       });
@@ -792,6 +840,7 @@ describe("freezeCandidate", () => {
 
     it("still verifies the recorded head against the recorded acceptance", async () => {
       const { base, commitFiles, freeze } = setup();
+
       const head = commitFiles({
         [TEST]: null,
         "packages/api/src/total.ts": "export const total = 100;\n",
@@ -1227,13 +1276,16 @@ describe("freeze between record, claim and after-define", () => {
       ledger: { seal: { repair: { kind: "review-again", items: [] } } },
       item: { run: { route: "repair", head }, head },
     });
+
     const stages = roundStages(decided.route);
+
     const plan = afterDefinePlan({
       route: decided.route,
       planned: "no",
       hasAcceptance: true,
       hasHead: true,
     });
+
     const frozen = await freezeCandidate({
       git,
       repo,
@@ -1275,6 +1327,7 @@ describe("freeze between record, claim and after-define", () => {
     const { decideRound } = recordLogic as Record<string, any>;
     const { repo, base, git } = repository();
     const request = "AC1 must expect 101";
+
     const result = await freezeCandidate({
       git,
       repo,

@@ -26,7 +26,9 @@ export function toUserPostInteractionSets(rows: UserPostInteractionRow[]) {
 
   for (const row of rows) {
     if (row.user_liked) likedPostIds.add(row.post_id);
+
     if (row.user_prayed) prayedPostIds.add(row.post_id);
+
     if (row.user_fired) firedPostIds.add(row.post_id);
   }
 
@@ -43,6 +45,7 @@ export async function fetchUserPostInteractions(
   postIds: string[],
 ) {
   const normalizedPostIds = normalizePostIds(postIds);
+
   if (!userId || normalizedPostIds.length === 0) {
     return [] satisfies UserPostInteractionRow[];
   }
@@ -60,6 +63,7 @@ export async function fetchUserPostInteractions(
   }
 
   const rows = (data ?? []) as UserPostInteractionRow[];
+
   return rows;
 }
 
@@ -69,5 +73,6 @@ export async function fetchUserPostInteractionSets(
   postIds: string[],
 ) {
   const rows = await fetchUserPostInteractions(supabaseAdmin, userId, postIds);
+
   return toUserPostInteractionSets(rows);
 }

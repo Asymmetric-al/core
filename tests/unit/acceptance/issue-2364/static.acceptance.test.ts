@@ -8,10 +8,13 @@ import { expectRealstackStep } from "../shared/realstack-step";
 
 const REGISTRY = "packages/database/collections/registry.ts";
 const DOC = "docs/guides/architecture/data-access-boundary.md";
+
 const sql = () => {
   expect(H.read(H.FORWARD), H.FORWARD).not.toBe("");
+
   return H.code(H.read(H.FORWARD));
 };
+
 describe("#2364 static [A][S]", () => {
   it("#2364 criterion 8: reserved migration is unique, later than corrected #2312 version (H1), forward-fix only", () => {
     sql();
@@ -30,6 +33,7 @@ describe("#2364 static [A][S]", () => {
   });
   it("#2364 criterion 8: all four named policy drops use IF EXISTS and authenticated gets exactly id/profile_id SELECT", () => {
     const text = sql();
+
     for (const name of [
       "tanstack browser read",
       "public read",
@@ -43,9 +47,11 @@ describe("#2364 static [A][S]", () => {
         ),
       );
     expect(text).not.toMatch(/\bDROP\s+POLICY\b(?!\s+IF\s+EXISTS\b)/i);
+
     const revoke = text.match(
       /REVOKE\s+ALL(?:\s+PRIVILEGES)?\s+ON\s+(?:TABLE\s+)?public\.missionaries\s+FROM\s+([^;]+);/i,
     );
+
     expect(
       revoke?.[1]
         ?.toLowerCase()
@@ -53,11 +59,13 @@ describe("#2364 static [A][S]", () => {
         .map((r) => r.trim())
         .sort(),
     ).toEqual(["anon", "authenticated", "public"]);
+
     const grants = [
       ...text.matchAll(
         /GRANT\s+SELECT\s*\(([^)]+)\)\s+ON\s+(?:TABLE\s+)?public\.missionaries\s+TO\s+authenticated\s*;/gi,
       ),
     ];
+
     expect(grants).toHaveLength(1);
     expect(
       grants[0]?.[1]
@@ -78,6 +86,7 @@ describe("#2364 static [A][S]", () => {
     ).toBeGreaterThanOrEqual(2);
     expect(text).toMatch(/relrowsecurity/i);
     expect(text).toMatch(/to_regclass|pg_class/i);
+
     for (const role of ["anon", "authenticated", "service_role"])
       expect(text).toMatch(
         new RegExp(`has_table_privilege\\s*\\(\\s*'${role}'`, "i"),
@@ -89,6 +98,7 @@ describe("#2364 static [A][S]", () => {
     expect(text).toMatch(
       /CREATE\s+POLICY\s+"missionaries own row key read"[\s\S]*?FOR\s+SELECT\s+TO\s+authenticated[\s\S]*?USING/i,
     );
+
     for (const pattern of [
       /GRANT[^;]*\bTO\b[^;]*\banon\b/i,
       /\bTO\s+public\b/i,

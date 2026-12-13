@@ -21,8 +21,10 @@ export default function NewSupportTicketPage() {
 }
 
 export const metadata = { title: "New support ticket" };
+
 async function TicketIntake() {
   const model = await loadSupportTicketIntake();
+
   return (
     <PageShell
       title="New support ticket"

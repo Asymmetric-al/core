@@ -9,6 +9,7 @@ import {
 } from "../../../scripts/archon-factory/pack/deliver/scripts/review-logic.mjs";
 
 const binding = { candidate: "c0ffee", acceptanceRevision: "rev1" };
+
 const finding = (
   severity: string,
   condition: string,
@@ -23,6 +24,7 @@ const finding = (
   correction: `fix ${condition}`,
   owner,
 });
+
 const review = (
   decision: string,
   findings: ReturnType<typeof finding>[] = [],
@@ -38,6 +40,7 @@ const review = (
   limitations: [],
   ...extra,
 });
+
 const sealed = (
   micaiah: ReturnType<typeof review> | null,
   luke: ReturnType<typeof review> | null,
@@ -46,8 +49,10 @@ const sealed = (
     micaiah: sealReview("Micaiah", micaiah, binding),
     luke: sealReview("Luke", luke, binding),
   };
+
   return { reports, ...sealDecision(reports) };
 };
+
 const assess = (dispositions: [string, string][]) => ({
   task_status: "DONE",
   dispositions: dispositions.map(([id, action]) => ({
@@ -64,6 +69,7 @@ describe("seal (independence#6)", () => {
       review("CLEAR", [finding("P1", "refunds")]),
       review("CLEAR"),
     );
+
     expect(seal.reports.micaiah.decision).toBe("FINDINGS");
     expect(seal.bothClear).toBe(false);
     expect(seal.findings).toEqual([
@@ -76,6 +82,7 @@ describe("seal (independence#6)", () => {
       review("CLEAR", [finding("P3", "naming")]),
       review("CLEAR"),
     );
+
     expect(seal.reports.micaiah.decision).toBe("CLEAR");
     expect(seal.bothClear).toBe(false);
     expect(seal.findings).toHaveLength(1);
@@ -98,11 +105,13 @@ describe("INCONCLUSIVE first-pass gate on the adjudication path (independence#3)
       review("INCONCLUSIVE", [], { scope: "could not run checks" }),
       review("FINDINGS", [finding("P2", "rounding")]),
     );
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: assess([["L1", "adjudicate"]]),
       reports: seal.reports,
     });
+
     expect(plan).toMatchObject({
       kind: "blocked",
       blocked: { code: "review-inconclusive" },
@@ -114,6 +123,7 @@ describe("INCONCLUSIVE first-pass gate on the adjudication path (independence#3)
       review("INCONCLUSIVE"),
       review("FINDINGS", [finding("P1", "refunds")]),
     );
+
     const plan = {
       implementation: [],
       acceptance: [],
@@ -128,6 +138,7 @@ describe("INCONCLUSIVE first-pass gate on the adjudication path (independence#3)
         },
       ],
     };
+
     const agabus = {
       task_status: "DONE",
       rulings: [
@@ -136,6 +147,7 @@ describe("INCONCLUSIVE first-pass gate on the adjudication path (independence#3)
       checks_run: [],
       limitations: [],
     };
+
     expect(
       planAdjudication({
         agabus,
@@ -175,6 +187,7 @@ describe("INCONCLUSIVE first-pass gate on the adjudication path (independence#3)
       review("INCONCLUSIVE"),
       review("FINDINGS", [finding("P1", "refunds"), finding("P2", "rounding")]),
     );
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: assess([
@@ -183,6 +196,7 @@ describe("INCONCLUSIVE first-pass gate on the adjudication path (independence#3)
       ]),
       reports: seal.reports,
     });
+
     expect(plan).toMatchObject({ kind: "adjudicate", final: false });
   });
 });
@@ -193,6 +207,7 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       review("FINDINGS", [finding("P1", first)]),
       review("FINDINGS", [finding("P2", second)]),
     );
+
     return planAssessment({
       findings: seal.findings,
       assess: assess([
@@ -221,6 +236,7 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       review("FINDINGS", [finding("P1", "refunds")]),
       review("FINDINGS", [finding("P2", "rounding")]),
     );
+
     const samson = {
       task_status: "DONE",
       dispositions: [
@@ -233,23 +249,27 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       ],
       summary: "s",
     };
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: samson,
       reports: seal.reports,
     });
+
     const ids = Object.fromEntries(
       plan.plan.disputes.map((entry: { finding: string; claim: string }) => [
         entry.finding,
         entry.claim,
       ]),
     );
+
     const counters = Object.fromEntries(
       plan.claims.map((claim: { claim: string; counter: string }) => [
         claim.claim,
         claim.counter,
       ]),
     );
+
     expect(counters[ids.M1]).toBe(
       `a reviewer's ${ids.L1} contradicts this; a reviewer ran no check`,
     );
@@ -259,6 +279,7 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
   it("orders claims by content, not by which reviewer raised them", () => {
     const strip = (plan: { claims: Record<string, unknown>[] }) =>
       plan.claims.map(({ counter, ...claim }) => claim);
+
     expect(strip(disputed("refunds", "rounding"))).toEqual(
       strip(disputed("rounding", "refunds")),
     );
@@ -269,6 +290,7 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       review("FINDINGS", [finding("P1", "refunds")]),
       review("FINDINGS", [finding("P2", "rounding", "acceptance")]),
     );
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: assess([
@@ -277,13 +299,16 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       ]),
       reports: seal.reports,
     });
+
     const byFinding = Object.fromEntries(
       plan.plan.disputes.map((entry: { finding: string; claim: string }) => [
         entry.finding,
         entry.claim,
       ]),
     );
+
     expect(Object.keys(byFinding).sort()).toEqual(["L1", "M1"]);
+
     const agabus = {
       task_status: "DONE",
       rulings: [
@@ -303,12 +328,14 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       checks_run: [],
       limitations: [],
     };
+
     const result = planAdjudication({
       agabus,
       plan: plan.plan,
       plannedFinal: plan.final ? "yes" : "no",
       reports: seal.reports,
     });
+
     expect(result.kind).toBe("repair");
     expect(result.repair.implementation).toEqual([
       expect.stringContaining("[M1 P1]"),
@@ -323,6 +350,7 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
 
   it("asks for evidence when a claim has no ruling", () => {
     const plan = disputed("refunds", "rounding");
+
     const agabus = {
       task_status: "DONE",
       rulings: [
@@ -331,6 +359,7 @@ describe("neutral claim ids for Agabus (independence#5)", () => {
       checks_run: [],
       limitations: [],
     };
+
     const reports = sealed(review("CLEAR"), review("CLEAR")).reports;
     expect(
       planAdjudication({
@@ -349,6 +378,7 @@ describe("repairs from assessment (I2, independence#2)", () => {
       review("FINDINGS", [finding("P1", "refunds")]),
       review("FINDINGS", [finding("P2", "currency", "acceptance")]),
     );
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: assess([
@@ -357,6 +387,7 @@ describe("repairs from assessment (I2, independence#2)", () => {
       ]),
       reports: seal.reports,
     });
+
     expect(plan.kind).toBe("repair");
     expect(plan.repair).toEqual({
       acceptance: [expect.stringContaining("[L1 P2]")],
@@ -378,7 +409,9 @@ describe("adjudication needs its trusted plan (verifier new defect)", () => {
     checks_run: [],
     limitations: [],
   });
+
   const clear = sealed(review("CLEAR"), review("CLEAR")).reports;
+
   const plan = {
     implementation: [],
     acceptance: [],
@@ -504,6 +537,7 @@ describe("acceptance corrections pending from a review round (I1, I2)", () => {
       review("FINDINGS", [finding("P1", "refunds")]),
       review("CLEAR"),
     );
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: assess([["M1", "repair-implementation"]]),
@@ -511,6 +545,7 @@ describe("acceptance corrections pending from a review round (I1, I2)", () => {
       bothClear: seal.bothClear,
       pending: [CHANGE],
     });
+
     expect(plan).toMatchObject({ kind: "repair" });
     expect(plan.repair.acceptance).toEqual([CHANGE]);
     expect(plan.repair.implementation).toEqual([
@@ -523,6 +558,7 @@ describe("acceptance corrections pending from a review round (I1, I2)", () => {
       review("FINDINGS", [finding("P2", "rounding")]),
       review("CLEAR"),
     );
+
     const plan = planAssessment({
       findings: seal.findings,
       assess: assess([["M1", "adjudicate"]]),
@@ -530,7 +566,9 @@ describe("acceptance corrections pending from a review round (I1, I2)", () => {
       bothClear: seal.bothClear,
       pending: [CHANGE],
     });
+
     expect(plan).toMatchObject({ kind: "adjudicate", final: false });
+
     const agabus = {
       task_status: "DONE",
       rulings: [
@@ -539,6 +577,7 @@ describe("acceptance corrections pending from a review round (I1, I2)", () => {
       checks_run: [],
       limitations: [],
     };
+
     expect(
       planAdjudication({
         agabus,

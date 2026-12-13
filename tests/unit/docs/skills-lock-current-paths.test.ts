@@ -26,12 +26,14 @@ describe("skills lock current upstream paths", () => {
 
   it("pins the reviewed vercel-labs/ui ui-sdk skill and its explicit-only companion skills", () => {
     const { skills } = readLock();
+
     const provenance = readRepoFile(
       "docs/ai/skills/ui-sdk/references/upstream.md",
     );
 
     const reviewedLockHash =
       "3823077bab44eeb1a26c14cf9a39381fdcd75e7c04fe85d2ecc0b2200fd75e0e";
+
     const reviewedLicenseHash =
       "85dc930b9f77edd477ceddd7658dd3a4bb4411186718d19e137a7a5724ee7007";
 
@@ -41,11 +43,14 @@ describe("skills lock current upstream paths", () => {
       skillPath: "packages/core/skills/ui-sdk/SKILL.md",
       computedHash: reviewedLockHash,
     });
+
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(
       provenance,
     )?.[1];
+
     expect(frontmatter).toBeDefined();
     const metadata = frontmatter?.split(/\r?\n/u) ?? [];
+
     for (const [key, value] of [
       ["reviewed_commit", "d850982bd8aed202e07009825c3d9daf643fa24e"],
       [
@@ -59,12 +64,15 @@ describe("skills lock current upstream paths", () => {
         `${key}: ${value}`,
       ]);
     }
+
     const license = readFileSync(
       path.join(repoRoot, "docs/ai/skills/ui-sdk/LICENSE"),
     );
+
     expect(createHash("sha256").update(license).digest("hex")).toBe(
       reviewedLicenseHash,
     );
+
     for (const companion of [
       "ui-sdk-expert-review",
       "ui-sdk-unslop",
@@ -91,12 +99,14 @@ describe("skills lock current upstream paths", () => {
 
   it("pins the reviewed tstack council source without the rest of the pack", () => {
     const { skills } = readLock();
+
     const provenance = readRepoFile(
       "docs/ai/skills/council/references/upstream.md",
     );
 
     const reviewedLockHash =
       "3a914b86431aa5ac8c0a57ef732a714ad3445a713fda96f4dd7c6f6625db4c3c";
+
     const reviewedLicenseHash =
       "8095f9a9f97d074131f6a2ce09b952d12c18b36f09f4e5df0517c4e64e82c851";
 
@@ -106,11 +116,14 @@ describe("skills lock current upstream paths", () => {
       skillPath: "skills/council/SKILL.md",
       computedHash: reviewedLockHash,
     });
+
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(
       provenance,
     )?.[1];
+
     expect(frontmatter).toBeDefined();
     const metadata = frontmatter?.split(/\r?\n/u) ?? [];
+
     for (const [key, value] of [
       ["reviewed_commit", "11e37a74d0a6868c121cd0910ab2b3bd9873b92a"],
       [
@@ -124,12 +137,15 @@ describe("skills lock current upstream paths", () => {
         `${key}: ${value}`,
       ]);
     }
+
     const license = readFileSync(
       path.join(repoRoot, "docs/ai/skills/council/LICENSE"),
     );
+
     expect(createHash("sha256").update(license).digest("hex")).toBe(
       reviewedLicenseHash,
     );
+
     for (const excluded of [
       "full-send",
       "full-stop",
@@ -241,6 +257,7 @@ describe("skills lock current upstream paths", () => {
     const createAgentUpstream = readRepoFile(
       "docs/ai/skills/create-agent/references/upstream.md",
     );
+
     expect(createAgentUpstream).toContain("kept snapshot");
     expect(createAgentUpstream).toContain("no longer publishes");
 
@@ -253,11 +270,13 @@ describe("skills lock current upstream paths", () => {
     const upstream = readRepoFile(
       "docs/ai/skills/bendc-frontend-guidelines/references/upstream.md",
     );
+
     expect(upstream).toContain("last_reviewed: 2026-09-16");
   });
 
   it("keeps the Matt Pocock skill-authoring snapshot and drops the retired ones", () => {
     const snapshots = ["writing-great-skills"] as const;
+
     const retired = [
       "design-an-interface",
       "edit-article",
@@ -266,6 +285,7 @@ describe("skills lock current upstream paths", () => {
       "request-refactor-plan",
       "ubiquitous-language",
     ] as const;
+
     const { skills } = readLock();
     const routing = readRepoFile("docs/ai/rules/agent-skill-routing.md");
 
@@ -275,9 +295,11 @@ describe("skills lock current upstream paths", () => {
         existsSync(path.join(repoRoot, "docs/ai/skills", name, "SKILL.md")),
         name,
       ).toBe(true);
+
       const upstream = readRepoFile(
         `docs/ai/skills/${name}/references/upstream.md`,
       );
+
       expect(upstream, name).toContain("kept snapshot");
       expect(upstream, name).toContain(skills[name]!.computedHash);
       expect(routing, name).toContain(`docs/ai/skills/${name}/SKILL.md`);

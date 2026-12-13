@@ -62,6 +62,7 @@ const donorUpdateSchema = z
   });
 
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
+
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
 
 type WorkspaceDonorInput = {
@@ -82,6 +83,7 @@ const DONOR_ACTIVITY_TITLES: Record<DonorActivityType, string> = {
 
 function optionalText(value: string): string | null {
   const trimmed = value.trim();
+
   return trimmed.length > 0 ? trimmed : null;
 }
 
@@ -99,14 +101,19 @@ const OPTIONAL_TEXT_FIELDS = [
 
 function toDonorUpdatePayload(input: DonorUpdateInput) {
   const payload: Record<string, unknown> = {};
+
   if (input.name !== undefined) payload.name = input.name.trim();
+
   for (const field of OPTIONAL_TEXT_FIELDS) {
     const value = input[field];
+
     if (value !== undefined) payload[field] = optionalText(value);
   }
+
   if (input.preferred_contact != null) {
     payload.preferred_contact = input.preferred_contact;
   }
+
   return payload;
 }
 
@@ -144,6 +151,7 @@ export async function recordMissionaryDonorActivity(
     })
     .select("id")
     .single();
+
   assertMutationSucceeded(result, "Unable to record activity");
 }
 
@@ -156,6 +164,7 @@ async function writeMissionaryDonor(
     p_donor_id: input.donorId,
     p_patch: input.patch,
   });
+
   assertMutationSucceeded(result, fallbackMessage);
 }
 
@@ -174,6 +183,7 @@ const patchDonorHandler = withOperation<DonorParams>(
     const scope = missionaryScope(auth);
     requireRouteUuid(donorId);
     const input = donorUpdateSchema.parse(await ensureJsonBody(request));
+
     const target = {
       sessionClient,
       tenantId: scope.tenantId,

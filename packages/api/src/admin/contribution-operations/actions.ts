@@ -39,6 +39,7 @@ export async function executeContributionAction<TContribution = unknown>(
     organizationSettings: rawInput.organizationSettings,
     userPreferences: rawInput.userPreferences,
   });
+
   const actionRequiresApproval =
     isApprovalRequestAction(commandActionType(rawInput)) &&
     requiresCorrectionApproval(rawInput);
@@ -46,9 +47,11 @@ export async function executeContributionAction<TContribution = unknown>(
   assertActorPermissions(rawInput, policy, {
     requiresApproval: actionRequiresApproval,
   });
+
   const input = normalizeActionInput(
     await applyApprovedCorrectionRequest(rawInput),
   );
+
   assertReasonAndConfirmation(input, policy);
 
   switch (input.command.type) {

@@ -6,6 +6,7 @@ import { EXPECTED_PROJECTS } from "../verify/vercel-build-controls.mjs";
 const TEAM = "team_YrLB8jJARcRH0jnF1HPpPGTB";
 const REPOSITORY_ID = "1132484374";
 const WAIT_MS = 12 * 60 * 1000;
+
 const STATES = new Set([
   "QUEUED",
   "INITIALIZING",
@@ -14,6 +15,7 @@ const STATES = new Set([
   "ERROR",
   "CANCELED",
 ]);
+
 const TERMINAL = new Set(["READY", "ERROR", "CANCELED"]);
 
 export async function deployHostedPreview({
@@ -29,6 +31,7 @@ export async function deployHostedPreview({
   // A pull request that carries a migration deploys into the custom
   // environment wired to the `preview` Supabase project (plan 7.4).
   const customEnvironment = env.CORE_PREVIEW_CUSTOM_ENVIRONMENT || null;
+
   if (
     customEnvironment !== null &&
     (!/^[a-z][a-z0-9-]{1,62}$/.test(customEnvironment) ||
@@ -40,6 +43,7 @@ export async function deployHostedPreview({
       "Hosted preview custom environment must name a dedicated preview custom environment",
     );
   }
+
   if (
     !project ||
     env.GITHUB_ACTIONS !== "true" ||
@@ -59,8 +63,10 @@ export async function deployHostedPreview({
       "Hosted preview requires the approved Actions repository, app, team, PR branch and exact SHA",
     );
   }
+
   async function call(path, method = "GET", body) {
     let response;
+
     try {
       response = await request(`https://api.vercel.com${path}`, {
         method,
@@ -77,6 +83,7 @@ export async function deployHostedPreview({
         "Hosted preview API transport failed; provider details withheld",
       );
     }
+
     if (!response.ok) {
       const status =
         Number.isInteger(response.status) &&
@@ -84,12 +91,15 @@ export async function deployHostedPreview({
         response.status <= 599
           ? response.status
           : "unknown";
+
       throw new Error(
         `Hosted preview API failed (HTTP ${status}); provider details withheld`,
       );
     }
+
     return response;
   }
+
   async function json(response) {
     try {
       return await response.json();
@@ -97,8 +107,10 @@ export async function deployHostedPreview({
       throw new Error("Hosted preview API returned invalid JSON");
     }
   }
+
   function assertIdentity(deployment, id) {
     const source = deployment?.gitSource;
+
     if (
       deployment?.id !== id ||
       deployment?.projectId !== project.projectId ||
@@ -116,6 +128,7 @@ export async function deployHostedPreview({
       );
     }
   }
+
   // Fresh QA builds must not reuse an earlier CANCELED ignored deployment.
   const created = await json(
     await call(`/v13/deployments?teamId=${TEAM}&forceNew=1`, "POST", {
@@ -136,7 +149,9 @@ export async function deployHostedPreview({
         : {}),
     }),
   );
+
   const id = created?.id;
+
   if (typeof id !== "string" || !/^dpl_[A-Za-z0-9]+$/.test(id))
     throw new Error(
       "Hosted preview creation did not return a valid deployment identity",
@@ -145,19 +160,23 @@ export async function deployHostedPreview({
   const readPath = `/v13/deployments/${id}?teamId=${TEAM}&withGitRepoInfo=true`;
   let owned = false;
   let state;
+
   try {
     if (created.gitSource) {
       assertIdentity(created, id);
       owned = true;
       state = created.readyState;
     }
+
     while (true) {
       const deployment = await json(await call(readPath));
       assertIdentity(deployment, id);
       owned = true;
       state = deployment.readyState;
+
       if (state === "READY") {
         const host = deployment.url;
+
         if (
           typeof host !== "string" ||
           !/^[A-Za-z0-9-]+\.vercel\.app$/.test(host)
@@ -165,12 +184,15 @@ export async function deployHostedPreview({
           throw new Error(
             "Hosted preview did not return a plain Vercel deployment URL",
           );
+
         return `https://${host}`;
       }
+
       if (TERMINAL.has(state))
         throw new Error(
           `Hosted preview ended in ${state}; provider details withheld`,
         );
+
       if (now() >= deadline) throw new Error("Hosted preview build timed out");
       await sleep(5_000);
     }
@@ -187,6 +209,7 @@ export async function deployHostedPreview({
         );
       }
     }
+
     if (owned && !TERMINAL.has(state)) {
       try {
         await call(`/v12/deployments/${id}/cancel?teamId=${TEAM}`, "PATCH");
@@ -194,6 +217,7 @@ export async function deployHostedPreview({
         // Cancellation may race completion. Only exact owned terminal readback confirms cleanup.
         const last = await json(await call(readPath));
         assertIdentity(last, id);
+
         if (!TERMINAL.has(last.readyState))
           throw new Error("Hosted preview cleanup is unconfirmed");
       }
@@ -207,6 +231,7 @@ if (
 ) {
   try {
     const url = await deployHostedPreview({ app: process.argv[2] });
+
     if (process.env.GITHUB_OUTPUT)
       appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`);
     console.log(

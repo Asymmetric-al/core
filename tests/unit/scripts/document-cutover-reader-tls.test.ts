@@ -42,11 +42,14 @@ vi.mock("pg", () => {
     }
     async end() {}
   }
+
   const api = { Client };
+
   return { ...api, default: api };
 });
 
 const REF = "readertls2067ref";
+
 /** Obviously fake, built at runtime; never a real credential. */
 const PASSWORD = ["reader", "tls", "2067", "not", "a", "pw"].join("-");
 const POOLER = `document_cutover_reader.${REF}:${PASSWORD}@aws-0-us-east-1.pooler.supabase.com:5432/postgres`;
@@ -65,6 +68,7 @@ function configFor(
     ...env,
     DOCUMENT_CUTOVER_DATABASE_URL: url,
   });
+
   return "config" in result ? result.config : result.blocker;
 }
 
@@ -75,9 +79,11 @@ beforeEach(() => {
   pgCalls.connects = 0;
   pgCalls.failWith = null;
   output = [];
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
 });
@@ -94,6 +100,7 @@ describe("#2067 review 3 — the pg client config for a non-loopback reader", ()
         HOSTED_ENV,
         `postgresql://${POOLER}?sslmode=${mode}`,
       );
+
       expect(config).toEqual({
         connectionString: `postgresql://${POOLER}`,
         application_name: "document-cutover-gate",
@@ -125,6 +132,7 @@ describe("#2067 review 3 — the pg client config for a non-loopback reader", ()
       LOOPBACK_ENV,
       `postgresql://document_cutover_reader:${PASSWORD}@127.0.0.1:54322/postgres`,
     );
+
     expect(config).toMatchObject({ ssl: false });
     expect(new ConnectionParameters(config).ssl).toBe(false);
   });
@@ -155,6 +163,7 @@ describe("#2067 review 3 — a certificate Node does not trust is a STOP", () =>
     "%s: one client, one connect attempt with verification on, and a STOP naming the Supabase root CA and NODE_EXTRA_CA_CERTS",
     async (code) => {
       pgCalls.failWith = code;
+
       const exitCode = await runDocumentCutoverCommand({
         argv: [],
         env: {

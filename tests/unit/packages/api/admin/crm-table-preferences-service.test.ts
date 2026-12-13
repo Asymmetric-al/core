@@ -23,12 +23,14 @@ function delegatedManagerProfileIds(
   row: Record<string, unknown> | null,
 ): string[] {
   const settings = row?.settings;
+
   if (typeof settings !== "object" || settings === null) {
     return [];
   }
 
   const value = (settings as Record<string, unknown>)
     .delegatedManagerProfileIds;
+
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
@@ -40,15 +42,20 @@ const uuidPattern =
 function createSupabaseStub(state: StubState = {}) {
   const namedViews = [...(state.namedViews ?? [])];
   const rowsByTable = { ...(state.rowsByTable ?? {}) };
+
   const upserts: Array<{ table: string; payload: Record<string, unknown> }> =
     [];
+
   const inserts: Array<{ table: string; payload: Record<string, unknown> }> =
     [];
+
   const rpcCalls: Array<{
     name: string;
     params: Record<string, unknown>;
   }> = [];
+
   const auditEvents: Array<Record<string, unknown>> = [];
+
   const session = {
     profileId: "profile-1",
     isSuperAdmin: false,
@@ -62,8 +69,10 @@ function createSupabaseStub(state: StubState = {}) {
 
       if (name === "save_crm_user_table_preference") {
         const existing = rowsByTable.crm_table_user_preferences ?? null;
+
         const settingsPatch =
           (params.p_settings_patch as Record<string, unknown>) ?? {};
+
         const activeViewId = settingsPatch.activeViewId;
 
         if (typeof activeViewId === "string") {
@@ -104,6 +113,7 @@ function createSupabaseStub(state: StubState = {}) {
           (existing?.settings as Record<string, unknown> | null) ?? null,
           settingsPatch,
         );
+
         const row = {
           pinned_action_id:
             params.p_pinned_action_id_is_set === true
@@ -112,6 +122,7 @@ function createSupabaseStub(state: StubState = {}) {
           schema_version: params.p_schema_version,
           settings,
         };
+
         rowsByTable.crm_table_user_preferences = row;
 
         return { data: row, error: null };
@@ -119,8 +130,10 @@ function createSupabaseStub(state: StubState = {}) {
 
       if (name === "save_crm_tenant_table_default") {
         const existing = rowsByTable.crm_table_tenant_defaults ?? null;
+
         const settingsPatch =
           (params.p_settings_patch as Record<string, unknown>) ?? {};
+
         const actorCanManageDefaults = session.isSuperAdmin;
         const actorProfileId = session.profileId;
 
@@ -142,6 +155,7 @@ function createSupabaseStub(state: StubState = {}) {
           }
 
           const delegatedIds = delegatedManagerProfileIds(existing);
+
           if (!delegatedIds.includes(actorProfileId)) {
             return {
               data: null,
@@ -158,6 +172,7 @@ function createSupabaseStub(state: StubState = {}) {
           (existing?.settings as Record<string, unknown> | null) ?? null,
           settingsPatch,
         );
+
         const row = {
           pinned_action_id:
             params.p_pinned_action_id_is_set === true
@@ -166,6 +181,7 @@ function createSupabaseStub(state: StubState = {}) {
           schema_version: params.p_schema_version,
           settings,
         };
+
         rowsByTable.crm_table_tenant_defaults = row;
         auditEvents.push({
           tenant_id: params.p_tenant_id,
@@ -188,12 +204,14 @@ function createSupabaseStub(state: StubState = {}) {
     },
     from(table: string) {
       const filters: Record<string, unknown> = {};
+
       const builder = {
         select() {
           return builder;
         },
         eq(column: string, value: unknown) {
           filters[column] = value;
+
           return builder;
         },
         async maybeSingle() {
@@ -212,6 +230,7 @@ function createSupabaseStub(state: StubState = {}) {
         },
         upsert(payload: Record<string, unknown>) {
           upserts.push({ table, payload });
+
           return {
             select() {
               return {
@@ -230,9 +249,11 @@ function createSupabaseStub(state: StubState = {}) {
         },
         insert(payload: Record<string, unknown>) {
           inserts.push({ table, payload });
+
           return Promise.resolve({ error: null });
         },
       };
+
       return builder;
     },
   };
@@ -251,12 +272,14 @@ function createSupabaseStub(state: StubState = {}) {
 describe("admin/crm/table-preferences/service", () => {
   it("uses the system fallback when row security returns no visible preference layer", async () => {
     const { sessionClient } = createSupabaseStub({ rowsByTable: {} });
+
     const result = await getCrmTablePreferences({
       sessionClient,
       tenantId: "tenant-empty",
       profileId: "profile-empty",
       tableId: "crm.giftHistory",
     });
+
     expect(result).toMatchObject({ user: null, tenantDefault: null });
   });
   it("loads user and tenant preference records as the server source of truth", async () => {
@@ -386,6 +409,7 @@ describe("admin/crm/table-preferences/service", () => {
 
   it("lets the save RPC validate active named views atomically", async () => {
     const activeViewId = "9f4d1a80-a772-4df3-b3d0-9f8a89301bb8";
+
     const { rowsByTable, rpcCalls, sessionClient } = createSupabaseStub({
       namedViews: [
         {
@@ -436,6 +460,7 @@ describe("admin/crm/table-preferences/service", () => {
 
   it("rejects active named views deleted before the save RPC validates them", async () => {
     const activeViewId = "9f4d1a80-a772-4df3-b3d0-9f8a89301bb8";
+
     const { rpcCalls, sessionClient } = createSupabaseStub({
       dropActiveViewBeforeUserPreferenceRpc: true,
       namedViews: [
@@ -611,10 +636,13 @@ describe("admin/crm/table-preferences/service", () => {
   it("throws 500 when preference reads or writes receive a malformed row (#2763)", async () => {
     const makeTableBuilder = (data: unknown) => {
       const builder: Record<string, unknown> = {};
+
       for (const m of ["select", "eq"]) {
         builder[m] = () => builder;
       }
+
       builder.maybeSingle = async () => ({ data, error: null });
+
       return builder;
     };
 

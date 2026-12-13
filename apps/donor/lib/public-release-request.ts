@@ -44,9 +44,12 @@ export function publicPagePath(
   segments: readonly string[] | undefined,
 ): string | null {
   const parts = segments ?? [];
+
   if (!parts.every(isPlainSegment)) return null;
   const path = `/${parts.join("/")}`;
+
   if (isProxySkippedPath(path)) return null;
   const page = resolvePublicSitePath(path)?.pathname;
+
   return page && !isProxySkippedPath(page) ? page : null;
 }

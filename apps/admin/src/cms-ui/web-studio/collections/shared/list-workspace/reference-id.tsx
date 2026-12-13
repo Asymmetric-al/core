@@ -32,6 +32,7 @@ export function ReferenceId({
     const written =
       navigator.clipboard?.writeText(value) ??
       Promise.reject(new Error("Clipboard unavailable"));
+
     void written.then(
       () => toast.success(`${label} copied`),
       () => toast.error("Couldn't copy to the clipboard."),

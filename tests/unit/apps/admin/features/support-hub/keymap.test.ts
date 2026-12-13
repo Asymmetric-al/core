@@ -5,6 +5,7 @@ import { SUPPORT_INBOX_KEYMAP } from "../../../../../../apps/admin/features/supp
 describe("SUPPORT_INBOX_KEYMAP", () => {
   it("contains every action expected by the inbox shell", () => {
     const actions = SUPPORT_INBOX_KEYMAP.map((entry) => entry.action);
+
     for (const required of [
       "openCommandPalette",
       "nextConversation",
@@ -30,6 +31,7 @@ describe("SUPPORT_INBOX_KEYMAP", () => {
     });
     const chords = SUPPORT_INBOX_KEYMAP.map((entry) => entry.keys);
     expect(new Set(chords).size).toBe(chords.length);
+
     for (const entry of SUPPORT_INBOX_KEYMAP) {
       expect(entry.label.length).toBeGreaterThan(0);
     }

@@ -195,7 +195,9 @@ type ViewFilter =
   | "overdue"
   | "today"
   | "deferred";
+
 type ViewMode = "list" | "board";
+
 const emptyTaskTitles: Record<ViewFilter, string> = {
   all: "No tasks yet",
   active: "All caught up",
@@ -204,7 +206,9 @@ const emptyTaskTitles: Record<ViewFilter, string> = {
   today: "No tasks due today",
   deferred: "No deferred tasks",
 };
+
 type TaskCompletionOrigin = TaskCompletionControl | "board";
+
 type TasksPageState = {
   viewFilter: ViewFilter;
   /** Null until the missionary picks a view; until then it follows the screen. */
@@ -269,6 +273,7 @@ function TasksPageActions({
           // Pressing the active view sends an empty list; one view stays on.
           onValueChange={(next) => {
             const view = next[0];
+
             if (view === "board" || view === "list") setViewMode(view);
           }}
         >
@@ -298,6 +303,7 @@ function TasksPageActions({
         open={taskDialogOpen && !paused}
         onOpenChange={(open) => {
           setTaskDialogOpen(open);
+
           if (!open) {
             setEditingTask(null);
             setInitialStatus(undefined);
@@ -471,6 +477,7 @@ function DeferredTasksNote({
   showDeferredInList: () => void;
 }) {
   if (count === 0) return null;
+
   return (
     <div className="mb-4 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
       <p>
@@ -506,6 +513,7 @@ function TasksContent({
   showDeferredInList,
 }: TasksContentProps) {
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error,
@@ -513,6 +521,7 @@ function TasksContent({
     onRetry: refresh,
     landing: pageHeading,
   });
+
   return (
     <AnimatePresence mode="wait">
       {loadRetry.error ? (
@@ -732,6 +741,7 @@ function useTasksPageController() {
     moveTask: moveTaskInFullColumn,
     refresh,
   } = useTasks();
+
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const deletionInFlight = React.useRef(false);
@@ -743,6 +753,7 @@ function useTasksPageController() {
   const deleteReturnFocus = React.useRef<HTMLButtonElement | null>(null);
   const deleteReturnTaskId = React.useRef<string | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
+
   const completionFocus = React.useRef<{
     taskId: string;
     status: TaskStatus;
@@ -763,6 +774,7 @@ function useTasksPageController() {
     typeFilter: "all",
     priorityFilter: "all",
   });
+
   const {
     viewFilter,
     viewMode: chosenViewMode,
@@ -775,6 +787,7 @@ function useTasksPageController() {
     typeFilter,
     priorityFilter,
   } = state;
+
   // Phones open on the list: the board's columns would scroll sideways.
   const isPhone = useMediaQuery("(max-width: 767px)");
   const viewMode: ViewMode = chosenViewMode ?? (isPhone ? "list" : "board");
@@ -801,10 +814,12 @@ function useTasksPageController() {
     (value: React.SetStateAction<ViewFilter>) => setField("viewFilter", value),
     [setField],
   );
+
   const setViewMode = useCallback(
     (value: ViewMode) => setField("viewMode", value),
     [setField],
   );
+
   // The deferred note leaves with the board when the list opens, so focus
   // moves to the now-selected List view control instead of the page body.
   const showDeferredInList = useCallback(() => {
@@ -812,6 +827,7 @@ function useTasksPageController() {
     setField("viewFilter", "deferred");
     setField("viewMode", "list");
   }, [setField]);
+
   React.useEffect(() => {
     if (viewMode !== "list" || !focusListViewAfterSwitch.current) return;
     focusListViewAfterSwitch.current = false;
@@ -820,41 +836,50 @@ function useTasksPageController() {
   // Until tasks have loaded there are no counts to report; zeros would
   // misstate the workload (first load, retry after a failure, or an error).
   const pendingSummary = loading ? "loading" : "unavailable";
+
   const summary: TasksSummary =
     (loading || error) && filteredTasks.length === 0 ? pendingSummary : stats;
+
   const setSearchTerm = useCallback(
     (value: React.SetStateAction<string>) => setField("searchTerm", value),
     [setField],
   );
+
   const setTaskDialogOpen = useCallback(
     (value: React.SetStateAction<boolean>) => setField("taskDialogOpen", value),
     [setField],
   );
+
   const setEditingTask = useCallback(
     (value: React.SetStateAction<Task | null>) =>
       setField("editingTask", value),
     [setField],
   );
+
   const setInitialStatus = useCallback(
     (value: React.SetStateAction<TaskStatus | undefined>) =>
       setField("initialStatus", value),
     [setField],
   );
+
   const setDeleteDialogOpen = useCallback(
     (value: React.SetStateAction<boolean>) =>
       setField("deleteDialogOpen", value),
     [setField],
   );
+
   const setTaskToDelete = useCallback(
     (value: React.SetStateAction<Task | null>) =>
       setField("taskToDelete", value),
     [setField],
   );
+
   const setTypeFilter = useCallback(
     (value: React.SetStateAction<TaskType | "all">) =>
       setField("typeFilter", value),
     [setField],
   );
+
   const setPriorityFilter = useCallback(
     (value: React.SetStateAction<TaskPriority | "all">) =>
       setField("priorityFilter", value),
@@ -894,7 +919,9 @@ function useTasksPageController() {
           result = result.filter((t) => {
             if (t.status === "completed" || t.status === "deferred")
               return false;
+
             if (!t.due_date) return false;
+
             return (
               isPast(new Date(t.due_date)) && !isToday(new Date(t.due_date))
             );
@@ -905,7 +932,9 @@ function useTasksPageController() {
           result = result.filter((t) => {
             if (t.status === "completed" || t.status === "deferred")
               return false;
+
             if (!t.due_date) return false;
+
             return isToday(new Date(t.due_date));
           });
           break;
@@ -913,7 +942,9 @@ function useTasksPageController() {
 
       result.sort((a, b) => {
         if (a.status === "completed" && b.status !== "completed") return 1;
+
         if (a.status !== "completed" && b.status === "completed") return -1;
+
         return a.sort_key - b.sort_key;
       });
     }
@@ -946,6 +977,7 @@ function useTasksPageController() {
 
   const handleComplete = async (task: Task, from: TaskCompletionOrigin) => {
     const index = displayedTasks.findIndex(({ id }) => id === task.id);
+
     if (viewMode === "list" && index !== -1) {
       completionFocus.current = {
         taskId: task.id,
@@ -959,13 +991,16 @@ function useTasksPageController() {
             : '[data-slot="checkbox"]',
       };
     }
+
     const saved =
       task.status === "completed"
         ? await reopenTask(task.id)
         : await completeTask(task.id);
+
     if (!saved && completionFocus.current?.taskId === task.id) {
       completionFocus.current = null;
     }
+
     return saved;
   };
 
@@ -973,34 +1008,45 @@ function useTasksPageController() {
   // focused control with it; focus the same control in the row now in its place.
   React.useLayoutEffect(() => {
     const pending = completionFocus.current;
+
     if (!pending) return;
+
     if (viewMode !== "list") {
       completionFocus.current = null;
+
       return;
     }
+
     const stayed = displayedTasks.findIndex(({ id }) => id === pending.taskId);
+
     if (stayed !== -1 && displayedTasks[stayed]?.status === pending.status) {
       return;
     }
+
     completionFocus.current = null;
     const active = document.activeElement;
+
     const focusLost =
       !active ||
       active === document.body ||
       !active.isConnected ||
       // The exiting list stays mounted during its exit animation.
       (stayed === -1 && Boolean(pending.row?.contains(active)));
+
     if (!focusLost) return;
+
     const target =
       stayed !== -1
         ? stayed
         : Math.min(pending.index, displayedTasks.length - 1);
+
     const control =
       target === -1
         ? null
         : listRef.current?.children[target]?.querySelector<HTMLElement>(
             pending.control,
           );
+
     (control ?? addTaskRef.current)?.focus();
   }, [displayedTasks, viewMode]);
 
@@ -1027,6 +1073,7 @@ function useTasksPageController() {
   const rememberTaskAction = (event: React.SyntheticEvent<HTMLDivElement>) => {
     if (deleteDialogOpen || !(event.target instanceof Element)) return;
     const button = event.target.closest<HTMLButtonElement>("button");
+
     if (button && event.currentTarget.contains(button)) {
       deleteReturnFocus.current = button;
     }
@@ -1037,8 +1084,10 @@ function useTasksPageController() {
       deletionInFlight.current = true;
       setDeletePending(true);
       setDeleteError(null);
+
       try {
         const deleted = await deleteTask(taskToDelete.id);
+
         if (deleted === true) {
           deletionSucceeded.current = true;
           setDeleteDialogOpen(false);
@@ -1052,6 +1101,7 @@ function useTasksPageController() {
       } catch {
         setDeleteError("Could not delete this task. Please try again.");
       }
+
       deletionInFlight.current = false;
       setDeletePending(false);
     }
@@ -1063,9 +1113,12 @@ function useTasksPageController() {
   ) => {
     if (!open && deletionInFlight.current) {
       details.cancel();
+
       return;
     }
+
     setDeleteDialogOpen(open);
+
     if (!open) {
       setTaskToDelete(null);
       setDeleteError(null);
@@ -1081,6 +1134,7 @@ function useTasksPageController() {
 
   const activeFilterChips = useMemo(() => {
     const chips = [];
+
     // Deferred has no tab (the board's note opens it), so it shows as a chip.
     if (viewMode === "list" && viewFilter === "deferred") {
       chips.push({
@@ -1088,18 +1142,21 @@ function useTasksPageController() {
         onRemove: () => setViewFilter("active"),
       });
     }
+
     if (typeFilter !== "all") {
       chips.push({
         label: `Type: ${TASK_TYPE_CONFIG[typeFilter].label}`,
         onRemove: () => setTypeFilter("all"),
       });
     }
+
     if (priorityFilter !== "all") {
       chips.push({
         label: `Priority: ${PRIORITY_CONFIG[priorityFilter].label}`,
         onRemove: () => setPriorityFilter("all"),
       });
     }
+
     return chips;
   }, [
     viewMode,
@@ -1115,6 +1172,7 @@ function useTasksPageController() {
     const taskIsVisible = displayedTasks.some(
       (task) => task.id === deleteReturnTaskId.current,
     );
+
     return !deletionSucceeded.current &&
       !error &&
       taskIsVisible &&
@@ -1122,6 +1180,7 @@ function useTasksPageController() {
       ? deleteReturnFocus.current
       : addTaskRef.current;
   };
+
   return {
     viewMode,
     hasTasks: filteredTasks.length > 0,
@@ -1172,6 +1231,7 @@ function useTasksPageController() {
 
 function TasksPageView() {
   const searchRef = React.useRef<HTMLInputElement>(null);
+
   const {
     notSetUp,
     viewMode,
@@ -1218,12 +1278,16 @@ function TasksPageView() {
     handleDeleteConfirm,
     markNotSetUp,
   } = useTasksPageController();
+
   const [rendered, setRendered] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [inUse, setInUse] = useState(false);
+
   if (!rendered && !notSetUp) setRendered(true);
+
   if (!loaded && !notSetUp && !loading) setLoaded(true);
   const replacesPage = notSetUp && (loaded || inUse);
+
   return (
     <>
       <WorkerRecordStatus notSetUp={notSetUp} quiet={replacesPage} />

@@ -113,6 +113,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       const definition = SHARED_CONTRIBUTION_FILTERS.find(
         (candidate) => candidate.id === chip.id,
       );
+
       expect(chip.label).toBe(definition?.label);
     }
   });
@@ -122,6 +123,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
     const chip = hubSharedContributionFilterChips.find(
       (candidate) => candidate.id === "crm_post_state",
     );
+
     expect(chip?.label).toBe("Historical CRM posting");
   });
 
@@ -222,6 +224,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       receiptStatus: "sent",
       correctionState: "applied",
     });
+
     expect(
       matchesHubSharedFilterSelection(receiptAffected, "receipt_affected", [
         "receipt_affected",
@@ -257,6 +260,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       receiptStatus: "sent",
       correctionState: "applied",
     });
+
     const clean = makeContribution();
 
     expect(
@@ -272,10 +276,12 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       refundState: "partial_refund",
       refundedAmountCents: 5000,
     });
+
     const refunded = makeContribution({
       refundState: "refunded",
       refundedAmountCents: 10000,
     });
+
     const clean = makeContribution();
 
     expect(
@@ -312,9 +318,11 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
     const providerOnly = makeContribution({
       recurringLinkState: "provider_only",
     });
+
     const agreementLinked = makeContribution({
       recurringLinkState: "agreement_linked",
     });
+
     const oneTime = makeContribution({ recurringLinkState: "none" });
 
     expect(
@@ -351,10 +359,12 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
       },
       { status: "completed" },
     );
+
     const processing = makeContribution(
       { paymentStatus: "pending" },
       { status: "processing" },
     );
+
     const completed = makeContribution();
 
     it("matches Refunded through row.shared.paymentStatus even when the grid status stayed completed", () => {
@@ -433,6 +443,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         },
         { status: "processing" },
       );
+
       const options = [
         "completed",
         "pending",
@@ -440,6 +451,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         "failed",
         "refunded",
       ];
+
       for (const row of [
         refundedButGridCompleted,
         processing,
@@ -449,6 +461,7 @@ describe("apps/admin/app/(app)/contributions/shared-filters", () => {
         const matched = options.filter((option) =>
           matchesHubPaymentStatusSelection(row, [option]),
         );
+
         expect(matched).toHaveLength(1);
         expect(getHubPaymentStatusFacetValues(row)).toEqual(matched);
       }

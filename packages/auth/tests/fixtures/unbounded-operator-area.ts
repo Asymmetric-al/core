@@ -93,33 +93,42 @@ export function canonicalPath(pathname: string): string {
 export function transportTargets(pathname: string): string[] {
   const targets = [pathname];
   const data = DATA_ROUTE.exec(pathname);
+
   if (data) targets.push(data[1]!);
+
   for (const marker of pathname.matchAll(SEGMENTS_MARKER)) {
     targets.push(pathname.slice(0, marker.index));
   }
+
   let stripped = pathname;
+
   while (RSC_SUFFIX.test(stripped)) {
     stripped = stripped.replace(RSC_SUFFIX, "");
     targets.push(stripped);
   }
+
   return targets;
 }
 
 export function decodedForms(pathname: string): string[] {
   const forms = [pathname];
   let current = pathname;
+
   for (let round = 0; round < NORMALIZE_ROUNDS; round += 1) {
     const next = decodedPath(current);
+
     if (next === current) break;
     forms.push(next);
     current = next;
   }
+
   return forms;
 }
 
 function innerForms(pathname: string): string[] {
   const tenant = parseTenantAddress(pathname);
   const named = parseSubRoleAddress(pathname);
+
   return [
     pathname,
     ...(tenant ? [tenant.innerPathname] : []),
@@ -161,6 +170,7 @@ export function isTenantContainedOperatorPath(pathname: string): boolean {
     .flatMap(transportTargets)
     .some((form) => {
       const tenant = parseTenantAddress(form);
+
       return tenant !== null && isOperatorPath(tenant.innerPathname);
     });
 }
@@ -171,6 +181,7 @@ export function isSubRoleContainedOperatorPath(pathname: string): boolean {
     .flatMap(transportTargets)
     .some((form) => {
       const named = parseSubRoleAddress(form);
+
       return named !== null && isOperatorPath(named.innerPathname);
     });
 }
@@ -184,6 +195,7 @@ export function refuseEveOffOperations(
   env: Record<string, string | undefined>,
 ): NextResponse | null {
   if (!isEvePath(request.nextUrl.pathname)) return null;
+
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
     request.headers.has(FRONT_ORIGIN_HEADER) ||
@@ -191,9 +203,11 @@ export function refuseEveOffOperations(
   ) {
     return frontNotFound();
   }
+
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
   }
+
   return null;
 }
 
@@ -201,7 +215,9 @@ export function operationsNamesFromEnv(
   env: Record<string, string | undefined>,
 ): string[] {
   const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
+
   if (problem) logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+
   return names;
 }
 
@@ -216,9 +232,11 @@ function withRefresh<T extends NextResponse>(response: T, refresh: Refresh): T {
   for (const { name, value, options } of refresh.cookies) {
     response.cookies.set(name, value, options);
   }
+
   refresh.headers.forEach((value, name) => {
     response.headers.set(name, value);
   });
+
   return response;
 }
 
@@ -227,20 +245,26 @@ function signInRedirect(request: NextRequest, refresh: Refresh): NextResponse {
     `${request.nextUrl.basePath}/login`,
     request.nextUrl.origin,
   );
+
   target.searchParams.set("next", OPERATOR_AREA_ROOT);
   const response = withRefresh(NextResponse.redirect(target, 307), refresh);
   response.headers.set("Cache-Control", SESSION_CACHE_CONTROL);
+
   return response;
 }
 
 function withoutAsymHeaders(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
+
   for (const name of [...headers.keys()]) {
     if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) headers.delete(name);
   }
+
   const cookie = request.headers.get("cookie");
+
   if (cookie === null) headers.delete("cookie");
   else headers.set("cookie", cookie);
+
   return headers;
 }
 
@@ -250,15 +274,20 @@ function emptyRefresh(): Refresh {
 
 function sessionFor(request: NextRequest, refresh: Refresh) {
   const { url, key } = getSupabasePublicConfig();
+
   if (!url || !key) {
     logOnce(
       "config",
       "[operator] Supabase auth config is missing; the operator area answers 503.",
     );
+
     return null;
   }
+
   const policy = sessionCookiePolicyForRequest(request, { url });
+
   if (!policy) return null;
+
   const session = sessionCookieClient(policy, {
     getAll() {
       return request.cookies.getAll();
@@ -268,11 +297,13 @@ function sessionFor(request: NextRequest, refresh: Refresh) {
         request.cookies.set(cookie.name, cookie.value);
         refresh.cookies.push(cookie);
       }
+
       for (const [name, value] of Object.entries(cacheHeaders)) {
         refresh.headers.set(name, value);
       }
     },
   });
+
   return {
     supabase: createServerClient(url, key, session.options),
     settle: session.settle,
@@ -283,6 +314,7 @@ function withoutSharedCaching<T extends NextResponse>(response: T): T {
   response.headers.set("CDN-Cache-Control", "no-store");
   response.headers.set("Vercel-CDN-Cache-Control", "no-store");
   response.headers.set("Referrer-Policy", "no-referrer");
+
   return response;
 }
 
@@ -290,6 +322,7 @@ function apiUnauthorized(pathname: string, refresh: Refresh): NextResponse {
   const cacheControl = isUnderAny(pathname, [`${OPERATOR_API_ROOT}/domains`])
     ? AREA_CACHE_CONTROL
     : SESSION_CACHE_CONTROL;
+
   return withoutSharedCaching(
     withRefresh(
       NextResponse.json(
@@ -309,18 +342,23 @@ function admitted(request: NextRequest, refresh: Refresh): NextResponse {
     NextResponse.next({ request: { headers: withoutAsymHeaders(request) } }),
     refresh,
   );
+
   response.headers.set("Cache-Control", AREA_CACHE_CONTROL);
+
   return withoutSharedCaching(response);
 }
 
 export function previousPostRoute(path: string) {
   let decoded: string;
+
   try {
     decoded = decodeURIComponent(path);
   } catch {
     return "invalid";
   }
+
   const address = decoded.endsWith("/") ? decoded.slice(0, -1) : decoded;
+
   return /^\/(?:api\/|web-studio\/api(?:\/|$))/.test(address)
     ? "checked"
     : "outside";
@@ -330,11 +368,13 @@ function previousJsonPost(request: NextRequest, path: string) {
   if (request.headers.get("content-type") !== "application/json")
     throw new Error("The comparison only models JSON posts.");
   const route = previousPostRoute(path);
+
   if (route === "invalid")
     return NextResponse.json(
       { error: "Invalid request path." },
       { status: 400 },
     );
+
   if (
     route === "checked" &&
     request.headers.get("sec-fetch-site") === "cross-site"
@@ -344,6 +384,7 @@ function previousJsonPost(request: NextRequest, path: string) {
       { status: 403, headers: { "cache-control": "no-store" } },
     );
   }
+
   return null;
 }
 
@@ -353,19 +394,26 @@ export async function admitOperatorArea(
 ): Promise<NextResponse | null> {
   const pathname = request.nextUrl.pathname;
   const address = parseTenantAddress(pathname);
+
   if (address) {
     return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
   }
+
   if (isTenantContainedOperatorPath(pathname)) return frontNotFound();
+
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
   }
+
   const named = isServeUnderPathsEnabled()
     ? parseSubRoleAddress(pathname)
     : null;
+
   if (named && isOperatorPath(named.innerPathname)) return frontNotFound();
   const api = isOperatorApiPath(pathname);
+
   if (!api && !isOperatorAreaPath(pathname)) return null;
+
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
     request.headers.has(FRONT_ORIGIN_HEADER) ||
@@ -373,43 +421,59 @@ export async function admitOperatorArea(
   ) {
     return frontNotFound();
   }
+
   if (!isOperationsAddress(request.headers, operationsNamesFromEnv(env))) {
     return isServeUnderPathsEnabled() ? frontRefusal() : frontNotFound();
   }
+
   const reads = request.method === "GET" || request.method === "HEAD";
+
   if (!reads && !(api && request.method === "POST")) {
     return frontNotFound();
   }
+
   if (!reads) {
     const refusal = previousJsonPost(request, pathname);
+
     if (refusal) return refusal;
   }
 
   const refresh = emptyRefresh();
+
   try {
     const session = sessionFor(request, refresh);
+
     if (!session) return unavailable();
     const { supabase } = session;
+
     const {
       data: { user },
     } = await supabase.auth.getUser();
+
     if (!user) {
       await session.settle();
+
       return api
         ? apiUnauthorized(pathname, refresh)
         : signInRedirect(request, refresh);
     }
+
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
+
     if (error || typeof data !== "boolean") {
       console.error(
         `[operator] the operator list read failed (${error?.code ?? "not a boolean"}).`,
       );
+
       return withRefresh(unavailable(), refresh);
     }
+
     if (!data) return withRefresh(frontNotFound(), refresh);
+
     return admitted(request, refresh);
   } catch {
     console.error("[operator] the operator area's session read failed.");
+
     return withRefresh(unavailable(), refresh);
   }
 }

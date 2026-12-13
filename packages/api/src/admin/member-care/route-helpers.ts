@@ -16,6 +16,7 @@ function getPgErrorCode(error: unknown): string | null {
   ) {
     return (error as { code: string }).code;
   }
+
   return null;
 }
 
@@ -25,6 +26,7 @@ export async function readJsonBody<T = unknown>(
 ): Promise<JsonResult<T>> {
   try {
     const body = await ensureJsonBody(request);
+
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return {
         ok: false,
@@ -37,6 +39,7 @@ export async function readJsonBody<T = unknown>(
 
     if (schema) {
       const parsed = schema.safeParse(body);
+
       if (!parsed.success) {
         return {
           ok: false,
@@ -61,6 +64,7 @@ export async function readJsonBody<T = unknown>(
         response: NextResponse.json({ error: error.message }, { status: 415 }),
       };
     }
+
     return {
       ok: false,
       response: NextResponse.json(
@@ -107,5 +111,6 @@ export function toMutationErrorResponse(
       { status: 422 },
     );
   }
+
   return toApiErrorResponse(error, fallbackMessage, 500);
 }

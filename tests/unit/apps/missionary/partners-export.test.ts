@@ -42,9 +42,11 @@ describe("partnersToCsv", () => {
     const csv = partnersToCsv([
       donor({ avatar_url: "https://cdn.example.test/grace.png" }),
     ]);
+
     const [header, row] = csv.trim().split("\r\n");
     expect(header).toBe('"Avatar URL"');
     expect(row).toBe('"https://cdn.example.test/grace.png"');
+
     for (const withheld of [
       "Grace Community Church",
       "office@grace.example",
@@ -61,6 +63,7 @@ describe("partnersToCsv", () => {
     const csv = partnersToCsv([
       donor({ avatar_url: 'https://cdn.example.test/a,"b"\nc.png' }),
     ]);
+
     expect(csv).toContain('"https://cdn.example.test/a,""b""\nc.png"');
   });
 
@@ -88,6 +91,7 @@ describe("partnersToCsv", () => {
         is_anonymous: true,
       }),
     ]);
+
     expect(csv.trim().split("\r\n")).toEqual(['"Avatar URL"', '""']);
   });
 

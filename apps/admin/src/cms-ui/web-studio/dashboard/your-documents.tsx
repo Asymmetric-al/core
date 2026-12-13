@@ -83,14 +83,18 @@ function collectionLabel(document: DashboardDocument): string {
 
 function DocumentIcon({ slug }: { slug: string }) {
   const Icon = studioConfigFor(slug)?.icon ?? FileText;
+
   return <Icon aria-hidden="true" className="size-4 text-muted-foreground" />;
 }
 
 /** Same three states, words and colours as the collection lists. */
 function DocumentStatusBadge({ document }: { document: DashboardDocument }) {
   if (document.isChanged) return <Badge variant="warning">Changed</Badge>;
+
   if (document.isDraft) return <Badge variant="info">Draft</Badge>;
+
   if (document.statusLabel) return <Badge variant="success">Published</Badge>;
+
   return null;
 }
 
@@ -115,6 +119,7 @@ function useDashboardDocuments(
 ) {
   const { serverFunction } = useServerFunctions();
   const { user } = useAuth();
+
   return useQuery({
     queryKey: [...QUERY_KEY, tab, page],
     enabled: Boolean(user),
@@ -199,7 +204,9 @@ function DocumentsPager({
 }) {
   // A page past the end still shows the pager, so Previous stays reachable.
   const totalPages = Math.max(lastPage(totalDocs), page);
+
   if (totalPages <= 1) return null;
+
   return (
     <div className="flex items-center justify-end gap-1">
       <p
@@ -334,6 +341,7 @@ function TabBody({
     query.isFetching &&
     query.errorUpdateCount > 0 &&
     (query.isPending || query.isPlaceholderData);
+
   if (query.isError || retrying) {
     return (
       <DocumentsError
@@ -342,11 +350,14 @@ function TabBody({
       />
     );
   }
+
   if (!query.data) return <DocumentsSkeleton />;
   const { items, page, totalDocs } = query.data;
+
   // One short line: an empty personal list should not push Collections down.
   if (items.length === 0 && totalDocs === 0) {
     const Icon = tab === "pinned" ? Pin : History;
+
     return (
       <div
         data-slot="your-documents-empty"
@@ -369,6 +380,7 @@ function TabBody({
       </div>
     );
   }
+
   // The pager keeps its place in every branch, so changing pages never
   // remounts the button that was pressed.
   return (
@@ -412,15 +424,19 @@ function focusAfterRemoval(
   const unpins = Array.from(
     panel.querySelectorAll<HTMLElement>("[data-unpin]"),
   );
+
   let target = panel.querySelector<HTMLElement>('[role="alert"] button');
+
   if (!target && lost.row !== null && unpins.length > 0) {
     const movedBack =
       page !== undefined && lost.page !== undefined && page < lost.page;
+
     target =
       unpins[
         movedBack ? unpins.length - 1 : Math.min(lost.row, unpins.length - 1)
       ] ?? null;
   }
+
   (target ?? panel.querySelector<HTMLElement>("a[href]") ?? panel).focus();
 }
 
@@ -438,24 +454,30 @@ export function YourDocuments({
 }) {
   const headingId = useId();
   const queryClient = useQueryClient();
+
   const {
     config: { routes, serverURL },
   } = useConfig();
+
   const pinsURL = pinnedDocumentsURL({ apiRoute: routes.api, serverURL });
   const [tab, setTab] = useState<DocumentsTab>("pinned");
+
   const [pages, setPages] = useState<Record<DocumentsTab, number>>({
     pinned: 1,
     recents: 1,
   });
+
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const initialPagesRef = useRef(initialPages);
+
   const query = useDashboardDocuments(
     tab,
     pages[tab],
     () => initialPagesRef.current?.[tab],
   );
+
   const shownPage = query.data?.page;
   const sectionRef = useRef<HTMLElement>(null);
   const focused = useRef<FocusedControl | null>(null);
@@ -471,12 +493,16 @@ export function YourDocuments({
 
   useLayoutEffect(() => {
     const lost = focused.current;
+
     if (!lost || lost.element.isConnected) return;
     focused.current = null;
     const { activeElement, body } = lost.element.ownerDocument;
+
     if (activeElement && activeElement !== body) return;
+
     const panel =
       sectionRef.current?.querySelector<HTMLElement>('[role="tabpanel"]');
+
     if (panel) focusAfterRemoval(panel, lost, shownPage);
   });
 
@@ -485,12 +511,14 @@ export function YourDocuments({
     setSaving(true);
     setSaveError(null);
     setStatus("");
+
     try {
       await updatePinnedDocument({ document, shouldPin: false, url: pinsURL });
       setStatus(`Unpinned ${document.title}`);
       // Unpinning the only document on a later page empties that page; show
       // the page before it, which still has pins.
       const shown = query.data;
+
       if (shown?.items.length === 1 && pages.pinned > 1) {
         const remaining = shown.totalDocs - 1;
         setPages((currentPages) => ({
@@ -498,6 +526,7 @@ export function YourDocuments({
           pinned: Math.min(currentPages.pinned - 1, lastPage(remaining)),
         }));
       }
+
       await queryClient.invalidateQueries({
         queryKey: [...QUERY_KEY, "pinned"],
       });
@@ -528,6 +557,7 @@ export function YourDocuments({
         const row = Array.from(
           event.currentTarget.querySelectorAll("[data-unpin]"),
         ).indexOf(event.target);
+
         focused.current = {
           element: event.target,
           page: shownPage,

@@ -8,11 +8,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: regression test at the business hours editor's public UI boundary.
 import { BusinessHoursForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/business-hours/BusinessHoursForm";
+
 const mocks = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue("schedule-1"),
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -22,11 +23,14 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
 it("blocks reversed intervals and focuses the labelled closing time", async () => {
   render(<BusinessHoursForm />);
   fireEvent.change(screen.getByLabelText("Monday closing time"), {
@@ -43,6 +47,7 @@ it("blocks reversed intervals and focuses the labelled closing time", async () =
   );
   expect(mocks.save).not.toHaveBeenCalled();
 });
+
 it("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
   render(<BusinessHoursForm />);
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -96,12 +101,14 @@ it("labels holiday removal and blocks missing names and enabled opening times", 
   await waitFor(() => expect(document.activeElement).toBe(opening));
   expect(mocks.save).not.toHaveBeenCalled();
 });
+
 it("moves focus to the next holiday, the previous one, then Add as holidays are removed", () => {
   const holiday = (id: string, label: string, day: string) => ({
     id,
     label,
     date: `2026-12-${day}T00:00:00.000Z`,
   });
+
   render(
     <BusinessHoursForm
       hours={
@@ -119,11 +126,13 @@ it("moves focus to the next holiday, the previous one, then Add as holidays are 
       }
     />,
   );
+
   const remove = (name: string) => {
     const button = screen.getByRole("button", { name });
     button.focus();
     fireEvent.click(button);
   };
+
   const firstDate = screen.getByLabelText("Holiday 1 date");
   const thirdDate = screen.getByLabelText("Holiday 3 date");
 

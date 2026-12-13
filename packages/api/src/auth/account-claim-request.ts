@@ -93,13 +93,16 @@ async function openAndSend(
   const { error } = await asked.session
     .rpc("start_account_claim", { p_tenant_id: asked.tenantId })
     .setHeader(TENANT_HEADER, asked.tenantId);
+
   if (error) return "unavailable";
   const token = randomBytes(32).toString("base64url");
   const { selector, verifier } = newLinkSecrets();
+
   const issuedLink = {
     selector,
     verifierDigest: verifierDigest(selector, verifier),
   };
+
   const issuance = {
     site: asked.siteId,
     userId: asked.userId,
@@ -114,15 +117,21 @@ async function openAndSend(
     }),
     tokenSha256: createHash("sha256").update(token, "utf8").digest(),
   };
+
   let providerCalled = false;
+
   try {
     const issued = await issueAccountClaimLink(issuance);
+
     if (!issued) return "not-issued";
     const url = `${linkOrigin(issued.host)}${asked.basePath}/auth/link/${selector}#v1.${verifier}`;
+
     if (!(await holdForSend())) {
       await endUnsentLink(issuedLink, KIND);
+
       return "lease-lost";
     }
+
     const mailed = await deliverAuthMail(
       {
         tenantId: asked.tenantId,
@@ -136,9 +145,12 @@ async function openAndSend(
         providerCalled = true;
       },
     );
+
     if (mailed.status === "sent") return "sent";
+
     if (mailNotSent(mailed) || (mailed.called && !providerCalled))
       await endUnsentLink(issuedLink, KIND);
+
     return mailed.status === "suppressed" ? "suppressed" : "send-failed";
   } catch (error) {
     if (!providerCalled) await endUnsentLink(issuedLink, KIND);
@@ -148,17 +160,23 @@ async function openAndSend(
 
 async function issueClaim(asked: AskedClaim): Promise<string> {
   const sender = await readAuthSender(asked.tenantId);
+
   if (!sender) return "no-sender";
+
   if (!(await takeLinkIssuance(signInAccountKey(asked.email), asked.address)))
     return "limited";
+
   const consent = await authMailConsent({
     tenantId: asked.tenantId,
     purpose: PURPOSE,
     email: asked.email,
   });
+
   if (!consent.allowed) return "suppressed";
   const lease = await takeLinkIssuanceLease(asked.email);
+
   if (!lease) return "leased";
+
   try {
     return await openAndSend(asked, sender, () =>
       extendLinkIssuanceLease(asked.email, lease, SEND_LEASE_SECONDS),
@@ -175,6 +193,7 @@ async function issueClaim(asked: AskedClaim): Promise<string> {
 async function claimQuietly(asked: AskedClaim): Promise<void> {
   try {
     const outcome = await issueClaim(asked);
+
     if (outcome === "unavailable" || outcome === "send-failed")
       console.error(`[auth] ${KIND}_link_${outcome.replace("-", "_")}`);
   } catch {
@@ -188,6 +207,7 @@ async function signedInLogin(
   try {
     const { data } = await session.auth.getUser();
     const email = data.user?.email?.trim();
+
     return data.user && email ? { id: data.user.id, email } : null;
   } catch {
     return null;
@@ -197,19 +217,25 @@ async function signedInLogin(
 export async function POST(request: Request): Promise<Response> {
   if (isOrganizationNameRequest(request))
     return organizationNameRefusalResponse();
+
   if (surfaceOfRequest(request) !== "donor_account")
     return new Response(null, { status: 404 });
+
   try {
     await ensureJsonBody(request);
   } catch {
     return noStoreJson(CLAIM_INVALID, 400);
   }
+
   const session = await createRequestSessionClient(request, null);
   const login = await signedInLogin(session);
+
   if (!login) return noStoreJson(CLAIM_SIGN_IN, 401);
   const entry = await readEntrySite(request);
+
   if (!entry) return noStoreJson(CLAIM_NO_SITE, 409);
   const address = signInClientAddress(request);
+
   if (!address) return noStoreJson(CLAIM_UNAVAILABLE, 503);
 
   const asked: AskedClaim = {
@@ -221,7 +247,9 @@ export async function POST(request: Request): Promise<Response> {
     address,
     basePath: isServeUnderPathsEnabled() ? appBasePath() : "",
   };
+
   after(() => claimQuietly(asked));
+
   return noStoreJson(CLAIM_RECEIVED);
 }
 
@@ -232,15 +260,21 @@ export async function readClaimPageState(
 ): Promise<ClaimPageState> {
   const session = await createClient(null);
   const login = await signedInLogin(session);
+
   if (!login) return "signed_out";
+
   const entry = await readEntrySite(
     new Request("http://localhost/auth/claim", { headers }),
   );
+
   if (!entry) return "no_site";
+
   const { data, error } = await session
     .rpc("account_claim_status", { p_tenant_id: entry.tenantId })
     .setHeader(TENANT_HEADER, entry.tenantId);
+
   if (error || !Array.isArray(data)) return "claim";
+
   return data.some(
     (row: { status?: unknown } | null) => row?.status === "verified",
   )

@@ -72,15 +72,19 @@ function memoryRpc(
   },
 ) {
   const calls: Call[] = [];
+
   const rpc: ProviderOperationRpc = async (
     fn: ProviderOperationRpcName,
     args: ProviderOperationRpcArgs[ProviderOperationRpcName],
   ) => {
     calls.push({ fn, args });
+
     if (fn === "claim_provider_operation")
       return typeof claim === "function" ? claim() : claim;
+
     return report;
   };
+
   return { rpc, calls };
 }
 
@@ -90,23 +94,29 @@ const claimedRpc = (over: Record<string, unknown> = {}, report?: RpcResponse) =>
 function fakeAdapter(...behaviours: FakeBehaviour[]) {
   const fake = createStripeProviderFake({ wait: async () => {} });
   fake.script(...behaviours);
+
   const adapter = createStripePaymentAdapter({
     secretKey: TEST_KEY,
     transport: fake.transport,
   });
+
   const createPayment = vi.spyOn(adapter, "createPayment");
+
   return { fake, adapter, createPayment };
 }
 
 function stubAdapter(answer: PaymentProviderAnswer | Error) {
   const createPayment = vi.fn(async () => {
     if (answer instanceof Error) throw answer;
+
     return answer;
   });
+
   const adapter: PaymentProviderAdapter = {
     createPayment,
     cancelPayment: vi.fn(),
   };
+
   return { adapter, createPayment };
 }
 
@@ -129,11 +139,14 @@ afterEach(() => {
 describe("WP8a part 2 R1b: runProviderOperation, one request from claim to report (in-memory RPC and the fake provider)", () => {
   it("B1 (step 1): an operation id that is not a lower-case UUID throws before any call", async () => {
     const { rpc, calls } = claimedRpc();
+
     const { adapter, createPayment } = stubAdapter({
       result: "succeeded",
       providerObjectId: "pi_1",
     });
+
     const got: string[] = [];
+
     for (const operationId of [
       OPERATION.toUpperCase(),
       ` ${OPERATION}`,
@@ -146,6 +159,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         () => got.push("thrown"),
       );
     }
+
     expect(got).toEqual(["thrown", "thrown", "thrown", "thrown", "thrown"]);
     expect(calls).toEqual([]);
     expect(createPayment).not.toHaveBeenCalled();
@@ -171,31 +185,38 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       { data: "claimed", error: null },
       { data: null, error: null },
     ];
+
     for (const claim of outcomes) {
       const { rpc, calls } = memoryRpc(claim);
       const { fake, adapter, createPayment } = fakeAdapter(succeed());
+
       const run = await runProviderOperation({
         rpc,
         adapter,
         operationId: OPERATION,
       });
+
       expect(run).toMatchObject({ sent: false, claim });
       expect(calls.map((c) => c.fn)).toEqual(["claim_provider_operation"]);
       expect(createPayment).not.toHaveBeenCalled();
       expect(fake.calls()).toBe(0);
     }
+
     const { rpc, calls } = memoryRpc(async () => {
       throw new Error("connection refused");
     });
+
     const { adapter, createPayment } = stubAdapter({
       result: "succeeded",
       providerObjectId: "pi_1",
     });
+
     const run = await runProviderOperation({
       rpc,
       adapter,
       operationId: OPERATION,
     });
+
     expect(run).toMatchObject({
       sent: false,
       claim: { data: null, error: { message: "connection refused" } },
@@ -225,14 +246,17 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         },
       ],
     ];
+
     for (const [behaviour, expected] of cases) {
       const { rpc, calls } = claimedRpc({ attempt: 4 });
       const { fake, adapter } = fakeAdapter(behaviour);
+
       const run = await runProviderOperation({
         rpc,
         adapter,
         operationId: OPERATION,
       });
+
       expect(calls.map((c) => c.fn)).toEqual([
         "claim_provider_operation",
         "record_provider_operation_result",
@@ -241,8 +265,10 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         p_operation_id: OPERATION,
         p_lease_seconds: 120,
       });
+
       const report = calls[1]
         ?.args as ProviderOperationRpcArgs["record_provider_operation_result"];
+
       expect(report.p_operation_id).toBe(OPERATION);
       expect(report.p_attempt).toBe(4);
       expect(report.p_result).toEqual(
@@ -263,22 +289,29 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       expect(fake.calls()).toBe(1);
       expect(run).toMatchObject({ sent: true, attempt: 4 });
     }
+
     expect(LEASE_SECONDS).toBe(120);
   });
 
   it("B2: the retry delay for attempts 1 to 8 is 30, 60, 120, 240, 480, 960, 1920 and 3600 seconds, a JSON integer", async () => {
     const delays: unknown[] = [];
+
     for (let attempt = 1; attempt <= 8; attempt += 1) {
       const { rpc, calls } = claimedRpc({ attempt });
+
       const { adapter } = stubAdapter({
         result: "unknown",
         errorCode: "stripe_server_error",
       });
+
       await runProviderOperation({ rpc, adapter, operationId: OPERATION });
+
       const report = calls[1]
         ?.args as ProviderOperationRpcArgs["record_provider_operation_result"];
+
       delays.push(JSON.stringify(report.p_result));
     }
+
     expect(delays).toEqual(
       [30, 60, 120, 240, 480, 960, 1920, 3600].map((d) =>
         JSON.stringify({
@@ -297,8 +330,10 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     const withRequest = (change: (r: ReturnType<typeof request>) => void) => {
       const r = request();
       change(r);
+
       return { request: r };
     };
+
     const cases: [string, Record<string, unknown>][] = [
       ["an account with a trailing space", { provider_account: `${ACCOUNT} ` }],
       [
@@ -365,22 +400,28 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         { request_kind: "create_payment " },
       ],
     ];
+
     const got: string[] = [];
+
     for (const [label, over] of cases) {
       const { rpc, calls } = claimedRpc({ attempt: 2, ...over });
       const { fake, adapter, createPayment } = fakeAdapter(succeed());
+
       const run = await runProviderOperation({
         rpc,
         adapter,
         operationId: OPERATION,
       });
+
       const report = calls[1]?.args as
         | ProviderOperationRpcArgs["record_provider_operation_result"]
         | undefined;
+
       got.push(
         `${label}: ${createPayment.mock.calls.length + fake.calls()} sent, ${JSON.stringify(report?.p_result)}, sent ${run.sent}`,
       );
     }
+
     expect(got).toEqual(
       cases.map(
         ([label]) =>
@@ -401,11 +442,13 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     ]) {
       const { rpc, calls } = claimedRpc(over);
       const { fake, adapter } = fakeAdapter(succeed());
+
       const run = await runProviderOperation({
         rpc,
         adapter,
         operationId: OPERATION,
       });
+
       expect(run.sent).toBe(false);
       expect(calls.map((c) => c.fn)).toEqual(["claim_provider_operation"]);
       expect(fake.calls()).toBe(0);
@@ -414,11 +457,14 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
 
   it("B4: the budget counts on the monotonic clock from just before the claim: 81 s spent is lease_budget_spent and sends nothing; 30 s spent sends with a 60,000 ms timeout; 75 s with 15,000", async () => {
     const got: string[] = [];
+
     for (const spent of [81_000, 80_001, 80_000, 75_000, 30_000, 0]) {
       const readings = [1_000_000, 1_000_000 + spent];
+
       const clock = {
         monotonicMs: () => readings.shift() ?? 1_000_000 + spent,
       };
+
       const { rpc, calls } = claimedRpc();
       const { fake, adapter } = fakeAdapter(succeed());
       await runProviderOperation({
@@ -427,14 +473,17 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         operationId: OPERATION,
         clock,
       });
+
       const report = calls[1]
         ?.args as ProviderOperationRpcArgs["record_provider_operation_result"];
+
       got.push(
         fake.calls()
           ? `${spent}: timeout ${fake.requests()[0]?.timeout}`
           : `${spent}: ${JSON.stringify(report.p_result)}`,
       );
     }
+
     expect(got).toEqual([
       '81000: {"result":"not_performed","retry_delay_seconds":30,"error_code":"lease_budget_spent"}',
       '80001: {"result":"not_performed","retry_delay_seconds":30,"error_code":"lease_budget_spent"}',
@@ -449,13 +498,16 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     let now = 0;
     const clock = { monotonicMs: () => now };
     const { rpc: inner, calls } = claimedRpc();
+
     const rpc: ProviderOperationRpc = async (
       fn: ProviderOperationRpcName,
       args: ProviderOperationRpcArgs[ProviderOperationRpcName],
     ) => {
       if (fn === "claim_provider_operation") now += 85_000;
+
       return inner(fn as "claim_provider_operation", args as never);
     };
+
     const { fake, adapter } = fakeAdapter(succeed());
     await runProviderOperation({ rpc, adapter, operationId: OPERATION, clock });
     expect(fake.calls()).toBe(0);
@@ -480,12 +532,14 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       const { rpc, calls } = claimedRpc({ attempt: 3 }, { data: null, error });
       const { fake, adapter } = fakeAdapter(succeed());
       const log = vi.fn();
+
       const run = await runProviderOperation({
         rpc,
         adapter,
         operationId: OPERATION,
         log,
       });
+
       const id = fake.objects()[0]?.id;
       expect(run).toMatchObject({
         sent: true,
@@ -508,6 +562,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
 
   it("B5: a report that throws is a report error too: one log line, nothing further", async () => {
     const { rpc: inner, calls } = claimedRpc();
+
     const rpc: ProviderOperationRpc = async (
       fn: ProviderOperationRpcName,
       args: ProviderOperationRpcArgs[ProviderOperationRpcName],
@@ -516,19 +571,24 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         calls.push({ fn, args });
         throw new Error("socket closed");
       }
+
       return inner(fn as "claim_provider_operation", args as never);
     };
+
     const { adapter } = stubAdapter({
       result: "unknown",
       errorCode: "stripe_timeout",
     });
+
     const log = vi.fn();
+
     const run = await runProviderOperation({
       rpc,
       adapter,
       operationId: OPERATION,
       log,
     });
+
     expect(run).toMatchObject({
       sent: true,
       report: { data: null, error: { message: "socket closed" } },
@@ -546,6 +606,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         { result: "not_performed", errorCode: "Upper" },
         { result: "maybe", errorCode: "x" },
       ];
+
     for (const answer of answers) {
       const { rpc, calls } = claimedRpc();
       const { adapter } = stubAdapter(answer as PaymentProviderAnswer);
@@ -565,10 +626,12 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
 
   it("B6: the adapter receives exactly the claim's account, key and request, and a timeout no longer than 60,000 ms", async () => {
     const { rpc } = claimedRpc();
+
     const { adapter, createPayment } = stubAdapter({
       result: "succeeded",
       providerObjectId: "pi_3Stub0001",
     });
+
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
     expect(createPayment).toHaveBeenCalledTimes(1);
     expect(createPayment).toHaveBeenCalledWith({
@@ -578,9 +641,11 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       timeoutMs: expect.any(Number),
       remainingMs: expect.any(Function),
     });
+
     const timeoutMs = (
       createPayment.mock.calls[0] as unknown as [{ timeoutMs: number }]
     )[0].timeoutMs;
+
     expect(Number.isInteger(timeoutMs)).toBe(true);
     expect(timeoutMs).toBeLessThanOrEqual(60_000);
     expect(timeoutMs).toBeGreaterThanOrEqual(10_000);
@@ -612,11 +677,13 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       enumerable: true,
       get: () => {
         reads += 1;
+
         return reads === 1 ? 10300 : 999;
       },
     });
     const { rpc } = claimedRpc({ request: shifting });
     const seen: unknown[] = [];
+
     const adapter: PaymentProviderAdapter = {
       createPayment: async (input) => {
         seen.push(
@@ -624,10 +691,12 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
           Object.getOwnPropertyDescriptor(input.params, "amount")?.get ===
             undefined,
         );
+
         return { result: "succeeded", providerObjectId: "pi_3Validated0001" };
       },
       cancelPayment: vi.fn(),
     };
+
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
     expect(seen).toEqual([10300, true]);
   });
@@ -635,19 +704,23 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
   it("B3 (bot round): a log callback that throws changes nothing the run returns: the object id and the report's error still come back, and nothing is retried", async () => {
     const error = { code: "55000", message: "lease_lost" };
     const { rpc, calls } = claimedRpc({ attempt: 2 }, { data: null, error });
+
     const { adapter, createPayment } = stubAdapter({
       result: "succeeded",
       providerObjectId: "pi_3Logged0001",
     });
+
     const log = vi.fn(() => {
       throw new Error("the logger is down");
     });
+
     const run = await runProviderOperation({
       rpc,
       adapter,
       operationId: OPERATION,
       log,
     });
+
     expect(run).toMatchObject({
       sent: true,
       attempt: 2,
@@ -667,12 +740,14 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     const clock = { monotonicMs: () => readings.shift() ?? 85_000 };
     const { rpc, calls } = claimedRpc();
     const { fake, adapter } = fakeAdapter(succeed());
+
     const run = await runProviderOperation({
       rpc,
       adapter,
       operationId: OPERATION,
       clock,
     });
+
     expect(fake.calls()).toBe(0);
     expect(run).toMatchObject({
       sent: false,
@@ -694,10 +769,12 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
 describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside its caller's budget", () => {
   it("given the caller's remaining budget, the send's timeout leaves five seconds of it for the report", async () => {
     const { rpc } = claimedRpc();
+
     const { adapter, createPayment } = stubAdapter({
       result: "succeeded",
       providerObjectId: "pi_3Stub0002",
     });
+
     const clock = { monotonicMs: () => 1_000 };
     await runProviderOperation({
       rpc,
@@ -706,19 +783,24 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       clock,
       budgetMs: 20_000,
     });
+
     const timeoutMs = (
       createPayment.mock.calls[0] as unknown as [{ timeoutMs: number }]
     )[0].timeoutMs;
+
     expect(timeoutMs).toBe(15_000);
   });
 
   it("with less than the minimum send left of the caller's budget, nothing is sent", async () => {
     const { rpc } = claimedRpc();
+
     const { adapter, createPayment } = stubAdapter({
       result: "succeeded",
       providerObjectId: "pi_3Stub0003",
     });
+
     const clock = { monotonicMs: () => 1_000 };
+
     const run = await runProviderOperation({
       rpc,
       adapter,
@@ -726,6 +808,7 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       clock,
       budgetMs: 12_000,
     });
+
     expect(createPayment).not.toHaveBeenCalled();
     expect(run.sent).toBe(false);
   });

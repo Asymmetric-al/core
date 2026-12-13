@@ -30,12 +30,14 @@ const PREFIX = "x-asym-address-prefix";
 const PAYLOAD_SECRET = "unit-test-address-without-id-secret";
 
 let nextId = 0xe00;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -46,6 +48,7 @@ function row(
     updated_at: "2026-11-26T09:00:00.000000+00:00",
   };
 }
+
 const P_DEV_A = row(TA, "staff", "development");
 const P_FIN_A = row(TA, "staff", "finance");
 const P_DEV_B = row(TB, "staff", "development");
@@ -58,11 +61,14 @@ const D = [row(TA, "donor"), row(TB, "staff", "development")];
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -80,11 +86,13 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return {
           data: { user: state.userId ? { id: state.userId } : null },
           error: null,
@@ -95,17 +103,21 @@ vi.mock("@supabase/ssr", () => ({
       if (fn === "caller_is_platform_operator") {
         return { data: false, error: null };
       }
+
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
   parseCookieHeader: () => [],
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
       state.lookups.push(args.p_host);
+
       return {
         abortSignal: () =>
           Promise.resolve({
@@ -134,6 +146,7 @@ const ADMIN_INTERNAL = "http://localhost:25371";
 const MISSIONARY_INTERNAL = "http://localhost:25372";
 
 type App = "admin" | "missionary";
+
 let keys: Record<App, string>;
 
 function internalOf(app: App) {
@@ -153,6 +166,7 @@ async function stamped(
   selectApp(app);
   const stamp = await signFrontStamp(ORIGIN, `/${app}`, keys[app]);
   const internal = internalOf(app);
+
   const request = new NextRequest(`${internal}/${app}${path}`, {
     headers: {
       host: internal.slice("http://".length),
@@ -162,6 +176,7 @@ async function stamped(
     },
     nextConfig: { basePath: `/${app}` },
   });
+
   return (app === "admin" ? adminModule.proxy : missionaryModule.proxy)(
     request,
   );
@@ -205,6 +220,7 @@ async function studioCookie(assignmentId: string, tenantId = TA) {
     { tenantId, assignmentId },
     PAYLOAD_SECRET,
   );
+
   return `${WEB_STUDIO_TENANT_COOKIE}=${value}`;
 }
 
@@ -238,6 +254,7 @@ describe("off: every case above is as today (guards)", () => {
   async function plain(path: string) {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     return adminModule.proxy(
       new NextRequest(`http://localhost:3030${path}`, {
         headers: { host: "localhost:3030", [PREFIX]: "", [NAME_GEN]: "6" },
@@ -272,6 +289,7 @@ describe("off: every case above is as today (guards)", () => {
     const response = await plain(
       `/web-studio?organization=${TA}&assignment=${P_DEV_A.id}`,
     );
+
     expect(location(response)).toBe(
       `http://localhost:3030/web-studio/organization?next=%2Fweb-studio&from=${TA}`,
     );

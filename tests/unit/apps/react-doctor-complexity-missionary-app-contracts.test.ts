@@ -13,6 +13,7 @@ describe("missionary-app high-complexity extraction contracts", () => {
     const content = readRepoFile(
       "apps/missionary/app/donors/donors-page-content.tsx",
     );
+
     const view = readRepoFile(
       "apps/missionary/app/donors/use-donors-page-view.tsx",
     );

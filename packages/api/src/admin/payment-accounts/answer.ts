@@ -87,10 +87,15 @@ export const paymentTaxIdAnswerSchema = z.object({
 });
 
 export type PaymentAccountsAnswer = z.infer<typeof paymentAccountsAnswerSchema>;
+
 export type PaymentOnboardingAnswer = z.infer<
   typeof paymentOnboardingAnswerSchema
 >;
+
 export type PaymentOnboardingIntent = z.infer<typeof onboardingIntent>;
+
 export type PaymentTaxIdAnswer = z.infer<typeof paymentTaxIdAnswerSchema>;
+
 export type PaymentLegalEntity = z.infer<typeof legalEntity>;
+
 export type PaymentBindingStatus = (typeof PAYMENT_BINDING_STATUSES)[number];

@@ -13,6 +13,7 @@ vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   ),
   useSearchParams: () => new URLSearchParams(fixture.search),
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   () => ({

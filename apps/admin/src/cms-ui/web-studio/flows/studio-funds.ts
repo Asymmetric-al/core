@@ -20,9 +20,12 @@ export async function fetchStudioFunds(
     credentials: "include",
     signal,
   });
+
   if (!res.ok) {
     throw new Error("Failed to load funds");
   }
+
   const json = (await res.json()) as { funds?: StudioFundRow[] };
+
   return json.funds ?? [];
 }

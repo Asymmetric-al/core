@@ -27,6 +27,7 @@ export default defineSandbox({
     // a working session.
     const hourBucket = Math.floor(Date.now() / 3_600_000);
     const deploySha = process.env.VERCEL_GIT_COMMIT_SHA ?? "local";
+
     return `core-develop-sanitized-v2:${deploySha}:${hourBucket}`;
   },
   async bootstrap({ use: acquireSandbox }) {
@@ -36,17 +37,21 @@ export default defineSandbox({
     // at all when governance denies it; otherwise a kill switch would still
     // leave provisioning able to egress.
     const decision = await resolveSandboxBootstrapNetworkDecision();
+
     if (!decision.allowed) {
       throw new Error(
         `Sandbox bootstrap is not authorized: ${decision.reason}.`,
       );
     }
+
     await sandbox.setNetworkPolicy(decision.networkPolicy);
+
     try {
       const clone = await sandbox.run({
         command:
           "git clone --filter=blob:none --branch develop --single-branch https://github.com/Asymmetric-al/core.git /workspace/repo",
       });
+
       if (clone.exitCode !== 0) {
         throw new Error("The public Core checkout could not be provisioned.");
       }
@@ -55,6 +60,7 @@ export default defineSandbox({
         command:
           "find /workspace/repo -type f \\( -name '.env' -o -name '.env.*' \\) -delete && git -C /workspace/repo add -A && git -C /workspace/repo -c user.name='Eve Sandbox' -c user.email='eve-sandbox@invalid.example' commit --allow-empty -m 'chore: sanitize sandbox checkout'",
       });
+
       if (sanitize.exitCode !== 0) {
         throw new Error("The Core checkout could not be sanitized.");
       }
@@ -66,12 +72,15 @@ export default defineSandbox({
   },
   async onSession({ ctx, use: acquireSandbox }) {
     const sandbox = await acquireSandbox();
+
     const clientCtx = await resolveSandboxClientContext({
       auth: ctx.session.auth?.current,
       sessionId: ctx.session.id,
     });
+
     const decision = await resolveEveSandboxNetworkDecision(clientCtx);
     const runId = crypto.randomUUID();
+
     const auditRecorded = await recordEveSandboxAction({
       ...clientCtx,
       action: "network_policy",
@@ -88,6 +97,7 @@ export default defineSandbox({
       } catch {
         throw new Error("Sandbox networking could not be denied safely.");
       }
+
       return;
     }
 
@@ -115,12 +125,14 @@ export default defineSandbox({
       sessionId: ctx.session.id,
       target: decision.networkPolicy,
     });
+
     if (!completionRecorded) {
       try {
         await sandbox.setNetworkPolicy(denyAllNetwork);
       } catch {
         throw new Error("Sandbox networking could not be denied safely.");
       }
+
       throw new Error("Sandbox network authorization could not be audited.");
     }
   },

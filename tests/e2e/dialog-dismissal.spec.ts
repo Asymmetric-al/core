@@ -9,9 +9,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -66,10 +68,12 @@ for (const replacement of [false, true]) {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
+
     const trigger = page.getByRole("button", {
       name: "Open dialog",
       exact: true,
     });
+
     const popup = page.getByRole("dialog", { name: "Dialog dismissal" });
     await trigger.click();
     await expect(popup).toBeVisible();
@@ -91,6 +95,7 @@ for (const replacement of [false, true]) {
                 resolve();
               }
             });
+
             observer.observe(element, {
               attributes: true,
               attributeFilter: ["data-closed"],
@@ -101,23 +106,28 @@ for (const replacement of [false, true]) {
           await new Promise<void>((resolve) =>
             requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
           );
+
           const animations = element
             .getAnimations()
             .filter((animation) => animation.playState !== "finished");
+
           const canceledExit = animations.some(
             (animation) =>
               animation instanceof CSSAnimation &&
               animation.animationName === "exit",
           );
+
           const replacementAnimation = replace
             ? element.animate([{ opacity: 1 }, { opacity: 0 }], {
                 duration: 300,
                 fill: "both",
               })
             : null;
+
           for (const animation of animations) animation.cancel();
 
           let retainedDuringReplacement = true;
+
           if (replacementAnimation) {
             const observer = new MutationObserver(() => {
               if (
@@ -127,13 +137,16 @@ for (const replacement of [false, true]) {
                 retainedDuringReplacement = false;
               }
             });
+
             observer.observe(document, { childList: true, subtree: true });
+
             try {
               await replacementAnimation.finished;
             } finally {
               observer.disconnect();
             }
           }
+
           return { canceledExit, retainedDuringReplacement };
         })(),
       }),
@@ -167,11 +180,14 @@ test("reduced-motion dialogs close and reopen without retaining their portal", a
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
+
   const trigger = page.getByRole("button", {
     name: "Open dialog",
     exact: true,
   });
+
   const popup = page.getByRole("dialog", { name: "Dialog dismissal" });
+
   for (let iteration = 0; iteration < 5; iteration++) {
     await trigger.click();
     await expect(popup).toBeVisible();

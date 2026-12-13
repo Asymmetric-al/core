@@ -14,9 +14,11 @@ const DEMO = "00000000-0000-0000-0000-000000000001";
 const state = vi.hoisted(() => ({ signedIn: null as unknown }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   redirect: (to: string) => {
@@ -30,6 +32,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 const { default: AdminChooserPage } =
   await import("../../../apps/admin/app/(auth)/choose-organization/page");
+
 const { default: MissionaryChooserPage } =
   await import("../../../apps/missionary/app/choose-organization/page");
 
@@ -53,7 +56,9 @@ async function streamedPart(
       };
     };
   };
+
   const choices = element.props.children;
+
   return choices.type(choices.props);
 }
 
@@ -70,12 +75,14 @@ const SECOND = "00000000-0000-0000-0000-000000000002";
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const USER = "00000000-0000-4000-8000-0000000000c1";
 let rowNumber = 0;
+
 function row(
   tenantId: string,
   membershipRole: "staff" | "missionary",
   staffRole: string | null,
 ) {
   rowNumber += 1;
+
   return {
     assignmentId: `00000000-0000-4000-8000-${rowNumber.toString(16).padStart(12, "0")}`,
     userId: USER,
@@ -86,6 +93,7 @@ function row(
     isTenantAdmin: false,
   };
 }
+
 function signedIn(rows: ReturnType<typeof row>[]) {
   state.signedIn = {
     kind: "signed_in",
@@ -97,15 +105,18 @@ function signedIn(rows: ReturnType<typeof row>[]) {
     ]),
   };
 }
+
 async function redirectOf(
   Page: (typeof PAGES)[number][1],
   params: Params,
 ): Promise<string | null> {
   try {
     await streamedPart(Page, params);
+
     return null;
   } catch (error) {
     const to = (error as { to?: string }).to;
+
     if (typeof to === "string") return to;
     throw error;
   }
@@ -176,6 +187,7 @@ describe("the chooser's choices", () => {
   it("are named once, with the organization where a role alone would not say it", async () => {
     const { OrganizationChooser } =
       await import("../../../packages/ui/components/auth/organization-chooser");
+
     render(
       <OrganizationChooser
         organizations={[
@@ -233,6 +245,7 @@ describe("when the person's organizations cannot be read", () => {
       const href = screen
         .getByRole("link", { name: "Try again" })
         .getAttribute("href")!;
+
       const url = new URL(href, "https://app.test");
       expect(url.origin).toBe("https://app.test");
       expect(url.pathname).toBe("/choose-organization");

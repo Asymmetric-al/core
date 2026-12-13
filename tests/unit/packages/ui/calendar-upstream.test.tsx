@@ -15,6 +15,7 @@ describe("Calendar upstream integration", () => {
         />,
       ),
     );
+
     try {
       const document = dom.window.document;
       const grid = document.querySelector("table");

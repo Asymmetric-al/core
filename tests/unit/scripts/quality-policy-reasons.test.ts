@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import config, {
   parityRules,
@@ -187,4 +187,25 @@ describe("root lint policy reasons", () => {
       stated.filter((reason, index) => stated.indexOf(reason) !== index),
     ).toEqual([]);
   });
+});
+
+test("records a distinct decision for every optional Landmines rule outside the active policy", () => {
+  const omitted = [
+    "landmines-structure/colocated-tests",
+    "landmines-structure/package-exports",
+    "landmines-structure/test-file-names",
+    "landmines-style/no-comments",
+    "landmines-testing/no-fixed-sleep",
+    "landmines-testing/no-flake-masking",
+    "landmines-testing/no-test-doubles",
+    "landmines-testing/no-unsignaled-poll",
+    "landmines-testing/strict-msw",
+    "landmines-types/no-explicit-return-types",
+  ];
+
+  expect(Object.keys(reasons.landmines)).toEqual(omitted);
+  const explanations = Object.values(reasons.landmines);
+  expect(new Set(explanations).size).toBe(omitted.length);
+  expect(explanations.flatMap(problems)).toEqual([]);
+  expect(JSON.stringify(config)).not.toContain("landmines-");
 });

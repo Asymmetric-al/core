@@ -49,4 +49,5 @@ export function useResendTestForm({ onSubmit }: UseResendTestFormOptions) {
 }
 
 export type ResendConnectFormApi = ReturnType<typeof useResendConnectForm>;
+
 export type ResendTestFormApi = ReturnType<typeof useResendTestForm>;

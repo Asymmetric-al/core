@@ -9,6 +9,7 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
   const roles = getDemoRoleMap(await availability.json()) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
@@ -18,6 +19,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
@@ -65,11 +67,13 @@ test.describe("Admin PDF Studio legacy editor", () => {
       .toBeGreaterThan(1 / 3);
   });
 });
+
 test("recovers the selected document after an unavailable editor embed at 390px", async ({
   page,
 }, testInfo) => {
   const templateName = "Quarterly donor report";
   const originalText = "Three field updates for the spring report.";
+
   const template = {
     id: "local-pdf-quarterly",
     name: templateName,
@@ -92,6 +96,7 @@ test("recovers the selected document after an unavailable editor embed at 390px"
       },
     },
   };
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/api/pdf-templates", (route) =>
     route.fulfill({ json: { success: true, templates: [template] } }),
@@ -102,10 +107,13 @@ test("recovers the selected document after an unavailable editor embed at 390px"
   const scriptURL = "https://editor.unlayer.com/embed.js?2";
   await page.route(scriptURL, async (route) => {
     attempts++;
+
     if (attempts === 1) {
       await route.abort("failed");
+
       return;
     }
+
     await provider.promise;
     await route.fulfill({
       contentType: "application/javascript",
@@ -118,13 +126,16 @@ test("recovers the selected document after an unavailable editor embed at 390px"
     await page.goto(adminPath(demoTenantPath("/pdf")));
     const retry = page.getByRole("button", { name: "Retry editor" });
     const save = page.getByRole("button", { name: "Save", exact: true });
+
     const exportButton = page.getByRole("button", {
       name: "Export",
       exact: true,
     });
+
     const scrollHint = page.getByText(
       /Scroll left or right within the editor below/i,
     );
+
     await expect(retry).toBeVisible();
     await expect(scrollHint).toBeHidden();
     await expect(retry).toBeInViewport({ ratio: 1 });
@@ -136,9 +147,11 @@ test("recovers the selected document after an unavailable editor embed at 390px"
     await page.getByRole("button", { name: new RegExp(templateName) }).click();
     const selected = page.getByText(templateName, { exact: true }).first();
     await expect(selected).toBeVisible();
+
     const before = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
+
     expect(before).toBe(0);
     await testInfo.attach("PDF editor unavailable", {
       body: await page.screenshot(),

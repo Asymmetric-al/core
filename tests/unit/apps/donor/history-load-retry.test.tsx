@@ -24,15 +24,18 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MonthlyGivingChartStub() {
       return <svg data-testid="monthly-giving-chart" />;
     },
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -45,16 +48,17 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor history page at its app boundary.
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
+
   const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
     reject = fail;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -85,18 +89,22 @@ function failToLoad() {
   const view = render(<DonorHistoryPage />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
+
   return { view, retry };
 }
 
 it("keeps the yearly summary card and the filters mounted while the gifts load", () => {
   history.isLoading = true;
   const { rerender } = render(<DonorHistoryPage />);
+
   const summary = screen
     .getByText(/^Paid in \d{4}$/)
     .closest('[data-slot="card"]');
+
   const search = screen.getByRole<HTMLInputElement>("textbox", {
     name: "Search giving history",
   });
+
   fireEvent.change(search, { target: { value: "Jordan" } });
   expect(summary?.getAttribute("aria-busy")).toBe("true");
   expect(screen.queryByText("$0.00")).toBeNull();

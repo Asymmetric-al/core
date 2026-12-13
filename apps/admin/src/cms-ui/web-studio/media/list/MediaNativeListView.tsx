@@ -18,6 +18,7 @@ export function MediaNativeListView(props: MediaNativeListViewProps) {
   const router = useRouter();
   const { permissions } = useAuth();
   const canEdit = canUpdateCollection(permissions, "media");
+
   return (
     <NativeCollectionListView
       {...props}

@@ -19,10 +19,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as H from "./harness";
 
 const URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 const D18 =
   "D-18, AL-2678: since D-76 a profile's user_id equals its id; the fixture keeps its profiles distinct from their logins, as legacy rows were, so each assertion still tells a profile id from a login id, and lifts that check inside its own private, rolled-back transaction";
+
 const D18_CALLER_ORG =
   "D-18: AL-2676, D-16 ruling on caller_assignment Q3: authz.caller_assignment requires x-asym-tenant matching the tenant argument, so authenticated calls send x-asym-tenant and denials assert exact 42501 messages";
+
 describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   let s: H.Stack;
   beforeAll(async () => {
@@ -33,17 +36,23 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     if (s) await s.close();
   });
   const tx = (fn: () => Promise<void>) => s.tx(fn);
+
   const check = (name: string, fn: () => Promise<void>) =>
     it(name, () => tx(fn));
+
   const invoke = (i: number, actor = "staff", a = input(i)) =>
     s.as("authenticated", actor, H.call(i, a), undefined, String(a[0]));
+
   const input = (i: number, view?: string, patch?: unknown) =>
     H.args(i, s.ids.A!, view, patch);
+
   async function ok(i: number, actor = "staff", a = input(i)) {
     const r = await invoke(i, actor, a);
     expect(r.code).toBeNull();
+
     return r.value as Record<string, unknown>;
   }
+
   async function denied(
     role: "anon" | "authenticated" | "service_role",
     actor: string | null,
@@ -52,6 +61,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     expectedMessage?: string,
   ) {
     const before = await s.snapshot();
+
     const res = await s.as(
       role,
       actor,
@@ -59,23 +69,30 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       undefined,
       role === "authenticated" ? tenant : undefined,
     );
+
     expect(res.code).toBe("42501");
+
     if (expectedMessage !== undefined) {
       expect(res.message).toBe(expectedMessage);
     }
+
     expect(await s.snapshot()).toEqual(before);
   }
+
   async function acl(schema: string, grantees: string[]) {
     const rows = await s.catalog(schema);
     expect(rows).toHaveLength(5);
+
     for (const row of rows) {
       expect(row.owner).toBe("postgres");
       expect(row.grantees).toEqual(grantees);
     }
   }
+
   check("2-5: wrapper/body ACLs, attributes and signatures", async () => {
     await acl("public", ["authenticated", "postgres"]);
     await acl("private", ["postgres"]);
+
     for (const p of await s.catalog()) {
       expect(p.prosecdef).toBe(true);
       expect(p.proconfig).toContain('search_path=""');
@@ -88,10 +105,13 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       H.code(H.read(H.FORWARD)).match(
         /\b(?:REVOKE|GRANT)\s+(?:ALL|EXECUTE)[\s\S]*?;/gi,
       ) ?? [];
+
     const grants = statements.filter((sql) =>
       H.FNS.some((f) => sql.includes(f)),
     );
+
     expect(grants.length).toBeGreaterThanOrEqual(15);
+
     for (const schema of ["public", "private"])
       for (const p of await s.catalog(schema))
         await s.db.query(
@@ -100,6 +120,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     await s.db.query(grants.join("\n"));
     await acl("public", ["authenticated", "postgres"]);
     await acl("private", ["postgres"]);
+
     for (let i = 0; i < 5; i++)
       for (const role of ["anon", "service_role"] as const)
         await denied(role, "staff", i, s.ids.A!);
@@ -108,10 +129,12 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     tx(async () => {
       const p = (await s.catalog("private", [fn]))[0];
       expect(p).toBeDefined();
+
       // Typed NULLs reach the original signature; permission must fail before its body runs.
       const types = String(p!.args)
         .split(",")
         .map((a) => a.trim().replace(/^\w+\s+/, ""));
+
       for (const role of ["anon", "authenticated", "service_role"] as const)
         expect(
           (
@@ -124,8 +147,10 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         ).toBe("42501");
     }),
   );
+
   const CRM_ROLE_MSG =
     "Forbidden: CRM table preferences require a CRM role in this tenant.";
+
   for (let i = 0; i < 5; i++) {
     it.each([
       ["anon", null, "A", undefined],
@@ -157,6 +182,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         tx(() => denied(role, actor, i, s.ids[tenant]!, expectedMessage)),
     );
   }
+
   it.each(["staff", "admin", "member"])(
     "8/9 OQ2: %s writes in the tenant where it holds its one live staff row",
     (actor) =>
@@ -186,11 +212,13 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         s.assignments.multiHr,
         s.ids.A!,
       );
+
       expect(created.code).toBeNull();
       expect((created.value as { profile_id: string }).profile_id).toBe(
         s.profiles.multi,
       );
       const before = await s.snapshot();
+
       const foreign = await s.as(
         "authenticated",
         "multi",
@@ -198,12 +226,14 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         s.assignments.admin,
         s.ids.A!,
       );
+
       expect(foreign.code).toBe("42501");
       expect(foreign.message).toBe(CRM_ROLE_MSG);
       await s.db.query(
         "update authz.memberships set is_active = false where id = $1",
         [s.assignments.multiHr],
       );
+
       const revoked = await s.as(
         "authenticated",
         "multi",
@@ -211,6 +241,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         s.assignments.multiHr,
         s.ids.A!,
       );
+
       expect(revoked.code).toBe("42501");
       expect(revoked.message).toBe(CRM_ROLE_MSG);
       expect(await s.snapshot()).toEqual(before);
@@ -230,6 +261,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   check("9: other users' views are unchanged/not found", async () => {
     const foreign = await ok(0, "admin");
     const before = await s.snapshot();
+
     for (const view of [String(foreign.id), s.ids.missing!]) {
       expect((await invoke(1, "staff", input(1, view))).value).toBeNull();
       expect((await invoke(2, "staff", input(2, view))).value).toEqual({
@@ -237,6 +269,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         reason: "view_not_found",
       });
     }
+
     expect(
       (
         await invoke(
@@ -254,28 +287,33 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     const delegates = {
       delegatedManagerProfileIds: [s.profiles.staff, s.profiles.donor],
     };
+
     expect(
       (await ok(4, "admin", input(4, undefined, delegates))).updated_by,
     ).toBe(s.profiles.admin);
     await denied("authenticated", "donor", 4, s.ids.A!, CRM_ROLE_MSG);
     expect((await ok(4)).updated_by).toBe(s.profiles.staff);
+
     for (const patch of [
       { delegatedManagerProfileIds: [] },
       { delegatedManagerProfileIds: null },
       delegates,
     ]) {
       const before = await s.snapshot();
+
       const delegateChange = await invoke(
         4,
         "staff",
         input(4, undefined, patch),
       );
+
       expect(delegateChange.code).toBe("42501");
       expect(delegateChange.message).toBe(
         "Forbidden: only super admins can change delegated default managers.",
       );
       expect(await s.snapshot()).toEqual(before);
     }
+
     await denied(
       "authenticated",
       "member",
@@ -283,10 +321,12 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       s.ids.A!,
       "Forbidden: requires crm.gift_history.manage_view_defaults",
     );
+
     const audit = await s.db.query(
       "select actor_profile_id from public.crm_table_preference_audit_events where tenant_id=$1 order by created_at,id",
       [s.ids.A],
     );
+
     expect(audit.rows.map((r) => r.actor_profile_id).sort()).toEqual(
       [s.profiles.staff, s.profiles.admin].sort(),
     );
@@ -312,6 +352,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       a[1] = "crm.unknown";
       expect((await invoke(i, "staff", a)).code).toBe("22023");
     }
+
     for (const name of ["   ", "x".repeat(81)]) {
       const a = input(0);
       a[2] = name;
@@ -322,6 +363,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     async function scenario(old: boolean) {
       const values: unknown[] = [],
         views: string[] = [];
+
       async function run(i: number, a = input(i)) {
         const r = await s.as(
           old ? "service_role" : "authenticated",
@@ -330,19 +372,25 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
           undefined,
           old ? undefined : String(a[0]),
         );
+
         values.push(r);
+
         if (i !== 3) expect(r.code).toBeNull();
+
         return r.value as Record<string, unknown>;
       }
+
       const first = await run(0);
       views.push(String(first.id));
       const a = input(0);
       a[2] = "Second";
       a[3] = true;
       views.push(String((await run(0, a)).id));
+
       const update = H.args(1, s.ids.A!, views[0], {
         columns: { designation: false },
       });
+
       await run(1, update);
       update[9] = false;
       update[5] = false;
@@ -358,6 +406,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       await run(2, del);
       values.push(await s.snapshot());
       await run(2, input(2, views[1]));
+
       for (const [activeViewId, state] of [
         [4, "22023"],
         ["bad", "22023"],
@@ -366,6 +415,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         await run(3, input(3, undefined, { activeViewId }));
         expect((values.at(-1) as { code: string }).code).toBe(state);
       }
+
       await run(3, input(3, undefined, { activeViewId: null, columns: null }));
       const preference = input(3);
       preference[2] = null;
@@ -373,6 +423,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       preference[3] = false;
       await run(3, preference);
       values.push(await s.snapshot());
+
       return JSON.parse(
         JSON.stringify(values, (key, value: unknown) =>
           ["id", "created_at", "updated_at"].includes(key) ? undefined : value,
@@ -382,6 +433,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         ),
       );
     }
+
     expect(H.read(H.ROLLBACK)).not.toBe("");
     await s.db.query("savepoint baseline");
     await s.db.query(H.batch(H.ROLLBACK));

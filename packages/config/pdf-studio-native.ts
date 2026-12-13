@@ -121,8 +121,10 @@ export function resolvePDFStudioNativeBuilderConfig(
 ): PDFStudioNativeBuilderConfig {
   const enabled = readBoolean(env.PDF_STUDIO_NATIVE_BUILDER_ENABLED, false);
   const rolloutMode = readRolloutMode(env.PDF_STUDIO_NATIVE_BUILDER_ROLLOUT);
+
   const productionRenderingEnabled =
     enabled && productionRenderingModes.has(rolloutMode);
+
   const docraptor = resolveDocRaptorConfig(env, productionRenderingEnabled);
 
   return {
@@ -151,10 +153,12 @@ export function resolvePDFStudioNativeFeatureFlagContract(
 ): PDFStudioNativeFeatureFlagContract {
   const config = resolvePDFStudioNativeBuilderConfig(input.env);
   const tenantAllowed = isAllowlisted(config.tenantAllowlist, input.tenantId);
+
   const categoryAllowed = isCategoryAllowlisted(
     config.categoryAllowlist,
     input.category,
   );
+
   const enabled = config.enabled && tenantAllowed && categoryAllowed;
 
   return {
@@ -189,12 +193,16 @@ function resolveDocRaptorConfig(
   productionRenderingEnabled: boolean,
 ): PDFStudioDocRaptorConfig {
   const apiKey = readTrimmed(env.DOCRAPTOR_API_KEY);
+
   const mode =
     env.PDF_STUDIO_DOCRAPTOR_MODE === "production" ? "production" : "test";
+
   const callbackSecret = readTrimmed(
     env.PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET,
   );
+
   const callbackUrl = readTrimmed(env.PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL);
+
   const missing = collectDocRaptorMissingConfig({
     apiKey,
     callbackSecret,
@@ -236,9 +244,11 @@ function collectDocRaptorMissingConfig(input: {
   if (input.apiKey === undefined) {
     missing.push("DOCRAPTOR_API_KEY");
   }
+
   if (input.callbackSecret === undefined) {
     missing.push("PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET");
   }
+
   if (input.callbackUrl === undefined) {
     missing.push("PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL");
   }
@@ -320,6 +330,7 @@ function readTrimmed(value: unknown): string | undefined {
   }
 
   const trimmed = value.trim();
+
   return trimmed.length > 0 ? trimmed : undefined;
 }
 

@@ -18,6 +18,7 @@ export function markSharedOriginSessionChange<T extends NextResponse>(
   response: T,
 ): T {
   if (isServeUnderPathsEnabled()) response.cookies.set(clipboardResetCookie());
+
   return response;
 }
 

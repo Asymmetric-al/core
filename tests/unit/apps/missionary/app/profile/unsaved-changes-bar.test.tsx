@@ -10,6 +10,7 @@ const { UnsavedChangesBar } =
 
 function Page({ dirty }: { dirty: boolean }) {
   const header = useRef<HTMLDivElement>(null);
+
   return (
     <>
       <div ref={header} tabIndex={-1} data-testid="header">
@@ -42,6 +43,7 @@ it("leaves focus alone when it was elsewhere", async () => {
       <Page dirty />
     </>,
   );
+
   const tagline = screen.getByRole("textbox", { name: "Tagline" });
   tagline.focus();
   view.rerender(

@@ -69,6 +69,7 @@ export function MetricCard({
   const tone = state === "ready" ? requestedTone : "default";
   const shownDetail = state === "unavailable" ? unavailableReason : detail;
   const compact = compactUntil ?? (compactOnPhone ? "sm" : undefined);
+
   return (
     <Card
       data-slot="metric-card"
@@ -160,6 +161,7 @@ const GRID_LAYOUT: Record<number, string> = {
   2: "grid-cols-2",
   3: "grid-cols-2 sm:grid-cols-3 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1",
 };
+
 const DEFAULT_GRID_LAYOUT = "grid-cols-2 xl:grid-cols-4";
 
 export function MetricGrid({
@@ -176,6 +178,7 @@ export function MetricGrid({
   busy?: boolean;
 }) {
   const count = Children.toArray(children).length;
+
   return (
     <section
       aria-label={label}

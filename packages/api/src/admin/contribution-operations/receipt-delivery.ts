@@ -68,9 +68,11 @@ export function computeReceiptAffectedFields(
   effectiveValues: ContributionAdjustmentEffectiveValues,
 ): string[] {
   const fields: string[] = [];
+
   if (effectiveValues.amountCents !== undefined) {
     fields.push("amount");
   }
+
   if (
     effectiveValues.fundId !== undefined ||
     effectiveValues.missionaryId !== undefined ||
@@ -78,9 +80,11 @@ export function computeReceiptAffectedFields(
   ) {
     fields.push("designation");
   }
+
   if (effectiveValues.paymentStatus !== undefined) {
     fields.push("payment status");
   }
+
   return fields;
 }
 
@@ -111,11 +115,14 @@ export function parseReceiptDeliverySelection(
   if (typeof value !== "object" || value === null) {
     return null;
   }
+
   const record = value as Record<string, unknown>;
   const choice = record.choice;
+
   if (choice !== "email" && choice !== "pdf" && choice !== "defer") {
     return null;
   }
+
   return {
     choice,
     deferReason:

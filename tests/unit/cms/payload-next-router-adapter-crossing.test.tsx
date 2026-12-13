@@ -31,6 +31,7 @@ const next = vi.hoisted(() => ({
   prefetch: vi.fn(),
   forward: vi.fn(),
 }));
+
 const documents = vi.hoisted(() => ({
   loadDocument: vi.fn(),
   reloadDocument: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -62,10 +64,12 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return { ...actual, ...documents };
   },
 );
@@ -75,6 +79,7 @@ const PAGE = "/web-studio/collections/pages/7";
 beforeEach(() => {
   window.history.replaceState(null, "", PAGE);
 });
+
 afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
@@ -84,16 +89,21 @@ afterEach(async () => {
 
 function adapter(): RouterAdapterContextValue {
   let value: RouterAdapterContextValue | null = null;
+
   function Probe() {
     value = useContext(RouterAdapterContext);
+
     return null;
   }
+
   render(
     <NextRouterAdapter>
       <Probe />
     </NextRouterAdapter>,
   );
+
   if (!value) throw new Error("no router adapter");
+
   return value;
 }
 

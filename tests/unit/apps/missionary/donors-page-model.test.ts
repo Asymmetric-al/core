@@ -222,6 +222,7 @@ describe("donors page model helpers", () => {
       type: "gift",
       amount: 50,
     });
+
     const note = createActivity({
       id: "note-activity",
       type: "note",

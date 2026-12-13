@@ -54,6 +54,7 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -79,6 +80,7 @@ const cara = makeTask("task-cara", "Thank Cara", 3);
 // The hook flips the status only after the PATCH resolves; the test resolves
 // it by hand so the update lands after the click, as it does in the app.
 let finishStatusChange: (saved: boolean) => void = () => {};
+
 function holdStatusChange(status: TaskStatus) {
   return (id: string) =>
     new Promise<boolean>((resolve) => {
@@ -88,6 +90,7 @@ function holdStatusChange(status: TaskStatus) {
             task.id === id ? { ...task, status } : task,
           );
         }
+
         resolve(saved);
       };
     });
@@ -111,14 +114,17 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(holdStatusChange("not_started"));
 });
+
 afterEach(cleanup);
 
 it("moves focus to the next row's checkbox when a completed task leaves the list", async () => {
   const view = render(<TasksPage />);
   showList();
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   checkbox.focus();
   fireEvent.click(checkbox);
   expect(tasks.completeTask).toHaveBeenCalledWith(anna.id);
@@ -138,9 +144,11 @@ it("moves focus to the next row's checkbox when a completed task leaves the list
 it("moves focus to the previous row when the last row is completed", async () => {
   const view = render(<TasksPage />);
   showList();
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Thank Cara complete",
   });
+
   checkbox.focus();
   fireEvent.click(checkbox);
 
@@ -157,9 +165,11 @@ it("moves focus to Add task when the only row is completed", async () => {
   tasks.data = [anna];
   const view = render(<TasksPage />);
   showList();
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   checkbox.focus();
   fireEvent.click(checkbox);
 
@@ -176,9 +186,11 @@ it("moves focus to Add task when the only row is completed", async () => {
 it("moves focus to the next row's actions after Mark Complete in the row menu", async () => {
   const view = render(<TasksPage />);
   showList();
+
   const trigger = await screen.findByRole("button", {
     name: "Actions for Email Ben",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   fireEvent.click(
@@ -209,12 +221,15 @@ async function markBenCompleteFromMenuWithFocusOn(
   const trigger = await screen.findByRole("button", {
     name: "Actions for Email Ben",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   const menu = await screen.findByRole("menu");
+
   const markComplete = within(menu).getByRole("menuitem", {
     name: "Mark Complete",
   });
+
   const focused = focusTarget({ trigger, menu });
   focused.focus();
   expect(document.activeElement).toBe(focused);
@@ -258,9 +273,11 @@ it("moves focus to the next done task when a task is reopened from Done", async 
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "Done" }),
   );
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   await waitFor(() =>
     expect(
       screen.queryByRole("checkbox", { name: "Mark Thank Cara complete" }),
@@ -285,9 +302,11 @@ it("keeps focus on the completed task when it stays in the All list", async () =
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "All" }),
   );
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   checkbox.focus();
   fireEvent.click(checkbox);
 
@@ -312,9 +331,11 @@ it("leaves focus on another control in a row that stays in the All list", async 
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "All" }),
   );
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   checkbox.focus();
   fireEvent.click(checkbox);
   expect(tasks.reopenTask).toHaveBeenCalledWith(anna.id);
@@ -338,9 +359,11 @@ it("leaves focus on another control in a row that stays in the All list", async 
 it("leaves focus alone when the change fails and on later unrelated updates", async () => {
   const view = render(<TasksPage />);
   showList();
+
   const checkbox = await screen.findByRole("checkbox", {
     name: "Mark Call Anna complete",
   });
+
   checkbox.focus();
   fireEvent.click(checkbox);
 

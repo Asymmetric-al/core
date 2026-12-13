@@ -34,10 +34,12 @@ const workspaceImport = `import { csvSafeCell } from "@asym/lib/csv";
 
 export const cell: string = csvSafeCell("value");
 `;
+
 const donorAlias = `import { todayDateInputValue } from "@/lib/dates";
 
 export const today: string = todayDateInputValue();
 `;
+
 const payloadAlias = `import configPromise from "@payload-config";
 
 export const pendingConfig: Promise<unknown> = configPromise;
@@ -106,16 +108,19 @@ const passingTail = `
 export const firstValue = (values: readonly string[]): string =>
   values[0] ?? "";
 `;
+
 const failingTail = `
 export const firstValue = (values: readonly string[]): string =>
   values[0] as string;
 `;
+
 // The policy (PL-1) turns non-nullable-type-assertion-style off in favour of no-unsafe-type-assertion,
 // which also reports only under strictNullChecks: without it `values[0]` is `string` and nothing narrows.
 const strictFinding = "typescript(no-unsafe-type-assertion)";
 const nonStrictFinding = "typescript(no-unnecessary-type-assertion)";
 
 type Diagnostic = { code: string; filename: string; message: string };
+
 type Twins = {
   control: Control;
   directory: string;
@@ -128,16 +133,20 @@ const toRepoPath = (file: string) =>
 
 function nearestConfig(directory: string) {
   let current = path.join(root, directory);
+
   while (current.startsWith(root)) {
     const config = path.join(current, "tsconfig.json");
+
     if (existsSync(config)) return toRepoPath(config);
     current = path.dirname(current);
   }
+
   return null;
 }
 
 function parseDiagnostics(stdout: string): Diagnostic[] {
   const report: unknown = JSON.parse(stdout);
+
   if (
     typeof report !== "object" ||
     report === null ||
@@ -145,6 +154,7 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
     !Array.isArray(report.diagnostics)
   )
     throw new Error(`Unexpected launcher report: ${stdout}`);
+
   return report.diagnostics.map((item: unknown): Diagnostic => {
     if (
       typeof item !== "object" ||
@@ -155,8 +165,10 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
       typeof item.filename !== "string"
     )
       throw new Error(`Unexpected diagnostic: ${JSON.stringify(item)}`);
+
     const message =
       "message" in item && typeof item.message === "string" ? item.message : "";
+
     return { code: item.code, filename: toRepoPath(item.filename), message };
   });
 }
@@ -167,9 +179,11 @@ describe("central-test lint-context programs", () => {
       .filter((program) => program.role === "lint-context")
       .map((program) => program.config)
       .sort();
+
     expect(controls.map((control) => control.program).sort()).toEqual(
       lintContext,
     );
+
     for (const control of controls)
       expect(nearestConfig(control.directory), control.directory).toBe(
         control.program,
@@ -188,10 +202,12 @@ describe("central-test lint-context programs", () => {
         const directory = mkdtempSync(
           path.join(root, control.directory, "typed-control-"),
         );
+
         const passing = path.join(directory, "passing.ts");
         const failing = path.join(directory, "failing.ts");
         writeFileSync(passing, control.source + passingTail);
         writeFileSync(failing, control.source + failingTail);
+
         return {
           control,
           directory,
@@ -210,6 +226,7 @@ describe("central-test lint-context programs", () => {
         "json",
         ...twins.flatMap(({ passing, failing }) => [passing, failing]),
       ]);
+
       if (audit === undefined) delete process.env.CORE_LINT_AUDIT_PENDING;
       else process.env.CORE_LINT_AUDIT_PENDING = audit;
       output = result.output;
@@ -230,11 +247,14 @@ describe("central-test lint-context programs", () => {
       "%s: the failing twin reports the strict-only finding and its passing twin reports nothing",
       (_program, control) => {
         const pair = twins.find((twin) => twin.control === control);
+
         if (!pair) throw new Error(`No twins for ${control.program}`);
+
         const of = (file: string) =>
           diagnostics
             .filter((diagnostic) => diagnostic.filename === file)
             .map((diagnostic) => `${diagnostic.code} ${diagnostic.message}`);
+
         expect(of(pair.passing), output).toEqual([]);
         const failing = of(pair.failing);
         expect(

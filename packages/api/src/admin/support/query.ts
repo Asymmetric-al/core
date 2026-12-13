@@ -14,6 +14,7 @@ const supportTicketListQuerySchema = z.object({
 
 function optionalSearchParam(searchParams: URLSearchParams, key: string) {
   const value = searchParams.get(key);
+
   return value === null || value.trim() === "" ? undefined : value;
 }
 

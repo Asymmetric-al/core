@@ -59,10 +59,12 @@ vi.mock(
     useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
   }),
 );
+
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   usePathname: () => "/web-studio/collections/pages",
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   () => ({
@@ -111,16 +113,20 @@ function withRouter(children: React.ReactNode) {
  */
 function loadsDocument(link: HTMLElement): boolean {
   let defaultSurvived = false;
+
   const observe = (event: Event) => {
     defaultSurvived = !event.defaultPrevented;
     event.preventDefault();
   };
+
   window.addEventListener("click", observe);
+
   try {
     fireEvent.click(link);
   } finally {
     window.removeEventListener("click", observe);
   }
+
   return (
     defaultSurvived &&
     fixture.push.mock.calls.length === 0 &&
@@ -151,9 +157,11 @@ it("loads Mission Control as a document from the top bar's link", () => {
 it("loads Mission Control as a document from the account menu", async () => {
   render(withRouter(<StudioTopBar sectionLabel="Pages" />));
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+
   const item = await screen.findByRole("menuitem", {
     name: "Mission Control",
   });
+
   expect(item.getAttribute("href")).toBe("/");
   expect(loadsDocument(item)).toBe(true);
 });
@@ -163,9 +171,11 @@ it("loads Mission Control as a document from the phone navigation", async () => 
   fireEvent.click(
     screen.getByRole("button", { name: "Open studio navigation" }),
   );
+
   const dialog = await screen.findByRole("dialog", {
     name: "Web Studio navigation",
   });
+
   const link = within(dialog).getByRole("link", { name: "Mission Control" });
   expect(link.getAttribute("href")).toBe("/");
   expect(loadsDocument(link)).toBe(true);
@@ -186,17 +196,22 @@ it("loads Mission Control as a document from the not-found page", () => {
 it("leaves no client link to Mission Control anywhere in Web Studio", () => {
   const roots = ["apps/admin/src/cms-ui", "apps/admin/app/(payload)"];
   const offenders: string[] = [];
+
   const visit = (file: string) => {
     if (statSync(file).isDirectory()) {
       for (const entry of readdirSync(file)) visit(path.join(file, entry));
+
       return;
     }
+
     if (!/\.(tsx|ts)$/.test(file)) return;
+
     // A client `Link` (Payload's or Next's) whose address is Mission Control.
     if (/<Link\b[^>]*?\bhref="\/"/s.test(readFileSync(file, "utf8"))) {
       offenders.push(file);
     }
   };
+
   roots.forEach(visit);
   expect(offenders).toEqual([]);
 });

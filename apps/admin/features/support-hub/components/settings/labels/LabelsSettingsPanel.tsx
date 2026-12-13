@@ -38,17 +38,20 @@ import type { SupportLabel } from "../../../types";
 export function LabelsSettingsPanel() {
   const query = useSupportLabels();
   const labels = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: labels.length,
   };
+
   const deleteLabel = useDeleteSupportLabel();
   const editor = useSettingsEditor<SupportLabel>();
   const editingLabel = editor.record;
   const updateGuard = editor.updateGuard;
 
   const confirm = useConfirm();
+
   const handleDelete = async (label: SupportLabel) => {
     await confirm({
       title: `Delete the ${label.name} label?`,

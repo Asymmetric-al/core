@@ -139,9 +139,11 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       const response = toErrorResponse(error, "Fallback message", "req-db-1");
       expect(response.status).toBe(expectedStatus);
       const rawText = await response.text();
+
       for (const forbidden of forbiddenSubstrings) {
         expect(rawText).not.toContain(forbidden);
       }
+
       expect(JSON.parse(rawText)).toEqual({
         error: expectedMessage,
         requestId: "req-db-1",
@@ -159,6 +161,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
         details: "Key (email)=(private@example.test) already exists.",
       },
     );
+
     const conflictResponse = toErrorResponse(pgErrorInstance);
     expect(conflictResponse.status).toBe(409);
     const conflictBody = await conflictResponse.text();
@@ -174,6 +177,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       ),
       { status: 400, code: "PGRST204" },
     );
+
     const badRequestResponse = toErrorResponse(statusOnlyError);
     expect(badRequestResponse.status).toBe(400);
     const badRequestBody = await badRequestResponse.text();
@@ -189,6 +193,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       code: "42501",
       message: 'new row violates row-level security policy for table "donors"',
     };
+
     const response = toErrorResponse(rlsError, rlsError.message);
     expect(response.status).toBe(403);
     const body = await response.json();
@@ -201,6 +206,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       message:
         'duplicate key value violates unique constraint "funds_tenant_name_key"',
     };
+
     const raw409Response = toErrorResponse(raw409, raw409.message);
     expect(raw409Response.status).toBe(409);
     expect(await raw409Response.json()).toEqual({
@@ -215,6 +221,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       ),
       { code: "42501" },
     );
+
     const response = toErrorResponse(dbError);
     expect(response.status).toBe(403);
     const body = await response.json();
@@ -231,6 +238,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
           'update or delete on table "users" violates foreign key constraint "account_links_user_id_fkey"',
       },
     });
+
     const response = toErrorResponse(wrapped);
     expect(response.status).toBe(409);
     const text = await response.text();
@@ -250,6 +258,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
         "INVITE_EXISTS",
       ),
     );
+
     expect(apiErrRes.status).toBe(409);
     expect(await apiErrRes.json()).toEqual({
       error: "A pending invitation already exists.",
@@ -259,6 +268,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     const operatorRefusalRes = toErrorResponse(
       new ApiOperatorRefusal(503, "Platform operator verification is paused."),
     );
+
     expect(operatorRefusalRes.status).toBe(503);
     expect(await operatorRefusalRes.json()).toEqual({
       error: "Platform operator verification is paused.",
@@ -270,6 +280,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
         "Response schema contract check failed.",
       ),
     );
+
     expect(contractErrRes.status).toBe(500);
     expect(await contractErrRes.json()).toEqual({
       error: "Response schema contract check failed.",
@@ -283,6 +294,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     const parsed = z
       .object({ email: z.string().email("Enter a valid email address.") })
       .safeParse({ email: "bad" });
+
     expect(parsed.success).toBe(false);
     const zodRes = toErrorResponse(parsed.success ? null : parsed.error);
     expect(zodRes.status).toBe(400);
@@ -304,6 +316,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       hint: WORKER_RECORD_NOT_SET_UP_HINT,
       message: "raw worker hint detail",
     });
+
     expect(notSetUpRes.status).toBe(409);
     expect(await notSetUpRes.json()).toEqual({
       error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -315,6 +328,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
       hint: WORKER_RECORD_CHANGED_HINT,
       message: "raw worker changed detail",
     });
+
     expect(changedRes.status).toBe(409);
     expect(await changedRes.json()).toEqual({
       error: WORKER_RECORD_CHANGED_MESSAGE,
@@ -324,6 +338,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     const capabilityRes = toErrorResponse(
       new Error("Forbidden: requires admin.dashboard.access"),
     );
+
     expect(capabilityRes.status).toBe(403);
     expect(await capabilityRes.json()).toEqual({
       error: "Forbidden: requires admin.dashboard.access",
@@ -336,6 +351,7 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
     const normalized500 = toApiHttpError(
       new Error('relation "secret_table" does not exist'),
     );
+
     expect(normalized500.status).toBe(500);
     expect(normalized500.message).toBe("Internal error");
   });
@@ -350,6 +366,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
     const consoleSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       logApiError("admin.members.role", {
         code: "23505",
@@ -375,10 +392,12 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
       expect(serialized).not.toContain("public.profiles");
 
       consoleSpy.mockClear();
+
       const customErr = Object.assign(new TypeError("raw leak"), {
         code: "unsafe-code-secret@example.test",
         details: "Key (token)=(super-secret-value) already exists.",
       });
+
       logApiError("posts.comments.read", customErr);
       expect(consoleSpy).toHaveBeenCalledWith(
         "[posts.comments.read] Request failed",
@@ -401,6 +420,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
     const consoleSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       const dbErr = Object.assign(
         new Error(
@@ -425,6 +445,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
           tags,
         })),
       ]);
+
       expect(serialized).not.toContain("secret@example.test");
       expect(serialized).not.toContain("profiles_email_key");
       expect(serialized).not.toContain("Key (email)");

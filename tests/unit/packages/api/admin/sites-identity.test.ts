@@ -67,6 +67,7 @@ function makeAuth(
 ): AuthContext {
   const staffRole = membershipRole === "staff" ? "development" : null;
   const assignmentId = isTenantAdmin ? ADMIN_ROW : STAFF_ROW;
+
   return {
     userId: "00000000-0000-4000-9000-000000000001",
     email: "member@example.org",
@@ -122,6 +123,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
 
   it("calls set_site_identity once with auth.tenantId and returns 200 with Cache-Control: no-store", async () => {
     h.auth.mockResolvedValue(makeAuth("staff", true));
+
     const rpc = vi.fn().mockResolvedValue({
       data: {
         id: SITE,
@@ -134,6 +136,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
       },
       error: null,
     });
+
     h.session.mockResolvedValue({ rpc });
 
     const res = await identityPOST(
@@ -143,6 +146,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         footerCredit: true,
       }),
     );
+
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toEqual({
@@ -172,6 +176,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     const badName = await identityPOST(
       postIdentity({ siteId: SITE, name: "  Leading", footerCredit: false }),
     );
+
     expect(badName.status).toBe(400);
     expect(await badName.json()).toMatchObject({ code: "INVALID_NAME" });
 
@@ -184,6 +189,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
       const interiorRefusal = await identityPOST(
         postIdentity({ siteId: SITE, name: interiorBadName }),
       );
+
       expect(interiorRefusal.status, interiorBadName).toBe(400);
       expect(await interiorRefusal.json()).toMatchObject({
         code: "INVALID_NAME",
@@ -193,6 +199,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     const badCredit = await identityPOST(
       postIdentity({ siteId: SITE, name: "Valid", footerCredit: "yes" }),
     );
+
     expect(badCredit.status).toBe(400);
     expect(await badCredit.json()).toMatchObject({ code: "INVALID_REQUEST" });
 
@@ -204,12 +211,14 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         tenantId: OTHER_TENANT,
       }),
     );
+
     expect(extraField.status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("maps P0002 to 404, 42501 to 403, 23514 to 400, and rejects cross-tenant command output with 500", async () => {
     h.auth.mockResolvedValue(makeAuth("staff", true));
+
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({ data: null, error: { code: "P0002" } })
@@ -227,29 +236,34 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         },
         error: null,
       });
+
     h.session.mockResolvedValue({ rpc });
 
     const notFound = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(notFound.status).toBe(404);
     expect(await notFound.json()).toMatchObject({ code: "SITE_NOT_FOUND" });
 
     const forbidden = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(forbidden.status).toBe(403);
     expect(await forbidden.json()).toMatchObject({ code: "NOT_PERMITTED" });
 
     const invalid = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toMatchObject({ code: "INVALID_NAME" });
 
     const tampered = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
     );
+
     expect(tampered.status).toBe(500);
     expect(await tampered.json()).toMatchObject({ code: "SITES_UNAVAILABLE" });
   });
@@ -257,22 +271,27 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   it("refuses callers without sites.manage before touching RPC", async () => {
     const rpc = vi.fn();
     h.session.mockResolvedValue({ rpc });
+
     for (const caller of [
       makeAuth("staff", false),
       makeAuth("donor", false),
       makeAuth("missionary", false),
     ]) {
       h.auth.mockResolvedValueOnce(caller);
+
       const res = await identityPOST(
         postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
       );
+
       expect(res.status).toBe(403);
     }
+
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("accepts partial name-only and footerCredit-only patches and rejects an empty patch (N7)", async () => {
     h.auth.mockResolvedValue(makeAuth("staff", true));
+
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({
@@ -299,11 +318,13 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         },
         error: null,
       });
+
     h.session.mockResolvedValue({ rpc });
 
     const nameOnly = await identityPOST(
       postIdentity({ siteId: SITE, name: "Renamed Only" }),
     );
+
     expect(nameOnly.status).toBe(200);
     expect(rpc).toHaveBeenNthCalledWith(1, "set_site_identity", {
       p_tenant_id: TENANT,
@@ -315,6 +336,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
     const creditOnly = await identityPOST(
       postIdentity({ siteId: SITE, footerCredit: false }),
     );
+
     expect(creditOnly.status).toBe(200);
     expect(rpc).toHaveBeenNthCalledWith(2, "set_site_identity", {
       p_tenant_id: TENANT,
@@ -332,6 +354,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   it("thin Next.js route re-exports POST from @asym/api/admin/sites/identity", async () => {
     const route =
       await import("../../../../../apps/admin/app/api/admin/sites/identity/route");
+
     expect(route.POST).toBe(identityPOST);
   });
 });

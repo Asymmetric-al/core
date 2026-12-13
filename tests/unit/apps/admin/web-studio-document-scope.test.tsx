@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 
 const TB = "00000000-0000-0000-0000-000000000002";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000c1",
   tenantId: TB,
@@ -26,6 +27,7 @@ const SCOPE = {
 };
 
 const sent: Array<{ url: string; method: string; headers: Headers }> = [];
+
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
@@ -34,15 +36,18 @@ const underlyingFetch = vi.fn(
         : input instanceof URL
           ? input.href
           : input.url;
+
     const fromRequest = input instanceof Request ? input.headers : undefined;
     sent.push({
       url,
       method: init?.method ?? (input instanceof Request ? input.method : "GET"),
       headers: new Headers(init?.headers ?? fromRequest),
     });
+
     return new Response("{}", { status: 200 });
   },
 );
+
 const originalFetch = window.fetch;
 
 let WebStudioDocument: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document").WebStudioDocument;
@@ -55,6 +60,7 @@ beforeAll(async () => {
   ({ WebStudioDocument, useWebStudioOrganization } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
+
 afterAll(() => {
   window.fetch = originalFetch;
 });
@@ -62,6 +68,7 @@ afterAll(() => {
 function Probe() {
   const scope = useDocumentScope();
   const organization = useWebStudioOrganization();
+
   return (
     <p>
       {scope?.tenantId} {organization?.name}
@@ -110,12 +117,14 @@ describe("a Web Studio document", () => {
     );
 
     expect(sent).toHaveLength(3);
+
     for (const call of sent) {
       expect(call.headers.get("x-asym-tenant"), call.url).toBe(TB);
       expect(call.headers.get("x-asym-assignment"), call.url).toBe(
         SCOPE.assignmentId,
       );
     }
+
     expect(sent[0]!.headers.get("content-type")).toBe("application/json");
   });
 
@@ -129,6 +138,7 @@ describe("a Web Studio document", () => {
     await window.fetch("/web-studio/apis");
 
     expect(sent).toHaveLength(4);
+
     for (const call of sent) {
       expect(call.headers.get("x-asym-tenant"), call.url).toBeNull();
       expect(call.headers.get("x-asym-assignment"), call.url).toBeNull();
@@ -137,6 +147,7 @@ describe("a Web Studio document", () => {
 
   it("is valid inside /web-studio only: outside it the scope is withheld and no call names it (slice B's segment)", async () => {
     window.history.replaceState(null, "", "/");
+
     try {
       expect(getDocumentScope()).toBeNull();
       sent.length = 0;
@@ -145,6 +156,7 @@ describe("a Web Studio document", () => {
     } finally {
       window.history.replaceState(null, "", "/web-studio/collections/pages");
     }
+
     expect(getDocumentScope()).toEqual(SCOPE);
   });
 
@@ -181,6 +193,7 @@ describe("a Web Studio document", () => {
     });
 
     expect(sent).toHaveLength(3);
+
     for (const call of sent) {
       expect(call.headers.get("x-asym-web-studio-tenant"), call.url).toBeNull();
     }

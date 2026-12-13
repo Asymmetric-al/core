@@ -53,6 +53,7 @@ describe("issue #2068 done criterion 4: all six gates met", () => {
       { purpose_id: PURPOSE_ID, context: contextWith(allMet()) },
       createFailClosedQualificationPort(),
     );
+
     expect(result.state).toBe("supported");
     expect(result.causes).toEqual([]);
   });
@@ -64,12 +65,15 @@ describe("issue #2068 done criterion 4: any one gate unmet", () => {
     async (gate) => {
       for (const unmet of [false, undefined]) {
         const status: Record<string, boolean> = allMet();
+
         if (unmet === undefined) delete status[gate];
         else status[gate] = unmet;
+
         const result = await resolvePurposeAvailability(
           { purpose_id: PURPOSE_ID, context: contextWith(status) },
           createFailClosedQualificationPort(),
         );
+
         expect(result.state, `${gate} = ${String(unmet)}`).toBe("dark");
         expect(result.causes).toEqual([
           expect.objectContaining({ code: "launch_gate_unmet", gate }),

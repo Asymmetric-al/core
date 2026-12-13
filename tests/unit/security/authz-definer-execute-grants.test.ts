@@ -36,16 +36,20 @@ const AUTHZ_DEFINER_GRANTS: Record<string, { args: string; to: string[] }> = {
  * authenticated and service_role only. The #2270 lockdown above is unchanged.
  */
 const REQUEST_TENANT_MIGRATION = /^\d{14}_request_tenant_policies\.sql$/;
+
 const REQUEST_TENANT_DEFINERS: Record<string, string> = {
   request_assignment: "",
   assignment_holds: "TEXT",
   caller_tenant_ids: "",
 };
+
 const IDENTITY_KEYS_MIGRATION =
   /^\d{14}_parties_account_links_and_own_rows\.sql$/;
+
 const IDENTITY_KEYS_DEFINERS: Record<string, string> = {
   caller_missionary_ids: "",
 };
+
 const EVE_OPERATOR_MIGRATION = /^\d{14}_al2910_eve_operator_only\.sql$/;
 const EVE_OPERATOR_DEFINER = "authz.caller_is_verified_operator()";
 
@@ -104,12 +108,14 @@ function statements(sql: string) {
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
   it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids)", () => {
     const definers = new Set<string>();
+
     for (const { sql } of forwardMigrations()) {
       for (const statement of statements(sql)) {
         const name =
           /^(?:CREATE (?:OR REPLACE )?|ALTER )FUNCTION "?authz"?\."?(\w+)"?/i.exec(
             statement,
           )?.[1];
+
         if (name && /\bSECURITY DEFINER\b/i.test(statement)) definers.add(name);
       }
     }
@@ -141,29 +147,38 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ({ filename }) =>
           filename === "20270121010000_wp8b_3_p6_receipt_reissue.sql",
       );
+
       expect(migration).toBeDefined();
       const sql = statements(migration!.sql);
       const fn = `authz.${name}(${args})`;
+
       const revokes = sql.filter(
         (statement) =>
           /^REVOKE ALL ON FUNCTION\b/i.test(statement) &&
           statement.includes(fn),
       );
+
       expect(revokes).toHaveLength(1);
+
       const revokedRoles = (/\bFROM\s+(.*)$/i.exec(revokes[0]!)?.[1] ?? "")
         .split(",")
         .map((role) => role.trim().toLowerCase());
+
       expect(revokedRoles).toEqual(
         expect.arrayContaining(["public", "anon", "authenticated"]),
       );
+
       const grants = sql.filter((statement) =>
         statement.startsWith(`GRANT EXECUTE ON FUNCTION ${fn} `),
       );
+
       expect(grants).toHaveLength(1);
+
       const grantedRoles = (/\bTO\s+(.*)$/i.exec(grants[0]!)?.[1] ?? "")
         .split(",")
         .map((role) => role.trim().toLowerCase())
         .sort();
+
       expect(grantedRoles).toEqual(["service_role", "tenant_guard"]);
     },
   );
@@ -174,6 +189,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       const migration = forwardMigrations().find(
         ({ filename }) => filename === "20261129070000_wp7_2a_images.sql",
       );
+
       const sql = statements(migration!.sql);
       const fn = `authz.${name}(UUID)`;
       expect(sql).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
@@ -192,8 +208,10 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     const migration = forwardMigrations().find(({ filename }) =>
       IDENTITY_KEYS_MIGRATION.test(filename),
     );
+
     expect(migration).toBeDefined();
     const all = statements(migration!.sql);
+
     for (const [name, args] of Object.entries(IDENTITY_KEYS_DEFINERS)) {
       const fn = `authz.${name}(${args})`;
       expect(all).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
@@ -213,6 +231,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     const migration = forwardMigrations().find(({ filename }) =>
       EVE_OPERATOR_MIGRATION.test(filename),
     );
+
     expect(migration).toBeDefined();
     const all = statements(migration!.sql);
     expect(all).toContain(
@@ -231,8 +250,10 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     const migration = forwardMigrations().find(({ filename }) =>
       REQUEST_TENANT_MIGRATION.test(filename),
     );
+
     expect(migration).toBeDefined();
     const all = statements(migration!.sql);
+
     for (const [name, args] of Object.entries(REQUEST_TENANT_DEFINERS)) {
       const fn = `authz.${name}(${args})`;
       expect(all).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
@@ -250,19 +271,24 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
 
   it("never grants authz functions or current_user_memberships to PUBLIC or anon", () => {
     const offending: string[] = [];
+
     for (const { filename, sql } of forwardMigrations()) {
       for (const statement of statements(sql)) {
         if (!/^(?:ALTER DEFAULT PRIVILEGES\b.*\b)?GRANT\b/i.test(statement)) {
           continue;
         }
+
         const grantees = /\bTO\s+(.*)$/i.exec(statement)?.[1] ?? "";
+
         const onFunction =
           /\bON\s+(?:FUNCTION\s+(?:authz\.|(?:public\.)?current_user_memberships\b)|(?:ALL\s+)?FUNCTIONS\b.*\bauthz\b)/i.test(
             statement,
           ) || /\bIN SCHEMA\b.*\bauthz\b.*\bON FUNCTIONS\b/i.test(statement);
+
         const authzUsage = /\bUSAGE\b.*\bON\s+SCHEMA\b.*\bauthz\b/i.test(
           statement,
         );
+
         if (
           (onFunction && /\b(PUBLIC|anon)\b/i.test(grantees)) ||
           (authzUsage && /\banon\b/i.test(grantees))
@@ -283,6 +309,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     expect(lockdown, LOCKDOWN).toBeDefined();
     expect(statements(lockdown!.sql)).toEqual(EXPECTED_LOCKDOWN);
     expect(lockdown!.sql).toMatch(/^BEGIN;$[\s\S]*^COMMIT;$/m);
+
     for (const statement of statements(lockdown!.sql)) {
       expect(statement).not.toMatch(
         /\b(DROP|CREATE|SECURITY)\b|ALTER DEFAULT PRIVILEGES/i,
@@ -348,15 +375,19 @@ describe("CRM table-preference EXECUTE grants (#2402)", () => {
   it("never grants the CRM table-preference functions to PUBLIC or anon", () => {
     const names = [...Object.keys(CRM_FUNCTIONS), "crm_table_preference_actor"];
     const offending: string[] = [];
+
     for (const { filename, sql } of forwardMigrations()) {
       for (const statement of statements(sql)) {
         if (!/^GRANT\b/i.test(statement)) {
           continue;
         }
+
         const target = /\bON\s+FUNCTION\s+(?:\w+\.)?(\w+)\s*\(/i.exec(
           statement,
         )?.[1];
+
         const grantees = /\bTO\s+(.*)$/i.exec(statement)?.[1] ?? "";
+
         if (
           target &&
           names.includes(target) &&
@@ -387,6 +418,7 @@ describe("CRM table-preference EXECUTE grants (#2402)", () => {
     const migration = forwardMigrations().find(
       ({ filename }) => filename === CRM_SESSION_IDENTITY,
     );
+
     const owners = statements(migration!.sql).filter((statement) =>
       /^ALTER FUNCTION\b.*\bOWNER TO\b/i.test(statement),
     );

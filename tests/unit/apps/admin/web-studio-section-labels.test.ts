@@ -10,7 +10,9 @@ const studioDir = path.join(process.cwd(), "apps/admin/src/cms-ui/web-studio");
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
+
     if (statSync(full).isDirectory()) return sourceFiles(full);
+
     return /\.tsx?$/.test(name) ? [full] : [];
   });
 }
@@ -43,6 +45,7 @@ describe("Web Studio breadcrumb section labels", () => {
         label: match[1]!,
       })),
     );
+
     expect(literals.length).toBeGreaterThan(0);
     expect(literals.filter(({ label }) => !isSentenceCase(label))).toEqual([]);
   });

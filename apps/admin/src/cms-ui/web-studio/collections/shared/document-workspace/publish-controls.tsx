@@ -61,13 +61,17 @@ async function readErrorMessage(
     error?: unknown;
     errors?: Array<{ message?: unknown }>;
   } | null;
+
   if (typeof payload?.error === "string" && payload.error.trim()) {
     return payload.error;
   }
+
   const first = payload?.errors?.[0]?.message;
+
   if (typeof first === "string" && first.trim()) {
     return first;
   }
+
   return fallback;
 }
 
@@ -86,17 +90,21 @@ export function DocumentPublishControls({
 }: DocumentPublishControlsProps) {
   const [publishOpen, setPublishOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+
   const [reach, setReach] = useState<ReachChoice>(
     headState.orgDefaultReach ? "default" : "",
   );
+
   const [pairedNavId, setPairedNavId] = useState<string>("none");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
+
   const [confirmedReleaseId, setConfirmedReleaseId] = useState<string | null>(
     null,
   );
+
   const [reasonError, setReasonError] = useState<string | null>(null);
 
   const defaultRadioId = useId();
@@ -113,10 +121,12 @@ export function DocumentPublishControls({
 
   const isLive = headState.head?.status === "live";
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
+
   const liveReleaseMoved =
     withdrawOpen &&
     confirmedReleaseId !== null &&
     liveReleaseId !== confirmedReleaseId;
+
   const missingTarget =
     (docKind === "page" && !latestVersionId) ||
     (docKind === "navigation" && !navigationUpdatedAt);
@@ -136,11 +146,15 @@ export function DocumentPublishControls({
   const handlePublish = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
+
     if (busy || modified || missingTarget) return;
+
     if (docKind === "page" && !reach) {
       setError("Choose a visibility reach before publishing.");
+
       return;
     }
+
     setBusy(true);
     setError(null);
 
@@ -181,18 +195,22 @@ export function DocumentPublishControls({
         apiRoute,
         path: "/web-studio/publish",
       });
+
       const response = await fetch(url, {
         method: "POST",
         credentials: "same-origin",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
+
       if (!response.ok) {
         setError(
           await readErrorMessage(response, "Could not publish this document."),
         );
+
         return;
       }
+
       setPublishOpen(false);
       resetPublish();
       onChanged();
@@ -206,20 +224,26 @@ export function DocumentPublishControls({
   const handleWithdraw = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
+
     if (busy) return;
     const trimmed = reason.trim();
+
     if (!trimmed) {
       setReasonError("Enter a reason for withdrawing this document.");
+
       return;
     }
+
     setBusy(true);
     setReasonError(null);
     setWithdrawError(null);
+
     try {
       const url = formatAdminURL({
         apiRoute,
         path: "/web-studio/withdraw",
       });
+
       const response = await fetch(url, {
         method: "POST",
         credentials: "same-origin",
@@ -233,13 +257,17 @@ export function DocumentPublishControls({
           expectedReleaseId: confirmedReleaseId,
         }),
       });
+
       if (!response.ok) {
         setWithdrawError(
           await readErrorMessage(response, "Could not withdraw this document."),
         );
+
         if (response.status === 409) onChanged();
+
         return;
       }
+
       setWithdrawOpen(false);
       resetWithdraw();
       onChanged();
@@ -258,6 +286,7 @@ export function DocumentPublishControls({
         open={publishOpen}
         onOpenChange={(next) => {
           if (busy) return;
+
           if (!next) resetPublish();
           setPublishOpen(next);
         }}
@@ -425,6 +454,7 @@ export function DocumentPublishControls({
           open={withdrawOpen}
           onOpenChange={(next) => {
             if (busy) return;
+
             if (!next) resetWithdraw();
             setConfirmedReleaseId(next ? liveReleaseId : null);
             setWithdrawOpen(next);
@@ -462,6 +492,7 @@ export function DocumentPublishControls({
                   aria-describedby={reasonError ? reasonErrorId : undefined}
                   onChange={(event) => {
                     setReason(event.target.value);
+
                     if (reasonError) setReasonError(null);
                   }}
                 />

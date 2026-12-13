@@ -40,6 +40,7 @@ export function expandStoredValueSpellings(
 
   for (const value of values) {
     const words = storedValueWords(value);
+
     if (words.length === 0) {
       continue;
     }
@@ -50,6 +51,7 @@ export function expandStoredValueSpellings(
       [capitalize(words[0]!), ...words.slice(1)],
       words.map((word) => word.toUpperCase()),
     ];
+
     for (const casing of casings) {
       for (const separator of SEPARATORS) {
         spellings.add(casing.join(separator));

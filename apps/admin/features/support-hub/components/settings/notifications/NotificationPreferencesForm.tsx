@@ -30,6 +30,7 @@ const editablePreferenceKeys = [
 type EditablePreferenceKey = (typeof editablePreferenceKeys)[number];
 
 const PANEL_TITLE = "Notification preferences";
+
 const PANEL_DESCRIPTION =
   "Choose what the For you note above the inbox’s conversations counts. Each agent has their own choices.";
 
@@ -70,7 +71,9 @@ export function NotificationPreferencesForm() {
   const defaultAgentId = access.canManageAll
     ? (currentAgentId ?? access.agentId ?? agents[0]?.id ?? null)
     : access.agentId;
+
   const [agentId, setAgentId] = React.useState<string | null>(defaultAgentId);
+
   if (agentId === null && defaultAgentId !== null) {
     setAgentId(defaultAgentId);
   }
@@ -79,6 +82,7 @@ export function NotificationPreferencesForm() {
 
   const [draft, setDraft] =
     React.useState<SupportNotificationPreferences | null>(existing ?? null);
+
   const preferencesVersion = JSON.stringify([agentId, existing]);
   const [draftVersion, setDraftVersion] = React.useState(preferencesVersion);
 
@@ -94,10 +98,13 @@ export function NotificationPreferencesForm() {
   const preferencesUnknown =
     preferences.isLoading ||
     (preferences.isError && preferences.data.length === 0);
+
   const agentsUnknown =
     agents.length === 0 && (agentsQuery.isLoading || agentsQuery.isError);
+
   if (preferencesUnknown || agentsUnknown) {
     const isError = preferences.isError || agentsQuery.isError;
+
     return (
       <>
         <SettingsPanel title={PANEL_TITLE} description={PANEL_DESCRIPTION}>
@@ -163,8 +170,10 @@ export function NotificationPreferencesForm() {
   };
 
   const isOwn = agentId === access.agentId;
+
   const agentName =
     agents.find((agent) => agent.id === agentId)?.name ?? "this agent";
+
   const assignee = isOwn ? "you" : agentName;
   const note = isOwn ? "your For you note" : `${agentName}’s For you note`;
 

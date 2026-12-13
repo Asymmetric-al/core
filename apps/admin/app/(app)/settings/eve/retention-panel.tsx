@@ -63,7 +63,9 @@ type RetentionAct =
 
 function sayIncompleteRun(payload: unknown) {
   const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
+
   if (!run.success) return null;
+
   return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
 }
 
@@ -78,11 +80,15 @@ async function mutateRetention(act: RetentionAct) {
       },
       body: JSON.stringify(act),
     });
+
   const words = { refused: "Could not apply the retention action." };
+
   if (act.action === "clear_hold") {
     await writeRoute(send, eveRetentionClearAnswerSchema, words);
+
     return;
   }
+
   await writeRoute(send, eveRetentionExpiryAnswerSchema, {
     ...words,
     incomplete: sayIncompleteRun,
@@ -97,13 +103,16 @@ const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
 export function EveRetentionPanel() {
   const queryClient = useQueryClient();
   const { formatDateTime } = useLocaleFormat();
+
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: loadRetention,
     staleTime: 15_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
+
   const mutation = useMutation({
     mutationFn: mutateRetention,
     async onSuccess() {
@@ -111,6 +120,7 @@ export function EveRetentionPanel() {
     },
     onError: (error) => reread.afterWriteError(error),
   });
+
   const actsUnavailable = mutation.isPending || reread.unavailable;
   const settled = reread.settledError(mutation.error);
 

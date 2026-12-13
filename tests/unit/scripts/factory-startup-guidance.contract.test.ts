@@ -9,8 +9,10 @@ const guide = "docs/guides/development/samson-codex-cloud.md";
 const protocol = "docs/ai/skills/samson-factory/references/protocol.md";
 const change = "openspec/changes/add-six-agent-codex-factory";
 const spec = `${change}/specs/agent-instruction-system/spec.md`;
+
 const read = (relative: string) =>
   readFileSync(path.join(root, relative), "utf8");
+
 const normalized = (text: string) => text.replace(/\s+/g, " ");
 
 it.each([canonical, protocol, guide, spec])(
@@ -46,6 +48,7 @@ it.each([canonical, protocol, guide, spec])(
 
 it("documents the validator's consumed-path and exact instruction outputs", () => {
   const text = normalized(read(guide));
+
   for (const name of [
     "consumedRoleRoot",
     "consumedPath",

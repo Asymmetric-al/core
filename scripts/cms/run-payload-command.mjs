@@ -22,6 +22,7 @@ const { loadEnvConfig } = nextEnv;
 loadEnvConfig(repoRoot);
 
 const args = process.argv.slice(2);
+
 if (args.length === 0) {
   console.error(
     "Usage: node scripts/cms/run-payload-command.mjs <payload args...>",
@@ -30,6 +31,7 @@ if (args.length === 0) {
 }
 
 let command;
+
 try {
   assertPayloadRuntimeRequirements();
   command = await getPayloadCliCommand(args);
@@ -45,7 +47,9 @@ const MIGRATION_WRITE_COMMANDS = [
   "migrate:fresh",
   "migrate:refresh",
 ];
+
 const isMigrationWrite = MIGRATION_WRITE_COMMANDS.includes(command);
+
 // Review N3: only a migration and a status read are ever run against a hosted
 // database (by the release job); every other command works on this machine's.
 const runsOnHostedDatabase = isMigrationWrite || command === "migrate:status";
@@ -56,6 +60,7 @@ const runsOnHostedDatabase = isMigrationWrite || command === "migrate:status";
 // path falls back to the Core migration string (NA-04).
 let databaseUrl;
 let markerUrl;
+
 try {
   ({ databaseUrl, markerUrl } =
     isMigrationWrite || command === "migrate:status"
@@ -79,6 +84,7 @@ const env = {
   PAYLOAD_DATABASE_URI: databaseUrl,
   PAYLOAD_DISABLE_SCHEMA_PUSH: process.env.PAYLOAD_DISABLE_SCHEMA_PUSH || "1",
 };
+
 delete env[CMS_MIGRATION_DATABASE_ENV_KEY];
 
 if (!env.PAYLOAD_SECRET && env.NODE_ENV !== "production") {
@@ -128,12 +134,14 @@ function assertNoPayloadDevMigrationMarker() {
 // PAYLOAD_MIGRATION_DATABASE_URI set would otherwise use the cms_owner login
 // unchecked.
 const localDatabase = isLoopbackDatabaseUrl(databaseUrl);
+
 if (!localDatabase && !runsOnHostedDatabase) {
   console.error(
     `payload ${command} works on a database on this machine, and PAYLOAD_DATABASE_URI names one that is not. Point PAYLOAD_DATABASE_URI at the local database (bun run cms:local:reset -- --force-env writes the local values).`,
   );
   process.exit(1);
 }
+
 if (isMigrationWrite || !localDatabase) {
   try {
     assertCmsMigrationTarget({
@@ -142,7 +150,9 @@ if (isMigrationWrite || !localDatabase) {
       approvedProjectRef: env.CMS_HOSTED_MIGRATION_REF,
       environment: env,
     });
+
     if (command === "migrate") assertNoPayloadDevMigrationMarker();
+
     // Plan 7.5: rolling migrations back or resetting them runs only on a
     // database marked disposable. The marker is read without the cms_owner
     // session role, which cannot read `platform` (council round 2, A7c).

@@ -50,6 +50,7 @@ describe("ci-build command planning", () => {
 
   it("keeps saved analyzer reports out of each product app's Turbo cache", () => {
     const apps = getRequestedApps();
+
     const output = execFileSync(
       resolveTurboBin(),
       [
@@ -61,12 +62,14 @@ describe("ci-build command planning", () => {
       ],
       { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     );
+
     const { tasks } = JSON.parse(output) as {
       tasks: Array<{
         taskId: string;
         resolvedTaskDefinition: { outputs: string[] };
       }>;
     };
+
     for (const app of apps) {
       const task = tasks.find(({ taskId }) => taskId === `${app.filter}#build`);
       expect(task?.resolvedTaskDefinition.outputs, app.id).toEqual(
@@ -82,12 +85,14 @@ describe("ci-build command planning", () => {
       cwd: "apps/admin",
       nextDir: "apps/admin/.next",
     };
+
     for (const platform of ["linux", "win32"]) {
       for (const strict of [false, true]) {
         const steps = [
           ...getSharedPackageBuildSteps({ platform, strict, apps: [app] }),
           getAppBuildStep(app, { platform, strict }),
         ];
+
         for (const step of steps) {
           expect(step.env).toEqual({ CORE_EVE_BUILD_MODE: "artifacts" });
         }
@@ -103,6 +108,7 @@ describe("ci-build command planning", () => {
       path.resolve("scripts/verify/ci-build.mjs"),
       "utf8",
     );
+
     const packageJson = JSON.parse(
       readFileSync(path.resolve("package.json"), "utf8"),
     );
@@ -393,6 +399,7 @@ describe("Next lock clean-up", () => {
   it("finds build locks but never a dev server's lock under .next/dev", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "ci-build-locks-"));
     roots.push(root);
+
     for (const file of [
       "apps/donor/.next/lock",
       "apps/donor/.next/dev/lock",
@@ -402,9 +409,11 @@ describe("Next lock clean-up", () => {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       writeFileSync(path.join(root, file), "");
     }
+
     const found = findStaleNextLockFiles(root)
       .map((file) => path.relative(root, file).split(path.sep).join("/"))
       .sort();
+
     expect(found).toEqual([
       "apps/admin/.next/cache/build/lock",
       "apps/donor/.next/lock",
@@ -439,6 +448,7 @@ describe("prerender diagnostics after a failed CI build", () => {
     expect(failedAppsRecordPath(github)).toBe(
       path.join("/runner/tmp", "ci-build-failed-apps"),
     );
+
     for (const env of [
       {},
       { RUNNER_TEMP: "/runner/tmp" },
@@ -462,12 +472,14 @@ describe("prerender diagnostics after a failed CI build", () => {
       planDebugPrerender({ env: { ...github, VERCEL: "1" }, read }).steps,
     ).toEqual([]);
     expect(planDebugPrerender({ env: {}, read }).steps).toEqual([]);
+
     const none = planDebugPrerender({
       env: github,
       read: () => {
         throw Object.assign(new Error("missing"), { code: "ENOENT" });
       },
     });
+
     expect(none.steps).toEqual([]);
     expect(none.reason).toMatch(/no app build failed/);
   });
@@ -491,6 +503,7 @@ describe("the build command a release runs on Vercel never ends on PUBLIC_RELEAS
   const vercelDonorBuild = (value: string) => {
     const noTools = mkdtempSync(path.join(os.tmpdir(), "ci-build-no-tools-"));
     roots.push(noTools);
+
     const result = spawnSync(
       process.execPath,
       ["scripts/verify/ci-build.mjs", "--app", "donor"],
@@ -507,6 +520,7 @@ describe("the build command a release runs on Vercel never ends on PUBLIC_RELEAS
         },
       },
     );
+
     return `${result.stdout}${result.stderr}`;
   };
 

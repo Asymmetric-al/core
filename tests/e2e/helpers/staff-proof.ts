@@ -12,5 +12,6 @@ export async function proveStaffPassword(page: Page, password: string) {
       data: { password },
     },
   );
+
   expect(response.status()).toBe(200);
 }

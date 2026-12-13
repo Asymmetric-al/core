@@ -121,6 +121,7 @@ export class EmailTemplateStorageUnavailableError extends ApiHttpError {
 
 function isStorageMissing(error: { code?: string; message?: string }): boolean {
   const message = error.message?.toLowerCase() ?? "";
+
   return (
     (message.includes(EMAIL_TEMPLATES_TABLE) ||
       message.includes(EMAIL_TEMPLATE_SYSTEM_BINDINGS_TABLE) ||
@@ -160,6 +161,7 @@ type TemplateBinding = {
 
 function bindingOf(metadata: Record<string, unknown>): TemplateBinding | null {
   const binding = getValidContributionCorrectionBinding(metadata);
+
   return binding
     ? {
         family_key: binding.family,
@@ -182,9 +184,11 @@ function normalizeStorageError(error: {
 
 function throwSupabaseError(error: { code?: string; message?: string }): never {
   const storageError = normalizeStorageError(error);
+
   if (storageError) {
     throw storageError;
   }
+
   throw new ApiHttpError(500, error.message ?? "Email template storage error");
 }
 
@@ -194,7 +198,9 @@ function throwCommandError(error: {
   details?: string;
 }): never {
   const storageError = normalizeStorageError(error);
+
   if (storageError) throw storageError;
+
   if (error.code === "P0002" && error.details === "version_not_found")
     throw new ApiHttpError(404, "Email template version not found");
   throw commandHttpError(error, {
@@ -214,6 +220,7 @@ function savedTemplate(data: unknown): {
     !("version" in data)
   )
     throw new ApiHttpError(500, "Email template storage error");
+
   return data as {
     template: EmailTemplateRow;
     version: EmailTemplateVersionRow;
@@ -243,27 +250,39 @@ function toPatchPayload(input: EmailTemplatePatchInput) {
   const payload: Record<string, unknown> = {};
 
   if (input.name !== undefined) payload.name = input.name;
+
   if (input.description !== undefined) payload.description = input.description;
+
   if (input.category !== undefined) payload.category = input.category;
+
   if (input.builder !== undefined) payload.builder = input.builder;
+
   if (input.builderVersion !== undefined) {
     payload.builder_version = input.builderVersion;
   }
+
   if (input.designJson !== undefined) payload.design_json = input.designJson;
+
   if (input.htmlContent !== undefined) payload.html_content = input.htmlContent;
+
   if (input.textContent !== undefined) payload.text_content = input.textContent;
+
   if (input.defaultSubject !== undefined) {
     payload.default_subject = input.defaultSubject;
   }
+
   if (input.defaultPreheader !== undefined) {
     payload.default_preheader = input.defaultPreheader;
   }
+
   if (input.editorMetadata !== undefined) {
     payload.editor_metadata = input.editorMetadata;
   }
+
   if (input.legacyUnlayerProjectId !== undefined) {
     payload.legacy_unlayer_project_id = input.legacyUnlayerProjectId;
   }
+
   if (input.isActive !== undefined) payload.is_active = input.isActive;
 
   return payload;
@@ -281,6 +300,7 @@ export async function listEmailTemplates(
     .order("updated_at", { ascending: false });
 
   if (error) throwSupabaseError(error);
+
   return (data as unknown as EmailTemplateRow[]) ?? [];
 }
 
@@ -297,6 +317,7 @@ export async function readEmailTemplate(
     .maybeSingle();
 
   if (error) throwSupabaseError(error);
+
   return (data as unknown as EmailTemplateRow | null) ?? null;
 }
 
@@ -306,9 +327,11 @@ export async function requireEmailTemplate(
   templateId: string,
 ): Promise<EmailTemplateRow> {
   const template = await readEmailTemplate(client, tenantId, templateId);
+
   if (!template) {
     throw new ApiHttpError(404, "Email template not found");
   }
+
   return template;
 }
 
@@ -322,7 +345,9 @@ export async function createEmailTemplate(input: {
     p_payload: toTemplatePayload(input.template),
     p_binding: bindingOf(input.template.editorMetadata ?? {}),
   });
+
   if (error) throwCommandError(error);
+
   return savedTemplate(data);
 }
 
@@ -337,9 +362,11 @@ export async function updateEmailTemplate(input: {
     input.tenantId,
     input.templateId,
   );
+
   const binding = bindingOf(
     input.patch.editorMetadata ?? current.editor_metadata,
   );
+
   const { data, error } = await input.client.rpc("update_email_template", {
     p_tenant_id: input.tenantId,
     p_template_id: input.templateId,
@@ -348,7 +375,9 @@ export async function updateEmailTemplate(input: {
     p_binding: binding,
     p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
   });
+
   if (error) throwCommandError(error);
+
   return savedTemplate(data);
 }
 
@@ -361,6 +390,7 @@ export async function deleteEmailTemplate(
     p_tenant_id: tenantId,
     p_template_id: templateId,
   });
+
   if (error) throwCommandError(error);
 }
 
@@ -374,13 +404,16 @@ export async function duplicateEmailTemplate(input: {
     input.tenantId,
     input.templateId,
   );
+
   const { data, error } = await input.client.rpc("duplicate_email_template", {
     p_tenant_id: input.tenantId,
     p_template_id: input.templateId,
     p_expected_version: source.version,
     p_binding: bindingOf(source.editor_metadata),
   });
+
   if (error) throwCommandError(error);
+
   return savedTemplate(data);
 }
 
@@ -397,6 +430,7 @@ export async function listEmailTemplateVersions(
     .order("version", { ascending: false });
 
   if (error) throwSupabaseError(error);
+
   return (data as unknown as EmailTemplateVersionRow[]) ?? [];
 }
 
@@ -411,6 +445,7 @@ export async function restoreEmailTemplateVersion(input: {
     input.tenantId,
     input.templateId,
   );
+
   const { data: versionRow, error: versionError } = await input.client
     .from(EMAIL_TEMPLATE_VERSIONS_TABLE)
     .select(TEMPLATE_VERSION_COLUMNS)
@@ -420,12 +455,14 @@ export async function restoreEmailTemplateVersion(input: {
     .maybeSingle();
 
   if (versionError) throwSupabaseError(versionError);
+
   if (!versionRow) {
     throw new ApiHttpError(404, "Email template version not found");
   }
 
   const restored = versionRow as unknown as EmailTemplateVersionRow;
   const binding = bindingOf(restored.editor_metadata);
+
   const { data, error } = await input.client.rpc(
     "restore_email_template_version",
     {
@@ -437,6 +474,8 @@ export async function restoreEmailTemplateVersion(input: {
       p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
     },
   );
+
   if (error) throwCommandError(error);
+
   return savedTemplate(data);
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ fetch: vi.fn() }));
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.fetch }));
 
 import {
@@ -12,8 +13,10 @@ const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ADDED = { donorId: "d-1", partyId: "p-1", duplicate: false };
 
 let serial = 0;
+
 function values() {
   serial += 1;
+
   return {
     name: `Key Partner ${serial}`,
     phone: "",
@@ -32,6 +35,7 @@ function answer(status: number, body: unknown = ADDED, raw?: string) {
 
 function keyOf(call: number) {
   const init = h.fetch.mock.calls[call]![1] as RequestInit;
+
   return new Headers(init.headers).get("Idempotency-Key");
 }
 
@@ -100,6 +104,7 @@ describe("the Add Partner submission key in the browser (AL-2678 WP5 rest, fix r
         vi.spyOn(broken, "json").mockRejectedValueOnce(
           new TypeError("network error"),
         );
+
         return broken;
       },
     ],

@@ -18,19 +18,23 @@ const mocks = vi.hoisted(() => ({
   metrics: vi.fn(),
   refetch: vi.fn(),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: mocks.query,
   usePendingFollowRequestCount: () => ({ data: 0 }),
 }));
+
 vi.mock("@asym/lib/hooks", async () => {
   const { useLocaleFormat } =
     await import("../../../../packages/lib/hooks/use-locale-format");
+
   return {
     useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
     useDonationMetrics: mocks.metrics,
     useLocaleFormat,
   };
 });
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -46,16 +50,19 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -104,6 +111,7 @@ function pressTryAgain() {
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
+
   return button;
 }
 

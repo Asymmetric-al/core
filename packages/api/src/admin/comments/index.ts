@@ -43,6 +43,7 @@ export const GET = withOperation(
 
     if (error) {
       logApiError("admin.comments.list", error);
+
       return toErrorResponse(error);
     }
 
@@ -53,11 +54,14 @@ export const GET = withOperation(
           .filter((id): id is string => !!id),
       ),
     ];
+
     let authors: Map<string, CommentAuthor>;
+
     try {
       authors = await readCommentAuthors(sessionClient, authorIds);
     } catch (authorError) {
       logApiError("admin.comments.authors", authorError);
+
       return NextResponse.json(
         { error: "Failed to load comment authors." },
         { status: 500 },

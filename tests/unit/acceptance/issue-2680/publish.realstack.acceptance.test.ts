@@ -70,6 +70,7 @@ function requestPublishSql(params: {
     ${uuidArray(params.navRefWorkers ?? [])},
     ${uuidArray(params.navRefFunds ?? [])}`
       : "";
+
   const namedSuffix = [
     params.pageRefPaths
       ? `p_page_referenced_page_paths => ${textArray(params.pageRefPaths)}`
@@ -87,6 +88,7 @@ function requestPublishSql(params: {
     .filter(Boolean)
     .map((arg) => `,\n    ${arg}`)
     .join("");
+
   return `select public.request_site_publish(
     ${lit(params.tenant)}::uuid,
     ${lit(params.site)}::uuid,
@@ -130,6 +132,7 @@ function fulfilPublishSql(params: {
     ${uuidArray(params.navRefWorkers ?? [])},
     ${uuidArray(params.navRefFunds ?? [])}`
       : "";
+
   const namedSuffix = [
     params.pageRefPaths
       ? `p_page_referenced_page_paths => ${textArray(params.pageRefPaths)}`
@@ -141,6 +144,7 @@ function fulfilPublishSql(params: {
     .filter(Boolean)
     .map((arg) => `,\n    ${arg}`)
     .join("");
+
   return `select public.fulfil_site_publish(
     ${lit(params.intentId)}::uuid,
     ${params.pageDoc ? `${lit(params.pageDoc)}::uuid` : "null::uuid"},
@@ -201,12 +205,15 @@ describe.skipIf(!ADMIN_URL)(
 
     const runAs = async (person: Who, sql: string): Promise<CallOutcome> => {
       await db.query("begin");
+
       const sessionId = await fixtureSessionId(
         db,
         "authenticated",
         id[person.sub as keyof Ids],
       );
+
       await db.query("set local role authenticated;");
+
       try {
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -223,6 +230,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const res = await db.query(sql);
         await db.query("commit");
+
         return {
           ok: true,
           code: null,
@@ -234,6 +242,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("rollback").catch(() => undefined);
         const err = error as { code?: string; hint?: string; message?: string };
+
         return {
           ok: false,
           code: err.code ?? null,
@@ -247,9 +256,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const runService = async (sql: string): Promise<CallOutcome> => {
       await db.query("begin; set local role service_role;");
+
       try {
         const res = await db.query(sql);
         await db.query("commit");
+
         return {
           ok: true,
           code: null,
@@ -261,6 +272,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("rollback").catch(() => undefined);
         const err = error as { code?: string; hint?: string; message?: string };
+
         return {
           ok: false,
           code: err.code ?? null,
@@ -283,6 +295,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query(
@@ -410,6 +423,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query("rollback").catch(() => undefined);
         const tenants = [id.TA, id.TB];
+
         const users = [
           id.UDA,
           id.UDC,
@@ -426,6 +440,7 @@ describe.skipIf(!ADMIN_URL)(
           ...STAFF_ROLES.map((r) => id[`U_${r}`]),
           ...extraUsers,
         ];
+
         for (const sql of [
           "delete from public.audit_logs where tenant_id = any($1::uuid[])",
           "delete from public.media_uses where tenant_id = any($1::uuid[])",
@@ -457,6 +472,7 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           await db.query(sql, [tenants]);
         }
+
         await db.query(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [users],
@@ -479,6 +495,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const role of STAFF_ROLES.filter((r) => r !== "development")) {
         const otherStaff = who(id, `U_${role}`, `m_${role}`, "TA");
+
         const refused = await runAs(
           otherStaff,
           requestPublishSql({
@@ -491,9 +508,11 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(refused.ok, role).toBe(false);
         expect(refused.code, role).toBe("42501");
       }
+
       for (const nonStaff of [missionaryA, donorA]) {
         const refused = await runAs(
           nonStaff,
@@ -507,6 +526,7 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(refused.ok).toBe(false);
         expect(refused.code).toBe("42501");
       }
@@ -523,6 +543,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqRes.ok, reqRes.message).toBe(true);
       const intentId = (reqRes.row?.res as { intent_id: string }).intent_id;
       const digest = sha256(`page:${pageDoc}:${pageVer}`);
@@ -538,11 +559,13 @@ describe.skipIf(!ADMIN_URL)(
           digest,
         }),
       );
+
       expect(directFulfil.ok).toBe(false);
       expect(directFulfil.code).toBe("42501");
       expect(directFulfil.message).toMatch(
         /^permission denied for function fulfil_site_publish$/,
       );
+
       const directGuardFulfil = await runAs(
         dev,
         fulfilPublishSql({
@@ -557,6 +580,7 @@ describe.skipIf(!ADMIN_URL)(
           `tenant_guard.fulfil_site_publish(${lit(id.TA)}::uuid,`,
         ),
       );
+
       expect(directGuardFulfil.ok).toBe(false);
       expect(directGuardFulfil.code).toBe("42501");
       expect(directGuardFulfil.message).toMatch(
@@ -586,12 +610,15 @@ describe.skipIf(!ADMIN_URL)(
           digest,
         }),
       );
+
       expect(fulfilled.ok, fulfilled.message).toBe(true);
+
       const out = fulfilled.row?.res as {
         page_release_id: string;
         already_fulfilled: boolean;
         path: string;
       };
+
       expect(out.already_fulfilled).toBe(false);
       expect(out.path).toBe("/our-story");
 
@@ -599,6 +626,7 @@ describe.skipIf(!ADMIN_URL)(
         "select id, doc_version_id, path, reach, published_by, published_by_assignment_id from public.site_releases where tenant_id = $1 and intent_id = $2",
         [id.TA, intentId],
       );
+
       expect(releases).toHaveLength(1);
       expect(releases[0]).toMatchObject({
         id: out.page_release_id,
@@ -613,6 +641,7 @@ describe.skipIf(!ADMIN_URL)(
         "select status, release_id, head_revision, path from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_id = $3",
         [id.TA, siteA, pageDoc],
       );
+
       expect(heads).toHaveLength(1);
       expect(heads[0]).toMatchObject({
         status: "live",
@@ -625,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
         "select user_id, action, details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentId],
       );
+
       expect(audits).toHaveLength(1);
       expect(audits[0]!.user_id).toBe(id.UST);
       expect(
@@ -641,6 +671,7 @@ describe.skipIf(!ADMIN_URL)(
           digest,
         }),
       );
+
       expect(retrySame.ok, retrySame.message).toBe(true);
       expect(
         (
@@ -664,6 +695,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("other-digest"),
         }),
       );
+
       expect(retryOther.ok).toBe(false);
       expect(retryOther.code).toBe("22023");
 
@@ -679,13 +711,17 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(expiredReq.ok).toBe(true);
+
       const expiredId = (expiredReq.row?.res as { intent_id: string })
         .intent_id;
+
       await db.query(
         "update public.publish_intents set expires_at = now() - interval '1 minute' where id = $1",
         [expiredId],
       );
+
       const expiredFulfil = await runService(
         fulfilPublishSql({
           intentId: expiredId,
@@ -699,6 +735,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("expired"),
         }),
       );
+
       expect(expiredFulfil.ok).toBe(false);
       expect(expiredFulfil.code).toBe("22023");
       expect(expiredFulfil.hint).toBe("intent_expired");
@@ -725,9 +762,12 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqMoved.ok, reqMoved.message).toBe(true);
+
       const movedIntent = (reqMoved.row?.res as { intent_id: string })
         .intent_id;
+
       const movedFulfil = await runService(
         fulfilPublishSql({
           intentId: movedIntent,
@@ -741,6 +781,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("atomic-moved"),
         }),
       );
+
       expect(movedFulfil.ok).toBe(false);
       expect(movedFulfil.code).toBe("22023");
       expect(
@@ -762,11 +803,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("atomic-ok"),
         }),
       );
+
       expect(okFulfil.ok, okFulfil.message).toBe(true);
+
       const pairReleases = await rows(
         "select doc_kind, doc_version_id, doc_updated_at, reach from public.site_releases where intent_id = $1 order by doc_kind",
         [movedIntent],
       );
+
       expect(pairReleases).toHaveLength(2);
       expect(pairReleases[0]).toMatchObject({
         doc_kind: "navigation",
@@ -791,6 +835,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(foreignSite.ok).toBe(false);
       expect(foreignSite.code).toBe("42501");
 
@@ -807,6 +852,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(foreignWorker.ok).toBe(false);
       expect(foreignWorker.code).toBe("42501");
 
@@ -823,6 +869,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(foreignFund.ok).toBe(false);
       expect(foreignFund.code).toBe("42501");
 
@@ -838,13 +885,17 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(assetIntent.ok).toBe(true);
+
       const assetIntentId = (assetIntent.row?.res as { intent_id: string })
         .intent_id;
+
       const assetRow = (await scalar<string>(
         "select page_doc_id, page_version_id from public.publish_intents where id = $1",
         [assetIntentId],
       ))!;
+
       const foreignAssetFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
@@ -856,6 +907,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("foreign-asset"),
         }),
       );
+
       expect(foreignAssetFulfil.ok).toBe(false);
       expect(foreignAssetFulfil.code).toBe("42501");
       expect(foreignAssetFulfil.hint).toBe("media_asset_unavailable");
@@ -865,6 +917,7 @@ describe.skipIf(!ADMIN_URL)(
         values($1,$2,$3,'care-thread','ready',128,'image/png','image/png',repeat('d',64),'care-fixture',128,1,1)`,
         [careAsset, id.TA, id.UST],
       );
+
       const careFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
@@ -876,6 +929,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("care-image"),
         }),
       );
+
       expect(careFulfil.ok).toBe(false);
       expect(careFulfil.code).toBe("42501");
       expect(careFulfil.hint).toBe("media_asset_unavailable");
@@ -893,6 +947,7 @@ describe.skipIf(!ADMIN_URL)(
         values($1,$2,$3,null,'ready',128,'image/png','image/png',repeat('e',64),'control-ready-fixture',128,1,1)`,
         [controlReadyAsset, id.TA, id.UST],
       );
+
       const controlFulfil = await runService(
         fulfilPublishSql({
           intentId: assetIntentId,
@@ -904,6 +959,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("control-ready-image"),
         }),
       );
+
       expect(controlFulfil.ok, controlFulfil.message).toBe(true);
       expect(
         (
@@ -917,6 +973,7 @@ describe.skipIf(!ADMIN_URL)(
     it("normalizes bare home to /, updates changed paths without redirects, and refuses altered or reserved slugs", async () => {
       const homeDoc = randomUUID();
       const homeVer = randomUUID();
+
       const homeReq = await runAs(
         dev,
         requestPublishSql({
@@ -929,8 +986,10 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(homeReq.ok, homeReq.message).toBe(true);
       expect((homeReq.row?.res as { page_path: string }).page_path).toBe("/");
+
       const homeFulfil = await runService(
         fulfilPublishSql({
           intentId: (homeReq.row?.res as { intent_id: string }).intent_id,
@@ -941,10 +1000,12 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("home-v1"),
         }),
       );
+
       expect(homeFulfil.ok, homeFulfil.message).toBe(true);
       expect((homeFulfil.row?.res as { path: string }).path).toBe("/");
 
       const movedVer = randomUUID();
+
       const movedReq = await runAs(
         dev,
         requestPublishSql({
@@ -957,7 +1018,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(movedReq.ok).toBe(true);
+
       const movedFulfil = await runService(
         fulfilPublishSql({
           intentId: (movedReq.row?.res as { intent_id: string }).intent_id,
@@ -968,11 +1031,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("welcome-v2"),
         }),
       );
+
       expect(movedFulfil.ok, movedFulfil.message).toBe(true);
+
       const head = await scalar<string>(
         "select path, head_revision::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, homeDoc],
       );
+
       expect(head).toEqual({ path: "/welcome", head_revision: "2" });
 
       for (const badSlug of [
@@ -1003,6 +1069,7 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(bad.ok, `slug ${badSlug}`).toBe(false);
         expect(bad.code, `slug ${badSlug}`).toBe("22023");
       }
@@ -1019,13 +1086,17 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(alteredReq.ok).toBe(true);
+
       const alteredIntent = (alteredReq.row?.res as { intent_id: string })
         .intent_id;
+
       const alteredRow = (await scalar<string>(
         "select page_doc_id, page_version_id from public.publish_intents where id = $1",
         [alteredIntent],
       ))!;
+
       const alteredFulfil = await runService(
         fulfilPublishSql({
           intentId: alteredIntent,
@@ -1036,6 +1107,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("altered"),
         }),
       );
+
       expect(alteredFulfil.ok).toBe(false);
       expect(alteredFulfil.code).toBe("22023");
     });
@@ -1053,6 +1125,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: null,
         }),
       );
+
       expect(noReachNoDefault.ok).toBe(false);
       expect(noReachNoDefault.code).toBe("22023");
 
@@ -1060,6 +1133,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select public.set_publication_reach_default(${lit(id.TA)}, 'link_only', 'Safety default')`,
       );
+
       expect(devSetDefault.ok).toBe(false);
       expect(devSetDefault.code).toBe("42501");
 
@@ -1067,6 +1141,7 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.set_publication_reach_default(${lit(id.TA)}, 'link_only', '   \u200B  ')`,
       );
+
       expect(blankReasonDefault.ok).toBe(false);
       expect(blankReasonDefault.code).toBe("22023");
 
@@ -1074,6 +1149,7 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.set_publication_reach_default(${lit(id.TA)}, 'link_only', 'Default to link only for new pages')`,
       );
+
       expect(adminSetDefault.ok, adminSetDefault.message).toBe(true);
 
       const defaultedReq = await runAs(
@@ -1088,6 +1164,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: null,
         }),
       );
+
       expect(defaultedReq.ok, defaultedReq.message).toBe(true);
       expect(
         (defaultedReq.row?.res as { resolved_reach: string }).resolved_reach,
@@ -1106,6 +1183,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(unreviewedRefused.ok).toBe(false);
       expect(unreviewedRefused.code).toBe("42501");
 
@@ -1113,6 +1191,7 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.confirm_worker_security_level(${lit(id.TA)}, ${lit(partyUnreviewed)}, 'standard', 'unreviewed_default', 'Confirmed standard')`,
       );
+
       expect(confirmed.ok, confirmed.message).toBe(true);
 
       const afterConfirm = await runAs(
@@ -1128,6 +1207,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(afterConfirm.ok, afterConfirm.message).toBe(true);
 
       const restrictedListed = await runAs(
@@ -1143,6 +1223,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(restrictedListed.ok).toBe(false);
       expect(restrictedListed.code).toBe("42501");
 
@@ -1159,6 +1240,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(restrictedLinkOnly.ok, restrictedLinkOnly.message).toBe(true);
 
       const dnpFundRefused = await runAs(
@@ -1174,6 +1256,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(dnpFundRefused.ok).toBe(false);
       expect(dnpFundRefused.code).toBe("42501");
     });
@@ -1181,6 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
     it("withdraws live heads on manual withdraw and on worker restriction without writing media_uses, while standard/sensitive/alias edits and status flips withdraw nothing", async () => {
       const workerPageDoc = randomUUID();
       const workerPageVer = randomUUID();
+
       const req1 = await runAs(
         dev,
         requestPublishSql({
@@ -1194,7 +1278,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(req1.ok, req1.message).toBe(true);
+
       const ful1 = await runService(
         fulfilPublishSql({
           intentId: (req1.row?.res as { intent_id: string }).intent_id,
@@ -1206,10 +1292,12 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("worker-live-1"),
         }),
       );
+
       expect(ful1.ok, ful1.message).toBe(true);
 
       const restrictedPageDoc = randomUUID();
       const restrictedPageVer = randomUUID();
+
       const reqR = await runAs(
         dev,
         requestPublishSql({
@@ -1223,7 +1311,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(reqR.ok, reqR.message).toBe(true);
+
       const fulR = await runService(
         fulfilPublishSql({
           intentId: (reqR.row?.res as { intent_id: string }).intent_id,
@@ -1234,6 +1324,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("restricted-alias-test"),
         }),
       );
+
       expect(fulR.ok, fulR.message).toBe(true);
 
       const usesBefore = Number(
@@ -1247,12 +1338,14 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pMA)}, 'sensitive', null, null, 'Raised to sensitive')`,
       );
+
       expect(toSensitive.ok, toSensitive.message).toBe(true);
 
       const aliasOnly = await runAs(
         admin,
         `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(partyRestricted)}, null, 'Cedar Updated', null, 'Alias spelling update')`,
       );
+
       expect(aliasOnly.ok, aliasOnly.message).toBe(true);
 
       await db.query(
@@ -1272,6 +1365,7 @@ describe.skipIf(!ADMIN_URL)(
         "select doc_id, status from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3) order by doc_id",
         [id.TA, workerPageDoc, restrictedPageDoc],
       );
+
       const expectedLiveIds = [workerPageDoc, restrictedPageDoc].sort();
       expect(stillLive).toEqual(
         expectedLiveIds.map((doc_id) => ({ doc_id, status: "live" })),
@@ -1293,12 +1387,14 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pMA)}, 'restricted', 'Oak', null, 'Security incident')`,
       );
+
       expect(toRestricted.ok, toRestricted.message).toBe(true);
 
       const afterRestrict = await scalar<string>(
         "select status, release_id::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, workerPageDoc],
       );
+
       expect(afterRestrict).toEqual({ status: "withdrawn", release_id: null });
 
       const usesAfterRestrict = Number(
@@ -1307,12 +1403,14 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         ))!.c,
       );
+
       expect(usesAfterRestrict).toBe(usesBefore);
 
       const noCapWithdraw = await runAs(
         finance,
         `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'No cap', gen_random_uuid())`,
       );
+
       expect(noCapWithdraw.ok).toBe(false);
       expect(noCapWithdraw.code).toBe("42501");
 
@@ -1320,6 +1418,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', '   ', gen_random_uuid())`,
       );
+
       expect(blankWithdraw.ok).toBe(false);
       expect(blankWithdraw.code).toBe("22023");
 
@@ -1327,15 +1426,19 @@ describe.skipIf(!ADMIN_URL)(
         "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
         [id.TA, restrictedPageDoc],
       ))!.release_id;
+
       const okWithdraw = await runAs(
         dev,
         `select public.withdraw_site_release(${lit(id.TA)}, ${lit(siteA)}, 'page', ${lit(restrictedPageDoc)}, 'en', 'Taking down temporarily', ${lit(confirmedRelease)})`,
       );
+
       expect(okWithdraw.ok, okWithdraw.message).toBe(true);
+
       const afterWithdraw = await scalar<string>(
         "select status, release_id::text, head_revision::text from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, restrictedPageDoc],
       );
+
       expect(afterWithdraw).toEqual({
         status: "withdrawn",
         release_id: null,
@@ -1360,7 +1463,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(req1.ok, req1.message).toBe(true);
+
       const ful1 = await runService(
         fulfilPublishSql({
           intentId: (req1.row?.res as { intent_id: string }).intent_id,
@@ -1372,12 +1477,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("media-v1"),
         }),
       );
+
       expect(ful1.ok, ful1.message).toBe(true);
 
       const deleteInUse = await runAs(
         dev,
         `select public.delete_media_asset(${lit(id.TA)}, ${lit(assetA2)})`,
       );
+
       expect(deleteInUse.ok).toBe(false);
       expect(deleteInUse.code).toBe("55006");
 
@@ -1385,6 +1492,7 @@ describe.skipIf(!ADMIN_URL)(
         finance,
         `select public.contain_media_asset(${lit(id.TA)}, ${lit(assetContain)}, 'Incident')`,
       );
+
       expect(containNoCap.ok).toBe(false);
       expect(containNoCap.code).toBe("42501");
 
@@ -1392,6 +1500,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select public.contain_media_asset(${lit(id.TA)}, ${lit(assetContain)}, '   ')`,
       );
+
       expect(containBlank.ok).toBe(false);
       expect(containBlank.code).toBe("22023");
 
@@ -1399,12 +1508,14 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select public.contain_media_asset(${lit(id.TA)}, ${lit(assetContain)}, 'Wrong face in background')`,
       );
+
       expect(containOk.ok, containOk.message).toBe(true);
 
       const assetState = await scalar<string>(
         "select status from public.media_assets where id = $1",
         [assetContain],
       );
+
       expect(assetState?.status).toBe("contained");
 
       const mediaColCount = Number(
@@ -1412,7 +1523,9 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::text c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets'",
         ))!.c,
       );
+
       expect(mediaColCount).toBe(25);
+
       const purgeColumns = await scalar<string>(
         "select string_agg(column_name::text, ',' order by column_name) c from information_schema.columns where table_schema = 'public' and table_name = 'media_assets' and column_name = any($1::text[])",
         [
@@ -1427,6 +1540,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ],
       );
+
       expect(purgeColumns?.c?.split(",")).toEqual([
         "failed_at",
         "generation",
@@ -1441,6 +1555,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.resolve_staff_media_access(${lit(assetContain)}::uuid)`,
       );
+
       expect(staffReadContained.ok).toBe(true);
       expect(staffReadContained.row).toBeUndefined();
 
@@ -1448,6 +1563,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.resolve_signed_in_media_tenant(${lit(assetContain)}::uuid)`,
       );
+
       expect(signedInTenantContained.ok).toBe(true);
       expect(signedInTenantContained.row).toBeUndefined();
 
@@ -1455,6 +1571,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select public.resolve_signed_in_media_access(${lit(assetContain)}::uuid) as allowed`,
       );
+
       expect(signedInReadContained.ok).toBe(true);
       expect(signedInReadContained.row?.allowed).toBe(false);
 
@@ -1462,6 +1579,7 @@ describe.skipIf(!ADMIN_URL)(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, pageDoc],
       );
+
       expect(pageStillLive?.status).toBe("live");
 
       const req2 = await runAs(
@@ -1476,7 +1594,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(req2.ok, req2.message).toBe(true);
+
       const ful2 = await runService(
         fulfilPublishSql({
           intentId: (req2.row?.res as { intent_id: string }).intent_id,
@@ -1488,12 +1608,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256("media-v2"),
         }),
       );
+
       expect(ful2.ok, ful2.message).toBe(true);
 
       const deleteAfterRepublish = await runAs(
         dev,
         `select public.delete_media_asset(${lit(id.TA)}, ${lit(assetA2)})`,
       );
+
       expect(deleteAfterRepublish.ok, deleteAfterRepublish.message).toBe(true);
     });
 
@@ -1502,12 +1624,14 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(partyRestricted)}, null, 'Cedar Updated', null, 'Projection alias setup')`,
       );
+
       expect(ensureAlias.ok, ensureAlias.message).toBe(true);
 
       const restrictedMissionary = await runAs(
         dev,
         `select * from public.web_studio_missionary_subject(${lit(id.TA)}, ${lit(workerRestricted)})`,
       );
+
       expect(restrictedMissionary.ok, restrictedMissionary.message).toBe(true);
       expect(restrictedMissionary.row).toMatchObject({
         id: workerRestricted,
@@ -1519,6 +1643,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.web_studio_missionary_subject(${lit(id.TA)}, ${lit(workerDnp)})`,
       );
+
       expect(dnpMissionary.ok).toBe(true);
       expect(dnpMissionary.row).toBeUndefined();
 
@@ -1526,6 +1651,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundRestrictedWorker)})`,
       );
+
       expect(restrictedFund.ok, restrictedFund.message).toBe(true);
       expect(restrictedFund.row).toMatchObject({
         id: fundRestrictedWorker,
@@ -1538,6 +1664,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundDnpWorker)})`,
       );
+
       expect(dnpFund.ok).toBe(true);
       expect(dnpFund.row).toBeUndefined();
 
@@ -1545,6 +1672,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundSystem)})`,
       );
+
       expect(sysFund.ok).toBe(true);
       expect(sysFund.row).toBeUndefined();
 
@@ -1552,6 +1680,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.web_studio_fund_subject(${lit(id.TA)}, ${lit(fundStandard)})`,
       );
+
       expect(stdFund.ok, stdFund.message).toBe(true);
       expect(stdFund.row).toMatchObject({
         id: fundStandard,
@@ -1584,7 +1713,9 @@ describe.skipIf(!ADMIN_URL)(
         referencedWorkerIds: string[];
         referencedFundIds: string[];
       };
+
       expect(navDnp.referencedWorkerIds).toEqual([workerDnp]);
+
       const navDnpReq = await runAs(
         dev,
         requestPublishSql({
@@ -1596,6 +1727,7 @@ describe.skipIf(!ADMIN_URL)(
           navRefFunds: navDnp.referencedFundIds,
         }),
       );
+
       expect(navDnpReq.ok).toBe(false);
       expect(navDnpReq.code).toBe("42501");
 
@@ -1631,7 +1763,9 @@ describe.skipIf(!ADMIN_URL)(
         referencedWorkerIds: string[];
         referencedFundIds: string[];
       };
+
       expect(navUnrev.referencedWorkerIds).toEqual([r1WorkerUnrev]);
+
       const navUnrevReq = await runAs(
         dev,
         requestPublishSql({
@@ -1643,6 +1777,7 @@ describe.skipIf(!ADMIN_URL)(
           navRefFunds: navUnrev.referencedFundIds,
         }),
       );
+
       expect(navUnrevReq.ok).toBe(false);
       expect(navUnrevReq.code).toBe("42501");
 
@@ -1652,6 +1787,7 @@ describe.skipIf(!ADMIN_URL)(
         `/workers/${workerDnp}`,
         `https://org-a.example/checkout?missionary_id=${workerDnp}`,
       ];
+
       for (const [idx, href] of badBlockHrefs.entries()) {
         const ser = serializePageForPublish(
           {
@@ -1669,7 +1805,9 @@ describe.skipIf(!ADMIN_URL)(
           },
           { mediaAltById, sitePagePaths, ownHosts },
         );
+
         expect(ser.referencedWorkerIds, href).toEqual([workerDnp]);
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -1684,11 +1822,13 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(req.ok, href).toBe(false);
         expect(req.code, href).toBe("42501");
       }
 
       const unknownWorker = randomUUID();
+
       const foreignSer = serializePageForPublish(
         {
           title: "Foreign Ref",
@@ -1705,6 +1845,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         { mediaAltById, sitePagePaths },
       );
+
       const unknownSer = serializePageForPublish(
         {
           title: "Unknown Ref",
@@ -1721,6 +1862,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         { mediaAltById, sitePagePaths },
       );
+
       const foreignReq = await runAs(
         dev,
         requestPublishSql({
@@ -1734,6 +1876,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       const unknownReq = await runAs(
         dev,
         requestPublishSql({
@@ -1747,6 +1890,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(foreignReq.ok).toBe(false);
       expect(unknownReq.ok).toBe(false);
       expect(foreignReq.code).toBe(unknownReq.code);
@@ -1829,12 +1973,14 @@ describe.skipIf(!ADMIN_URL)(
             referencedWorkerIds: string[];
             referencedFundIds: string[];
           };
+
           const navSite = randomUUID();
           await db.query(
             `insert into public.sites (id, tenant_id, name, is_default, status)
              values ($1, $2, $3, false, 'active')`,
             [navSite, id.TA, `R1 Site ${shape.name}`],
           );
+
           const req = await runAs(
             dev,
             requestPublishSql({
@@ -1846,8 +1992,10 @@ describe.skipIf(!ADMIN_URL)(
               navRefFunds: nav.referencedFundIds,
             }),
           );
+
           expect(req.ok, `${shape.name}: ${req.message}`).toBe(true);
           const intentId = (req.row?.res as { intent_id: string }).intent_id;
+
           const ful = await runService(
             fulfilPublishSql({
               intentId,
@@ -1859,6 +2007,7 @@ describe.skipIf(!ADMIN_URL)(
               digest: sha256(`r1-${shape.name}-${docId}`),
             }),
           );
+
           expect(ful.ok, `${shape.name}: ${ful.message}`).toBe(true);
         } else {
           const page = serializePageForPublish(
@@ -1877,6 +2026,7 @@ describe.skipIf(!ADMIN_URL)(
             },
             { mediaAltById, sitePagePaths, ownHosts },
           );
+
           const req = await runAs(
             dev,
             requestPublishSql({
@@ -1891,8 +2041,10 @@ describe.skipIf(!ADMIN_URL)(
               reach: "listed",
             }),
           );
+
           expect(req.ok, `${shape.name}: ${req.message}`).toBe(true);
           const intentId = (req.row?.res as { intent_id: string }).intent_id;
+
           const ful = await runService(
             fulfilPublishSql({
               intentId,
@@ -1905,19 +2057,23 @@ describe.skipIf(!ADMIN_URL)(
               digest: sha256(`r1-${shape.name}-${docId}`),
             }),
           );
+
           expect(ful.ok, `${shape.name}: ${ful.message}`).toBe(true);
         }
 
         await db.query("begin");
+
         try {
           await db.query(
             "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
             [pId],
           );
+
           const inTxHead = await db.query(
             "select status, release_id from public.site_release_heads where tenant_id = $1 and doc_id = $2",
             [id.TA, docId],
           );
+
           expect(inTxHead.rows[0], shape.name).toMatchObject({
             status: "withdrawn",
             release_id: null,
@@ -1944,6 +2100,7 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, null, $4)`,
           [workerId, id.TA, partyId, id.TA],
         );
+
         return { partyId, workerId };
       };
 
@@ -1957,10 +2114,12 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted', do_not_publish = true where id = $1",
           [bystander.partyId],
         );
+
         let head = await scalar<string>(
           "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [id.TA, docId],
         );
+
         expect(head?.status, `${label}: unrelated worker`).toBe("live");
 
         await db.query(
@@ -1997,6 +2156,7 @@ describe.skipIf(!ADMIN_URL)(
         const docId = randomUUID();
         const verId = randomUUID();
         const body = { title: opts.slug, blocks: opts.blocks ?? [] };
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -2014,8 +2174,10 @@ describe.skipIf(!ADMIN_URL)(
             pageBody: body,
           }),
         );
+
         expect(req.ok, `${opts.slug}: ${req.message}`).toBe(true);
         const intentId = (req.row?.res as { intent_id: string }).intent_id;
+
         const ful = await runService(
           fulfilPublishSql({
             intentId,
@@ -2028,16 +2190,20 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`r3-${opts.slug}-${docId}`),
           }),
         );
+
         expect(ful.ok, `${opts.slug}: ${ful.message}`).toBe(true);
+
         return docId;
       };
 
       const dnpWorker = await makeWorker("R3 DNP Worker");
+
       const dnpDoc = await publishPage({
         slug: "r3-dnp-page",
         subjectKind: "missionary",
         missionary: dnpWorker.workerId,
       });
+
       await assertRemainsLiveOnNegatives(dnpWorker.partyId, dnpDoc, "dnp");
       await db.query(
         "update public.parties set do_not_publish = true where id = $1",
@@ -2054,11 +2220,13 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const hrWorker = await makeWorker("R3 HighRisk Worker");
+
       const hrDoc = await publishPage({
         slug: "r3-high-risk-page",
         subjectKind: "missionary",
         missionary: hrWorker.workerId,
       });
+
       await assertRemainsLiveOnNegatives(hrWorker.partyId, hrDoc, "high_risk");
       await db.query(
         "update public.parties set security_level = 'high_risk', security_level_source = 'manual' where id = $1",
@@ -2078,12 +2246,14 @@ describe.skipIf(!ADMIN_URL)(
         "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
         [restrictedToHrWorker.partyId],
       );
+
       const r2hrDoc = await publishPage({
         slug: "r3-restricted-to-hr-page",
         subjectKind: "missionary",
         missionary: restrictedToHrWorker.workerId,
         reach: "link_only",
       });
+
       await db.query(
         "update public.parties set security_level = 'high_risk', security_level_source = 'manual' where id = $1",
         [restrictedToHrWorker.partyId],
@@ -2104,11 +2274,13 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $2, 'R3 Project Fund', 'Project fund desc', $3, true)`,
         [projFundId, id.TA, projWorker.workerId],
       );
+
       const projDoc = await publishPage({
         slug: "r3-project-page",
         subjectKind: "project",
         fund: projFundId,
       });
+
       await assertRemainsLiveOnNegatives(
         projWorker.partyId,
         projDoc,
@@ -2128,6 +2300,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe("withdrawn");
 
       const blockWorker = await makeWorker("R3 Block Worker");
+
       const blockDoc = await publishPage({
         slug: "r3-block-only-page",
         subjectKind: "standard",
@@ -2139,6 +2312,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       });
+
       await assertRemainsLiveOnNegatives(
         blockWorker.partyId,
         blockDoc,
@@ -2166,6 +2340,7 @@ describe.skipIf(!ADMIN_URL)(
         [navSite, id.TA],
       );
       const navUpdatedAt = "2026-12-01T11:00:00Z";
+
       const navReq = await runAs(
         dev,
         requestPublishSql({
@@ -2176,7 +2351,9 @@ describe.skipIf(!ADMIN_URL)(
           navRefWorkers: [navWorker.workerId],
         }),
       );
+
       expect(navReq.ok, navReq.message).toBe(true);
+
       const navFul = await runService(
         fulfilPublishSql({
           intentId: (navReq.row?.res as { intent_id: string }).intent_id,
@@ -2196,6 +2373,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`r3-nav-${navDocId}`),
         }),
       );
+
       expect(navFul.ok, navFul.message).toBe(true);
       await assertRemainsLiveOnNegatives(navWorker.partyId, navDocId, "nav");
       await db.query(
@@ -2216,6 +2394,7 @@ describe.skipIf(!ADMIN_URL)(
       const r6Ready = randomUUID();
       const r6Contained = randomUUID();
       const r6MinistryContained = randomUUID();
+
       for (const [assetId, tag] of [
         [r6Ready, "r6-ready"],
         [r6Contained, "r6-contained"],
@@ -2248,6 +2427,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
       }
+
       await db.query(
         `insert into public.ministry_media_uploads (tenant_id, asset_id, ministry_assignment_id, created_by)
          values ($1, $2, $3, $4)`,
@@ -2259,6 +2439,7 @@ describe.skipIf(!ADMIN_URL)(
           dev,
           `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(target)}::uuid, 'R6 containment proof') as res`,
         );
+
         expect(res.ok, res.message).toBe(true);
       }
 
@@ -2266,6 +2447,7 @@ describe.skipIf(!ADMIN_URL)(
         "select status from public.media_assets where tenant_id = $1 and id = $2",
         [id.TA, r6Contained],
       );
+
       expect(containedRow?.status).toBe("contained");
       expect(
         (MEDIA_STATUSES as readonly string[]).includes(
@@ -2277,6 +2459,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.resolve_staff_media_access(${lit(r6Ready)}::uuid)`,
       );
+
       expect(staffReadyRes.ok, staffReadyRes.message).toBe(true);
       expect(staffReadyRes.rows).toHaveLength(1);
 
@@ -2284,6 +2467,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select * from public.resolve_staff_media_access(${lit(r6Contained)}::uuid)`,
       );
+
       expect(staffContainedRes.ok, staffContainedRes.message).toBe(true);
       expect(staffContainedRes.rows).toHaveLength(0);
 
@@ -2292,6 +2476,7 @@ describe.skipIf(!ADMIN_URL)(
           caller,
           `select * from public.resolve_signed_in_media_tenant(${lit(r6Contained)}::uuid)`,
         );
+
         expect(tenantContainedRes.ok, tenantContainedRes.message).toBe(true);
         expect(tenantContainedRes.rows).toHaveLength(0);
 
@@ -2299,6 +2484,7 @@ describe.skipIf(!ADMIN_URL)(
           caller,
           `select * from public.resolve_signed_in_media_tenant(${lit(r6MinistryContained)}::uuid)`,
         );
+
         expect(tenantMinistryRes.ok, tenantMinistryRes.message).toBe(true);
         expect(tenantMinistryRes.rows).toHaveLength(0);
 
@@ -2306,6 +2492,7 @@ describe.skipIf(!ADMIN_URL)(
           caller,
           `select public.resolve_signed_in_media_access(${lit(r6MinistryContained)}::uuid) as readable`,
         );
+
         expect(accessMinistryRes.ok, accessMinistryRes.message).toBe(true);
         expect(accessMinistryRes.row?.readable).toBe(false);
       }
@@ -2314,6 +2501,7 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select id, status from public.media_assets where id in (${lit(r6Ready)}::uuid, ${lit(r6Contained)}::uuid) order by status`,
       );
+
       expect(staffList.ok, staffList.message).toBe(true);
       expect(staffList.rows).toEqual([
         { id: r6Contained, status: "contained" },
@@ -2330,6 +2518,7 @@ describe.skipIf(!ADMIN_URL)(
             and a.id = ${lit(r6Contained)}::uuid
             and a.tenant_id = ${lit(id.TA)}::uuid`,
       );
+
       expect(custodyLookup.ok, custodyLookup.message).toBe(true);
       expect(custodyLookup.rows).toEqual([
         { id: r6Contained, tenant_id: id.TA, status: "contained" },
@@ -2339,6 +2528,7 @@ describe.skipIf(!ADMIN_URL)(
         missionaryA,
         `select id, status from public.media_assets where id = ${lit(r6MinistryContained)}::uuid`,
       );
+
       expect(missionaryAssets.ok).toBe(true);
       expect(missionaryAssets.rows).toHaveLength(0);
 
@@ -2346,6 +2536,7 @@ describe.skipIf(!ADMIN_URL)(
         missionaryA,
         `select asset_id from public.ministry_media_uploads where asset_id = ${lit(r6MinistryContained)}::uuid`,
       );
+
       expect(missionaryUploads.ok, missionaryUploads.message).toBe(true);
       expect(missionaryUploads.rows).toHaveLength(0);
 
@@ -2353,11 +2544,13 @@ describe.skipIf(!ADMIN_URL)(
         dev,
         `select asset_id from public.ministry_media_uploads where asset_id = ${lit(r6MinistryContained)}::uuid`,
       );
+
       expect(staffUploads.ok, staffUploads.message).toBe(true);
       expect(staffUploads.rows).toEqual([{ asset_id: r6MinistryContained }]);
 
       for (const target of [r6Contained, r6MinistryContained]) {
         const hash = sha256(`retry-${target}`);
+
         const declared = await runService(
           `select public.declare_media_finalize(
              ${lit(id.TA)}::uuid,
@@ -2372,6 +2565,7 @@ describe.skipIf(!ADMIN_URL)(
              now()
            ) as res`,
         );
+
         expect(declared.ok, declared.message).toBe(true);
         expect(declared.row?.res).toEqual({
           outcome: "terminal",
@@ -2386,6 +2580,7 @@ describe.skipIf(!ADMIN_URL)(
              now()
            ) as res`,
         );
+
         expect(published.ok, published.message).toBe(true);
         expect(published.row?.res).toEqual({
           outcome: "terminal",
@@ -2406,6 +2601,7 @@ describe.skipIf(!ADMIN_URL)(
         missionaryA,
         `select public.admit_own_media_finalize(${lit(id.TA)}::uuid, ${lit(r6MinistryContained)}::uuid) as res`,
       );
+
       expect(admitOwn.ok).toBe(false);
       expect(admitOwn.code).toBe("42501");
 
@@ -2413,12 +2609,14 @@ describe.skipIf(!ADMIN_URL)(
         "select id from public.audit_logs where tenant_id = $1 and action = 'media_asset.contained' and resource_id = $2",
         [id.TA, r6Contained],
       );
+
       expect(containAuditsBefore).toHaveLength(1);
 
       const repeatContain = await runAs(
         dev,
         `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(r6Contained)}::uuid, 'repeat') as res`,
       );
+
       expect(repeatContain.ok, repeatContain.message).toBe(true);
       expect(repeatContain.row?.res).toMatchObject({
         asset_id: r6Contained,
@@ -2430,6 +2628,7 @@ describe.skipIf(!ADMIN_URL)(
         "select id from public.audit_logs where tenant_id = $1 and action = 'media_asset.contained' and resource_id = $2",
         [id.TA, r6Contained],
       );
+
       expect(containAuditsAfter).toHaveLength(1);
 
       const uploadingAsset = randomUUID();
@@ -2439,15 +2638,18 @@ describe.skipIf(!ADMIN_URL)(
          ) values ($1, $2, 'uploading', 1024, 'image/webp', $3)`,
         [uploadingAsset, id.TA, id.UST],
       );
+
       const containUploading = await runAs(
         dev,
         `select public.contain_media_asset(${lit(id.TA)}::uuid, ${lit(uploadingAsset)}::uuid, 'not ready') as res`,
       );
+
       expect(containUploading.ok).toBe(false);
       expect(containUploading.code).toBe("22023");
 
       const pageDoc = randomUUID();
       const pageVer = randomUUID();
+
       const pubReq = await runAs(
         dev,
         requestPublishSql({
@@ -2460,7 +2662,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(pubReq.ok, pubReq.message).toBe(true);
+
       const pubFul = await runService(
         fulfilPublishSql({
           intentId: (pubReq.row?.res as { intent_id: string }).intent_id,
@@ -2472,6 +2676,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`r6-contained-img-${pageDoc}`),
         }),
       );
+
       expect(pubFul.ok).toBe(false);
       expect(
         (
@@ -2492,6 +2697,7 @@ describe.skipIf(!ADMIN_URL)(
       const partnerFundId = randomUUID();
       const pageDoc = randomUUID();
       const pageVer = randomUUID();
+
       const pageBody = {
         schemaVersion: 1,
         family: "standard",
@@ -2538,7 +2744,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqOk.ok, reqOk.message).toBe(true);
+
       const fulOk = await runService(
         fulfilPublishSql({
           intentId: (reqOk.row?.res as { intent_id: string }).intent_id,
@@ -2549,6 +2757,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a6-partners-${pageDoc}`),
         }),
       );
+
       expect(fulOk.ok, fulOk.message).toBe(true);
 
       const stored = await scalar<{
@@ -2559,6 +2768,7 @@ describe.skipIf(!ADMIN_URL)(
         "select referenced_worker_ids, referenced_fund_ids, referenced_page_paths from public.site_releases where id = $1",
         [(fulOk.row?.res as { page_release_id: string }).page_release_id],
       );
+
       expect(stored?.referenced_worker_ids).toEqual([]);
       expect(stored?.referenced_fund_ids).toEqual([]);
       expect(stored?.referenced_page_paths).toEqual([]);
@@ -2571,6 +2781,7 @@ describe.skipIf(!ADMIN_URL)(
       ]) {
         const badDoc = randomUUID();
         const badVer = randomUUID();
+
         const reqBad = await runAs(
           dev,
           requestPublishSql({
@@ -2583,7 +2794,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(reqBad.ok, reqBad.message).toBe(true);
+
         const fulBad = await runService(
           fulfilPublishSql({
             intentId: (reqBad.row?.res as { intent_id: string }).intent_id,
@@ -2608,6 +2821,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`a6-bad-${badDoc}`),
           }),
         );
+
         expect(fulBad.ok, blockedHref).toBe(false);
         expect(fulBad.code, blockedHref).toBe("42501");
       }
@@ -2627,6 +2841,7 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, null, $2)`,
           [workerId, id.TA, partyId],
         );
+
         return { partyId, workerId };
       };
 
@@ -2643,6 +2858,7 @@ describe.skipIf(!ADMIN_URL)(
       const janeSlug = `jane-one-${jane.workerId.slice(0, 8)}`;
       const janeDoc = randomUUID();
       const janeVer = randomUUID();
+
       const reqJane = await runAs(
         dev,
         requestPublishSql({
@@ -2656,7 +2872,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqJane.ok, reqJane.message).toBe(true);
+
       const fulJane = await runService(
         fulfilPublishSql({
           intentId: (reqJane.row?.res as { intent_id: string }).intent_id,
@@ -2674,12 +2892,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a1-jane-${janeDoc}`),
         }),
       );
+
       expect(fulJane.ok, fulJane.message).toBe(true);
 
       const home1Doc = randomUUID();
       const home1Ver = randomUUID();
       const nav1Doc = randomUUID();
       const nav1Ts = "2026-12-01T14:00:00Z";
+
       const reqHome1 = await runAs(
         dev,
         requestPublishSql({
@@ -2694,7 +2914,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqHome1.ok, reqHome1.message).toBe(true);
+
       const fulHome1 = await runService(
         fulfilPublishSql({
           intentId: (reqHome1.row?.res as { intent_id: string }).intent_id,
@@ -2731,12 +2953,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a1-home1-${home1Doc}`),
         }),
       );
+
       expect(fulHome1.ok, fulHome1.message).toBe(true);
 
       await db.query(
         "update public.parties set do_not_publish = true where id = $1",
         [jane.partyId],
       );
+
       const order1Heads = await rows<{
         doc_id: string;
         status: string;
@@ -2745,7 +2969,9 @@ describe.skipIf(!ADMIN_URL)(
         "select doc_id, status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and site_id = $2",
         [id.TA, siteOrder1],
       );
+
       expect(order1Heads).toHaveLength(3);
+
       for (const h of order1Heads) {
         expect(h.status, h.doc_id).toBe("withdrawn");
         expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
@@ -2757,6 +2983,7 @@ describe.skipIf(!ADMIN_URL)(
       const home2Ver = randomUUID();
       const nav2Doc = randomUUID();
       const nav2Ts = "2026-12-01T14:05:00Z";
+
       const reqHome2 = await runAs(
         dev,
         requestPublishSql({
@@ -2771,7 +2998,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqHome2.ok, reqHome2.message).toBe(true);
+
       const fulHome2 = await runService(
         fulfilPublishSql({
           intentId: (reqHome2.row?.res as { intent_id: string }).intent_id,
@@ -2808,10 +3037,12 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a1-home2-${home2Doc}`),
         }),
       );
+
       expect(fulHome2.ok, fulHome2.message).toBe(true);
 
       const restrictedLinkOnlyDoc = randomUUID();
       const restrictedLinkOnlyVer = randomUUID();
+
       const reqRestrictedOnLinkedPath = await runAs(
         dev,
         requestPublishSql({
@@ -2825,11 +3056,13 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(reqRestrictedOnLinkedPath.ok).toBe(false);
       expect(reqRestrictedOnLinkedPath.code).toBe("42501");
 
       const oliverDoc = randomUUID();
       const oliverVer = randomUUID();
+
       const reqOliver = await runAs(
         dev,
         requestPublishSql({
@@ -2843,7 +3076,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqOliver.ok, reqOliver.message).toBe(true);
+
       const fulOliver = await runService(
         fulfilPublishSql({
           intentId: (reqOliver.row?.res as { intent_id: string }).intent_id,
@@ -2861,12 +3096,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a1-oliver-${oliverDoc}`),
         }),
       );
+
       expect(fulOliver.ok, fulOliver.message).toBe(true);
 
       await db.query(
         "update public.parties set do_not_publish = true where id = $1",
         [oliver.partyId],
       );
+
       const order2Heads = await rows<{
         doc_id: string;
         status: string;
@@ -2875,7 +3112,9 @@ describe.skipIf(!ADMIN_URL)(
         "select doc_id, status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and site_id = $2",
         [id.TA, siteOrder2],
       );
+
       expect(order2Heads).toHaveLength(3);
+
       for (const h of order2Heads) {
         expect(h.status, h.doc_id).toBe("withdrawn");
         expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
@@ -2941,6 +3180,7 @@ describe.skipIf(!ADMIN_URL)(
       const starterDoc = randomUUID();
       const starterVer = randomUUID();
       const starterSlug = `maria-munoz-${mariaWorker.slice(0, 8)}`;
+
       const starterReq = await runAs(
         dev,
         requestPublishSql({
@@ -2954,6 +3194,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       if (starterReq.ok) {
         const starterFul = await runService(
           fulfilPublishSql({
@@ -2972,6 +3213,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`a2-starter-${starterDoc}`),
           }),
         );
+
         expect(starterFul.ok).toBe(false);
         expect(starterFul.code).toBe("42501");
         expect(starterFul.message).not.toMatch(
@@ -2990,6 +3232,7 @@ describe.skipIf(!ADMIN_URL)(
       const aliasDoc = randomUUID();
       const aliasVer = randomUUID();
       const aliasSlug = `cypress-light-${mariaWorker.slice(0, 8)}`;
+
       const aliasReq = await runAs(
         dev,
         requestPublishSql({
@@ -3003,7 +3246,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(aliasReq.ok, aliasReq.message).toBe(true);
+
       const aliasFul = await runService(
         fulfilPublishSql({
           intentId: (aliasReq.row?.res as { intent_id: string }).intent_id,
@@ -3022,6 +3267,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a2-alias-${aliasDoc}`),
         }),
       );
+
       expect(aliasFul.ok, aliasFul.message).toBe(true);
 
       const refusedBodies: Array<{
@@ -3108,6 +3354,7 @@ describe.skipIf(!ADMIN_URL)(
         const d = randomUUID();
         const v = randomUUID();
         const slug = String(sample.body.slug);
+
         const r = await runAs(
           dev,
           requestPublishSql({
@@ -3120,7 +3367,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(r.ok, sample.label).toBe(true);
+
         const f = await runService(
           fulfilPublishSql({
             intentId: (r.row?.res as { intent_id: string }).intent_id,
@@ -3131,6 +3380,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`a3-${d}`),
           }),
         );
+
         expect(f.ok, sample.label).toBe(false);
         expect(f.code, sample.label).toBe("42501");
         expect(f.message, sample.label).not.toMatch(
@@ -3140,6 +3390,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const navBadDoc = randomUUID();
       const navBadTs = "2026-12-01T15:00:00Z";
+
       const navBadReq = await runAs(
         dev,
         requestPublishSql({
@@ -3150,7 +3401,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(navBadReq.ok, navBadReq.message).toBe(true);
+
       const navBadFul = await runService(
         fulfilPublishSql({
           intentId: (navBadReq.row?.res as { intent_id: string }).intent_id,
@@ -3163,12 +3416,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a3-nav-bad-${navBadDoc}`),
         }),
       );
+
       expect(navBadFul.ok).toBe(false);
       expect(navBadFul.code).toBe("42501");
       expect(navBadFul.message).not.toMatch(/elena|vance/i);
 
       const givenOnlyDoc = randomUUID();
       const givenOnlyVer = randomUUID();
+
       const givenReq = await runAs(
         dev,
         requestPublishSql({
@@ -3181,7 +3436,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(givenReq.ok, givenReq.message).toBe(true);
+
       const givenFul = await runService(
         fulfilPublishSql({
           intentId: (givenReq.row?.res as { intent_id: string }).intent_id,
@@ -3201,6 +3458,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a3-given-only-${givenOnlyDoc}`),
         }),
       );
+
       expect(givenFul.ok, givenFul.message).toBe(true);
 
       const laterParty = randomUUID();
@@ -3220,6 +3478,7 @@ describe.skipIf(!ADMIN_URL)(
       const captionOnlyVer = randomUUID();
       const navMentionDoc = randomUUID();
       const navMentionTs = "2026-12-01T15:10:00Z";
+
       const reqMention = await runAs(
         dev,
         requestPublishSql({
@@ -3234,7 +3493,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqMention.ok, reqMention.message).toBe(true);
+
       const fulMention = await runService(
         fulfilPublishSql({
           intentId: (reqMention.row?.res as { intent_id: string }).intent_id,
@@ -3264,12 +3525,14 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a3-mention-${captionOnlyDoc}`),
         }),
       );
+
       expect(fulMention.ok, fulMention.message).toBe(true);
 
       await db.query(
         "update public.parties set security_level = 'restricted', security_level_source = 'manual' where id = $1",
         [laterParty],
       );
+
       const withdrawnMentions = await rows<{
         doc_id: string;
         status: string;
@@ -3278,7 +3541,9 @@ describe.skipIf(!ADMIN_URL)(
         "select doc_id, status, withdrawal_cause from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3)",
         [id.TA, captionOnlyDoc, navMentionDoc],
       );
+
       expect(withdrawnMentions).toHaveLength(2);
+
       for (const h of withdrawnMentions) {
         expect(h.status, h.doc_id).toBe("withdrawn");
         expect(h.withdrawal_cause, h.doc_id).toBe("worker_restriction");
@@ -3288,6 +3553,7 @@ describe.skipIf(!ADMIN_URL)(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, givenOnlyDoc],
       );
+
       expect(unrelatedStillLive?.status).toBe("live");
     });
 
@@ -3310,6 +3576,7 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $3, 'staff', 'development', true, true, null)`,
         [otherOrgAdminMembership, otherOrgAdminUser, id.TB],
       );
+
       const orgBAdmin: Who = {
         sub: "US",
         headers: {
@@ -3317,6 +3584,7 @@ describe.skipIf(!ADMIN_URL)(
           "x-asym-assignment": otherOrgAdminMembership,
         },
       };
+
       const runAsRaw = async (
         sub: string,
         headers: Record<string, string>,
@@ -3325,6 +3593,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("begin");
         const sessionId = await fixtureSessionId(db, "authenticated", sub);
         await db.query("set local role authenticated;");
+
         try {
           await db.query(
             `select set_config('request.jwt.claims', $1, true),
@@ -3341,6 +3610,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           const res = await db.query(sql);
           await db.query("commit");
+
           return {
             ok: true,
             code: null,
@@ -3351,6 +3621,7 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query("rollback").catch(() => undefined);
           const err = error as { code?: string; message?: string };
+
           return {
             ok: false,
             code: err.code ?? null,
@@ -3377,6 +3648,7 @@ describe.skipIf(!ADMIN_URL)(
       const pageDoc = randomUUID();
       const pageVer = randomUUID();
       const slug = `hannah-mercer-${workerId.slice(0, 8)}`;
+
       const reqPub = await runAs(
         dev,
         requestPublishSql({
@@ -3390,8 +3662,10 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqPub.ok, reqPub.message).toBe(true);
       const intentId = (reqPub.row?.res as { intent_id: string }).intent_id;
+
       const fulPub = await runService(
         fulfilPublishSql({
           intentId,
@@ -3409,13 +3683,16 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a4-pub-${pageDoc}`),
         }),
       );
+
       expect(fulPub.ok, fulPub.message).toBe(true);
+
       const releaseId = (fulPub.row?.res as { page_release_id: string })
         .page_release_id;
 
       const manualDoc = randomUUID();
       const manualVer = randomUUID();
       const manualSlug = `hannah-manual-${workerId.slice(0, 8)}`;
+
       const reqManual = await runAs(
         dev,
         requestPublishSql({
@@ -3429,7 +3706,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqManual.ok, reqManual.message).toBe(true);
+
       const fulManual = await runService(
         fulfilPublishSql({
           intentId: (reqManual.row?.res as { intent_id: string }).intent_id,
@@ -3447,15 +3726,19 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`a4-manual-${manualDoc}`),
         }),
       );
+
       expect(fulManual.ok, fulManual.message).toBe(true);
+
       const manualRelease = (await scalar<{ release_id: string }>(
         "select release_id::text from public.site_release_heads where tenant_id = $1 and doc_kind = 'page' and doc_id = $2",
         [id.TA, manualDoc],
       ))!.release_id;
+
       const manualWithdraw = await runAs(
         dev,
         `select public.withdraw_site_release(${lit(id.TA)}::uuid, ${lit(siteA4)}::uuid, 'page', ${lit(manualDoc)}::uuid, 'en', 'Paused before restriction', ${lit(manualRelease)}::uuid) as res`,
       );
+
       expect(manualWithdraw.ok, manualWithdraw.message).toBe(true);
 
       await db.query(
@@ -3467,6 +3750,7 @@ describe.skipIf(!ADMIN_URL)(
         "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentId],
       );
+
       expect(publishAudit?.details.path).toBeUndefined();
       expect(JSON.stringify(publishAudit?.details ?? {})).not.toMatch(
         /hannah|mercer/i,
@@ -3486,6 +3770,7 @@ describe.skipIf(!ADMIN_URL)(
           roleSpec.who,
           `select id, doc_kind, doc_id, doc_version_id, reach, published_at from public.site_releases where id = ${lit(releaseId)}::uuid`,
         );
+
         expect(metaRead.ok, `${roleSpec.label} metadata`).toBe(true);
         expect(metaRead.rows, `${roleSpec.label} metadata rows`).toHaveLength(
           roleSpec.seesMeta ? 1 : 0,
@@ -3506,6 +3791,7 @@ describe.skipIf(!ADMIN_URL)(
             roleSpec.who,
             `select ${secretCol} from public.site_releases where id = ${lit(releaseId)}::uuid`,
           );
+
           expect(secretRead.ok, `${roleSpec.label} ${secretCol}`).toBe(false);
           expect(secretRead.code, `${roleSpec.label} ${secretCol}`).toBe(
             "42501",
@@ -3516,6 +3802,7 @@ describe.skipIf(!ADMIN_URL)(
           roleSpec.who,
           `select id from public.publish_intents where id = ${lit(intentId)}::uuid`,
         );
+
         expect(intentRead.ok, `${roleSpec.label} publish_intents`).toBe(false);
         expect(intentRead.code, `${roleSpec.label} publish_intents`).toBe(
           "42501",
@@ -3525,16 +3812,21 @@ describe.skipIf(!ADMIN_URL)(
           roleSpec.who,
           `select doc_id, status, path, withdrawal_cause, updated_at from public.site_release_heads where doc_id in (${lit(pageDoc)}::uuid, ${lit(manualDoc)}::uuid) order by doc_id`,
         );
+
         expect(headRead.ok, `${roleSpec.label} heads`).toBe(true);
+
         if (roleSpec.seesMeta) {
           expect(headRead.rows).toHaveLength(2);
+
           for (const h of headRead.rows) {
             expect(h.status).toBe("withdrawn");
             expect(h.path).toBeNull();
           }
+
           const restrictedHead = headRead.rows.find(
             (r) => r.doc_id === pageDoc,
           );
+
           expect(restrictedHead?.withdrawal_cause).toBe("worker_restriction");
         } else {
           expect(headRead.rows).toHaveLength(0);
@@ -3546,13 +3838,16 @@ describe.skipIf(!ADMIN_URL)(
         orgBAdmin.headers,
         `select id from public.site_releases where id = ${lit(releaseId)}::uuid`,
       );
+
       expect(orgBMeta.ok).toBe(true);
       expect(orgBMeta.rows).toHaveLength(0);
+
       const orgBHead = await runAsRaw(
         otherOrgAdminUser,
         orgBAdmin.headers,
         `select id from public.site_release_heads where doc_id = ${lit(pageDoc)}::uuid`,
       );
+
       expect(orgBHead.ok).toBe(true);
       expect(orgBHead.rows).toHaveLength(0);
 
@@ -3565,6 +3860,7 @@ describe.skipIf(!ADMIN_URL)(
           denied.who,
           `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, 'Investigating') as res`,
         );
+
         expect(res.ok, denied.label).toBe(false);
         expect(res.code, denied.label).toBe("42501");
       }
@@ -3574,13 +3870,16 @@ describe.skipIf(!ADMIN_URL)(
         orgBAdmin.headers,
         `select public.reveal_site_release(${lit(id.TB)}::uuid, ${lit(releaseId)}::uuid, 'Cross org') as res`,
       );
+
       expect(orgBRevealOwn.ok).toBe(false);
       expect(orgBRevealOwn.code).toBe("P0002");
+
       const orgBRevealA = await runAsRaw(
         otherOrgAdminUser,
         orgBAdmin.headers,
         `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, 'Cross org') as res`,
       );
+
       expect(orgBRevealA.ok).toBe(false);
       expect(orgBRevealA.code).toBe("42501");
 
@@ -3588,6 +3887,7 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, '   ') as res`,
       );
+
       expect(blankReason.ok).toBe(false);
       expect(blankReason.code).toBe("22023");
 
@@ -3595,6 +3895,7 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.reveal_site_release(${lit(id.TA)}::uuid, ${lit(releaseId)}::uuid, 'Safety audit review') as res`,
       );
+
       expect(revealed.ok, revealed.message).toBe(true);
       expect(revealed.row?.res).toMatchObject({
         release_id: releaseId,
@@ -3613,6 +3914,7 @@ describe.skipIf(!ADMIN_URL)(
         "select user_id, action, resource_id, details from public.audit_logs where tenant_id = $1 and action = 'site_release.revealed' and resource_id = $2",
         [id.TA, releaseId],
       );
+
       expect(revealAudits).toHaveLength(1);
       expect(revealAudits[0]!.user_id).toBe(id.US);
       expect(revealAudits[0]!.details).toEqual({
@@ -3633,6 +3935,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const navDoc = randomUUID();
       const navUpdatedAt = "2026-12-01T10:00:00.000Z";
+
       const navBody = {
         label: "Main",
         items: [{ label: "Home", href: "/" }],
@@ -3649,17 +3952,21 @@ describe.skipIf(!ADMIN_URL)(
           navBody,
         }),
       );
+
       expect(req.ok, req.message).toBe(true);
+
       const intentRes = req.row!.res as {
         intent_id: string;
         resolved_reach: string;
       };
+
       expect(intentRes.resolved_reach).toBe("listed");
 
       const intentRow = await scalar<string>(
         "select resolved_reach from public.publish_intents where tenant_id = $1 and id = $2",
         [id.TA, intentRes.intent_id],
       );
+
       expect(intentRow?.resolved_reach).toBe("listed");
 
       const ful = await runService(
@@ -3671,23 +3978,28 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`b7-nav-${navDoc}`),
         }),
       );
+
       expect(ful.ok, ful.message).toBe(true);
+
       const fulRes = ful.row!.res as {
         navigation_release_id: string;
         reach: string;
       };
+
       expect(fulRes.reach).toBe("listed");
 
       const relRow = await scalar<string>(
         "select reach from public.site_releases where tenant_id = $1 and id = $2",
         [id.TA, fulRes.navigation_release_id],
       );
+
       expect(relRow?.reach).toBe("listed");
 
       const auditRow = await scalar<Record<string, unknown>>(
         "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentRes.intent_id],
       );
+
       expect(auditRow?.details?.reach).toBe("listed");
     });
 
@@ -3696,6 +4008,7 @@ describe.skipIf(!ADMIN_URL)(
         admin,
         `select public.set_publication_reach_default(${lit(id.TA)}::uuid, 'link_only', 'B8 start default') as res`,
       );
+
       expect(setLinkOnly.ok, setLinkOnly.message).toBe(true);
 
       const pageDoc = randomUUID();
@@ -3716,17 +4029,21 @@ describe.skipIf(!ADMIN_URL)(
           pageBody,
         }),
       );
+
       expect(req.ok, req.message).toBe(true);
+
       const intentRes = req.row!.res as {
         intent_id: string;
         resolved_reach: string;
       };
+
       expect(intentRes.resolved_reach).toBe("link_only");
 
       const setListed = await runAs(
         admin,
         `select public.set_publication_reach_default(${lit(id.TA)}::uuid, 'listed', 'B8 mid-publish flip') as res`,
       );
+
       expect(setListed.ok, setListed.message).toBe(true);
 
       const ful = await runService(
@@ -3739,23 +4056,28 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`b8-page-${pageDoc}`),
         }),
       );
+
       expect(ful.ok, ful.message).toBe(true);
+
       const fulRes = ful.row!.res as {
         page_release_id: string;
         reach: string;
       };
+
       expect(fulRes.reach).toBe("link_only");
 
       const relRow = await scalar<string>(
         "select reach from public.site_releases where tenant_id = $1 and id = $2",
         [id.TA, fulRes.page_release_id],
       );
+
       expect(relRow?.reach).toBe("link_only");
 
       const auditRow = await scalar<Record<string, unknown>>(
         "select details from public.audit_logs where tenant_id = $1 and action = 'site_release.published' and details->>'intent_id' = $2",
         [id.TA, intentRes.intent_id],
       );
+
       expect(auditRow?.details?.reach).toBe("link_only");
     });
 
@@ -3763,8 +4085,10 @@ describe.skipIf(!ADMIN_URL)(
       const fnDefRow = await scalar<string>(
         "select pg_get_functiondef('private.withdraw_site_releases_for_parties(uuid,uuid[],boolean)'::regprocedure) as def",
       );
+
       const fnDef = fnDefRow!.def;
       expect(fnDef).not.toMatch(/with\s+recursive/i);
+
       const trigDefRow = await scalar<string>(
         `select pg_get_triggerdef(oid) as def
            from pg_trigger
@@ -3772,6 +4096,7 @@ describe.skipIf(!ADMIN_URL)(
             and tgname = 'parties_withdraw_site_releases'
             and not tgisinternal`,
       );
+
       const trigDef = trigDefRow!.def;
 
       const siteA7b = randomUUID();
@@ -3813,6 +4138,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ) => {
         const verId = randomUUID();
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -3829,7 +4155,9 @@ describe.skipIf(!ADMIN_URL)(
             pageBody: opts.body,
           }),
         );
+
         expect(req.ok, req.message).toBe(true);
+
         const ful = await runService(
           fulfilPublishSql({
             intentId: (req.row!.res as { intent_id: string }).intent_id,
@@ -3842,6 +4170,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`a7b-${docId}-${verId}`),
           }),
         );
+
         expect(ful.ok, ful.message).toBe(true);
       };
 
@@ -3870,6 +4199,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const tx = new pg.Client({ connectionString: ADMIN_URL! });
       await tx.connect();
+
       try {
         await tx.query("begin");
 
@@ -3963,10 +4293,12 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback to savepoint m_when_dnp");
 
         await tx.query("savepoint m_body_workers");
+
         const fnNoWorkers = fnDef.replace(
           "p_include_structural AND w.worker_id = ANY(v_workers)",
           "FALSE",
         );
+
         expect(fnNoWorkers).not.toBe(fnDef);
         await tx.query(fnNoWorkers);
         await tx.query(
@@ -3977,10 +4309,12 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback to savepoint m_body_workers");
 
         await tx.query("savepoint m_body_screened");
+
         const fnNoScreened = fnDef.replace(
           "private.withheld_folded_names_for_parties(p_tenant_id, NULL)",
           "'{}'::TEXT[]",
         );
+
         expect(fnNoScreened).not.toBe(fnDef);
         await tx.query(fnNoScreened);
         await tx.query(
@@ -3991,10 +4325,12 @@ describe.skipIf(!ADMIN_URL)(
         await tx.query("rollback to savepoint m_body_screened");
 
         await tx.query("savepoint m_link_target");
+
         const fnNoTarget = fnDef.replace(
           "SELECT head_id, ministry_assignment_id FROM targets WHERE ministry_assignment_id IS NOT NULL",
           "SELECT head_id, ministry_assignment_id FROM targets WHERE FALSE",
         );
+
         expect(fnNoTarget).not.toBe(fnDef);
         await tx.query(fnNoTarget);
         await tx.query(
@@ -4020,11 +4356,14 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, '3b item 18 Site', false, 'active')",
           [site18, id.TA],
         );
+
         const cedarSlug =
           source === "literal index link"
             ? "home"
             : `cedar-18-${site18.slice(0, 8)}`;
+
         const listSlug = `list-18-${site18.slice(0, 8)}`;
+
         const serialized = serializePageForPublish(
           {
             title: "Updates",
@@ -4040,6 +4379,7 @@ describe.skipIf(!ADMIN_URL)(
           },
           { mediaAltById: new Map(), sitePagePaths: new Map() },
         );
+
         const references =
           source === "literal index link"
             ? {
@@ -4047,8 +4387,10 @@ describe.skipIf(!ADMIN_URL)(
                 pageRefPaths: serialized.referencedPagePaths,
               }
             : { pageRefPaths: [`/${cedarSlug}`] };
+
         const cedarDoc = randomUUID();
         const cedarVer = randomUUID();
+
         const cedarReq = await runAs(
           dev,
           requestPublishSql({
@@ -4062,7 +4404,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "link_only",
           }),
         );
+
         expect(cedarReq.ok, cedarReq.message).toBe(true);
+
         const cedarFul = await runService(
           fulfilPublishSql({
             intentId: (cedarReq.row!.res as { intent_id: string }).intent_id,
@@ -4073,6 +4417,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`3b-18-${cedarDoc}`),
           }),
         );
+
         expect(cedarFul.ok, cedarFul.message).toBe(true);
 
         const refused = await runAs(
@@ -4088,12 +4433,14 @@ describe.skipIf(!ADMIN_URL)(
             ...references,
           }),
         );
+
         expect(refused.ok, "the reference must reach request").toBe(false);
         expect(refused.message).toMatch(/cannot be published as listed/);
 
         const laterDoc = randomUUID();
         const laterVer = randomUUID();
         const laterSlug = `later-18-${site18.slice(0, 8)}`;
+
         const laterReq = await runAs(
           dev,
           requestPublishSql({
@@ -4106,7 +4453,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(laterReq.ok, laterReq.message).toBe(true);
+
         const laterFul = await runService(
           fulfilPublishSql({
             intentId: (laterReq.row!.res as { intent_id: string }).intent_id,
@@ -4121,6 +4470,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`3b-18-${laterDoc}`),
           }),
         );
+
         expect(laterFul.ok, "the reference must reach fulfil").toBe(false);
         expect(laterFul.message).toMatch(/cannot be published as listed/);
         expect(
@@ -4196,6 +4546,7 @@ describe.skipIf(!ADMIN_URL)(
       const liveDoc = randomUUID();
       const liveVer = randomUUID();
       const liveSlug = `n1-welcome-${liveDoc.slice(0, 8)}`;
+
       const liveBody = {
         schemaVersion: 1,
         family: "standard",
@@ -4205,6 +4556,7 @@ describe.skipIf(!ADMIN_URL)(
         summary: "Faith, Mercy, and Christian fellowship across our work.",
         blocks: [],
       };
+
       const reqLive = await runAs(
         dev,
         requestPublishSql({
@@ -4217,7 +4569,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqLive.ok, reqLive.message).toBe(true);
+
       const fulLive = await runService(
         fulfilPublishSql({
           intentId: (reqLive.row!.res as { intent_id: string }).intent_id,
@@ -4228,21 +4582,25 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n1-live-${liveDoc}`),
         }),
       );
+
       expect(fulLive.ok, fulLive.message).toBe(true);
 
       await db.query(
         "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
         [id.TA, graceParty],
       );
+
       const afterRestrict = await scalar<string>(
         "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, liveDoc],
       );
+
       expect(afterRestrict?.status).toBe("live");
 
       const nextDoc = randomUUID();
       const nextVer = randomUUID();
       const nextSlug = `n1-next-${nextDoc.slice(0, 8)}`;
+
       const nextBody = {
         schemaVersion: 1,
         family: "standard",
@@ -4252,6 +4610,7 @@ describe.skipIf(!ADMIN_URL)(
         summary: "Stories of Hope and Faith.",
         blocks: [],
       };
+
       const reqNext = await runAs(
         dev,
         requestPublishSql({
@@ -4264,7 +4623,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqNext.ok, reqNext.message).toBe(true);
+
       const fulNext = await runService(
         fulfilPublishSql({
           intentId: (reqNext.row!.res as { intent_id: string }).intent_id,
@@ -4275,11 +4636,13 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n1-next-${nextDoc}`),
         }),
       );
+
       expect(fulNext.ok, fulNext.message).toBe(true);
 
       const twoWordDoc = randomUUID();
       const twoWordVer = randomUUID();
       const twoWordSlug = `n1-two-word-${twoWordDoc.slice(0, 8)}`;
+
       const twoWordBody = {
         schemaVersion: 1,
         family: "standard",
@@ -4288,6 +4651,7 @@ describe.skipIf(!ADMIN_URL)(
         path: `/${twoWordSlug}`,
         blocks: [],
       };
+
       const reqTwoWord = await runAs(
         dev,
         requestPublishSql({
@@ -4300,7 +4664,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqTwoWord.ok, reqTwoWord.message).toBe(true);
+
       const fulTwoWord = await runService(
         fulfilPublishSql({
           intentId: (reqTwoWord.row!.res as { intent_id: string }).intent_id,
@@ -4311,6 +4677,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n1-two-word-${twoWordDoc}`),
         }),
       );
+
       expect(fulTwoWord.ok).toBe(false);
       expect(fulTwoWord.code).toBe("42501");
       expect(fulTwoWord.message).toMatch(/page title/i);
@@ -4373,6 +4740,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
+
       const linkChildren = [
         {
           type: "paragraph",
@@ -4389,6 +4757,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
+
       const breakChildren = [
         {
           type: "paragraph",
@@ -4400,6 +4769,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
+
       const siblingParaChildren = [
         {
           type: "paragraph",
@@ -4421,6 +4791,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         },
       ];
+
       const nestedListChildren = [
         {
           type: "list",
@@ -4470,6 +4841,7 @@ describe.skipIf(!ADMIN_URL)(
         const verId = randomUUID();
         const slug = `${slugPrefix}-${docId.slice(0, 8)}`;
         const body = makeRichBody(slug, children);
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -4482,7 +4854,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(req.ok, req.message).toBe(true);
+
         const ful = await runService(
           fulfilPublishSql({
             intentId: (req.row!.res as { intent_id: string }).intent_id,
@@ -4493,6 +4867,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`n2-${docId}`),
           }),
         );
+
         return { docId, ful };
       };
 
@@ -4571,6 +4946,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const preDoc = randomUUID();
       const preVer = randomUUID();
+
       const preBody = {
         schemaVersion: 1,
         family: "standard",
@@ -4579,6 +4955,7 @@ describe.skipIf(!ADMIN_URL)(
         path: `/${starterSlug}`,
         blocks: [],
       };
+
       const reqPre = await runAs(
         dev,
         requestPublishSql({
@@ -4591,7 +4968,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(reqPre.ok, reqPre.message).toBe(true);
+
       const fulPre = await runService(
         fulfilPublishSql({
           intentId: (reqPre.row!.res as { intent_id: string }).intent_id,
@@ -4602,21 +4981,25 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n4-pre-${preDoc}`),
         }),
       );
+
       expect(fulPre.ok, fulPre.message).toBe(true);
 
       await db.query(
         "update public.parties set security_level = 'restricted' where tenant_id = $1 and id = $2",
         [id.TA, joseParty],
       );
+
       const preHead = await scalar<{ status: string; path: string | null }>(
         "select status, path from public.site_release_heads where tenant_id = $1 and doc_id = $2",
         [id.TA, preDoc],
       );
+
       expect(preHead?.status).toBe("withdrawn");
       expect(preHead?.path).toBeNull();
 
       const repubDoc = randomUUID();
       const repubVer = randomUUID();
+
       const repubReq = await runAs(
         dev,
         requestPublishSql({
@@ -4630,6 +5013,7 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       if (repubReq.ok) {
         const repubFul = await runService(
           fulfilPublishSql({
@@ -4648,6 +5032,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`n4-repub-${repubDoc}`),
           }),
         );
+
         expect(repubFul.ok).toBe(false);
         expect(repubFul.code).toBe("42501");
         expect(repubFul.message).toMatch(/page address/i);
@@ -4661,6 +5046,7 @@ describe.skipIf(!ADMIN_URL)(
       const linkDoc = randomUUID();
       const linkVer = randomUUID();
       const linkSlug = `n4-link-${linkDoc.slice(0, 8)}`;
+
       const linkReq = await runAs(
         dev,
         requestPublishSql({
@@ -4673,7 +5059,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "listed",
         }),
       );
+
       expect(linkReq.ok, linkReq.message).toBe(true);
+
       const linkFul = await runService(
         fulfilPublishSql({
           intentId: (linkReq.row!.res as { intent_id: string }).intent_id,
@@ -4698,6 +5086,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n4-link-${linkDoc}`),
         }),
       );
+
       expect(linkFul.ok).toBe(false);
       expect(linkFul.code).toBe("42501");
       expect(linkFul.message).toMatch(/link address/i);
@@ -4706,6 +5095,7 @@ describe.skipIf(!ADMIN_URL)(
       const aliasSlug = `${normalizeWebAddressSegment("Cedar Trail")}-${joseWorker.slice(0, 8)}`;
       const aliasDoc = randomUUID();
       const aliasVer = randomUUID();
+
       const aliasReq = await runAs(
         dev,
         requestPublishSql({
@@ -4719,7 +5109,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(aliasReq.ok, aliasReq.message).toBe(true);
+
       const aliasFul = await runService(
         fulfilPublishSql({
           intentId: (aliasReq.row!.res as { intent_id: string }).intent_id,
@@ -4737,6 +5129,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n4-alias-${aliasDoc}`),
         }),
       );
+
       expect(aliasFul.ok, aliasFul.message).toBe(true);
     });
 
@@ -4763,6 +5156,7 @@ describe.skipIf(!ADMIN_URL)(
         const docId = randomUUID();
         const verId = randomUUID();
         const slug = `${slugPrefix}-${docId.slice(0, 8)}`;
+
         const body = {
           schemaVersion: 1,
           family: "standard",
@@ -4772,6 +5166,7 @@ describe.skipIf(!ADMIN_URL)(
           summary,
           blocks: [],
         };
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -4784,7 +5179,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(req.ok, req.message).toBe(true);
+
         const ful = await runService(
           fulfilPublishSql({
             intentId: (req.row!.res as { intent_id: string }).intent_id,
@@ -4795,7 +5192,9 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`n3-${docId}`),
           }),
         );
+
         expect(ful.ok, ful.message).toBe(true);
+
         return docId;
       };
 
@@ -4835,6 +5234,7 @@ describe.skipIf(!ADMIN_URL)(
       const aliasDoc = randomUUID();
       const aliasVer = randomUUID();
       const aliasSlug = `river-stone-${johnWorker.slice(0, 8)}`;
+
       const aliasReq = await runAs(
         dev,
         requestPublishSql({
@@ -4848,7 +5248,9 @@ describe.skipIf(!ADMIN_URL)(
           reach: "link_only",
         }),
       );
+
       expect(aliasReq.ok, aliasReq.message).toBe(true);
+
       const aliasFul = await runService(
         fulfilPublishSql({
           intentId: (aliasReq.row!.res as { intent_id: string }).intent_id,
@@ -4866,6 +5268,7 @@ describe.skipIf(!ADMIN_URL)(
           digest: sha256(`n3-alias-${aliasDoc}`),
         }),
       );
+
       expect(aliasFul.ok, aliasFul.message).toBe(true);
 
       const teamDoc = await pubStandard(
@@ -4873,21 +5276,25 @@ describe.skipIf(!ADMIN_URL)(
         "Our team",
         "Notes from the Smith family this quarter.",
       );
+
       const partyNameDoc = await pubStandard(
         "n3-party-name",
         "Field bulletin",
         "News from Harbor Ridge Fellowship.",
       );
+
       const revNameDoc = await pubStandard(
         "n3-rev-name",
         "Archive update",
         "Previously known as Meadow Creek Team.",
       );
+
       const fundNameDoc = await pubStandard(
         "n3-fund-name",
         "Giving highlights",
         "Support the Sunrise Basin Project.",
       );
+
       const linkUserDoc = await pubStandard(
         "n3-link-user",
         "Partner stories",
@@ -4953,6 +5360,7 @@ describe.skipIf(!ADMIN_URL)(
         "Regional newsletter",
         "Pray for Marcus Sterling on the road.",
       );
+
       const freshParty = randomUUID();
       const freshWorker = randomUUID();
       await db.query(
@@ -4965,6 +5373,7 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $3, null, $2)`,
         [freshWorker, id.TA, freshParty],
       );
+
       const setId = await runAs(
         admin,
         `select public.set_worker_identity(
@@ -4979,6 +5388,7 @@ describe.skipIf(!ADMIN_URL)(
           'Initial safety classification'
         ) as res`,
       );
+
       expect(setId.ok, setId.message).toBe(true);
       expect(await statusOf(freshStoryDoc)).toBe("withdrawn");
     });
@@ -4997,6 +5407,7 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, null, $2)`,
           [workerId, id.TA, partyId],
         );
+
         return { partyId, workerId };
       };
 
@@ -5011,6 +5422,7 @@ describe.skipIf(!ADMIN_URL)(
         summary?: string;
       }) => {
         const verId = randomUUID();
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -5024,7 +5436,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(req.ok, req.message).toBe(true);
+
         const ful = await runService(
           fulfilPublishSql({
             intentId: (req.row!.res as { intent_id: string }).intent_id,
@@ -5052,11 +5466,13 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`n5-${opts.docId}`),
           }),
         );
+
         expect(ful.ok, ful.message).toBe(true);
       };
 
       const pubNav = async (site: string, navDoc: string, href: string) => {
         const navTs = "2026-12-01T16:00:00Z";
+
         const req = await runAs(
           dev,
           requestPublishSql({
@@ -5067,7 +5483,9 @@ describe.skipIf(!ADMIN_URL)(
             reach: "listed",
           }),
         );
+
         expect(req.ok, req.message).toBe(true);
+
         const ful = await runService(
           fulfilPublishSql({
             intentId: (req.row!.res as { intent_id: string }).intent_id,
@@ -5080,6 +5498,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256(`n5-nav-${navDoc}`),
           }),
         );
+
         expect(ful.ok, ful.message).toBe(true);
       };
 
@@ -5154,6 +5573,7 @@ describe.skipIf(!ADMIN_URL)(
           where h.tenant_id = $1 and h.doc_id = $2`,
         [id.TA, home1Doc],
       );
+
       expect(home1Refs?.referenced_worker_ids).toEqual([]);
 
       await db.query(

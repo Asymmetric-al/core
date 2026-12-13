@@ -82,6 +82,7 @@ export function MacroActionEditor({
 
   const handleReorder = (ids: string[]) => {
     const next = ids.flatMap((id) => rows.find((row) => row.id === id) ?? []);
+
     if (next.length === rows.length) onChange(next);
   };
 
@@ -98,6 +99,7 @@ export function MacroActionEditor({
         addButtonRef.current
       )?.focus();
     }
+
     onChange(rows.filter((_, i) => i !== index));
   };
 
@@ -107,6 +109,7 @@ export function MacroActionEditor({
   ) => {
     const next = [...rows];
     const current = next[index];
+
     if (!current) return;
     next[index] = { ...current, value: defaultActionForKind(kind) };
     onChange(next);
@@ -115,6 +118,7 @@ export function MacroActionEditor({
   const handlePatch = (index: number, patch: Partial<SupportMacroAction>) => {
     const next = [...rows];
     const current = next[index];
+
     if (!current) return;
     next[index] = {
       ...current,
@@ -157,14 +161,17 @@ export function MacroActionEditor({
               // errors and removal still address its saved place in `rows`.
               const index = rows.findIndex((entry) => entry.id === id);
               const action = rows[index]?.value;
+
               if (!action) return null;
               const row = `Action ${position + 1}`;
+
               const errorProps = {
                 "aria-invalid": !!errors?.[index],
                 "aria-describedby": errors?.[index]
                   ? `macro-action-${id}-error`
                   : undefined,
               };
+
               return (
                 <SortableListItem
                   key={id}
@@ -463,6 +470,7 @@ function defaultActionForKind(
       return { kind: "add_private_note", bodyText: "" };
     default: {
       const _exhaustive: never = kind;
+
       return { kind: "set_status", status: "open" };
     }
   }
@@ -479,10 +487,13 @@ function describeAction(
   names: { labels: Named; agents: Named; teams: Named },
 ): string {
   const kind = labelForKind(action.kind);
+
   const naming = (list: Named, id: string) => {
     const name = list.find((item) => item.id === id)?.name;
+
     return name ? `${kind} ${name}` : kind;
   };
+
   switch (action.kind) {
     case "set_status":
       return `${kind} to ${CONVERSATION_STATUS_LABELS[action.status]}`;

@@ -387,6 +387,7 @@ describeLinux.each(installCases)(
         script,
         env: { APT_STEP_TIMEOUT_SECONDS: "45" },
       });
+
       const timeoutMatches = result.calls
         .map((call) => /^timeout --kill-after=10s (\d+)s /.exec(call))
         .filter((match): match is RegExpExecArray => match !== null)
@@ -394,6 +395,7 @@ describeLinux.each(installCases)(
 
       expect(result.status).toBe(0);
       expect(timeoutMatches).toHaveLength(2);
+
       for (const seconds of timeoutMatches) {
         expect(seconds).toBeGreaterThan(0);
         expect(seconds).toBeLessThanOrEqual(35);
@@ -419,6 +421,7 @@ describeLinux.each(installCases)(
 
     it("tracks the step budget on a monotonic clock with kill grace so a 180s wall-clock rollback cannot extend it", () => {
       const fixture = aptFixture(runnerImageAptFiles);
+
       const result = fixture.run({
         script,
         updateStatuses: [137, 0],
@@ -451,6 +454,7 @@ describeLinux.each(installCases)(
 
     it("stays on the fallback mirror during the pre-retry refresh instead of re-hanging on the official archive", () => {
       const fixture = aptFixture(runnerImageAptFiles);
+
       const result = fixture.run({
         script,
         unreachableHosts: ["archive.ubuntu.com", "security.ubuntu.com"],
@@ -487,6 +491,7 @@ describeLinux.each(installCases)(
         sleepAdvancesClock: true,
         env: { APT_STEP_TIMEOUT_SECONDS: "80" },
       });
+
       expect({
         status: tight80.status,
         firstUpdateCall: tight80.calls[0],
@@ -511,6 +516,7 @@ describeLinux.each(installCases)(
           APT_STEP_TIMEOUT_SECONDS: "28",
         },
       });
+
       expect({
         status: boundary28.status,
         firstUpdateCall: boundary28.calls[0],
@@ -535,6 +541,7 @@ describeLinux.each(installCases)(
             APT_STEP_TIMEOUT_SECONDS: String(remaining),
           },
         });
+
         expect(
           {
             status: tooTight.status,
@@ -557,6 +564,7 @@ describeLinux.each(installCases)(
         script,
         breakClockOnTimeoutCall: 1,
       });
+
       expect({
         status: beforeInstall.status,
         installCalls: beforeInstall.calls.filter((call) =>
@@ -575,6 +583,7 @@ describeLinux.each(installCases)(
         interruptDpkgOnFirstInstall: true,
         breakClockOnTimeoutCall: 2,
       });
+
       expect({
         status: beforeRepair.status,
         dpkgCalls: beforeRepair.calls.filter((call) => call.includes("dpkg")),
@@ -602,6 +611,7 @@ describeLinux("prepare-apt.sh monotonic clock failure guards", () => {
         APT_STEP_TIMEOUT_SECONDS: "480",
       },
     });
+
     expect({
       status: beforeFirst.status,
       calls: beforeFirst.calls,
@@ -621,6 +631,7 @@ describeLinux("prepare-apt.sh monotonic clock failure guards", () => {
         APT_STEP_TIMEOUT_SECONDS: "480",
       },
     });
+
     expect({
       status: beforeFallback.status,
       updateCount: beforeFallback.updateUris.length,

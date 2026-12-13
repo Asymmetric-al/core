@@ -34,6 +34,7 @@ vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fake, error: null }),
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -44,11 +45,13 @@ vi.mock(
     createBearerSessionClient: () => fake,
   }),
 );
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),
   cacheTag: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => ({
@@ -96,18 +99,21 @@ const NOT_SET_UP_ERROR = {
   hint: "worker_record_not_set_up",
   details: null,
 };
+
 const COMMAND_NOT_SET_UP = {
   code: "42501",
   message: "tenant_guard: the caller has no ministry in this tenant",
   hint: "worker_record_not_set_up",
   details: null,
 };
+
 const CHANGED_ERROR = {
   code: "40001",
   message: "The worker record changed during the write; nothing was written.",
   hint: "worker_record_changed",
   details: null,
 };
+
 const RELEASED = [
   "missionary_own_record",
   "missionary_own_record_write",
@@ -129,11 +135,13 @@ const RELEASED = [
   "missionary_workspace_donor_write",
   "missionary_workspace_post_delete",
 ];
+
 const COMMANDS = [
   "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
 ];
+
 const WORKER_RPCS = new Set([
   "missionary_own_workspace_record",
   "missionary_own_legacy_gifts",
@@ -151,6 +159,7 @@ const WORKER_RPCS = new Set([
 
 function fieldPolicyQuery() {
   const filters: Record<string, string> = {};
+
   const fieldsByRecord: Record<string, readonly string[]> = {
     profiles: ["email", "first_name", "last_name", "avatar_url"],
     missionaries: [
@@ -186,15 +195,18 @@ function fieldPolicyQuery() {
       "has_active_pledge",
     ],
   };
+
   const chain: Record<string, unknown> = {
     select: () => chain,
     eq: (column: string, value: string) => {
       filters[column] = value;
+
       return chain;
     },
     is: async () => {
       const recordType = filters.record_type ?? "";
       const surface = filters.surface ?? "";
+
       return {
         data: (fieldsByRecord[recordType] ?? []).map((field_key) => ({
           record_type: recordType,
@@ -210,6 +222,7 @@ function fieldPolicyQuery() {
       };
     },
   };
+
   return chain;
 }
 
@@ -220,27 +233,33 @@ function query(
   scalar = false,
 ) {
   const result = { data, error };
+
   const listed = {
     data: scalar || data === null || Array.isArray(data) ? data : [data],
     error,
   };
+
   const chain: Record<string, unknown> = {
     select: () => chain,
     update: (value: unknown) => {
       fake.update(table, value);
+
       return chain;
     },
     eq: (column: string, value: unknown) => {
       fake.filters.push([table, "eq", column, value]);
+
       return chain;
     },
     neq: (column: string, value: unknown) => {
       fake.filters.push([table, "neq", column, value]);
+
       return chain;
     },
     in: () => chain,
     or: (value: string) => {
       fake.filters.push([table, "or", value, null]);
+
       return chain;
     },
     gt: () => chain,
@@ -253,6 +272,7 @@ function query(
     maybeSingle: async () => result,
     then: (resolve: (value: unknown) => unknown) => resolve(listed),
   };
+
   return chain;
 }
 
@@ -294,8 +314,11 @@ beforeEach(() => {
         fake.placed ? null : COMMAND_NOT_SET_UP,
         true,
       );
+
     if (!WORKER_RPCS.has(fn)) return query(fn, []);
+
     if (!fake.placed) return query(fn, null, NOT_SET_UP_ERROR);
+
     if (
       fake.changed &&
       (fn === "update_own_profile" ||
@@ -304,12 +327,15 @@ beforeEach(() => {
         fn === "decide_follower_request")
     )
       return query(fn, null, CHANGED_ERROR);
+
     if (
       fn === "delete_own_ministry_update" ||
       fn === "update_missionary_partner"
     )
       return query(fn, fake.answer, null, true);
+
     if (fn === "missionary_own_workspace_record") return query(fn, RECORD);
+
     if (fn === "update_own_profile")
       return query(
         fn,
@@ -326,16 +352,19 @@ beforeEach(() => {
         null,
         true,
       );
+
     if (
       fn === "write_missionary_task" ||
       fn === "decide_follower_request" ||
       fn === "record_missionary_partner_activity"
     )
       return query(fn, { id: ID, donor_id: null });
+
     return query(fn, []);
   });
   fake.from.mockImplementation((table: string) => {
     if (table === "field_policies") return fieldPolicyQuery();
+
     if (table === "profiles")
       return query(table, {
         id: PROFILE,
@@ -344,14 +373,17 @@ beforeEach(() => {
         last_name: "Lovelace",
         avatar_url: null,
       });
+
     if (table === "donors")
       return query(table, {
         id: ID,
         giving_preferences: { defaultAnonymousToRecipient: false },
         donor_is_restricted_party: false,
       });
+
     if (table === "posts")
       return query(table, { id: ID, ministry_assignment_id: WORKER });
+
     return query(table, []);
   });
 });
@@ -368,6 +400,7 @@ function request(method: string, path = "/api/resource", body?: unknown) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
+
 const params = {
   params: Promise.resolve({
     taskId: ID,
@@ -377,10 +410,12 @@ const params = {
     id: WORKER,
   }),
 };
+
 const metricsFor = (id: string) =>
   metrics(request("GET", `/api/missionaries/${id}/metrics`), {
     params: Promise.resolve({ id }),
   });
+
 const POST_BODY = { content: "<p>News</p>", visibility: "public" };
 
 const ROUTES: [string, () => Promise<Response>][] = [
@@ -470,7 +505,9 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       const response = await invoke();
       expect(response.status, await response.clone().text()).toBeLessThan(300);
       const called = fake.rpc.mock.calls.map(([fn]) => fn as string);
+
       for (const fn of RELEASED) expect(called).not.toContain(fn);
+
       for (const [fn, callArgs] of fake.rpc.mock.calls as [
         string,
         Record<string, unknown> | undefined,
@@ -484,10 +521,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts with no id from the caller, and updates/pledges by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
+
     const by = (table: string) =>
       fake.filters
         .filter(([t, kind]) => t === table && kind === "eq")
         .map(([, , column, value]) => [column, value]);
+
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toContain(
       "missionary_own_partners",
     );
@@ -500,6 +539,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(by("missionary_own_legacy_gifts")).toEqual([["tenant_id", TENANT]]);
     expect(by("donations")).toEqual([]);
     expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
+
     for (const table of ["donors", "posts"])
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
   });
@@ -516,10 +556,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(
       (await response.json()).donors.map((d: { id: string }) => d.id),
     ).toEqual([ID]);
+
     const by = (table: string) =>
       fake.filters
         .filter(([t, kind]) => t === table && kind === "eq")
         .map(([, , column, value]) => [column, value]);
+
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toContain(
       "missionary_own_partners",
     );
@@ -550,6 +592,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     state: "",
     zip: "",
   };
+
   it.each([
     ["tags", { tags: ["a"] }, {}],
     [
@@ -607,10 +650,12 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it("a partner edit the entry answers with nothing (not the worker's, anonymous or a restricted person) is 404 (C2)", async () => {
     fake.answer = null;
+
     const response = await patchDonor(
       request("PATCH", "/x", { tags: ["a"] }),
       params,
     );
+
     expect(response.status).toBe(404);
   });
 
@@ -619,6 +664,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       request("POST", "/x", { activityType: "note", note: "Met" }),
       params,
     );
+
     expect(response.status).toBe(201);
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
       "record_missionary_partner_activity",
@@ -635,9 +681,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     async (asked, status) => {
       const response = await metricsFor(asked);
       expect(response.status).toBe(status);
+
       const legacy = fake.rpc.mock.calls.filter(
         ([fn]) => fn === "missionary_own_legacy_gifts",
       );
+
       expect(legacy).toEqual(
         status === 200 ? [["missionary_own_legacy_gifts"]] : [],
       );
@@ -651,9 +699,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     fake.from.mockImplementation((table: string) => {
       if (table !== "missionaries") return query(table, []);
       const asked = fake.filters.filter(([t]) => t === "missionaries").length;
+
       return query(table, asked === 0 ? byId : byProfile);
     });
   };
+
   const missionaryFilters = () =>
     fake.filters
       .filter(([t]) => t === "missionaries")
@@ -706,6 +756,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     const response = await profile.PATCH(
       request("PATCH", "/x", { missionField: "Training" }),
     );
+
     expect(response.status).toBe(200);
     expect(fake.rpc.mock.calls.map(([fn]) => fn)).toEqual([
       "missionary_own_workspace_record",
@@ -741,9 +792,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
   it("the own record write, whose worker row a re-link changed while it ran, answers 409 WORKER_RECORD_CHANGED; the other writers lock the login's key first, so they meet the unplaced answer instead (never-3; C6)", async () => {
     fake.changed = true;
+
     const response = await profile.PATCH(
       request("PATCH", "/x", { missionField: "Training" }),
     );
+
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({
       code: WORKER_RECORD_CHANGED,
@@ -763,6 +816,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       }),
       params,
     );
+
     expect(response.status).toBe(200);
     expect(fake.rpc.mock.calls).toEqual([
       [
@@ -787,9 +841,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   it("the own lane lists exactly what its writers accept: the organization's updates under the worker's key that the caller authored (C3; red: by author only)", async () => {
     const response = await posts.GET(request("GET", "/api/posts?status=draft"));
     expect(response.status).toBe(200);
+
     const by = fake.filters
       .filter(([t, kind]) => t === "posts" && kind === "eq")
       .map(([, , column, value]) => [column, value]);
+
     expect(by).toEqual(
       expect.arrayContaining([
         ["tenant_id", TENANT],

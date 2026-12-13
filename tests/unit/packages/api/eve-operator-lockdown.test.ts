@@ -18,20 +18,25 @@ const h = vi.hoisted(() => ({
 
 function recordingClient() {
   const rows = Promise.resolve({ data: [], error: null, count: 0 });
+
   const chain: object = new Proxy(
     {},
     {
       get: (_target, prop) => {
         if (prop === "then") return rows.then.bind(rows);
+
         if (prop === "single" || prop === "maybeSingle")
           return () => Promise.resolve({ data: null, error: null });
+
         return () => chain;
       },
     },
   );
+
   return {
     from: (table: string) => {
       h.calls.push(`from ${table}`);
+
       return chain;
     },
     rpc: (name: string) => {
@@ -50,6 +55,7 @@ function recordingClient() {
                 },
         );
       h.calls.push(`rpc ${name}`);
+
       return chain;
     },
     storage: { from: () => chain },
@@ -59,19 +65,23 @@ function recordingClient() {
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => recordingClient(),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: recordingClient(), error: null }),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => h.auth,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({}),
 }));
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000a2910";
+
 const NOT_AN_OPERATOR =
   "Forbidden: requires a platform operator whose session passed a second factor";
 
@@ -84,7 +94,9 @@ const EVE_ROUTE_ROOT = fileURLToPath(
 function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
+
     if (entry.isDirectory()) return routeFiles(full);
+
     return /^route\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
   });
 }
@@ -154,6 +166,7 @@ function caller(isTenantAdmin: boolean): AuthContext {
 function requestFor(path: string, method: (typeof METHODS)[number]) {
   const origin = "https://admin.example.test";
   const carriesBody = method !== "GET" && method !== "HEAD";
+
   return new NextRequest(`${origin}/api/admin/eve/${path}`, {
     method,
     headers: {
@@ -168,6 +181,7 @@ function requestFor(path: string, method: (typeof METHODS)[number]) {
 
 function call(path: string, method: (typeof METHODS)[number]) {
   const handler = ROUTES[path]![method] as Handler;
+
   return handler(requestFor(path, method));
 }
 
@@ -192,11 +206,14 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
     expect(CASES.map(([name]) => name).sort()).toEqual(
       Object.keys(ADMITTED).sort(),
     );
+
     for (const [route, exports] of Object.entries(ROUTES)) {
       const handlers = Object.entries(exports)
         .filter(([, value]) => typeof value === "function")
         .map(([name]) => name);
+
       expect(handlers.length, `${route} exports no handler`).toBeGreaterThan(0);
+
       for (const name of handlers)
         expect(
           METHODS as readonly string[],
@@ -241,6 +258,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
 
   it("names, for every route, an answer only its own handler gives", () => {
     expect(Object.keys(ADMITTED)).toEqual(CASES.map(([name]) => name));
+
     for (const answer of Object.values(ADMITTED)) {
       expect(
         answer.firstCall !== null ||
@@ -260,6 +278,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
       const response = await call(path, method);
       expect(response.status).toBe(expected.status);
       expect(h.calls[0] ?? null).toBe(expected.firstCall);
+
       if (expected.error !== null) {
         expect(await errorOf(response)).toBe(expected.error);
       }

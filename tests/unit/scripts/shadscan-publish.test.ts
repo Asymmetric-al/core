@@ -45,6 +45,7 @@ function report() {
     "apps/factory-console",
     "apps/missionary",
   ];
+
   return {
     engineVersion: "0.17.0",
     rulesetVersion: "2026.08.46",
@@ -120,6 +121,7 @@ function commentRequest(comments: unknown[] = existingComments) {
 
 function runRealPublisher(args: string[], withSummary: boolean) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-shadscan-reporter-"));
+
   try {
     for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"])
       writeFileSync(
@@ -128,6 +130,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       );
     const reportRoot = path.join(root, "report");
     mkdirSync(reportRoot);
+
     if (withSummary)
       writeFileSync(
         path.join(reportRoot, "shadscan.summary.json"),
@@ -138,6 +141,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
     const eventPath = path.join(root, "event.json");
     writeFileSync(eventPath, JSON.stringify(trigger.event));
     const stepSummary = path.join(root, "step-summary.md");
+
     const output = execFileSync(
       process.execPath,
       [
@@ -159,6 +163,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
         },
       },
     );
+
     return { output, stepSummary: readFileSync(stepSummary, "utf8") };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -177,6 +182,7 @@ describe("Shadscan advisory reporting", () => {
       ["--unavailable", "dependency installation failed"],
       false,
     );
+
     expect(output).toContain("Fork pull requests keep job-summary-only");
     expect(stepSummary).toContain("Audit evidence is unavailable");
     expect(stepSummary).toContain(HEAD);
@@ -283,11 +289,13 @@ describe("Shadscan advisory reporting", () => {
       publishUnavailable(trigger, request, "the audit failed"),
     ).rejects.toThrow(/target/);
     expect(request).not.toHaveBeenCalled();
+
     const feature = {
       ...context(),
       eventName: "push",
       ref: "refs/heads/feature/example",
     };
+
     expect(await publishSummary(summary(), feature, request)).toMatchObject({
       published: false,
     });
@@ -314,6 +322,7 @@ describe("Shadscan advisory reporting", () => {
             ]
           : { html_url: "https://github.com/Asymmetric-al/core/issues/1800" },
     );
+
     await publishSummary(
       summary(),
       { ...context(), eventName: "push", ref: "refs/heads/develop" },

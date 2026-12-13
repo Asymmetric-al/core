@@ -51,6 +51,7 @@ function formatDataGridDisplayValue(
       return String(value ?? "");
     default: {
       const _exhaustive: never = cellType;
+
       return _exhaustive;
     }
   }
@@ -72,6 +73,7 @@ function dataGridInputType(
       return "text";
     default: {
       const _exhaustive: never = cellType;
+
       return _exhaustive;
     }
   }
@@ -136,6 +138,7 @@ function DataGridSelectCell({
 }) {
   if (!isEditing) {
     const selectedOption = options.find((opt) => opt.value === value);
+
     return (
       <div
         className={cn(className, "block cursor-pointer text-left")}
@@ -239,6 +242,7 @@ function DataGridEditingInput({
     if (e.key === "Enter" || e.key === "Tab") {
       onEndEdit();
     }
+
     if (e.key === "Escape") {
       onEndEdit();
     }
@@ -255,6 +259,7 @@ function DataGridEditingInput({
           cellType === "number"
             ? parseFloat(e.target.value) || 0
             : e.target.value;
+
         onChange(newValue);
       }}
       onBlur={onEndEdit}

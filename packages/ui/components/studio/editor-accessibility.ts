@@ -9,6 +9,7 @@ export const EditorAccessibility = Extension.create<{ label: string }>({
   },
   addProseMirrorPlugins() {
     const { editor, options } = this;
+
     return [
       new Plugin({
         key: new PluginKey("coreEditorAccessibility"),

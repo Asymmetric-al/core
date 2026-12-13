@@ -13,8 +13,10 @@ import {
 } from "../../../scripts/archon-factory/pack/deliver/scripts/readiness-logic.mjs";
 
 const HEAD = "1".repeat(40);
+
 const CURRENT =
   "NEW CRITICAL: tenant authorization is still bypassed; do not merge.";
+
 const comment = (number: number, body = `Old comment ${number}`) => ({
   id: `C${number}`,
   databaseId: number,
@@ -22,12 +24,14 @@ const comment = (number: number, body = `Old comment ${number}`) => ({
   body,
   url: `https://example.test/comment/${number}`,
 });
+
 const thread = (nodes: any[], recent?: any[]) => ({
   id: "T1",
   isResolved: false,
   comments: { nodes },
   ...(recent ? { recent: { nodes: recent } } : {}),
 });
+
 const dispose = {
   task_status: "DONE",
   items: [
@@ -46,6 +50,7 @@ describe("current feedback content accompanies its identity (F2)", () => {
       Array.from({ length: 50 }, (_, index) => comment(index + 1)),
       [comment(51, CURRENT)],
     );
+
     const [item] = feedbackItems({ threads: [live] });
     expect(item.lastComment).toBe("C51");
     expect(item.lastReply).toMatchObject({ id: "C51", body: CURRENT });
@@ -54,9 +59,11 @@ describe("current feedback content accompanies its identity (F2)", () => {
 
   it("preserves the exact current reply when preceding context exceeds its budget", () => {
     const current = `CURRENT-BEGIN ${"critical detail ".repeat(800)} CURRENT-END`;
+
     const [item] = feedbackItems({
       threads: [thread([comment(1, "old ".repeat(4000)), comment(2, current)])],
     });
+
     expect(item.lastReply.body).toBe(current);
     expect(item.comments.length).toBeLessThanOrEqual(4000);
   });
@@ -70,6 +77,7 @@ describe("current feedback content accompanies its identity (F2)", () => {
         ),
       ],
     });
+
     expect(item.lastReply.body).toBe(CURRENT);
     expect(item.comments).toContain("edited context");
     expect(item.comments).not.toContain("stale content");
@@ -81,6 +89,7 @@ describe("current feedback content accompanies its identity (F2)", () => {
       [comment(1, CURRENT)],
       [comment(2, `Factory response ${FACTORY_MARKER}`)],
     );
+
     expect(threadLastComment(live)).toBe("C1");
     expect(feedbackItems({ threads: [live] })[0].lastReply.body).toBe(CURRENT);
   });
@@ -92,9 +101,11 @@ describe("current feedback content accompanies its identity (F2)", () => {
         comment(index + 80, `Factory response ${FACTORY_MARKER}`),
       ),
     );
+
     const dispositions = {
       T1: { action: "rebut", head: HEAD, lastComment: "C50" },
     };
+
     expect(threadIdentity(live).contentUnavailable).toBe(true);
     expect(currentDisposition(dispositions, threadIdentity(live))).toBeNull();
     expect(
@@ -114,6 +125,7 @@ describe("current feedback content accompanies its identity (F2)", () => {
         ]),
       ],
     });
+
     const plan = planDispositions({
       items,
       dispose: {
@@ -128,6 +140,7 @@ describe("current feedback content accompanies its identity (F2)", () => {
       },
       head: HEAD,
     });
+
     expect(plan.implementation[0]).toContain(CURRENT);
     expect(plan.implementation[0]).not.toContain("Obsolete allegation");
   });
@@ -136,9 +149,11 @@ describe("current feedback content accompanies its identity (F2)", () => {
     "cannot certify or resolve a current reply with unavailable body %s",
     (body) => {
       const live = thread([comment(1)], [{ id: "C51", body }]);
+
       const dispositions = {
         T1: { action: "rebut", head: HEAD, lastComment: "C51" },
       };
+
       const [item] = feedbackItems({ threads: [live], dispositions });
       expect(item).toMatchObject({
         lastComment: "C51",

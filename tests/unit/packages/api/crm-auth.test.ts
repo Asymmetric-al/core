@@ -129,6 +129,7 @@ describe("CRM authorization bridge", () => {
         },
       ],
     });
+
     expect(() =>
       requireCrmAccess(labelled, {
         action: "crm.record.read",
@@ -136,10 +137,12 @@ describe("CRM authorization bridge", () => {
         resourceTenantId: "tenant-2",
       }),
     ).toThrow(/Forbidden/);
+
     const actor = requireCrmAccess(authContext(), {
       action: "crm.record.read",
       resourceType: "record",
     });
+
     expect(actor).not.toHaveProperty("isSuperAdmin");
     expect(() =>
       assertCrmTenantAccess({

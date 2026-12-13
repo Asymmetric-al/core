@@ -80,6 +80,7 @@ export function GiftHistoryViewSwitcher({
                   const view = views.find(
                     (candidate) => candidate.id === value,
                   );
+
                   if (view) {
                     onApplyView(view);
                   }

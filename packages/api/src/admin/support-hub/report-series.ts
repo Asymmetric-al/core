@@ -23,7 +23,9 @@ export const SUPPORT_REPORT_SLICES = [
 ] as const;
 
 export type SupportReportSlice = (typeof SUPPORT_REPORT_SLICES)[number];
+
 export type SupportReportGroupBy = "day" | "week" | "month";
+
 export type SupportReportScopeKind =
   | "all"
   | "inbox"
@@ -135,32 +137,40 @@ const DAY_ORDER = [
 
 function parseClockMinutes(value: string): number | null {
   const normalized = normalizeSupportClockTime(value);
+
   if (!normalized) return null;
   const [hoursRaw, minutesRaw] = normalized.split(":");
   const hours = Number(hoursRaw);
   const minutes = Number(minutesRaw);
+
   if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+
   return hours * 60 + minutes;
 }
 
 function isWithinBusinessHours(hours: RawBusinessHours, iso: string): boolean {
   const date = new Date(iso);
+
   if (Number.isNaN(date.getTime())) return false;
 
   const dateKey = date.toISOString().slice(0, 10);
+
   if (hours.holidays.some((holiday) => holiday.date.startsWith(dateKey))) {
     return false;
   }
 
   const dayName = DAY_ORDER[(date.getUTCDay() + 6) % 7];
   const dayEntry = hours.weekly_schedule.find((entry) => entry.day === dayName);
+
   if (!dayEntry || !dayEntry.enabled) return false;
 
   const openMinutes = parseClockMinutes(dayEntry.openTime);
   const closeMinutes = parseClockMinutes(dayEntry.closeTime);
+
   if (openMinutes === null || closeMinutes === null) return false;
 
   const minutes = date.getUTCHours() * 60 + date.getUTCMinutes();
+
   return minutes >= openMinutes && minutes < closeMinutes;
 }
 
@@ -179,11 +189,13 @@ function periodKey(
   formatter: Intl.DateTimeFormat,
 ): string {
   const date = new Date(iso);
+
   if (Number.isNaN(date.getTime())) return "unknown";
 
   let year = 0;
   let month = 0;
   let day = 0;
+
   for (const part of formatter.formatToParts(date)) {
     if (part.type === "year") year = Number(part.value);
     else if (part.type === "month") month = Number(part.value);
@@ -193,7 +205,9 @@ function periodKey(
   const y = String(year).padStart(4, "0");
   const m = String(month).padStart(2, "0");
   const d = String(day).padStart(2, "0");
+
   if (groupBy === "month") return `${y}-${m}`;
+
   if (groupBy === "week") {
     const start = new Date(Date.UTC(year, month - 1, day));
     const dayOfWeek = start.getUTCDay();
@@ -202,8 +216,10 @@ function periodKey(
     const wy = String(start.getUTCFullYear()).padStart(4, "0");
     const wm = String(start.getUTCMonth() + 1).padStart(2, "0");
     const wd = String(start.getUTCDate()).padStart(2, "0");
+
     return `${wy}-${wm}-${wd}`;
   }
+
   return `${y}-${m}-${d}`;
 }
 
@@ -214,6 +230,7 @@ function withinRange(
 ): boolean {
   if (!iso) return false;
   const ts = new Date(iso).getTime();
+
   return !Number.isNaN(ts) && ts >= fromMs && ts < toMs;
 }
 
@@ -253,10 +270,12 @@ function countByPeriod(
   slice: SupportReportSlice,
 ): ServerSupportReportBucket[] {
   const counts = new Map<string, number>();
+
   for (const iso of dates) {
     const key = periodKey(iso, groupBy, formatter);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+
   return [...counts.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, value]) =>
@@ -272,18 +291,21 @@ function durationBuckets(
   slice: SupportReportSlice,
 ): ServerSupportReportBucket[] {
   const grouped = new Map<string, number[]>();
+
   for (const entry of values) {
     const key = periodKey(entry.date, groupBy, formatter);
     const list = grouped.get(key) ?? [];
     list.push(entry.minutes);
     grouped.set(key, list);
   }
+
   return [...grouped.entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([key, list]) => {
       const avg = Math.round(
         list.reduce((sum, n) => sum + n, 0) / Math.max(list.length, 1),
       );
+
       return makeBucket(tenantId, slice, {
         key,
         label: key,
@@ -295,6 +317,7 @@ function durationBuckets(
 
 function averageDuration(samples: Array<{ minutes: number }>): number {
   if (samples.length === 0) return 0;
+
   return Math.round(
     samples.reduce((sum, entry) => sum + entry.minutes, 0) / samples.length,
   );
@@ -309,26 +332,33 @@ async function fetchAllPages<T>(
   options: { pageSize: number; maxRows: number; resource: string },
 ): Promise<T[]> {
   const collected: T[] = [];
+
   for (let offset = 0; ;) {
     const remaining = options.maxRows - collected.length;
     const batchSize = Math.min(options.pageSize, remaining + 1);
     const { data, error } = await runPage(offset, offset + batchSize - 1);
+
     if (error) {
       throw new Error(error.message);
     }
+
     const parsed = z.array(schema).parse(data ?? []);
     collected.push(...parsed);
+
     if (collected.length > options.maxRows) {
       throw new ApiHttpError(
         422,
         `Support report export exceeded the maximum of ${options.maxRows} ${options.resource} rows. Narrow the date range or scope and try again.`,
       );
     }
+
     if (parsed.length < batchSize) {
       break;
     }
+
     offset += batchSize;
   }
+
   return collected;
 }
 
@@ -358,9 +388,12 @@ export async function buildServerSupportReportSeries(
 
   const needsMessages =
     params.slice === "messages-received" || params.slice === "messages-sent";
+
   const needsLabels = params.slice === "label-mix";
+
   const needsJoins =
     params.slice === "label-mix" || params.scopeKind === "label";
+
   const needsAgents = params.slice === "agent-mix";
   const needsTeams = params.slice === "team-mix";
   const needsBusinessHours = params.businessHoursOnly && needsMessages;
@@ -451,9 +484,11 @@ export async function buildServerSupportReportSeries(
             .from("support_conversation_labels")
             .select("conversation_id, label_id")
             .eq("tenant_id", tenantId);
+
           if (params.scopeKind === "label" && params.scopeId && !needsLabels) {
             query = query.eq("label_id", params.scopeId);
           }
+
           return query
             .order("conversation_id", { ascending: true })
             .order("label_id", { ascending: true })
@@ -535,6 +570,7 @@ export async function buildServerSupportReportSeries(
   );
 
   const labelsByConv = new Map<string, Set<string>>();
+
   for (const join of joins) {
     const set = labelsByConv.get(join.conversation_id) ?? new Set<string>();
     set.add(join.label_id);
@@ -543,19 +579,26 @@ export async function buildServerSupportReportSeries(
 
   const scoped = conversations.filter((conv) => {
     if (params.scopeKind === "all" || !params.scopeId) return true;
+
     if (params.scopeKind === "inbox") return conv.inbox_id === params.scopeId;
+
     if (params.scopeKind === "agent")
       return conv.assignee_agent_id === params.scopeId;
+
     if (params.scopeKind === "team") return conv.team_id === params.scopeId;
+
     if (params.scopeKind === "label")
       return labelsByConv.get(conv.id)?.has(params.scopeId) === true;
+
     return true;
   });
 
   const scopedIds = new Set(scoped.map((c) => c.id));
+
   const inRangeConvs = scoped.filter((c) =>
     withinRange(c.created_at, fromMs, toMs),
   );
+
   const inRangeMessages = publicMessages.filter(
     (m) =>
       scopedIds.has(m.conversation_id) &&
@@ -591,6 +634,7 @@ export async function buildServerSupportReportSeries(
       total = received.length;
       break;
     }
+
     case "messages-sent": {
       const sent = inRangeMessages.filter((m) => m.direction === "outbound");
       buckets = countByPeriod(
@@ -603,10 +647,12 @@ export async function buildServerSupportReportSeries(
       total = sent.length;
       break;
     }
+
     case "resolution-count": {
       const resolvedDates = scoped
         .filter((c) => withinRange(c.resolved_at, fromMs, toMs))
         .map((c) => c.resolved_at!);
+
       buckets = countByPeriod(
         resolvedDates,
         params.groupBy,
@@ -617,6 +663,7 @@ export async function buildServerSupportReportSeries(
       total = resolvedDates.length;
       break;
     }
+
     case "open-count": {
       const open = scoped.filter((c) => c.status === "open").length;
       const pending = scoped.filter((c) => c.status === "pending").length;
@@ -637,6 +684,7 @@ export async function buildServerSupportReportSeries(
       total = open + pending;
       break;
     }
+
     case "snoozed-count": {
       const currentlySnoozed = scoped.filter(
         (c) =>
@@ -645,12 +693,14 @@ export async function buildServerSupportReportSeries(
             ? new Date(c.snoozed_until).getTime() > nowMs
             : true),
       ).length;
+
       const readyToWake = scoped.filter(
         (c) =>
           c.status === "snoozed" &&
           c.snoozed_until !== null &&
           new Date(c.snoozed_until).getTime() <= nowMs,
       ).length;
+
       buckets = [
         makeBucket(tenantId, params.slice, {
           key: "snoozed",
@@ -668,8 +718,10 @@ export async function buildServerSupportReportSeries(
       total = currentlySnoozed + readyToWake;
       break;
     }
+
     case "customer-waiting": {
       unit = "minutes";
+
       const samples = scoped
         .filter(
           (c) =>
@@ -686,6 +738,7 @@ export async function buildServerSupportReportSeries(
             ),
           ),
         }));
+
       buckets = durationBuckets(
         samples,
         params.groupBy,
@@ -696,8 +749,10 @@ export async function buildServerSupportReportSeries(
       total = averageDuration(samples);
       break;
     }
+
     case "first-response": {
       unit = "minutes";
+
       const samples = inRangeConvs
         .filter((c) => Boolean(c.first_responded_at))
         .map((c) => ({
@@ -711,6 +766,7 @@ export async function buildServerSupportReportSeries(
             ),
           ),
         }));
+
       buckets = durationBuckets(
         samples,
         params.groupBy,
@@ -721,8 +777,10 @@ export async function buildServerSupportReportSeries(
       total = averageDuration(samples);
       break;
     }
+
     case "resolution": {
       unit = "minutes";
+
       const samples = inRangeConvs
         .filter((c) => Boolean(c.resolved_at))
         .map((c) => ({
@@ -736,6 +794,7 @@ export async function buildServerSupportReportSeries(
             ),
           ),
         }));
+
       buckets = durationBuckets(
         samples,
         params.groupBy,
@@ -746,13 +805,16 @@ export async function buildServerSupportReportSeries(
       total = averageDuration(samples);
       break;
     }
+
     case "label-mix": {
       const counts = new Map<string, number>();
+
       for (const conv of inRangeConvs) {
         for (const labelId of labelsByConv.get(conv.id) ?? []) {
           counts.set(labelId, (counts.get(labelId) ?? 0) + 1);
         }
       }
+
       const nameById = new Map(labels.map((l) => [l.id, l.name]));
       buckets = [...counts.entries()]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -767,12 +829,15 @@ export async function buildServerSupportReportSeries(
       total = inRangeConvs.length;
       break;
     }
+
     case "agent-mix": {
       const counts = new Map<string, number>();
+
       for (const conv of inRangeConvs) {
         const key = conv.assignee_agent_id ?? "unassigned";
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
+
       const nameById = new Map(agents.map((a) => [a.id, a.name]));
       buckets = [...counts.entries()]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -788,12 +853,15 @@ export async function buildServerSupportReportSeries(
       total = inRangeConvs.length;
       break;
     }
+
     case "team-mix": {
       const counts = new Map<string, number>();
+
       for (const conv of inRangeConvs) {
         const key = conv.team_id ?? "unassigned";
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
+
       const nameById = new Map(teams.map((t) => [t.id, t.name]));
       buckets = [...counts.entries()]
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

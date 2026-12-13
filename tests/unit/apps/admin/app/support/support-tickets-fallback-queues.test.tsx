@@ -28,6 +28,7 @@ vi.mock("@asym/api/admin/support/loaders", () => ({
 
 vi.mock("@asym/database/collections/support-workspace", async (original) => {
   const actual = await original<typeof SupportWorkspace>();
+
   return {
     ...actual,
     supportHubReadModel: {
@@ -54,7 +55,6 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
   useTenantRouter: () => ({ refresh: vi.fn() }),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 
@@ -76,9 +76,11 @@ describe("the tickets page's track list after a refused filter", () => {
       /invalid ticket filters/i,
     );
     fireEvent.click(screen.getByRole("combobox", { name: /support track/i }));
+
     const tracks = (await screen.findAllByRole("option")).map((option) =>
       option.textContent?.trim(),
     );
+
     expect(tracks).toEqual(["All tracks", "Giving questions", "Worker help"]);
   });
 });

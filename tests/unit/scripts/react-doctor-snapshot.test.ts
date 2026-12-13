@@ -23,6 +23,7 @@ import {
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 
 const roots: string[] = [];
+
 function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), "core-doctor-copy-"));
   roots.push(root);
@@ -38,16 +39,20 @@ function fixture() {
   );
   writeFileSync(path.join(root, ".env.local"), "PRIVATE_CANARY=never-copy\n");
   const snapshot = path.join(root, "output");
+
   const sourcePaths = [
     "package.json",
     "doctor.config.json",
     "apps/admin/component.tsx",
     ".env.local",
   ];
+
   return { root, snapshot, sourcePaths };
 }
+
 afterEach(() => {
   vi.unstubAllEnvs();
+
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -62,6 +67,7 @@ describe("React Doctor disposable source snapshots", () => {
       });
       const gitConfig = path.join(root, ".git/config");
       const configBefore = readFileSync(gitConfig, "utf8");
+
       if (hookEnvironment) {
         const foreign = fixture().root;
         execFileSync("git", ["init", "--quiet", foreign], {
@@ -71,6 +77,7 @@ describe("React Doctor disposable source snapshots", () => {
         vi.stubEnv("GIT_WORK_TREE", foreign);
         vi.stubEnv("GIT_INDEX_FILE", path.join(foreign, ".git/index"));
       }
+
       const expected = auditSourceHashes(root);
       writeFileSync(
         path.join(root, "apps/admin/component.tsx"),

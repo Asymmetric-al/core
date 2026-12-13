@@ -5,11 +5,15 @@ import type { Page } from "@playwright/test";
 
 const pw = vi.hoisted(() => {
   class Skipped extends Error {}
+
   type Body = (fixtures: { page: unknown }) => Promise<void>;
+
   const cases = new Map<string, Body>();
+
   const skip = vi.fn((condition?: unknown, description?: string) => {
     if (condition) throw new Skipped(String(description));
   });
+
   const test = Object.assign(
     (title: string, body: Body) => {
       cases.set(title, body);
@@ -19,9 +23,11 @@ const pw = vi.hoisted(() => {
       skip,
     },
   );
+
   const expect = () => {
     throw new Error("the setup branch reached a product assertion");
   };
+
   return { Skipped, cases, skip, test, expect };
 });
 
@@ -35,6 +41,7 @@ const PROOF_USER_REASON = /^Payload CMS proof user is not available/;
 function caseTitled(pattern: RegExp) {
   const titles = [...pw.cases.keys()].filter((title) => pattern.test(title));
   expect(titles, String(pattern)).toHaveLength(1);
+
   return pw.cases.get(titles[0]!)!;
 }
 
@@ -55,6 +62,7 @@ function webStudioPage(state: {
   const shell = locator(state.shell);
   const failure = locator(false);
   const login = locator(state.login);
+
   return {
     getByTestId: () => shell,
     getByText: (pattern: RegExp) =>
@@ -68,6 +76,7 @@ function webStudioPage(state: {
 async function outcome(run: () => Promise<unknown>) {
   try {
     await run();
+
     return { kind: "passed" as const, message: "" };
   } catch (error) {
     return {
@@ -92,6 +101,7 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
       login: false,
       body: "Error: cannot connect to Postgres",
     });
+
   const loginScreen = () =>
     webStudioPage({ shell: false, login: true, body: "Site Studio CMS" });
 
@@ -191,6 +201,7 @@ describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
 describe("donate: a failed donor demo session before the giving-off checkout", () => {
   const sessionRefused = () => {
     const goto = vi.fn();
+
     const page = {
       request: {
         post: async () => ({
@@ -204,6 +215,7 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
       waitForResponse: vi.fn(),
       goto,
     } as unknown as Page;
+
     return { page, goto };
   };
 

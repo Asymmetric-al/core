@@ -97,6 +97,7 @@ describe("Phase 2 canonical currency amounts", () => {
     "permits only the independently supplied settlement currency %s",
     (settlement) => {
       expect(() => assertTransactable(settlement, settlement)).not.toThrow();
+
       for (const code of ["USD", "EUR", "JPY", "BHD"]) {
         if (code !== settlement) {
           expect(() => assertTransactable(code, settlement)).toThrow();

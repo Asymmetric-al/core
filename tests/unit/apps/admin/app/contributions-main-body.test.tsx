@@ -36,6 +36,7 @@ const { ownApiFetchSpy } = vi.hoisted(() => ({
     globalThis.fetch(path, init),
   ),
 }));
+
 vi.mock("@asym/database/own-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/own-api")>()),
   ownApiFetch: ownApiFetchSpy,
@@ -56,12 +57,16 @@ vi.mock("sonner", () => ({
 }));
 
 const root = new NodeURL("../../../../../", import.meta.url);
+
 // Loaded after the mocks above are registered; tests may not import
 // apps/admin statically, so the loader's return type supplies the types.
 const loadMainBodyModule = () =>
   import("../../../../../apps/admin/app/(app)/contributions/main-body");
+
 type MainBodyModule = Awaited<ReturnType<typeof loadMainBodyModule>>;
+
 type ContributionsMainBodyComponent = MainBodyModule["ContributionsMainBody"];
+
 let ContributionsMainBody: ContributionsMainBodyComponent;
 let forgetHeldBulkReceipt: MainBodyModule["forgetHeldBulkReceipt"];
 let confirmDescriptor: PropertyDescriptor | undefined;
@@ -160,21 +165,26 @@ function renderMainBody(rows: Contribution[]) {
       onBulkReceiptSuccess={onBulkReceiptSuccessMock}
     />,
   );
+
   // Ctrl/Cmd+A on a row selects every gift across pages (shared grid
   // keyboard contract), so bulk actions act on all rendered fixtures.
   const firstPrimary = view.container.querySelector<HTMLElement>(
     "[data-grid-row-primary]",
   );
+
   if (firstPrimary) {
     firstPrimary.focus();
     fireEvent.keyDown(firstPrimary, { key: "a", ctrlKey: true });
   }
+
   return view;
 }
 
 const BULK_RECEIPTS_ACTION = "Send receipts…";
+
 const CREATE_UNKNOWN =
   "The receipt batch may have been made, and some receipts may have been sent, but its answer couldn’t be read. Send again to continue the same batch: no second batch is made.";
+
 const PROCESS_UNKNOWN =
   "Some receipts in this batch may have been sent, but its answer couldn’t be read. Send again to continue the same batch.";
 
@@ -239,10 +249,12 @@ function stubBatchFetch() {
       succeeded: 2,
     }),
   );
+
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
     value: fetchMock,
   });
+
   return fetchMock;
 }
 
@@ -292,12 +304,14 @@ beforeEach(async () => {
     configurable: true,
     value: vi.fn(),
   });
+
   if (typeof window !== "undefined") {
     Object.defineProperty(window, "confirm", {
       configurable: true,
       value: vi.fn(),
     });
   }
+
   Object.defineProperty(globalThis, "crypto", {
     configurable: true,
     value: {
@@ -313,29 +327,35 @@ afterEach(() => {
   cleanup();
   forgetHeldBulkReceipt();
   vi.clearAllMocks();
+
   if (confirmDescriptor) {
     Object.defineProperty(globalThis, "confirm", confirmDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "confirm");
   }
+
   if (cryptoDescriptor) {
     Object.defineProperty(globalThis, "crypto", cryptoDescriptor);
   }
+
   if (customEventDescriptor) {
     Object.defineProperty(globalThis, "CustomEvent", customEventDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "CustomEvent");
   }
+
   if (eventTargetDescriptor) {
     Object.defineProperty(globalThis, "EventTarget", eventTargetDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "EventTarget");
   }
+
   if (fetchDescriptor) {
     Object.defineProperty(globalThis, "fetch", fetchDescriptor);
   } else {
     Reflect.deleteProperty(globalThis, "fetch");
   }
+
   if (typeof window !== "undefined") {
     if (windowConfirmDescriptor) {
       Object.defineProperty(window, "confirm", windowConfirmDescriptor);
@@ -388,6 +408,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("posts the existing contribution batch payload when confirmed", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution(),
       makeContribution({
@@ -396,6 +417,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: null,
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -430,6 +452,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("counts a gift whose payment has not completed as skipped, with the server's reason", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution(),
       makeContribution({
@@ -438,6 +461,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: "00000000-0000-4000-8000-000000000102",
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -448,10 +472,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(readyValue?.textContent).toBe("1");
     expect(skippedValue?.textContent).toBe("1");
     expect(dialog.textContent).toContain("The payment is not completed yet.");
+
     // Each reason reads as a skip, with a counted noun, not a bare number.
     const reasons = within(dialog).getByRole("list", {
       name: "Skipped, and why",
     });
+
     expect(within(dialog).getByText("Skipped, and why")).toBeTruthy();
     expect(within(reasons).getByRole("listitem").textContent).toBe(
       "The payment is not completed yet.1 gift",
@@ -461,15 +487,18 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();
     });
+
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
     ) as { records: Array<{ id: string }> };
+
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
 
   it("does not resend a receipt that was already sent unless the admin opts in", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution(),
       makeContribution({
@@ -479,6 +508,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: "00000000-0000-4000-8000-000000000102",
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -493,9 +523,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(
       view.getByText("Will be skipped").nextElementSibling?.textContent,
     ).toBe("0");
+
     const resend = view.getByRole("checkbox", {
       name: /send another copy for 1 gift that already has a receipt/i,
     });
+
     expect(resend.getAttribute("aria-checked")).toBe("false");
     // One gift, one donor.
     expect(dialog.textContent).toContain(
@@ -507,28 +539,34 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();
     });
+
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
     ) as { records: Array<{ id: string }> };
+
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
 
   it("includes already-sent receipts once the admin chooses to resend them", async () => {
     const fetchMock = stubBatchFetch();
+
     const rows = [
       makeContribution({
         receiptStatus: "sent",
         receiptSent: true,
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
     // Nothing new to send until the admin opts in to the resend.
     const blocked = await view.findByRole("button", {
       name: "No new receipts to send",
     });
+
     expect((blocked as HTMLButtonElement).disabled).toBe(true);
     // With nothing ready, the only possible send is another copy, so the
     // dialog asks about a resend and does not promise a first receipt.
@@ -555,15 +593,18 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalled();
     });
+
     const body = JSON.parse(
       (fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
         .body,
     ) as { records: Array<{ id: string }> };
+
     expect(body.records.map((record) => record.id)).toEqual([rows[0].id]);
   });
 
   it("does not claim skipped gifts need no first receipt when only resends are possible", async () => {
     stubBatchFetch();
+
     const rows = [
       makeContribution({
         receiptStatus: "sent",
@@ -578,6 +619,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: null,
       }),
     ];
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -599,12 +641,14 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("guards duplicate submission while the batch request is pending", async () => {
     let resolveFetch: (value: unknown) => void = () => {};
+
     const fetchMock = vi.fn(
       () =>
         new Promise((resolve) => {
           resolveFetch = resolve;
         }),
     );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -612,9 +656,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const view = renderMainBody([makeContribution()]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
     const sendButton = await view.findByRole("button", {
       name: "Send receipts",
     });
+
     fireEvent.click(sendButton);
 
     await waitFor(() => {
@@ -630,6 +676,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("does not submit when no selected rows have staged gift ids", async () => {
     const fetchMock = stubBatchFetch();
+
     const view = renderMainBody([
       makeContribution({ stagedGiftId: null }),
       makeContribution({
@@ -643,6 +690,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     const disabledAction = await view.findByRole("button", {
       name: "No eligible receipts",
     });
+
     expect((disabledAction as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(disabledAction);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -680,6 +728,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       headers: new Headers({ [ROUTE_REFUSAL_HEADER]: "1" }),
       json: async () => ({ error: "Batch rejected." }),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -712,6 +761,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           followUpTasksCreated: 1,
         }),
       );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -753,6 +803,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         okBatchResponse({ status: "running", processed: 25, succeeded: 25 }),
       )
       .mockResolvedValueOnce(okBatchResponse({ processed: 30, succeeded: 30 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -781,6 +832,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       )
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -819,10 +871,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     randomUUID
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -849,6 +903,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
             }
           ).confirmationToken,
       );
+
     expect(tokens).toEqual([
       "11111111-1111-4111-8111-111111111111",
       "11111111-1111-4111-8111-111111111111",
@@ -863,17 +918,21 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       )
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
     });
+
     const view = renderMainBody([
       makeContribution({ receiptStatus: "sent", receiptSent: true }),
     ]);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
+
     const resendName =
       /send another copy for 1 gift that already has a receipt/i;
+
     fireEvent.click(await view.findByRole("checkbox", { name: resendName }));
     fireEvent.click(view.getByRole("button", { name: "Resend receipts" }));
 
@@ -935,6 +994,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     "says the batch may have been made, never that the send failed, after %s to the create request",
     async (_, firstAnswer) => {
       const fetchMock = vi.fn();
+
       if (firstAnswer instanceof Error)
         fetchMock.mockRejectedValueOnce(firstAnswer);
       else fetchMock.mockResolvedValueOnce(firstAnswer);
@@ -973,10 +1033,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     vi.mocked(globalThis.crypto.randomUUID)
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1016,6 +1078,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
     let answerCreate: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockImplementationOnce(
@@ -1025,6 +1088,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1059,6 +1123,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
     let answerCreate: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockImplementationOnce(
@@ -1068,6 +1133,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1101,6 +1167,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
     let answerCreate: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockImplementationOnce(
@@ -1110,6 +1177,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           }),
       )
       .mockResolvedValue(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1155,6 +1223,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         json: async () => ({ error: "The batch is busy. Try again." }),
       })
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1187,10 +1256,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     vi.mocked(globalThis.crypto.randomUUID)
       .mockReturnValueOnce("11111111-1111-4111-8111-111111111111")
       .mockReturnValueOnce("22222222-2222-4222-8222-222222222222");
+
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new Error("Connection lost."))
       .mockResolvedValueOnce(okBatchResponse({ processed: 1, succeeded: 1 }));
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1217,6 +1288,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         stagedGiftId: "00000000-0000-4000-8000-000000000103",
       }),
     ]);
+
     fireEvent.click(later.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
     const dialog = await later.findByRole("alertdialog");
     expect(
@@ -1225,9 +1297,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     expect(dialog.textContent).toContain(
       "An earlier receipt batch for 1 gift may not have finished. Resume it first. The 2 gifts selected now aren’t part of it and won’t be sent.",
     );
+
     const gifts = within(dialog).getByRole("list", {
       name: "Gifts in the earlier batch",
     });
+
     expect(
       within(gifts)
         .getAllByRole("listitem")
@@ -1274,10 +1348,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         .mockResolvedValueOnce(
           okBatchResponse({ processed: count, succeeded: count }),
         );
+
       Object.defineProperty(globalThis, "fetch", {
         configurable: true,
         value: fetchMock,
       });
+
       return fetchMock;
     }
 
@@ -1300,6 +1376,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       const b = gift(2, "Grace Hopper");
       const c = gift(3, "Katherine Johnson");
       const fetchMock = lostThenSent(1);
+
       const view = render(
         <ContributionsMainBody
           data={[a, b, c]}
@@ -1307,13 +1384,17 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           onSelectContribution={vi.fn()}
         />,
       );
+
       const checkbox = (donor: string) =>
         view.getByRole("checkbox", { name: new RegExp(donor) });
+
       fireEvent.click(checkbox(a.donorName));
       fireEvent.click(checkbox(b.donorName));
+
       const search = view.getByRole("searchbox", {
         name: "Search contributions",
       });
+
       fireEvent.change(search, { target: { value: a.id } });
       await waitFor(() =>
         expect(view.queryAllByText(b.donorName)).toHaveLength(0),
@@ -1337,6 +1418,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       fireEvent.click(checkbox(c.donorName));
       fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
       const dialog = await view.findByRole("alertdialog");
+
       return { a, b, c, checkbox, dialog, fetchMock, view };
     }
 
@@ -1350,6 +1432,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     it("keeps the originally hidden gift and the newly selected gift checked after resuming the submitted batch", async () => {
       const { a, b, c, checkbox, dialog, fetchMock, view } =
         await reopenBatchWithHiddenGift();
+
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Resume earlier batch" }),
       );
@@ -1373,6 +1456,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         gift(2, "Grace Hopper"),
         gift(3, "Katherine Johnson"),
       ]);
+
       fireEvent.click(
         later.getByRole("button", { name: BULK_RECEIPTS_ACTION }),
       );
@@ -1413,9 +1497,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
       expect(dialog.textContent).toContain(
         "An earlier receipt batch for 1 gift may not have finished.",
       );
+
       const gifts = within(dialog).getByRole("list", {
         name: "Gifts in the earlier batch",
       });
+
       expect(
         within(gifts)
           .getAllByRole("listitem")
@@ -1431,9 +1517,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
         gift(1, "Ada Lovelace"),
         gift(2, "Grace Hopper"),
       ]);
+
       const search = later.getByRole("searchbox", {
         name: "Search contributions",
       });
+
       fireEvent.change(search, { target: { value: gift(1, "").id } });
       await waitFor(() =>
         expect(later.queryAllByText("Grace Hopper")).toHaveLength(0),
@@ -1468,9 +1556,11 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("refuses more than 1,000 receipts before anything is sent or held, and keeps exactly 1,000 sendable (red: 1,001 were offered for sending)", async () => {
     const fetchMock = stubBatchFetch();
+
     const gifts = (count: number) =>
       Array.from({ length: count }, (_, index) => {
         const suffix = String(index + 1).padStart(12, "0");
+
         return makeContribution({
           id: `00000000-0000-4000-8000-${suffix}`,
           stagedGiftId: `00000000-0000-4000-9000-${suffix}`,
@@ -1512,6 +1602,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
 
   it("shows processed progress while a later batch chunk is pending", async () => {
     let resolveFinalProcess: (value: unknown) => void = () => {};
+
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -1526,15 +1617,18 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
             resolveFinalProcess = resolve;
           }),
       );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
     });
+
     const rows = Array.from({ length: 30 }, (_, index) =>
       makeContribution({
         id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
       }),
     );
+
     const view = renderMainBody(rows);
 
     fireEvent.click(view.getByRole("button", { name: BULK_RECEIPTS_ACTION }));
@@ -1565,6 +1659,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           followUpTasksCreated: 1,
         }),
       );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1598,6 +1693,7 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
           followUpTasksCreated: 1,
         }),
       );
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1628,9 +1724,11 @@ describe("ContributionsMainBody skip to gifts", () => {
     );
 
     const link = view.getByRole("link", { name: "Skip to gifts" });
+
     const firstFocusable = view.container.querySelector<HTMLElement>(
       "a[href], button, input, [tabindex]:not([tabindex='-1'])",
     );
+
     expect(firstFocusable).toBe(link);
     // Invisible until focused, so it costs sighted mouse users nothing; it
     // keeps its padding when shown (sr-only would reset it on focus).
@@ -1664,6 +1762,7 @@ describe("ContributionsMainBody skip to gifts", () => {
     const firstGift = view.container.querySelector<HTMLElement>(
       "[data-grid-row-primary]",
     );
+
     expect(firstGift).toBeTruthy();
     expect(document.activeElement).toBe(firstGift);
   });

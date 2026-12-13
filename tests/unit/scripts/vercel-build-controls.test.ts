@@ -181,6 +181,7 @@ describe("Vercel build controls verifier", () => {
         project: adminProject,
         settings: { ...runtimeSettings, nodeVersion },
       });
+
       expect(checks).toContainEqual(
         expect.objectContaining({
           ok: false,
@@ -197,6 +198,7 @@ describe("Vercel build controls verifier", () => {
         project: adminProject,
         settings: { ...runtimeSettings, bunVersion },
       });
+
       expect(checks).toContainEqual(
         expect.objectContaining({
           ok: false,

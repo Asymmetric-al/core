@@ -20,10 +20,12 @@ const doc = (...nodes: unknown[]) =>
       ...nodes,
     ],
   });
+
 const image = (src: string) => ({
   type: "image",
   attrs: { src, alt: null, title: null, width: "100%" },
 });
+
 const imagesOf = (content: string) =>
   (
     JSON.parse(content) as {
@@ -75,6 +77,7 @@ describe("WP7 2a: an update's images are custody images or none (never-item 7)",
       },
       (path) => `/missionary${path}`,
     );
+
     expect(imagesOf(JSON.stringify(shown))).toEqual([
       `/missionary/api/media/${ID}`,
     ]);
@@ -138,6 +141,7 @@ describe("legacy post formatting", () => {
         expect(filter(once)).toBe(once);
         expect(filter(filter(once))).toBe(once);
       }
+
       expect(withholdPostImages(normalizeStoredPostContent(input))).toBe(
         expected,
       );
@@ -164,6 +168,7 @@ describe("an image element cannot be put back together by removing one (issue 28
     (legacy) => {
       const once = withholdPostImages(legacy);
       const twice = withholdPostImages(once);
+
       for (const html of [once, twice]) {
         const page = new DOMParser().parseFromString(html, "text/html");
         expect(
@@ -177,6 +182,7 @@ describe("an image element cannot be put back together by removing one (issue 28
             .filter((name) => name.startsWith("on")),
         ).toEqual([]);
       }
+
       expect(twice).toBe(once);
       expect(
         new DOMParser().parseFromString(once, "text/html").body.textContent,
@@ -195,6 +201,7 @@ describe("item 41 (R5): TypeScript and SQL agree on rendered image nodes", () =>
       const seen: string[] = [];
       withholdPostImages(fixture.content(ASSET, DECOY), (path) => {
         seen.push(path.replace(/^\/api\/media\//, ""));
+
         return path;
       });
       expect(seen).toEqual(fixture.expected(ASSET, DECOY));

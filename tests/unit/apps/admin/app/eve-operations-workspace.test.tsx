@@ -90,6 +90,7 @@ describe("Eve operations workspace", () => {
 
   it("puts every required operations panel ahead of chat", () => {
     const view = render(<EveWorkspaceIndex />);
+
     const navigation = view.getByRole("navigation", {
       name: "Eve operations panels",
     });
@@ -143,6 +144,7 @@ describe("Eve operations workspace", () => {
         <EveCapabilityConnectionsPanel />
       </>,
     );
+
     expect(
       view.getByRole("link", { name: /^Notifications/ }).getAttribute("href"),
     ).toBe("#eve-notifications");
@@ -168,6 +170,7 @@ describe("Eve operations workspace", () => {
         reasoning: "high",
       },
     };
+
     const activePolicy = {
       activatedAt: "2026-07-17T00:00:00.000Z",
       createdAt: "2026-07-17T00:00:00.000Z",
@@ -185,12 +188,14 @@ describe("Eve operations workspace", () => {
       status: "active",
       version: 3,
     } satisfies NonNullable<EveModelPolicyAdminView["activePolicy"]>;
+
     const data = {
       activePolicy,
       budgetOverrides: [],
       canManage: true,
       policies: [activePolicy],
     } satisfies EveModelPolicyAdminView;
+
     const view = render(<EveModelPolicyReadiness data={data} />);
 
     expect(view.getByRole("heading", { name: "Eval health" })).toBeTruthy();

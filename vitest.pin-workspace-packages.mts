@@ -35,15 +35,18 @@ export function discoverWorkspacePackages(rootDir: string): WorkspacePackage[] {
 
   for (const group of WORKSPACE_GROUPS) {
     const groupDir = path.join(rootDir, group);
+
     if (!fs.existsSync(groupDir)) continue;
 
     for (const entry of fs.readdirSync(groupDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const dir = path.join(groupDir, entry.name);
       const pkgPath = path.join(dir, "package.json");
+
       if (!fs.existsSync(pkgPath)) continue;
 
       const pkg = readJson(pkgPath);
+
       if (typeof pkg.name !== "string" || !pkg.name.startsWith("@asym/")) {
         continue;
       }
@@ -64,10 +67,13 @@ export function discoverWorkspacePackages(rootDir: string): WorkspacePackage[] {
 export function resolveExistingModule(base: string): string | null {
   if (fs.existsSync(base)) {
     const stat = fs.statSync(base);
+
     if (stat.isFile()) return base;
+
     if (stat.isDirectory()) {
       for (const indexFile of INDEX_FILES) {
         const candidate = path.join(base, indexFile);
+
         if (fs.existsSync(candidate)) return candidate;
       }
     }
@@ -75,6 +81,7 @@ export function resolveExistingModule(base: string): string | null {
 
   for (const ext of FILE_EXTENSIONS) {
     const candidate = `${base}${ext}`;
+
     if (fs.existsSync(candidate)) return candidate;
   }
 
@@ -89,8 +96,10 @@ export function findWorkspacePackage(
     (candidate) =>
       source === candidate.name || source.startsWith(`${candidate.name}/`),
   );
+
   if (!pkg) return undefined;
   const subpath = source === pkg.name ? "" : source.slice(pkg.name.length + 1);
+
   return { pkg, subpath };
 }
 
@@ -103,7 +112,9 @@ export function pinWorkspacePackages(rootDir: string): Plugin {
     async resolveId(source, _importer, options) {
       if (!source.startsWith("@asym/")) return null;
       const match = findWorkspacePackage(packages, source);
+
       if (!match) return null;
+
       if (match.pkg.hasExports) {
         // Package self-reference anchors Vite's export/condition resolution to
         // this checkout even when node_modules points at another worktree.
@@ -115,18 +126,23 @@ export function pinWorkspacePackages(rootDir: string): Plugin {
             skipSelf: true,
           },
         );
+
         if (!resolved) {
           throw new Error(
             `Cannot resolve declared workspace export: ${source}`,
           );
         }
+
         return resolved;
       }
+
       const base =
         match.subpath.length === 0
           ? match.pkg.dir
           : path.join(match.pkg.dir, match.subpath);
+
       const relative = path.relative(match.pkg.dir, base);
+
       if (
         relative === ".." ||
         relative.startsWith(`..${path.sep}`) ||
@@ -136,6 +152,7 @@ export function pinWorkspacePackages(rootDir: string): Plugin {
           `Workspace import escapes package directory: ${source}`,
         );
       }
+
       return resolveExistingModule(base);
     },
   };

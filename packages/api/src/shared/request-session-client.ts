@@ -22,11 +22,15 @@ export function requestCarriesSupabaseSession(request: Request): boolean {
   if (getBearerToken(request)) {
     return true;
   }
+
   const policy = sessionCookiePolicyForRequest(request);
+
   if (!policy) {
     return false;
   }
+
   const cookieHeader = request.headers.get("cookie") ?? "";
+
   return cookieHeader
     .split(";")
     .some((pair) =>
@@ -67,12 +71,14 @@ export function createBearerSessionClient(
   scope: RequestScope | null,
 ): RequestSessionClient | null {
   const bearerToken = getBearerToken(request);
+
   if (!bearerToken) {
     return null;
   }
 
   const { url, key } = getSupabasePublicConfig();
   const policy = sessionCookiePolicyForRequest(request);
+
   if (!url || !key || !policy) {
     throw new Error(
       "Supabase client misconfigured: set NEXT_PUBLIC_SUPABASE_URL and either NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY or NEXT_PUBLIC_SUPABASE_ANON_KEY.",

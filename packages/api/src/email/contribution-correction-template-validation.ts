@@ -16,12 +16,14 @@ export function getContributionCorrectionTemplateBinding(
   variant: string;
 } | null {
   const value = metadata?.contributionCorrection;
+
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
 
   const family =
     "family" in value && typeof value.family === "string" ? value.family : null;
+
   const variant =
     "variant" in value && typeof value.variant === "string"
       ? value.variant
@@ -53,17 +55,22 @@ export function validateContributionCorrectionTemplate(input: {
   }
 
   const variant = input.variant as ContributionCorrectionTemplateVariant;
+
   const requiredTags = getContributionCorrectionRequiredTags({
     family: input.family,
     variant,
   });
+
   const usedTags = parseMergeTags(`${input.html}\n${input.text}`);
+
   const mergeTagValidation = validateMergeTags(`${input.html}\n${input.text}`, {
     messageType: "transactional",
   });
+
   const missingRequiredTags = requiredTags.filter(
     (tag) => !usedTags.includes(tag),
   );
+
   const errors = [
     ...mergeTagValidation.errors,
     ...(input.active
@@ -94,5 +101,6 @@ export function isContributionCorrectionTemplateVariantForFamily(input: {
   variant: ContributionCorrectionTemplateVariant;
 } {
   const family = CONTRIBUTION_CORRECTION_TEMPLATE_FAMILIES[input.family];
+
   return input.variant in family.variants;
 }

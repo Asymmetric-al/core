@@ -24,21 +24,25 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 
   select(columns: string) {
     this.recordSelect?.(columns);
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.filters.push((row) => row[column] === value);
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push((row) => row[column] !== value);
+
     return this;
   }
 
   in(column: string, values: unknown[]) {
     this.filters.push((row) => values.includes(row[column]));
+
     return this;
   }
 
@@ -46,6 +50,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     if (operation !== "is" || value !== null)
       throw new Error("Unexpected not filter");
     this.filters.push((row) => row[column] != null);
+
     return this;
   }
   or(conditions: string) {
@@ -53,36 +58,43 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     this.filters.push((row) =>
       fields.some(([column, value]) => column && row[column] === value),
     );
+
     return this;
   }
   gte(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") >= value);
+
     return this;
   }
 
   lte(column: string, value: string) {
     this.filters.push((row) => String(row[column] ?? "") <= value);
+
     return this;
   }
 
   order(column: string, options?: { ascending?: boolean }) {
     this.orderColumn = column;
     this.orderAscending = options?.ascending ?? true;
+
     return this;
   }
 
   limit(count: number) {
     this.limitCount = count;
+
     return this;
   }
 
   range(from: number, to: number) {
     this.rangeWindow = { from, to };
+
     return this;
   }
 
   async single() {
     const [row] = this.resolveRows();
+
     return row
       ? { data: row, error: null }
       : { data: null, error: { message: "not found" } };
@@ -111,6 +123,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
+
     if (this.orderColumn) {
       const column = this.orderColumn;
       const direction = this.orderAscending ? 1 : -1;
@@ -121,15 +134,18 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
           ) * direction,
       );
     }
+
     if (this.rangeWindow) {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
+
     return this.limitCount == null ? rows : rows.slice(0, this.limitCount);
   }
 }
 
 function createSupabaseFixture(tables: Record<string, Row[]>) {
   const selects = new Map<string, string>();
+
   return {
     selects,
     rpc: vi.fn(
@@ -145,6 +161,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
         if (name === "posted_gift_effective_lines_for_staff") {
           return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
         }
+
         if (name === "posted_gift_anonymity_for_staff") {
           return Promise.resolve({
             data: (tables.posted_gift_anonymity ?? []).filter((row) =>
@@ -153,6 +170,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
             error: null,
           });
         }
+
         if (name === "tenant_member_directory")
           return Promise.resolve({
             data: (tables.profiles ?? [])
@@ -160,6 +178,7 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
               .map((row) => ({ ...row, profile_id: row.id })),
             error: null,
           });
+
         if (name === "crm_missionary_labels")
           return Promise.resolve({
             data: (tables.missionaries ?? [])
@@ -369,6 +388,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     const failing = {
       from(table: string) {
         const builder = createSupabaseFixture(baseTables).from(table);
+
         if (table === "donors") {
           builder.maybeSingle = async () => ({
             data: null,
@@ -376,15 +396,18 @@ describe("Phase 5 CRM donor detail and reports", () => {
           });
           builder.single = builder.maybeSingle as never;
         }
+
         return builder;
       },
     };
+
     await expect(read(failing)).rejects.toMatchObject({ status: 500 });
 
     // A malformed id cannot name a record.
     const malformed = {
       from(table: string) {
         const builder = createSupabaseFixture(baseTables).from(table);
+
         if (table === "donors") {
           builder.maybeSingle = async () => ({
             data: null,
@@ -392,9 +415,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
           });
           builder.single = builder.maybeSingle as never;
         }
+
         return builder;
       },
     };
+
     await expect(read(malformed)).rejects.toMatchObject({ status: 404 });
   });
 
@@ -405,6 +430,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       id,
       status,
     });
+
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
       role: "staff",
@@ -422,6 +448,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     const total = (rows: Array<{ amountCents: number }>) =>
       rows.reduce((sum, row) => sum + row.amountCents, 0);
+
     expect(total(detail.support.byFund)).toBe(2000);
     expect(total(detail.support.byMissionary)).toBe(2000);
   });
@@ -433,6 +460,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       status,
       ...extra,
     });
+
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
       role: "staff",
@@ -447,6 +475,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       }) as never,
       tenantId: "tenant-1",
     });
+
     const entry = (id: string) =>
       detail.timeline.find((item) => item.id === `gift:${id}`);
 
@@ -490,6 +519,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       missionary_id: "login-other",
       ministry_assignment_id: "worker-owner",
     };
+
     const client = createSupabaseFixture({
       ...baseTables,
       donors: [donorWithOwner],
@@ -507,6 +537,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ],
       profiles: [{ id: "login-other", display_name: "Someone Else" }],
     });
+
     const detail = await getAdminCrmDonorDetail({
       donorId: "donor-1",
       role: "staff",
@@ -521,9 +552,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
       "posted_gift_effective_lines_for_staff",
       "crm_missionary_labels",
     ]);
+
     const labelCall = client.rpc.mock.calls.find(
       ([name]) => name === "crm_missionary_labels",
     );
+
     expect(labelCall?.[1].p_ids).toContain("worker-owner");
   });
 
@@ -547,6 +580,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       }) as never,
       tenantId: "tenant-1",
     });
+
     expect(detail.donor).toMatchObject({
       ownerAssignmentId: "worker-owner",
       missionaryName: null,
@@ -612,15 +646,18 @@ describe("Phase 5 CRM donor detail and reports", () => {
     // request affordances surface for request-capable staff.
     let policyLoads = 0;
     const fixture = createSupabaseFixture(baseTables);
+
     const countingSupabase = {
       rpc: fixture.rpc,
       from(table: string) {
         if (table === "contribution_approval_policies") {
           policyLoads += 1;
         }
+
         return fixture.from(table);
       },
     };
+
     const conservative = await getAdminCrmDonorDetail({
       crmWritesEnabled: false,
       donorId: "donor-1",
@@ -670,6 +707,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
   it("marks gift history as truncated when the donor has more than 100 gifts", async () => {
     const donationTemplate = baseTables.donations[0]!;
+
     const donations = Array.from({ length: 101 }, (_, index) => ({
       ...donationTemplate,
       created_at: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
@@ -761,6 +799,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           { id: "other-donor", tenant_id: "tenant-2", name: "Other tenant" },
         ],
       };
+
       const report = (search: string | null) =>
         buildAdminCrmExportGroups({
           tenantId: "tenant-1",
@@ -770,12 +809,15 @@ describe("Phase 5 CRM donor detail and reports", () => {
             filters: { dateFrom: null, dateTo: null, search },
           },
         });
+
       for (const staffRole of ["finance", "development"] as const) {
         for (const isTenantAdmin of [false, true]) {
           const seesName = named || staffRole === "finance" || isTenantAdmin;
+
           for (const search of [null, "Ada"]) {
             const groups = await report(search);
             expect(groups.rows).toHaveLength(1);
+
             const exported = serializeAdminCrmReportCsv(
               groups,
               {
@@ -792,6 +834,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
                 { fieldKey: "gift_count" },
               ]),
             );
+
             expect(exported.csv.includes("Ada Donor")).toBe(seesName);
             expect(exported.csv).not.toContain("Other tenant");
             // The row is in the file unless a search hides it. The audit
@@ -821,6 +864,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         filters: { dateFrom: null, dateTo: null, search: null },
       },
     });
+
     const assignment = {
       assignmentId: "membership-1",
       userId: "user-1",
@@ -830,10 +874,12 @@ describe("Phase 5 CRM donor detail and reports", () => {
       staffRole: "finance",
       isTenantAdmin: false,
     } as const;
+
     const fields = policies("mission_control", "crm_report_groups", [
       { fieldKey: "label" },
       { fieldKey: "net_amount_cents" },
     ]);
+
     expect(groups.rows).toHaveLength(1);
     const bound = serializeAdminCrmReportCsv(groups, assignment, fields);
     expect(bound.groupIds).toEqual(["funds:fund-1"]);
@@ -863,6 +909,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           tenant_id: "other",
         })),
       };
+
       const report = await buildAdminCrmReport({
         tenantId: "tenant-1",
         sessionClient: createSupabaseFixture(tables) as never,
@@ -871,6 +918,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           filters: { dateFrom: null, dateTo: null, search: null },
         },
       });
+
       expect(report.rows).toHaveLength(1);
       expect(report.rows[0]?.label).not.toMatch(
         /Ada Donor|Mina Missionary|General Fund/,
@@ -1001,6 +1049,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       },
       fieldPolicies,
     );
+
     expect(restricted.csv).not.toContain("Secret Supporter");
     expect(restricted.csv).not.toContain("donor-anon-gift");
     expect(restricted.csv).toContain("Open Supporter");
@@ -1020,6 +1069,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       },
       fieldPolicies,
     );
+
     expect(finance.csv).toContain("Secret Supporter");
     expect(finance.groupIds).toEqual(["donors:donor-named-gift"]);
     expect(finance.anonymousGroups).toBe(1);
@@ -1149,6 +1199,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         filters: { dateFrom: null, dateTo: null, search: null },
       },
     });
+
     expect(JSON.stringify(defaultAudience.rows)).not.toContain(
       "Hidden Imported Donor",
     );
@@ -1165,6 +1216,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       },
       viewerAudience: "identity_restricted",
     });
+
     expect(hiddenSearch.rows).toEqual([]);
 
     const finance = await buildAdminCrmReport({
@@ -1176,6 +1228,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       },
       viewerAudience: "finance",
     });
+
     expect(finance.rows.map((row) => row.label)).toEqual([
       "Open Imported Donor",
       "Hidden Imported Donor",

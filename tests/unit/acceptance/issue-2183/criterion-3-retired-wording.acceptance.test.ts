@@ -49,9 +49,11 @@ import {
 
 const SUPPORT_WORDS =
   /\b(?:supported|support|verified|verify|kept|keep|keeps|preserv\w*|accept\w*|continu\w*)\b/i;
+
 const NEGATION = /\b(?:retired|no longer|not|never|nor)\b/i;
 const PENDING_MIGRATION = /pending migration|migration[- ]or[- ]retirement/i;
 const SCENARIO_NEGATION = /\b(?:retired|no longer|not|never|nor|reject\w*)\b/i;
+
 /** Where a PR-loop claim's clause ends: another named path, or a contrast. */
 const CLAUSE_BOUNDARY =
   /\bfast[- ]?pr\b|\bpr-fast\b|\b(?:Eve|Cursor|Codex|Blake|Conrad)\b|;|\b(?:but|whereas|while|although|though|yet|however|except|unlike)\b/gi;
@@ -62,12 +64,16 @@ function prLoopClaimsNegated(text: string, negation: RegExp): boolean {
     start: match.index,
     end: match.index + match[0].length,
   }));
+
   return [...text.matchAll(new RegExp(PR_LOOP.source, "gi"))].every((match) => {
     const before = boundaries.filter((b) => b.end <= match.index).at(-1);
+
     const after = boundaries.find(
       (b) => b.start >= match.index + match[0].length,
     );
+
     const clause = text.slice(before?.end ?? 0, after?.start ?? text.length);
+
     return negation.test(clause);
   });
 }
@@ -79,6 +85,7 @@ const MARKDOWN_IN_FILES = [
   IN_FILES.tasks,
   IN_FILES.groundtruth,
 ];
+
 /** Files where every PR-loop place must itself say retired + month. */
 const PER_PLACE_FILES = [
   IN_FILES.proposal,
@@ -98,6 +105,7 @@ function describeBlock(block: Block): string {
 describe("issue #2183 done criterion 3", () => {
   it('criterion 3: "No wording in the files listed under "In" calls PR-loop a supported, verified, or kept path" (sentence scan of every In file)', () => {
     const offenders: string[] = [];
+
     for (const file of MARKDOWN_IN_FILES) {
       for (const block of blocksOf(file)) {
         for (const sentence of sentences(block.text)) {
@@ -111,6 +119,7 @@ describe("issue #2183 done criterion 3", () => {
         }
       }
     }
+
     expect(
       offenders,
       `PR-loop is still described as a supported/verified/kept path:\n${offenders.join("\n")}`,
@@ -119,10 +128,12 @@ describe("issue #2183 done criterion 3", () => {
 
   it('criterion 3: "No wording ... calls PR-loop a supported, verified, or kept path" (spec.md: no accepting scenario names PR-loop)', () => {
     const scenarios = readRepoFile(IN_FILES.spec).split(/^(?=#### Scenario:)/m);
+
     const offenders = scenarios
       .filter((scenario) => scenario.startsWith("#### Scenario:"))
       .filter((scenario) => {
         const then = /\*\*THEN\*\*([\s\S]*?)(?=\n- \*\*|\n#|$)/.exec(scenario);
+
         return (
           then !== null &&
           /\baccept/i.test(then[1] as string) &&
@@ -136,6 +147,7 @@ describe("issue #2183 done criterion 3", () => {
         );
       })
       .map((scenario) => (scenario.split("\n")[0] as string).trim());
+
     expect(
       offenders,
       `${IN_FILES.spec}: accepting scenario(s) still name PR-loop:\n${offenders.join("\n")}`,
@@ -147,6 +159,7 @@ describe("issue #2183 done criterion 3", () => {
       .split("\n")
       .map((text, index) => ({ text, line: index + 1 }))
       .filter(({ text }) => PR_LOOP.test(text));
+
     expect(
       offenders,
       `${IN_FILES.authorizeTrigger} still names PR Loop:\n${offenders
@@ -162,6 +175,7 @@ describe("issue #2183 done criterion 3", () => {
     const offenders = PER_PLACE_FILES.flatMap((file) =>
       blocksOf(file).filter((block) => PENDING_MIGRATION.test(block.text)),
     ).map(describeBlock);
+
     expect(
       offenders,
       `FastPR is still described as pending migration / migration or retirement:\n${offenders.join("\n")}`,
@@ -177,6 +191,7 @@ describe("issue #2183 done criterion 3", () => {
     ]
       .filter((block) => !saysRetiredWithMonth(block.text))
       .map(describeBlock);
+
     expect(
       [...new Set(offenders)],
       `place(s) naming PR-loop/FastPR without "retired" and the month:\n${[...new Set(offenders)].join("\n")}`,
@@ -198,6 +213,7 @@ describe("issue #2183 done criterion 3", () => {
       const rest = source.slice(start + heading.length + 1);
       const nextTop = rest.search(/^## /m);
       const section = nextTop === -1 ? rest : rest.slice(0, nextTop);
+
       const notes = markdownBlocks(IN_FILES.tasks, section).filter(
         (block) =>
           saysRetiredWithMonth(block.text) &&
@@ -205,6 +221,7 @@ describe("issue #2183 done criterion 3", () => {
           PR_LOOP.test(block.text) &&
           /#1427\b/.test(block.text),
       );
+
       expect(
         notes.length,
         `${IN_FILES.tasks} section "${heading}" (${place}) has no note saying FastPR and PR-loop were retired (with the month) and citing #1427`,

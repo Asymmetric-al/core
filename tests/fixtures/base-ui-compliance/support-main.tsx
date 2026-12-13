@@ -2,9 +2,7 @@ import { supportHubReadModel } from "@asym/database/collections/support-workspac
 import React from "react";
 import { createRoot } from "react-dom/client";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Browser fixture exercises the actual intake form without a live API.
 import { NewTicketForm } from "../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Browser fixture exercises the actual server-produced GET form with an inert loader.
 import SupportTicketsPage from "../../../apps/admin/app/(app)/support/tickets/page";
 
 import { SupportControlLayouts } from "./support-control-layouts";
@@ -18,7 +16,9 @@ const filterPage = await SupportTicketsPage({
     search: "receipt",
   }),
 });
+
 const layout = new URLSearchParams(window.location.search).get("layout");
+
 createRoot(document.getElementById("root")!).render(
   layout ? (
     <SupportControlLayouts surface={layout} />

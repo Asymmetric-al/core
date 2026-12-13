@@ -7,5 +7,6 @@ export function cellEditorAccessibleName<TData extends RowData, TValue>(
   const label = column?.columnDef.meta?.label;
   const header = column?.columnDef.header;
   const name = label ?? (typeof header === "string" ? header : column?.id);
+
   return name ? `Edit ${name}` : "Edit cell value";
 }

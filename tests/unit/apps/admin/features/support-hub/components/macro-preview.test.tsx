@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App public boundary regression.
 import { MacroPreviewLine } from "../../../../../../../apps/admin/features/support-hub/components/macros/MacroPreviewLine";
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -10,17 +10,21 @@ vi.mock(
     useSupportTeams: () => ({ data: [{ id: "team", name: "Care" }] }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({
     useSupportLabels: () => ({ data: [{ id: "label", name: "Finance" }] }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
 );
+
 afterEach(cleanup);
+
 it("describes action targets without exposing identifiers", () => {
   render(
     <MacroPreviewLine
@@ -35,6 +39,7 @@ it("describes action targets without exposing identifiers", () => {
       ]}
     />,
   );
+
   for (const text of [
     "Set status: Resolved",
     "Set priority: Urgent",

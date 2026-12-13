@@ -39,12 +39,14 @@ export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
     teams = useSupportTeams(),
     labels = useSupportLabels(),
     responses = useSupportCannedResponses();
+
   const targetNames = {
     agents: agents.data,
     teams: teams.data,
     labels: labels.data,
     responses: responses.data.map((row) => ({ id: row.id, name: row.title })),
   };
+
   const isTargetLoading = (action: SupportMacroAction) => {
     switch (action.kind) {
       case "assign_agent":
@@ -60,7 +62,9 @@ export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
         return false;
     }
   };
+
   if (actions.length === 0) return null;
+
   return (
     <ul className="flex flex-wrap items-center gap-1">
       {actions.map((action, index) => (
@@ -110,6 +114,7 @@ function iconFor(action: SupportMacroAction) {
       return <StickyNote className="size-3 text-warning" />;
     default: {
       const _exhaustive: never = action;
+
       return null;
     }
   }
@@ -165,6 +170,7 @@ function labelFor(
       return "Add private note";
     default: {
       const _exhaustive: never = action;
+
       return "";
     }
   }

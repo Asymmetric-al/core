@@ -34,20 +34,25 @@ export async function confirmPlatformOperator(input: {
   client?: OperatorCheckClient;
 }): Promise<boolean> {
   if (!requestCarriesSupabaseSession(input.request)) return false;
+
   const client =
     input.client ??
     ((await createRequestSessionClient(
       input.request,
       input.scope,
     )) as unknown as OperatorCheckClient);
+
   const { data, error } = await client.rpc("platform_operator_session");
+
   if (error) {
     if (error.code === "42501") return false;
     throw new Error(`The platform operator check failed: ${error.message}`);
   }
+
   const operatorId =
     data !== null && typeof data === "object" && "operator_id" in data
       ? (data as { operator_id: unknown }).operator_id
       : null;
+
   return typeof operatorId === "string" && operatorId === input.userId;
 }

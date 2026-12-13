@@ -73,6 +73,7 @@ import {
   type GiftWriteHold,
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
+import { GiftHoldsPanel, type GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
 import {
   ReceiptFileField,
@@ -124,12 +125,15 @@ function crmPostStatusDotColor(
   if (status === "posted") {
     return "bg-success";
   }
+
   if (isCrmPostFailure(status)) {
     return "bg-destructive";
   }
+
   if (status === "queued") {
     return "bg-warning";
   }
+
   return "bg-muted-foreground/40";
 }
 
@@ -152,7 +156,9 @@ const STAGED_GIFT_STATUS_LABELS: Record<
 
 function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
   if (status === "posted") return "bg-success";
+
   if (status === "failed") return "bg-destructive";
+
   return "bg-warning";
 }
 
@@ -193,12 +199,16 @@ function agreementStatusLabel(status: string | null): string {
   if (!status) {
     return "Status unknown";
   }
+
   const known = AGREEMENT_STATUS_LABELS[status.toLowerCase()];
+
   if (known) {
     return known;
   }
+
   // Unrecognized stored values still read as words, never snake_case.
   const words = status.replace(/[_-]+/g, " ").trim().toLowerCase();
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -229,6 +239,7 @@ function SheetSection({
   action?: ReactNode;
 }) {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -363,6 +374,8 @@ interface ContributionDetailSheetProps {
   writeHold?: GiftWriteHold;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
+  giftHolds?: readonly GiftHoldView[];
+  canResolveGiftHolds?: boolean;
 }
 
 export type ContributionDetailPendingAction =
@@ -399,6 +412,7 @@ function ContributionDetailSheetFrame({
   // pointer user sees is the gift (not a focus ring) and Tab still reaches
   // every action in order.
   const contentRef = useRef<HTMLDivElement>(null);
+
   return (
     <Sheet open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <SheetContent
@@ -548,9 +562,12 @@ export function ContributionDetailSheet({
   hasLegacyCorrectionReceipt = false,
   writeHold,
   onDecided,
+  giftHolds,
+  canResolveGiftHolds = false,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
   const open = isOpen ?? Boolean(contribution);
+
   const donorDisplayName = contribution
     ? contribution.isAnonymous
       ? "Anonymous"
@@ -587,9 +604,11 @@ export function ContributionDetailSheet({
   }
 
   const { donorName, donorEmail, donorAvatar, isAnonymous } = contribution;
+
   const resolvedDonorDisplayName = isAnonymous
     ? "Anonymous"
     : (donorName ?? "Unknown");
+
   const stagedGiftId = contribution.stagedGiftId;
 
   const {
@@ -616,6 +635,7 @@ export function ContributionDetailSheet({
   // copies its gift ID, and the button says which one it copies.
   const handleCopyTxn = async () => {
     const value = contribution.transactionId ?? contribution.id;
+
     try {
       await navigator.clipboard.writeText(value);
       toast.success(
@@ -627,6 +647,7 @@ export function ContributionDetailSheet({
   };
 
   const held = (thing: string) => writeHold?.held(thing) ?? false;
+
   const unconfirmed: UnconfirmedFigures = {
     status: writeHold?.unavailable ?? false,
     refunded: held("refund"),
@@ -689,6 +710,8 @@ export function ContributionDetailSheet({
           onRefund={onRefund}
           visibleBlockedEntries={visibleBlockedEntries}
         />
+
+        <GiftHoldsPanel holds={giftHolds} canResolve={canResolveGiftHolds} />
 
         {/* ---- Correction approvals (AL-263) ---- */}
         <ContributionCorrectionSection
@@ -992,6 +1015,7 @@ function ContributionDesignationsSection({
         <ul className="flex flex-col divide-y rounded-lg border">
           {designations.lines.map((line) => {
             const hasContext = designationLineHasContext(line);
+
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -1080,6 +1104,7 @@ function hasMixedLineContext(
   lines: Parameters<typeof designationLineHasContext>[0][],
 ) {
   const withContext = lines.filter(designationLineHasContext).length;
+
   return withContext > 0 && withContext < lines.length;
 }
 
@@ -1123,6 +1148,7 @@ function ContributionCrmPostingSection({
           </li>
           {crmPostState.designationRecords.map((record, index) => {
             const allocationId = record.allocationId;
+
             const lineLabel = crmDesignationRecordLabel(
               allocationId,
               designations,
@@ -1170,6 +1196,7 @@ function crmDesignationRecordLabel(
   const line = allocationId
     ? designations?.lines.find((candidate) => candidate.id === allocationId)
     : undefined;
+
   return (
     line?.fundName ??
     (allocationId ? `Designation ${allocationId}` : "Designation line")
@@ -1199,6 +1226,7 @@ function CrmRecordIdsDisclosure({
         record.allocationId,
         designations,
       );
+
       return {
         key: record.allocationId ?? `designation-record-${index}`,
         label,
@@ -1293,10 +1321,12 @@ function groupBlockedEntries(entries: ContributionActionAvailability[]) {
     string,
     { names: string[]; reason: string; nextStep: string | null }
   >();
+
   for (const entry of entries) {
     const key = `${entry.blockedReason}\u0000${entry.nextStep ?? ""}`;
     const existing = groups.get(key);
     const name = contributionActionName(entry.actionType);
+
     if (existing) {
       existing.names.push(name);
     } else {
@@ -1307,6 +1337,7 @@ function groupBlockedEntries(entries: ContributionActionAvailability[]) {
       });
     }
   }
+
   return [...groups.entries()].map(([key, group]) => ({ key, ...group }));
 }
 
@@ -1363,6 +1394,7 @@ function RetiredCrmPostingNote({
   if (!limitation) {
     return null;
   }
+
   return (
     <div data-slot="crm-history-note">
       <DetailDisclosure
@@ -1820,6 +1852,7 @@ function ContributionMetadataSection({
           hour: "numeric",
           minute: "2-digit",
         });
+
   return (
     <div className="flex flex-col gap-1 border-t pt-4 text-xs text-muted-foreground">
       <p>Created {stamp(contribution.createdAt)}</p>
@@ -1848,14 +1881,18 @@ function getContributionDetailWorkflow(
   >,
 ) {
   const stagedGiftId = contribution.stagedGiftId;
+
   const availabilityByAction = actionAvailability
     ? new Map(actionAvailability.map((entry) => [entry.actionType, entry]))
     : null;
+
   const approveEntry = availabilityByAction?.get("approve_staged_gift") ?? null;
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
   const refundEntry = availabilityByAction?.get("refund") ?? null;
+
   const missingStagedGiftWorkflow =
     Boolean(availabilityByAction) && !stagedGiftId;
+
   const blockedWorkflowEntries = availabilityByAction
     ? [approveEntry, receiptEntry].filter(
         (entry): entry is ContributionActionAvailability =>
@@ -1868,13 +1905,16 @@ function getContributionDetailWorkflow(
   // gift workflow gating below.
   const showRefundAction = Boolean(onRefund && refundEntry);
   const canRefund = Boolean(refundEntry?.available);
+
   const refundBlockedEntry =
     showRefundAction && refundEntry && !refundEntry.available
       ? refundEntry
       : null;
+
   const shownWorkflowEntries = missingStagedGiftWorkflow
     ? []
     : blockedWorkflowEntries;
+
   const visibleBlockedEntries = [
     ...shownWorkflowEntries,
     ...(refundBlockedEntry?.blockedReason ? [refundBlockedEntry] : []),
@@ -1887,9 +1927,11 @@ function getContributionDetailWorkflow(
         (contribution.stagedGiftStatus === "received" ||
           contribution.stagedGiftStatus === "needs_review"),
       );
+
   const canSendReceipt = availabilityByAction
     ? Boolean(stagedGiftId && receiptEntry?.available)
     : !contribution.receiptSent;
+
   /**
    * Gifts outside the CRM post workflow carry an all-null post state; render
    * the section only when there is something to report, matching the prior
@@ -1903,12 +1945,14 @@ function getContributionDetailWorkflow(
       crmPostState.failedScopes.length > 0 ||
       crmPostState.adapterLimitation),
   );
+
   const pendingActionMatches = (
     actionType: ContributionDetailPendingAction["actionType"],
   ) =>
     pendingAction?.actionType === actionType &&
     pendingAction.contributionId === contribution.id &&
     pendingAction.stagedGiftId === stagedGiftId;
+
   const receiptActionPending = pendingActionMatches("resend_receipt");
   const approveActionPending = pendingActionMatches("approve_staged_gift");
 
@@ -1916,9 +1960,11 @@ function getContributionDetailWorkflow(
   // internal agreement link — a one-time gift inside a recurring series
   // still shows its agreement context (ADR-CD-007).
   const hasAgreementLink = Boolean(recurring?.pledgeId || recurring?.agreement);
+
   const showRecurringSection = Boolean(
     recurring?.isRecurring || hasAgreementLink,
   );
+
   const isOneTimeGiftWithAgreement = Boolean(
     recurring && !recurring.isRecurring && hasAgreementLink,
   );

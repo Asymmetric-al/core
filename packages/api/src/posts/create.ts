@@ -31,8 +31,10 @@ function refused(error: CommandRefusal): CreatePostResult {
       error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
       code: WORKER_RECORD_NOT_SET_UP,
     };
+
   if (error.code === "42501")
     return { ok: false, status: 403, error: "Forbidden" };
+
   if (error.code === "22023")
     return {
       ok: false,
@@ -40,6 +42,7 @@ function refused(error: CommandRefusal): CreatePostResult {
       error: error.message ?? "Invalid update",
     };
   logApiError("posts.create.save", error);
+
   return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
 }
 
@@ -67,15 +70,21 @@ export async function createMissionaryPost({
       p_expected_draft: false,
     },
   );
+
   if (error) return refused(error);
   const saved = savedUpdate(data);
+
   if (!saved) {
     console.error("[posts] save_ministry_update returned no id", data);
+
     return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
   }
+
   const revision = saved.revision;
+
   if (!revision) {
     console.error("[posts] save_ministry_update named no revision", data);
+
     return { ok: true, post: { id: saved.id } };
   }
 
@@ -84,10 +93,12 @@ export async function createMissionaryPost({
     .select(FEED_POST_SELECT)
     .eq("id", saved.id)
     .single();
+
   if (readError || !post) {
     if (readError) {
       logApiError("posts.create.readback", readError);
     }
+
     return { ok: true, post: { id: saved.id }, revision };
   }
 

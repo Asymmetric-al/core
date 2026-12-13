@@ -8,23 +8,31 @@ import { siteOf } from "../../e2e/helpers/web-studio";
 
 it("finds the fixture Site after a single connection reset", async () => {
   let requests = 0;
+
   const server = createServer((incoming, response) => {
     requests++;
+
     if (requests === 1) {
       incoming.socket.destroy();
+
       return;
     }
+
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ docs: [{ id: "fixture-site" }] }));
   });
+
   const context = await request.newContext({ timeout: 5_000 });
+
   try {
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     const address = server.address();
+
     if (!address || typeof address === "string") {
       throw new Error("Expected a loopback port for the fixture server.");
     }
+
     await expect(
       siteOf({ request: context }, `http://127.0.0.1:${address.port}`),
     ).resolves.toBe("fixture-site");

@@ -35,6 +35,7 @@ afterEach(() => {
 function renderDetailHook() {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryProvider, null, children);
+
   return renderHook(() => useContributionDetail(DONATION_ID), { wrapper });
 }
 
@@ -46,6 +47,7 @@ describe("The contribution detail reads its route's answer through its schema", 
         ...fullContributionDetail(DONATION_ID),
         canReviewPostedChanges: allowed,
       };
+
       fetchMock.mockResolvedValue(
         Response.json({ contribution, requestId: "req-access" }),
       );
@@ -75,6 +77,7 @@ describe("The contribution detail reads its route's answer through its schema", 
       ...fullContributionDetail(DONATION_ID),
       ...viewerFlag,
     };
+
     fetchMock.mockResolvedValue(
       Response.json({ contribution, requestId: "req-1" }),
     );

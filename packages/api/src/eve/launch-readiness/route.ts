@@ -37,6 +37,7 @@ import {
 import { loadEveGovernanceSnapshot } from "../governance";
 
 const safeReason = eveLaunchSafeTextSchema;
+
 const canaryResultsSchema = z
   .object(
     Object.fromEntries(
@@ -92,16 +93,19 @@ async function adminView(input: {
     sessionClient: input.sessionClient,
     tenantId: input.tenantId,
   });
+
   const activeModelPolicy = await loadActiveEveModelPolicyBinding({
     sessionClient: input.sessionClient,
     tenantId: input.tenantId,
   });
+
   const runtimeTarget = governance
     ? resolveEveLaunchRuntimeTarget({
         activeModelPolicy,
         governanceStateVersion: governance.stateVersion,
       })
     : undefined;
+
   return {
     governance,
     ...(await loadEveLaunchAdminView({
@@ -138,19 +142,23 @@ export const GET = withOperation(
 export const POST = withPlatformOperation(
   async ({ auth, request, requestId, supabaseAdmin, isPlatformOperator }) => {
     const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid Eve launch request.", requestId },
         { status: 400 },
       );
     }
+
     const scope = requestScopeOf(auth);
+
     if (!scope) {
       return NextResponse.json(
         { error: "Active assignment required", requestId },
         { status: 403 },
       );
     }
+
     if (!requestCarriesSupabaseSession(request)) {
       return NextResponse.json(
         {
@@ -161,15 +169,19 @@ export const POST = withPlatformOperation(
         { status: 401 },
       );
     }
+
     try {
       const data = parsed.data;
+
       if (!(await isPlatformOperator())) {
         return NextResponse.json(
           { error: "A confirmed platform operator is required.", requestId },
           { status: 403 },
         );
       }
+
       const sessionClient = await createRequestSessionClient(request, scope);
+
       if (data.kind === "manifest") {
         await createEveLaunchManifest({
           document: data.document,
@@ -228,6 +240,7 @@ export const POST = withPlatformOperation(
           status: data.status,
         });
       }
+
       return NextResponse.json({
         ...(await adminView({
           profileId: auth.profileId,

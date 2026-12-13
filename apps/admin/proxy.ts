@@ -70,6 +70,7 @@ const authProxy = createAuthMiddleware({
 
 function refuseServiceWorker(request: NextRequest): NextResponse | null {
   if (!request.headers.has("service-worker")) return null;
+
   return new NextResponse(null, {
     status: 403,
     headers: {
@@ -88,10 +89,13 @@ function extractRawPathname(url: string | undefined): string | null {
   if (typeof url !== "string" || !url) return null;
   const withoutFragment = url.split("#", 1)[0] ?? "";
   const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+
   if (withoutQuery.startsWith("/")) return withoutQuery;
   const schemeEnd = withoutQuery.indexOf("://");
+
   if (schemeEnd === -1) return null;
   const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+
   return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
 }
 
@@ -107,18 +111,23 @@ function carriesInitUrl(meta: unknown): meta is { initURL: string } {
 function requestMetaInitUrl(request: NextRequest): string | null {
   if (!(REQUEST_META_SYMBOL in request)) return null;
   const meta = request[REQUEST_META_SYMBOL];
+
   return carriesInitUrl(meta) ? meta.initURL : null;
 }
 
 function rawCandidatePathnames(request: NextRequest): string[] {
   const candidates = [request.nextUrl.pathname];
   const fromUrl = extractRawPathname(request.url);
+
   if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
   const initUrl = requestMetaInitUrl(request);
+
   if (initUrl !== null) {
     const fromInit = extractRawPathname(initUrl);
+
     if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
   }
+
   return candidates;
 }
 
@@ -138,15 +147,20 @@ function refuseNextTraversal(request: NextRequest): NextResponse | null {
       });
     }
   }
+
   return null;
 }
 
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
+
   if (serviceWorkerRefusal) return serviceWorkerRefusal;
   const nextTraversalRefusal = refuseNextTraversal(request);
+
   if (nextTraversalRefusal) return nextTraversalRefusal;
+
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) return frontNotFound();
+
   if (
     isOrganizationNameRequest(request, process.env) &&
     !(isServeUnderPathsEnabled() && carriesFrontStamp(request)) &&
@@ -159,15 +173,22 @@ export async function proxy(request: NextRequest) {
   ) {
     return organizationNameRefusal();
   }
+
   const operatorArea = await admitOperatorArea(request, process.env);
+
   if (operatorArea) return operatorArea;
   const eveRefusal = refuseEveOffOperations(request, process.env);
+
   if (eveRefusal) return eveRefusal;
+
   if (!isServeUnderPathsEnabled()) {
     return authProxy(withoutFrontHeaders(request));
   }
+
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
+
   if (operationsSignIn) return operationsSignIn;
+
   const admission = await admitFromFront(request, {
     prefix: APP_BASE_PATHS.admin,
     key: process.env.FRONT_STAMP_KEY,
@@ -175,18 +196,23 @@ export async function proxy(request: NextRequest) {
     exempt: STAFF_EXEMPT_PATHS,
     readOnlyPrefixes: STAFF_READ_ONLY_EXEMPT_PREFIXES,
   });
+
   if (admission.kind === "refused") return frontRefusal();
+
   if (admission.kind === "exempt") {
     return admitExemptRequest(request, admission.pathname, "staff");
   }
+
   if (!isCoreFrontOrigin(admission.origin, process.env)) {
     return organizationNameRefusal();
   }
+
   const response =
     answerAdmittedRedirect(request, legacyRedirects) ??
     (await authProxy(
       asStampedRequest(request, admission.origin, admission.visitor),
     ));
+
   return rebaseLocation(response, request.nextUrl.origin, admission.origin);
 }
 

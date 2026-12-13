@@ -21,6 +21,7 @@ import {
 } from "../contribution-shared/effective-values";
 import {
   buildSharedContributionRowFields,
+  type SharedContributionCorrectionState,
   type SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
@@ -141,6 +142,7 @@ export interface ContributionDetailInput {
   /** Allocation rows backing the designation set (staged_gift_allocations). */
   allocations?: DesignationAllocationInput[];
   postedLines?: LineBasedGiftLine[];
+  postedCorrectionState?: SharedContributionCorrectionState;
   /** Fund metadata for designation lines (subtype derivation). */
   allocationFunds?: DesignationFundInput[];
   /** Missionary display names for designation lines. */
@@ -347,12 +349,15 @@ function donorVisibleStatus(
   amount: number,
 ) {
   const normalized = status?.toLowerCase() ?? "";
+
   if (refundAmount > 0 && refundAmount < amount) {
     return "Partially Refunded" as const;
   }
+
   if (normalized === "refunded" || (amount > 0 && refundAmount >= amount)) {
     return "Refunded" as const;
   }
+
   if (
     normalized === "completed" ||
     normalized === "succeeded" ||
@@ -360,9 +365,11 @@ function donorVisibleStatus(
   ) {
     return "Succeeded" as const;
   }
+
   if (normalized === "failed") {
     return "Failed" as const;
   }
+
   return "Processing" as const;
 }
 
@@ -373,6 +380,7 @@ function refundStatus(input: {
   if (input.refundedAmountCents <= 0) {
     return "none" as const;
   }
+
   return input.refundedAmountCents >= input.amountCents
     ? ("refunded" as const)
     : ("partial_refund" as const);
@@ -386,15 +394,19 @@ function effectiveValuesRevisionPayload(
   if (values.amountCents !== undefined) {
     payload.amountCents = values.amountCents;
   }
+
   if (values.fundId !== undefined) {
     payload.fundId = values.fundId;
   }
+
   if (values.missionaryId !== undefined) {
     payload.missionaryId = values.missionaryId;
   }
+
   if (values.paymentStatus !== undefined) {
     payload.paymentStatus = values.paymentStatus;
   }
+
   if (values.designationLines !== undefined) {
     payload.designationLines = values.designationLines.map((line) => ({
       id: line.id,
@@ -424,9 +436,11 @@ function buildContributionRevision(input: {
       const createdAtDiff =
         new Date(left.createdAt).getTime() -
         new Date(right.createdAt).getTime();
+
       if (createdAtDiff !== 0) {
         return createdAtDiff;
       }
+
       return left.id.localeCompare(right.id);
     })
     .map((adjustment) => ({
@@ -441,6 +455,7 @@ function buildContributionRevision(input: {
       sourceSurface: adjustment.sourceSurface,
       createdAt: adjustment.createdAt,
     }));
+
   const workflowFingerprint = {
     stagedGift: input.stagedGift
       ? {
@@ -456,15 +471,19 @@ function buildContributionRevision(input: {
     crmLinks: [...input.crmLinks]
       .sort((left, right) => {
         const scopeDiff = left.scope.localeCompare(right.scope);
+
         if (scopeDiff !== 0) {
           return scopeDiff;
         }
+
         const allocationDiff = (left.allocationId ?? "").localeCompare(
           right.allocationId ?? "",
         );
+
         if (allocationDiff !== 0) {
           return allocationDiff;
         }
+
         return left.id.localeCompare(right.id);
       })
       .map((link) => ({
@@ -487,9 +506,11 @@ function buildContributionRevision(input: {
         const createdAtDiff =
           new Date(left.createdAt).getTime() -
           new Date(right.createdAt).getTime();
+
         if (createdAtDiff !== 0) {
           return createdAtDiff;
         }
+
         return left.id.localeCompare(right.id);
       })
       .map((request) => ({
@@ -505,9 +526,11 @@ function buildContributionRevision(input: {
         const createdAtDiff =
           new Date(left.createdAt).getTime() -
           new Date(right.createdAt).getTime();
+
         if (createdAtDiff !== 0) {
           return createdAtDiff;
         }
+
         return left.id.localeCompare(right.id);
       })
       .map((event) => ({
@@ -539,6 +562,7 @@ export function buildContributionDetail(
   const currency = normalizeCurrency(donation.currency);
 
   const designationFunds = new Map<string, DesignationFundInput>();
+
   if (fund) {
     designationFunds.set(fund.id, {
       id: fund.id,
@@ -549,14 +573,17 @@ export function buildContributionDetail(
       end_date: null,
     });
   }
+
   for (const allocationFund of input.allocationFunds ?? []) {
     designationFunds.set(allocationFund.id, allocationFund);
   }
 
   const designationMissionaries = new Map<string, string | null>();
+
   if (missionary) {
     designationMissionaries.set(missionary.id, missionary.name);
   }
+
   for (const allocationMissionary of input.allocationMissionaries ?? []) {
     designationMissionaries.set(
       allocationMissionary.id,
@@ -565,23 +592,27 @@ export function buildContributionDetail(
   }
 
   const adjustments = input.adjustments ?? [];
+
   const original = {
     amountCents: donation.amount,
     fundId: donation.fundId,
     missionaryId: donation.missionaryId,
     paymentStatus: donation.status ?? "pending",
   };
+
   const effectiveResult = deriveEffectiveContribution({
     original,
     adjustments,
     postedLines: input.postedLines,
     originalAllocations: input.allocations,
   });
+
   const effective = effectiveResult.effective;
 
   const effectiveFund = effective.fundId
     ? (designationFunds.get(effective.fundId) ?? null)
     : null;
+
   const effectiveMissionary = effective.missionaryId
     ? {
         id: effective.missionaryId,
@@ -614,6 +645,7 @@ export function buildContributionDetail(
 
   for (const [index, posted] of (input.postedLines ?? []).entries()) {
     const line = designations.lines[index];
+
     if (line) {
       line.fundName = posted.fund_name ?? line.fundName;
       line.missionaryName = posted.worker_public_name;
@@ -623,6 +655,7 @@ export function buildContributionDetail(
   const shared = buildSharedContributionRowFields({
     designationSet: designations,
     refundBasis: { originalAmountCents: donation.amount },
+    amountNetOfRefunds: Boolean(input.postedLines?.length),
     donation: {
       id: donation.id,
       donor_id: donation.donorId,
@@ -663,6 +696,9 @@ export function buildContributionDetail(
       ...(input.correctionRequests ?? [])
         .filter((request) => request.status === "pending")
         .map(() => ({ status: "pending" })),
+      ...(input.postedCorrectionState && input.postedCorrectionState !== "none"
+        ? [{ status: input.postedCorrectionState }]
+        : []),
     ],
   });
 
@@ -672,22 +708,28 @@ export function buildContributionDetail(
     links: input.crmLinks ?? [],
     designationLineCount: designations.lines.length,
   });
+
   const hasLoadedRecurringAgreement = input.recurringAgreement != null;
+
   const hasInternalRecurringLink = Boolean(
     donation.pledgeId || hasLoadedRecurringAgreement,
   );
+
   // Own-recurrence fields only: pledge/agreement links drive section
   // visibility, not the gift's recurring label — a one-time gift under a
   // recurring agreement must stay labeled one-time (ADR-CD-007).
   const isRecurringGift = Boolean(
     donation.isRecurring || donation.recurringInterval,
   );
+
   const providerRecurrenceWithoutAgreement = Boolean(
     (donation.isRecurring || donation.recurringInterval) &&
     !hasInternalRecurringLink,
   );
+
   const isLineBasedGift =
     input.isLineBasedGift ?? donation.intakeFormat === "line_based";
+
   const isPostedLineBasedGift =
     input.isPostedLineBasedGift ??
     (isLineBasedGift && stagedGift?.status === "posted");

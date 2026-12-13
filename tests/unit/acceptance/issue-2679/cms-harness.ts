@@ -10,6 +10,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 export const ORIGIN = "https://admin.example.org";
 
 export type Doc = Record<string, unknown> & { id: string };
+
 export type Person = {
   id: string;
   collection: "principal-links";
@@ -18,6 +19,7 @@ export type Person = {
   staffRole: string | null;
   isTenantAdmin: boolean;
 };
+
 type RouteHandler = (request: Request, args: unknown) => Promise<Response>;
 
 export function withRole(url: string, role: string) {
@@ -29,6 +31,7 @@ export function withRole(url: string, role: string) {
         `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
     )
     .join("&");
+
   return parsed.toString();
 }
 
@@ -45,6 +48,7 @@ export async function bootCmsStack() {
     "PAYLOAD_SECRET",
     process.env.PAYLOAD_SECRET || "realstack-payload-secret",
   );
+
   const payloadModule =
     (await import("../../../../apps/admin/node_modules/payload/dist/index.js")) as unknown as {
       getPayload: (options: { config: unknown; importMap: unknown }) => Promise<
@@ -69,23 +73,32 @@ export async function bootCmsStack() {
         options: Record<string, unknown>,
       ) => Promise<unknown>;
     };
+
   const { default: config } =
     await import("../../../../apps/admin/payload.config");
+
   const payload = await payloadModule.getPayload({ config, importMap: {} });
+
   const service =
     await import("../../../../apps/admin/src/cms/ports/service-port");
+
   const actor = await import("../../../../apps/admin/src/cms/ports/actor-port");
+
   const rest =
     (await import("../../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route")) as unknown as Record<
       string,
       RouteHandler
     >;
+
   const e2e = await import("../../../../packages/auth/e2e-auth");
+
   const { webStudioTenantCookie } =
     await import("../../../../apps/admin/src/cms/web-studio-tenant-cookie");
+
   const owner = new pg.Client({
     connectionString: withRole(ADMIN_URL, "cms_owner"),
   });
+
   await owner.connect();
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
@@ -101,6 +114,7 @@ export async function bootCmsStack() {
       userId: id,
       email: `${id}@example.org`,
     });
+
     return {
       id,
       collection: "principal-links",
@@ -116,7 +130,9 @@ export async function bootCmsStack() {
       siteId,
       tenantId,
     })) as Doc;
+
     created.push(["site-presentations", doc.id]);
+
     return doc;
   };
 
@@ -126,7 +142,9 @@ export async function bootCmsStack() {
       tenantId,
       alt,
     })) as Doc;
+
     created.push(["media", doc.id]);
+
     return doc;
   };
 
@@ -146,7 +164,9 @@ export async function bootCmsStack() {
       },
       draft: true,
     })) as Doc;
+
     created.push(["pages", doc.id]);
+
     return doc;
   };
 
@@ -161,7 +181,9 @@ export async function bootCmsStack() {
       collection: "navigation",
       data: { tenant: tenantId, site: siteId, label: "Menu", items },
     })) as Doc;
+
     created.push(["navigation", doc.id]);
+
     return doc;
   };
 
@@ -192,14 +214,18 @@ export async function bootCmsStack() {
         },
       ],
     } as never);
+
     const selection = await webStudioTenantCookie({
       tenantId: user.tenantId,
       assignmentId: user.assignmentId,
     });
+
     const cookies = [`${selection.name}=${selection.value}`];
+
     if (options.signedIn !== false) {
       cookies.unshift(`${e2e.E2E_AUTH_COOKIE_NAME}=${identity}`);
     }
+
     const request = new Request(`${ORIGIN}${path}`, {
       method,
       headers: {
@@ -212,21 +238,27 @@ export async function bootCmsStack() {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+
     const slug = new URL(request.url).pathname
       .replace(/^\/web-studio\/api\//, "")
       .split("/")
       .filter(Boolean);
+
     const handler = rest[method]!;
+
     const response = await handler(request, {
       params: Promise.resolve({ slug }),
     });
+
     const text = await response.text();
     let json: Record<string, unknown> | null = null;
+
     try {
       json = JSON.parse(text) as Record<string, unknown>;
     } catch {
       json = null;
     }
+
     return {
       status: response.status,
       json,
@@ -244,6 +276,7 @@ export async function bootCmsStack() {
         data?: { errors?: Array<{ path?: string; message?: string }> };
         message?: string;
       };
+
       return {
         ok: false as const,
         name: value.name ?? "Error",
@@ -267,6 +300,7 @@ export async function bootCmsStack() {
           .catch(() => undefined);
       }
     }
+
     await payload.destroy().catch(() => undefined);
     await owner.end().catch(() => undefined);
     await admin.end().catch(() => undefined);

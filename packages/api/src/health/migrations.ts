@@ -65,9 +65,11 @@ async function boundedCmsPoolVerdict(
   read: () => Promise<unknown>,
 ): Promise<CmsPoolVerdict> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const unanswered = new Promise<CmsPoolVerdict>((resolve) => {
     timer = setTimeout(() => resolve("unavailable"), CMS_POOL_CHECK_TIMEOUT_MS);
   });
+
   try {
     const verdict = await Promise.race([
       Promise.resolve()
@@ -75,6 +77,7 @@ async function boundedCmsPoolVerdict(
         .catch(() => "unavailable"),
       unanswered,
     ]);
+
     return (
       CMS_POOL_VERDICTS.find((known) => known === verdict) ?? "unavailable"
     );
@@ -85,6 +88,7 @@ async function boundedCmsPoolVerdict(
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 const ERROR_CODE = /^[A-Za-z0-9_]{1,40}$/;
+
 /** The header the release job sends to reach a protected deployment. */
 export const BYPASS_HEADER = "x-vercel-protection-bypass";
 
@@ -96,16 +100,21 @@ function mayReadDetail(
   secret: string | undefined,
 ) {
   const offered = request?.headers.get(BYPASS_HEADER);
+
   if (!secret || !offered) return false;
+
   return timingSafeEqual(digest(offered), digest(secret));
 }
 
 export function supabaseProjectRefOf(value: string | undefined) {
   if (!value) return null;
+
   try {
     const host = new URL(value).hostname;
+
     if (["127.0.0.1", "localhost", "[::1]", "::1"].includes(host))
       return "local";
+
     return /^([a-z0-9]{20})\.supabase\.co$/.exec(host)?.[1] ?? null;
   } catch {
     return null;
@@ -140,14 +149,17 @@ export function createMigrationHealthHandler(
     Partial<MigrationHealthDeps>,
 ) {
   const deps: MigrationHealthDeps = { ...defaultDeps, ...overrides };
+
   return async function GET(request?: Request) {
     // Request time always: a response baked in at build would hide the database.
     await deps.connection();
     const detail = mayReadDetail(request, deps.readBypassSecret());
+
     const cmsPool =
       detail && deps.readCmsPool
         ? await boundedCmsPoolVerdict(deps.readCmsPool)
         : undefined;
+
     const respond = (
       status: "ok" | "behind" | "unknown" | "error",
       extra: Record<string, unknown>,
@@ -167,27 +179,35 @@ export function createMigrationHealthHandler(
       );
 
     const { client } = deps.getClient();
+
     if (!client) {
       return respond("error", { error: { code: "admin_client_unavailable" } });
     }
+
     const { data, error } = await client.rpc(
       RELEASE_DATABASE_CONTRACT.healthRpc,
     );
+
     if (error) {
       const code =
         error.code && ERROR_CODE.test(error.code) ? error.code : "rpc_failed";
+
       return respond("error", { error: { code } });
     }
+
     let health;
+
     try {
       health = parseReleaseHealth(data);
     } catch {
       return respond("error", { error: { code: "malformed_release_health" } });
     }
+
     const comparison: MigrationHeadComparison = compareMigrationHeads(
       parseBuildMigrationHeads(deps.readBuildHeads()),
       health.heads,
     );
+
     return respond(comparison.status, {
       database: {
         supabaseProjectRef: supabaseProjectRefOf(deps.readSupabaseUrl()),

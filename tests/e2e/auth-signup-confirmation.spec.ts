@@ -30,6 +30,7 @@ const mail = coreMailFor(env, () => [AUTH_MAIL_TENANT_ID]);
 
 test.beforeAll(async () => {
   const { project } = test.info();
+
   if (env && project.name === "auth-mail-donor" && project.use.baseURL) {
     await warmUpRoutes(project.use.baseURL, ["/register", "/donor-dashboard"]);
   }
@@ -46,8 +47,10 @@ test("a new address registers only after arriving from the organization's websit
     "Registration is open in the donor portal only.",
   );
   test.skip(!env, "Needs a local Supabase stack.");
+
   if (!env) return;
   const baseURL = testInfo.project.use.baseURL;
+
   if (!baseURL) throw new Error("The donor project has no base URL.");
   const origin = new URL(baseURL).origin;
 
@@ -59,6 +62,7 @@ test("a new address registers only after arriving from the organization's websit
 
   try {
     const page = await asking.newPage();
+
     const register = async () => {
       await page.goto("/register");
       await waitForHydratedForm(page);
@@ -69,6 +73,7 @@ test("a new address registers only after arriving from the organization's websit
         page.getByText(`If ${email} can register here, we’ve sent it a link`),
       ).toBeVisible();
     };
+
     await register();
     await page.goto(`/auth/hand-off?site=${siteId}&to=login`);
     await expect(page).toHaveURL(`${origin}/login`);
@@ -109,6 +114,7 @@ test("a new address registers only after arriving from the organization's websit
     await asking.close();
     await pressing.close();
     const userId = await findUserIdByEmail(env, email);
+
     if (userId) await deleteUser(env, userId);
   }
 });

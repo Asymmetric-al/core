@@ -36,11 +36,13 @@ import type { SupportSignature } from "../../../types";
 export function SignatureList() {
   const query = useSupportSignatures();
   const signatures = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: signatures.length,
   };
+
   const { data: agents } = useSupportAgents();
   const deleteSig = useDeleteSupportSignature();
   const setDefault = useSetDefaultSupportSignature();
@@ -50,10 +52,12 @@ export function SignatureList() {
 
   const ownerName = (ownerAgentId: string | null): string => {
     if (!ownerAgentId) return "Workspace";
+
     return agents.find((agent) => agent.id === ownerAgentId)?.name ?? "Unknown";
   };
 
   const confirm = useConfirm();
+
   const handleDelete = async (row: SupportSignature) => {
     await confirm({
       title: `Delete the ${row.name} signature?`,
@@ -78,8 +82,10 @@ export function SignatureList() {
     // Make default is disabled while this saves and leaves the row once it
     // works, so focus moves to the row's Edit button, its first action.
     const actions = rowActionsRefs.current.get(row.id);
+
     if (actions?.contains(document.activeElement))
       actions.querySelector("button")?.focus();
+
     try {
       await setDefault.mutateAsync({ id: row.id });
       toast.success(

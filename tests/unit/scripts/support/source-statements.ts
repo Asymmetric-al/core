@@ -6,17 +6,21 @@
 export function joinWrappedStatements(source: string): string {
   let out = "";
   let depth = 0;
+
   for (let index = 0; index < source.length; index += 1) {
     const char = source[index];
     const next = source[index + 1];
+
     if (char === '"' || char === "'" || char === "`") {
       let end = index + 1;
+
       while (end < source.length && source[end] !== char)
         end += source[end] === "\\" ? 2 : 1;
       out += source.slice(index, end + 1);
       index = end;
       continue;
     }
+
     if (char === "/" && next === "/") {
       const end = source.indexOf("\n", index);
       const stop = end === -1 ? source.length : end;
@@ -24,6 +28,7 @@ export function joinWrappedStatements(source: string): string {
       index = stop - 1;
       continue;
     }
+
     if (char === "/" && next === "*") {
       const end = source.indexOf("*/", index + 2);
       const stop = end === -1 ? source.length : end + 2;
@@ -31,10 +36,12 @@ export function joinWrappedStatements(source: string): string {
       index = stop - 1;
       continue;
     }
+
     // A regular expression literal: "/" where an operand is expected.
     if (char === "/" && /[(,=:[!&|?{};]\s*$|^\s*$/.test(out.slice(-40))) {
       let end = index + 1;
       let inClass = false;
+
       while (end < source.length && (inClass || source[end] !== "/")) {
         if (source[end] === "\\") end += 1;
         else if (source[end] === "[") inClass = true;
@@ -42,19 +49,25 @@ export function joinWrappedStatements(source: string): string {
         else if (source[end] === "\n") break;
         end += 1;
       }
+
       out += source.slice(index, end + 1);
       index = end;
       continue;
     }
+
     if (char === "(" || char === "[") depth += 1;
+
     if (char === ")" || char === "]") depth = Math.max(0, depth - 1);
+
     if (char === "\n" && depth > 0) {
       while (/[ \t\n]/.test(source[index + 1] ?? "")) index += 1;
       out += " ";
       continue;
     }
+
     out += char;
   }
+
   return out
     .replace(/([([]) /g, "$1")
     .replace(/,? ([)\]])/g, "$1")

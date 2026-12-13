@@ -56,16 +56,19 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
@@ -76,12 +79,15 @@ vi.mock("@supabase/supabase-js", () => ({
     if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
     }
+
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
         if (fn !== "resolve_verified_host") throw new Error(fn);
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -112,6 +118,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
       for (const path of [base, `${base}/`]) {
         state.lookups = [];
         state.lookupClients = 0;
+
         const res = await donorModule.proxy(
           donorRequest(CORE, path, {
             headers: {
@@ -123,6 +130,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
             },
           }),
         );
+
         expect(res.headers.get("x-middleware-next"), path).toBe("1");
         expect(forwarded(res, NAME), path).toBe("core");
         expect(forwarded(res, "x-forwarded-host"), path).toBeNull();
@@ -164,6 +172,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
       ),
       "utf8",
     ).trim();
+
     expect(source).toBe(
       'export function GET() {\n  return Response.json({ status: "ok" });\n}',
     );

@@ -47,16 +47,20 @@ import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
+
 vi.mock("node:fs", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFs(await importOriginal()),
 );
+
 vi.mock("node:fs/promises", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFsPromises(await importOriginal()),
 );
 
 const TARGET_REF = "acceptance2067targetref";
 const OTHER_REF = "acceptance2067otherref";
+
 const OWNER = {
   id: "acceptance-2067-target-ref-owner",
   role: "platform_owner",
@@ -80,6 +84,7 @@ async function goWithDatabaseUrl(
   const marker = proofRunMarker();
   const before = listProofFiles();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: decisionArgs("go", OWNER, markedStatement(marker)),
     env: {
@@ -88,6 +93,7 @@ async function goWithDatabaseUrl(
     },
     store,
   });
+
   return {
     exitCode: result.exitCode,
     output: `${result.stdout}\n${result.stderr}`,
@@ -105,6 +111,7 @@ describe("issue #2067 addendum 4 ruling 6 — DB URL project ref must match SUPA
     const run = await goWithDatabaseUrl(
       fakeDatabaseUrl(READER_ROLE, TARGET_REF),
     );
+
     expect(run.exitCode, run.output).toBe(0);
     expect(run.stored).toHaveLength(1);
     expect(run.stored[0]?.outcome).toBe("clean_preproduction_proof");

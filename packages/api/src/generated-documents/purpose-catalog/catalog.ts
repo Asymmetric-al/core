@@ -901,9 +901,11 @@ export const DOCUMENT_PURPOSE_CATALOG = {
 
 function deepFreeze<T>(value: T): T {
   if (typeof value !== "object" || value === null) return value;
+
   for (const child of Object.values(value as Record<string, unknown>)) {
     deepFreeze(child);
   }
+
   return Object.freeze(value);
 }
 
@@ -911,10 +913,13 @@ function deepFreeze<T>(value: T): T {
 const initializationIssues = validateDocumentPurposeCatalog(
   DOCUMENT_PURPOSE_CATALOG,
 );
+
 if (initializationIssues.length > 0) {
   const summary = initializationIssues
     .map((issue) => `${issue.path}: ${issue.code}`)
     .join("; ");
+
   throw new Error(`Document purpose catalog failed validation: ${summary}`);
 }
+
 deepFreeze(DOCUMENT_PURPOSE_CATALOG);

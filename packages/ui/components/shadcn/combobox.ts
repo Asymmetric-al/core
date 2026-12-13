@@ -10,4 +10,5 @@ export {
   ComboboxItemIndicator,
   ComboboxEmpty,
 } from "./combobox-component";
+
 export { createComboboxItems } from "./combobox-variants";

@@ -41,6 +41,7 @@ function stubApi(donations: ReturnType<typeof gift>[]) {
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
+
       if (url.endsWith("/api/donor/portal")) {
         return Promise.resolve(
           Response.json({
@@ -55,14 +56,17 @@ function stubApi(donations: ReturnType<typeof gift>[]) {
           }),
         );
       }
+
       if (url.endsWith("/api/donor/payment-methods")) {
         return Promise.resolve(
           Response.json({ status: "not_linked", methods: [] }),
         );
       }
+
       if (url.includes("/api/posts?")) {
         return Promise.resolve(Response.json({ posts: [] }));
       }
+
       return Promise.reject(new Error(`Unexpected request: ${url}`));
     }),
   );
@@ -81,6 +85,7 @@ async function mountAt(now: Date) {
       <DonorDashboardMainBody />
     </QueryProvider>,
   );
+
   for (let step = 0; step < 10; step += 1) await settle(10);
 }
 

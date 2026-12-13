@@ -15,6 +15,7 @@ import {
 } from "./guard-harness";
 
 const CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+
 const SETUP_NODE =
   "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1";
 
@@ -58,10 +59,13 @@ const SUBJECTS: [file: string, job: string, source: () => string][] = [
 ];
 
 const STEPS = "    steps:\n";
+
 const step = (yaml: string) => (s: string) =>
   mutate(s, STEPS, `${STEPS}${yaml}\n`);
+
 const run = (body: string) =>
   step(`      - name: Echo\n        run: echo "${body}"`);
+
 const TOP_PERMS = "\npermissions:\n  contents: read\n";
 const JOB_RUNS_ON = "    runs-on: ubuntu-latest\n";
 
@@ -71,6 +75,7 @@ const JOB_RUNS_ON = "    runs-on: ubuntu-latest\n";
  * and undefined leaves the slot open (not ruled).
  */
 type Slot = "job" | "on" | "local" | undefined;
+
 const MUTATIONS: [label: string, edit: (s: string) => string, slot: Slot][] = [
   [
     "(a) proxmox runs-on",
@@ -194,6 +199,7 @@ describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
           [],
         );
       });
+
       for (const [label, edit, slot] of MUTATIONS) {
         const want = slot === "job" ? job : slot;
         it(`${label} fails R3${want ? ` in slot ${want}` : ""}`, async () => {
@@ -204,13 +210,16 @@ describe("#2180 criterion 5: R3 privileged-trigger hygiene", () => {
       }
     });
   }
+
   it("job-scoped R3 problems name the job (release-source-gate)", async () => {
     const g = await guard();
     const src = realTree()["release-source.yml"]!;
+
     const tree = treeWith(
       "release-source.yml",
       step(`      - uses: ${CHECKOUT}`)(src),
     );
+
     expectProblem(
       g.selfHostedRunnerProblems(tree),
       "release-source.yml",

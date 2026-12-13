@@ -52,6 +52,7 @@ interface TaskDetailsSheetProps {
 }
 
 type TaskTypeVisual = (typeof TASK_TYPE_CONFIG)[keyof typeof TASK_TYPE_CONFIG];
+
 type TaskPriorityVisual =
   (typeof PRIORITY_CONFIG)[keyof typeof PRIORITY_CONFIG];
 
@@ -69,6 +70,7 @@ function taskStatusBadgeClass(status: TaskStatus): string {
       return "";
     default: {
       const exhaustive: never = status;
+
       return exhaustive;
     }
   }
@@ -86,6 +88,7 @@ function taskPriorityDotClass(priority: TaskPriority): string {
       return "bg-muted-foreground/30";
     default: {
       const exhaustive: never = priority;
+
       return exhaustive;
     }
   }

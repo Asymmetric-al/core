@@ -21,6 +21,7 @@ describe("Eve audit tracer migration", () => {
 
   it("creates an app-owned rich audit record with the required accountability fields", () => {
     expect(migration).toContain("CREATE TABLE public.eve_audit_events");
+
     for (const field of [
       "actor_id",
       "initiator_id",

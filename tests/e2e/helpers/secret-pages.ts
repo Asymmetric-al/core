@@ -6,6 +6,7 @@ export async function closePagesAfterFailure(
 ): Promise<void> {
   if (testInfo.status === testInfo.expectedStatus) return;
   const refusals: unknown[] = [];
+
   for (const page of context.pages()) {
     try {
       await page.close({ runBeforeUnload: false });
@@ -13,5 +14,6 @@ export async function closePagesAfterFailure(
       refusals.push(error);
     }
   }
+
   if (refusals.length > 0) throw refusals[0];
 }

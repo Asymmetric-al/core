@@ -21,6 +21,7 @@ export function canManageSavedView(
   view: Pick<SupportSavedView, "scope" | "ownerAgentId">,
 ): boolean {
   if (access.canManageAll) return true;
+
   return (
     access.agentId !== null &&
     view.scope === "personal" &&

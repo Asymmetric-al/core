@@ -51,6 +51,7 @@ describe.each(LOCALE_CASES)("issue #2206 under $lang", (locale) => {
       report,
       `the locale probe under ${locale.lang} produced no report (exit ${run.status}):\n${run.output}`,
     ).not.toBeNull();
+
     return report as LocaleProbeReport;
   }
 

@@ -32,6 +32,7 @@ describe.each([
           string,
           (request: unknown, context: unknown) => Response | Promise<Response>
         >;
+
         expect(typeof module[method], method).toBe("function");
         const response = await module[method]!(untouchable, untouchable);
         expect(response.status).toBe(404);

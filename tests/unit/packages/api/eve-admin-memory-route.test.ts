@@ -1,7 +1,7 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -84,14 +84,14 @@ type RouteCase = {
 };
 
 function request(method: string, body?: unknown): NextRequest {
-  return new Request("https://admin.example.test/api/admin/eve/memory", {
+  return new NextRequest("https://admin.example.test/api/admin/eve/memory", {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
     headers: {
       cookie: "__Host-sb-127-auth-token=session",
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-  }) as NextRequest;
+  });
 }
 
 const routeCases: RouteCase[] = [
@@ -166,17 +166,21 @@ function createSupabaseAdmin() {
       if (args[0] === "platform_operator_session")
         return Promise.resolve(operatorSessionMock());
       const resultPromise = Promise.resolve(profileSingleMock(...args));
+
       const query = {
         eq: (column: string, value: string) => {
           directoryEqMock(column, value);
+
           return query;
         },
         limit: (count: number) => {
           directoryLimitMock(count);
+
           return query;
         },
         then: resultPromise.then.bind(resultPromise),
       };
+
       return query;
     },
     from: vi.fn((table: string) => {
@@ -228,6 +232,7 @@ describe("Eve admin-memory route tenant binding", () => {
     async ({ invoke, mutationMock }) => {
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
+
       const response = await invoke(route);
 
       expect(response.status).toBeLessThan(400);
@@ -247,6 +252,7 @@ describe("Eve admin-memory route tenant binding", () => {
           tenantId,
         }),
       );
+
       if (mutationMock) {
         expect(mutationMock).toHaveBeenCalledWith(
           expect.objectContaining({ auth: superAdminAuth }),
@@ -267,6 +273,7 @@ describe("Eve admin-memory route tenant binding", () => {
         data: null,
         error: { code: "42501", message: "operator required" },
       });
+
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 
@@ -282,6 +289,7 @@ describe("Eve admin-memory route tenant binding", () => {
     "denies a caller with no live membership in the request's tenant before $name memory access",
     async ({ invoke }) => {
       profileSingleMock.mockResolvedValue({ data: [], error: null });
+
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 
@@ -304,6 +312,7 @@ describe("Eve admin-memory route tenant binding", () => {
         data: null,
         error: { message: "membership read failed" },
       });
+
       const route =
         await import("../../../../packages/api/src/eve/admin-memory/route");
 

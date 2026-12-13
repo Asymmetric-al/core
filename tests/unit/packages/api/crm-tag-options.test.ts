@@ -13,14 +13,17 @@ type TagRow = { tags: string[] | null };
  */
 function fakeSupabase(rowsByTenant: Record<string, TagRow[]>) {
   const calls: Array<{ tenantId: string; from: number; to: number }> = [];
+
   const client = {
     from: vi.fn((table: string) => {
       expect(table).toBe("donors");
       let tenantId = "";
+
       const builder = {
         select: vi.fn(() => builder),
         eq: vi.fn((column: string, value: string) => {
           if (column === "tenant_id") tenantId = value;
+
           return builder;
         }),
         not: vi.fn(() => builder),
@@ -28,12 +31,15 @@ function fakeSupabase(rowsByTenant: Record<string, TagRow[]>) {
         range: vi.fn(async (from: number, to: number) => {
           calls.push({ tenantId, from, to });
           const rows = rowsByTenant[tenantId] ?? [];
+
           return { data: rows.slice(from, to + 1), error: null };
         }),
       };
+
       return builder;
     }),
   };
+
   return { client, calls };
 }
 
@@ -61,6 +67,7 @@ describe("listAdminCrmTagOptions", () => {
         tags: index === CRM_TAG_SCAN_PAGE_SIZE + 2 ? ["Late tag"] : ["Common"],
       }),
     );
+
     const { client, calls } = fakeSupabase({ "tenant-a": rows });
 
     const tags = await listAdminCrmTagOptions(client as never, "tenant-a");
@@ -80,9 +87,11 @@ describe("listAdminCrmTagOptions", () => {
           order: () => builder,
           range: async () => ({ data: null, error: { message: "boom" } }),
         };
+
         return builder;
       },
     };
+
     await expect(
       listAdminCrmTagOptions(client as never, "tenant-a"),
     ).rejects.toThrow("boom");

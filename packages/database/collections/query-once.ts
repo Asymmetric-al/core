@@ -4,7 +4,9 @@ import { Query } from "@tanstack/db";
 import type { createClient } from "../supabase/server";
 
 type QueryOnceCallback = Parameters<typeof supabaseQueryOnce>[0];
+
 type QueryOnceSupabaseClient = Parameters<typeof supabaseQueryOnce>[1];
+
 type InternalQueryBuilder = ReturnType<QueryOnceCallback> & {
   _getQuery(): QueryIr;
 };
@@ -91,6 +93,7 @@ function getSourceTableName(query: QueryIr): string {
     type: string;
     collection?: { id: string };
   };
+
   if (source.type !== "collectionRef" || !source.collection) {
     throw new Error("queryOnce only supports collection-backed source tables.");
   }
@@ -214,6 +217,7 @@ function canApplyWhere(expression: QueryExpression): boolean {
   }
 
   const [columnRef, literalValue] = expression.args;
+
   if (!isSupportedColumnRefExpression(columnRef)) {
     return false;
   }
@@ -349,6 +353,7 @@ async function executeSimpleSupabaseRead<TCallback extends QueryOnceCallback>(
   let supabaseQuery = supabase
     .from(getSourceTableName(query))
     .select("*") as unknown as SupabaseReadQuery;
+
   for (const whereExpression of query.where ?? []) {
     supabaseQuery = applyWhere(supabaseQuery, whereExpression);
   }
@@ -372,6 +377,7 @@ async function executeSimpleSupabaseRead<TCallback extends QueryOnceCallback>(
   }
 
   const { data, error } = await supabaseQuery;
+
   if (error) {
     throw error;
   }

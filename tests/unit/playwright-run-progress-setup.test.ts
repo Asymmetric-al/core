@@ -18,11 +18,13 @@ let marker: string;
 let sentinel: string;
 let args: string[];
 let child: ReturnType<typeof spawn> | undefined;
+
 const environment: NodeJS.ProcessEnv = {
   ...process.env,
   CI: "1",
   REPORTER_SETUP_MODE: "pass",
 };
+
 delete environment.NO_COLOR;
 
 beforeEach(() => {
@@ -68,12 +70,14 @@ export default async function setup(){
     "-c",
     configFile,
   ];
+
   const prior = spawnSync(process.execPath, args, {
     cwd: directory,
     env: environment,
     encoding: "utf8",
     timeout: 15_000,
   });
+
   expect(prior.status, prior.stderr).toBe(0);
   expect(existsSync(sentinel)).toBe(true);
   expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
@@ -85,7 +89,9 @@ afterEach(() => {
     if (process.platform === "win32") child.kill("SIGKILL");
     else process.kill(-child.pid!, "SIGKILL");
   }
+
   child = undefined;
+
   if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
@@ -96,13 +102,16 @@ it("invalidates the previous PASS before a global setup hang can be hard-killed"
     stdio: "ignore",
     detached: process.platform !== "win32",
   });
+
   const closed = new Promise<void>((resolve) =>
     child!.once("exit", () => resolve()),
   );
+
   await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
     timeout: 10_000,
     interval: 25,
   });
+
   if (process.platform === "win32") child.kill("SIGKILL");
   else process.kill(-child.pid!, "SIGKILL");
   await closed;
@@ -125,6 +134,7 @@ it("finalizes an early global setup error as failed with unknown inventory", () 
     encoding: "utf8",
     timeout: 15_000,
   });
+
   expect(failed.status).toBe(1);
   expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
   expect(existsSync(statusFile)).toBe(true);

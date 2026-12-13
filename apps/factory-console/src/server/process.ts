@@ -36,13 +36,16 @@ export const runProcess: ProcessRunner = (argv, options) =>
     let timedOut = false;
     let settled = false;
     let started = false;
+
     const finish = (code: number | null, spawnFailed = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve({ code, stdout, stderr, timedOut, overflow, spawnFailed });
     };
+
     let child: ReturnType<typeof spawn>;
+
     try {
       child = spawn(file, args, {
         cwd: options.cwd,
@@ -60,27 +63,35 @@ export const runProcess: ProcessRunner = (argv, options) =>
         overflow,
         spawnFailed: true,
       });
+
       return;
     }
+
     child.on("spawn", () => {
       started = true;
     });
+
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGKILL");
     }, options.timeoutMs);
+
     const collect = (target: "stdout" | "stderr") => (chunk: Buffer) => {
       size += chunk.byteLength;
+
       if (size > options.maxOutput) {
         if (!overflow) {
           overflow = true;
           child.kill("SIGKILL");
         }
+
         return;
       }
+
       if (target === "stdout") stdout += chunk.toString("utf8");
       else stderr += chunk.toString("utf8");
     };
+
     child.stdout?.on("data", collect("stdout"));
     child.stderr?.on("data", collect("stderr"));
     // An error before "spawn" means the executable never ran; a later error or
@@ -95,6 +106,7 @@ export function argvText(value: string, maximum: number) {
   return Array.from(value.trim().slice(0, maximum))
     .filter((character) => {
       const code = character.codePointAt(0) ?? 0;
+
       return code === 9 || code === 10 || (code >= 32 && code !== 127);
     })
     .join("");

@@ -10,6 +10,7 @@ import {
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
 type Lease = { runId: string; live: boolean } | null;
+
 type Doc = {
   name: string;
   revision: number;
@@ -56,13 +57,16 @@ function finishedAs(outcome: string, args: Record<string, unknown> = {}): Doc {
     policyRevision: OLD,
     now: T1,
   });
+
   const active = observed(claim.value, 2, { runId: "run-1", live: true });
+
   const plan = planFinish(active, {
     runId: "run-1",
     now: T1,
     outcome,
     ...args,
   });
+
   return observed(plan.value, 3, { runId: "run-1", live: false });
 }
 
@@ -88,6 +92,7 @@ function claimCode(value: Record<string, any>, policyRevision: string) {
       policyRevision,
       now: T1,
     });
+
     return "claimed";
   } catch (error) {
     if (error instanceof Refusal)
@@ -105,6 +110,7 @@ describe("retained assignment policy fencing", () => {
       "release",
       () => {
         const waiting = finishedAs("continue", { route: "repair" });
+
         return observed(act(waiting, "hold").value, 4, waiting.lease);
       },
     ],
@@ -128,6 +134,7 @@ describe("retained assignment policy fencing", () => {
     const plan = act(finishedAs("BLOCKED"), "retry", {
       installed: { policyRevision: OLD },
     });
+
     expect(plan.value.requests.at(-1)).toEqual({
       id: "req-retry-0001",
       action: "retry",
@@ -143,6 +150,7 @@ describe("retained assignment policy fencing", () => {
       "release",
       () => {
         const waiting = finishedAs("continue", { route: "repair" });
+
         return observed(act(waiting, "hold").value, 4, waiting.lease);
       },
     ],
@@ -198,19 +206,23 @@ describe("retained assignment policy fencing", () => {
 // reconciled policy transition" that did not exist.
 describe("explicit policy transition (adopt-policy)", () => {
   const HEAD = "f".repeat(40);
+
   const evidence = {
     head: HEAD,
     reviews: { micaiah: { decision: "CLEAR" }, luke: { decision: "CLEAR" } },
     final: { decision: "INCONCLUSIVE" },
   };
+
   const blocked = (fields: Record<string, unknown> = evidence) =>
     finishedAs("BLOCKED", {
       blocker: { code: "final-inconclusive", route: "oracle" },
       fields,
     });
+
   // The profile digest verified for the installed release, after the
   // retained one was proven against the previous release's record.
   const VERIFIED = "7".repeat(64);
+
   const adopt = (document: Doc, extra: Record<string, unknown> = {}) =>
     act(document, "adopt-policy", {
       installed: { policyRevision: NEW },
@@ -254,10 +266,12 @@ describe("explicit policy transition (adopt-policy)", () => {
       profile: { from: "a".repeat(64), to: VERIFIED },
     });
     expect(plan.lease).toBeUndefined();
+
     // Nothing starts by itself: the operator still retries the block.
     const retried = act(observed(plan.value, 4, document.lease), "retry", {
       installed: { policyRevision: NEW },
     });
+
     expect(retried.value).toMatchObject({ status: "pending", route: "review" });
     expect(claimCode(retried.value, NEW)).toBe("claimed");
     expect(claimCode(retried.value, OLD)).toBe("policy-changed");
@@ -274,6 +288,7 @@ describe("explicit policy transition (adopt-policy)", () => {
       route: "feedback",
       fields: { ...evidence, pr: { number: 7 } },
     });
+
     const stopped = observed(act(waiting, "stop").value, 4, waiting.lease);
     expect(stopped.value.status).toBe("stopped");
     const plan = adopt(stopped);
@@ -285,9 +300,11 @@ describe("explicit policy transition (adopt-policy)", () => {
       final: null,
       pr: { number: 7 },
     });
+
     const reopened = act(observed(plan.value, 5, waiting.lease), "reopen", {
       installed: { policyRevision: NEW },
     });
+
     expect(reopened.value).toMatchObject({
       status: "pending",
       control: "run",
@@ -316,6 +333,7 @@ describe("explicit policy transition (adopt-policy)", () => {
       policyRevision: OLD,
       now: T1,
     });
+
     expect(() =>
       adopt(observed(claim.value, 2, { runId: "run-1", live: false })),
     ).toThrow(/unreconciled-run/);
@@ -331,6 +349,7 @@ describe("explicit policy transition (adopt-policy)", () => {
     expect(() =>
       adopt(document, { installed: { policyRevision: OLD } }),
     ).toThrow(/policy-current/);
+
     for (const installed of [
       undefined,
       null,
@@ -346,6 +365,7 @@ describe("explicit policy transition (adopt-policy)", () => {
   it("re-binds the identity digest only to a verified one", () => {
     const document = blocked();
     const before = structuredClone(document);
+
     for (const identity of [
       undefined,
       null,
@@ -378,11 +398,13 @@ describe("explicit policy transition (adopt-policy)", () => {
     const document = blocked();
     const first = observed(adopt(document).value, 4, document.lease);
     const NEWER = "9".repeat(64);
+
     const second = act(first, "adopt-policy", {
       requestId: "req-adopt-policy-0002",
       installed: { policyRevision: NEWER },
       identity: { profileDigest: "8".repeat(64) },
     });
+
     expect(
       second.value.assignment.transitions.map(
         ({ from, to }: { from: string; to: string }) => [from, to],

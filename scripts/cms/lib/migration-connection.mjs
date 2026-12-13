@@ -13,11 +13,13 @@ function nonEmpty(value) {
 
 function parsePostgresUrl(value, label) {
   let url;
+
   try {
     url = new URL(value);
   } catch {
     // Never echo the value: it carries a credential.
   }
+
   if (
     !url ||
     !["postgres:", "postgresql:"].includes(url.protocol) ||
@@ -25,6 +27,7 @@ function parsePostgresUrl(value, label) {
   ) {
     throw new Error(`${label} must be a valid Postgres URL.`);
   }
+
   return url;
 }
 
@@ -53,8 +56,10 @@ export function resolveCmsMigrationDatabaseUrl(
   { readOnly = false } = {},
 ) {
   const migrationUrl = nonEmpty(env[CMS_MIGRATION_DATABASE_ENV_KEY]);
+
   if (migrationUrl) {
     parsePostgresUrl(migrationUrl, CMS_MIGRATION_DATABASE_ENV_KEY);
+
     return {
       databaseUrl: migrationUrl,
       markerUrl: migrationUrl,
@@ -82,11 +87,13 @@ export function resolveCmsMigrationDatabaseUrl(
   }
 
   const options = runtime.searchParams.get("options") ?? "";
+
   if (/(?:^|\s)(?:-c\s*|--)role\s*=/.test(options)) {
     throw new Error(
       "PAYLOAD_DATABASE_URI already chooses a session role; remove it before migrating.",
     );
   }
+
   runtime.searchParams.set(
     "options",
     [options.trim(), `-c role=${CMS_MIGRATION_ROLE}`].filter(Boolean).join(" "),
@@ -99,6 +106,7 @@ export function resolveCmsMigrationDatabaseUrl(
         `${encodeURIComponent(key)}=${encodeURIComponent(value)}`,
     )
     .join("&");
+
   return {
     databaseUrl: runtime.toString(),
     markerUrl: runtimeUrl,

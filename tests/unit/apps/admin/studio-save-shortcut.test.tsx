@@ -32,6 +32,7 @@ function Studio({
     otherDialogOpen,
     openSaveDialog,
   });
+
   return (
     <>
       <input aria-label="Email name" />
@@ -84,14 +85,17 @@ describe("studio Save shortcut", () => {
 
   it("takes the key from the browser but opens nothing over another dialog", async () => {
     const openSaveDialog = vi.fn();
+
     const studio = render(
       <Studio openSaveDialog={openSaveDialog} otherDialogOpen />,
     );
+
     expect(pressSave()).toBe(true);
     expect(openSaveDialog).not.toHaveBeenCalled();
 
     // The shell's leave-page alert is a Base UI dialog the studio does not track.
     studio.rerender(<Studio openSaveDialog={openSaveDialog} />);
+
     const shellAlert = render(
       <AlertDialog open>
         <AlertDialogContent>
@@ -100,6 +104,7 @@ describe("studio Save shortcut", () => {
         </AlertDialogContent>
       </AlertDialog>,
     );
+
     (await screen.findByRole("button", { name: "Stay on page" })).focus();
     expect(pressSave()).toBe(true);
     expect(openSaveDialog).not.toHaveBeenCalled();

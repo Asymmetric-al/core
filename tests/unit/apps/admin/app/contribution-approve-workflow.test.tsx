@@ -140,6 +140,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
     cleanup();
     getQueryClient().clear();
     vi.restoreAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
@@ -149,6 +150,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
 
   it("renders the Approve button in ContributionDetailSheet when approve_staged_gift is available", () => {
     const onApprove = vi.fn();
+
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: STAGED_GIFT_ID,
@@ -183,6 +185,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
 
   it("submits approve_staged_gift from ContributionOperationShell instead of blocking it as retired CRM posting", async () => {
     const detail = makeApproveDetail();
+
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url.includes("/actions")) {
         return {
@@ -197,11 +200,13 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
           }),
         };
       }
+
       return {
         ok: true,
         json: async () => ({ contribution: detail, requestId: "req-approve" }),
       };
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -224,6 +229,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       { name: "Approve and post gift" },
       { timeout: 10_000 },
     );
+
     fireEvent.click(submit);
 
     await waitFor(() => {
@@ -257,6 +263,7 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
       { nextBestActionType: "approve_staged_gift", entries },
       undefined,
     );
+
     expect(resolved.actionType).toBe("approve_staged_gift");
   });
 });

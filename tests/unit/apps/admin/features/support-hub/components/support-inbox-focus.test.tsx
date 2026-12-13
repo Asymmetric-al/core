@@ -12,11 +12,9 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the inbox's public boundary.
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 import { useShortcut } from "../../../../../../../packages/ui/components/primitives/shortcut";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { ReactNode } from "react";
 
@@ -46,9 +44,11 @@ const route = vi.hoisted(() => {
     selectedConversationId: null as string | null,
     section: "inbox",
   };
+
   let state = { ...defaults };
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((listener) => listener());
+
   return {
     get: () => state,
     set: (next: Partial<typeof defaults>) => {
@@ -61,6 +61,7 @@ const route = vi.hoisted(() => {
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
+
       return () => {
         listeners.delete(listener);
       };
@@ -72,6 +73,7 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/route-state",
   async () => {
     const { useSyncExternalStore } = await import("react");
+
     return {
       useSupportInboxState: () => ({
         state: useSyncExternalStore(route.subscribe, route.get, route.get),
@@ -81,11 +83,13 @@ vi.mock(
     };
   },
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
   async () => {
     const { selectConversations } =
       await import("../../../../../../../apps/admin/features/support-hub/lib/selectors");
+
     return {
       useSupportConversations: (
         options: {
@@ -99,30 +103,36 @@ vi.mock(
         isError: fixture.isError,
         refetch: () => {
           if (!fixture.refetchFails) fixture.isError = false;
+
           return Promise.resolve({ isError: fixture.isError });
         },
       }),
     };
   },
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => fixture.currentAgentId }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   SupportNowProvider: ({ children }: { children: ReactNode }) => children,
   useSupportNow: () => "2026-04-15T12:00:00.000Z",
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => {
     const idle = () => ({
       mutateAsync: (input: unknown) => {
         fixture.mutations.push(input);
+
         return Promise.resolve({});
       },
       isPending: false,
     });
+
     return {
       useSetSupportConversationStatus: idle,
       useSnoozeSupportConversation: idle,
@@ -133,10 +143,12 @@ vi.mock(
     };
   },
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
   () => ({
@@ -146,6 +158,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -157,10 +170,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
   () => ({ useSupportMacros: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
   () => ({
@@ -173,22 +188,28 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewsBar",
   () => ({ SavedViewsBar: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail",
   async () => {
     const { Sheet, SheetContent, SheetTitle } =
       await import("../../../../../../../packages/ui/components/shadcn/sheet");
+
     const { useSupportSnoozeMenuRequest } =
       await import("../../../../../../../apps/admin/features/support-hub/lib/snooze-menu-request");
+
     // The snooze menu opens on the inbox's request; here it says so.
     function SnoozeMenuRequest() {
       const requestedId = useSupportSnoozeMenuRequest()?.requestedId;
+
       return requestedId ? <p>Snooze menu open for {requestedId}</p> : null;
     }
+
     return {
       ConversationDetail: ({
         conversationId,
@@ -219,6 +240,7 @@ vi.mock(
             </Sheet>
           );
         }
+
         return conversationId ? (
           <aside aria-label="Conversation detail">
             {fixture.loadedDetails?.has(conversationId) === false ? (
@@ -233,6 +255,7 @@ vi.mock(
     };
   },
 );
+
 // The summary strip mounts inside the failure recovery provider, so it stands
 // in for a mutation that reports a failure.
 vi.mock(
@@ -240,9 +263,11 @@ vi.mock(
   async () => {
     const { useSupportFailureRecovery } =
       await import("../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery");
+
     return {
       StatsStrip: () => {
         const recovery = useSupportFailureRecovery();
+
         return (
           <button
             type="button"
@@ -262,18 +287,22 @@ vi.mock(
     };
   },
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/AssigneeFilter",
   () => ({ AssigneeFilter: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/LabelFilter",
   () => ({ LabelFilter: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/StatusFilter",
   () => ({ StatusFilter: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle",
   () => ({ LayoutToggle: () => null }),
@@ -354,6 +383,7 @@ beforeEach(() => {
   }));
   vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
 });
+
 afterEach(() => {
   cleanup();
   route.reset();
@@ -523,6 +553,7 @@ async function moveFromMenu(subject: string, lane: string) {
   const trigger = screen.getByRole("button", {
     name: (name) => name.startsWith(`Move ${subject}`),
   });
+
   trigger.focus();
   await act(async () => {
     fireEvent.click(trigger);
@@ -719,8 +750,10 @@ describe("support inbox: the keys work in the phone conversation sheet", () => {
     const sheet = await screen.findByRole("dialog", {
       name: /^Conversation/,
     });
+
     await waitFor(() => expect(sheet.contains(focused())).toBe(true));
     within(sheet).getByRole("button", { name: "Assign" }).focus();
+
     return sheet;
   }
 
@@ -769,6 +802,7 @@ describe("support inbox: the keys work in the phone conversation sheet", () => {
     for (const key of ["j", "e", "s"]) {
       expect(fireEvent.keyDown(reply, { key })).toBe(true);
     }
+
     expect(route.get().selectedConversationId).toBe("one");
     expect(fixture.mutations).toEqual([]);
   });
@@ -810,9 +844,11 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     await act(async () => {
       fireEvent.click(card);
     });
+
     const sheet = await screen.findByRole("dialog", {
       name: /^Conversation/,
     });
+
     await waitFor(() => expect(sheet.contains(focused())).toBe(true));
     within(sheet).getByRole("button", { name: "Assign" }).focus();
   }
@@ -925,9 +961,11 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     await press("e");
     await closeWithEscape();
     await waitFor(() => expect(focused()).toBe(boardCard("Receipt question")));
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     });
+
     search.focus();
 
     await land(view, "one", "resolved");
@@ -1018,6 +1056,7 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
     useShortcut("mod+k", onOpen, {
       description: "Search Mission Control pages",
     });
+
     return null;
   }
 
@@ -1051,12 +1090,15 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
     const card = boardCard("Receipt question");
     card.focus();
     fireEvent.keyDown(card, { key: "k", ctrlKey: true });
+
     const palette = await screen.findByRole("dialog", {
       name: "Support hub commands",
     });
+
     const search = within(palette).getByPlaceholderText(
       "Search support actions...",
     );
+
     search.focus();
 
     expect(fireEvent.keyDown(search, { key: "k", ctrlKey: true })).toBe(false);
@@ -1084,9 +1126,11 @@ describe("support inbox: self-removing buttons hand focus on", () => {
   it("moves focus to the search box when the empty state's Reset filters goes", () => {
     route.set({ q: "no such donor" });
     render(<SupportInbox />);
+
     const empty = screen
       .getByText("No conversations match your filters")
       .closest<HTMLElement>('[role="status"]')!;
+
     const reset = within(empty).getByRole("button", { name: "Reset filters" });
     reset.focus();
     fireEvent.click(reset);

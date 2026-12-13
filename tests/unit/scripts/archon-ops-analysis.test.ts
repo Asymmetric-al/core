@@ -26,6 +26,7 @@ describe("analysis evidence packet budget", () => {
     const evidence = Array.from({ length: 20 }, (_, index) =>
       excerpt(index + 1, 3000),
     );
+
     const { packet, kept, dropped } = boundPacket(evidence, 48_000);
     expect(packet.length).toBeLessThanOrEqual(48_000);
     expect(JSON.parse(packet)).toEqual(kept);
@@ -48,6 +49,7 @@ describe("analysis evidence packet budget", () => {
       path.resolve("scripts/archon-factory/pack/analyze/scripts/collect.ts"),
       "utf8",
     );
+
     expect(source).toContain("boundPacket(");
     expect(source).not.toMatch(/packet\.slice\(0, LIMITS\.packetChars\)/);
     expect(source).toMatch(/ids: kept\.map/);
@@ -60,6 +62,7 @@ describe("analysis evidence redaction", () => {
     const text = redact(
       'ghp_abc123 sk-ant-xyz CORE_FACTORY_SIGNING_SECRET=whsec_QUJD+/= "Authorization": "Bearer abc.def" authorization: token ghs_123',
     );
+
     for (const secret of [
       "ghp_abc123",
       "sk-ant-xyz",
@@ -84,6 +87,7 @@ describe("material findings reach Samson's chat snapshot", () => {
       history: [],
     },
   };
+
   const attention = {
     v: 1,
     items: [
@@ -117,6 +121,7 @@ describe("material findings reach Samson's chat snapshot", () => {
       },
       attention,
     });
+
     expect(snapshot.attention).toEqual([attention.items[0]]);
     expect(snapshot.workItems).toHaveLength(1);
     expect(snapshot.workItems[0]).toMatchObject({
@@ -131,6 +136,7 @@ describe("material findings reach Samson's chat snapshot", () => {
       path.resolve("scripts/archon-factory/pack/answer/scripts/facts.ts"),
       "utf8",
     );
+
     expect(source).toContain("chatSnapshot(");
     expect(source).toContain('archon.get("core/attention")');
   });
@@ -145,10 +151,12 @@ describe("analysis turn budget (S11.16)", () => {
     path.resolve("scripts/archon-factory/pack/analyze/analyze.yaml"),
     "utf8",
   );
+
   const analyst = workflow.slice(
     workflow.indexOf("  - id: analyst"),
     workflow.indexOf("  - id: record"),
   );
+
   const comment = analyst
     .split("\n")
     .filter((line) => line.trim().startsWith("#"))

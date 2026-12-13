@@ -38,8 +38,10 @@ async function approve(ownerRole: string) {
       now: () => COMPLETED_AT,
     }),
   );
+
   const owner = allowlistedOwner();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const input = {
     assessment,
     owner: { ownerId: owner.id, ownerRole },
@@ -51,12 +53,15 @@ async function approve(ownerRole: string) {
     store,
     now: () => new Date(COMPLETED_AT.getTime() + 60_000),
   } as unknown as Parameters<typeof recordDocumentCutoverApproval>[0];
+
   let error: unknown = null;
+
   try {
     await recordDocumentCutoverApproval(input);
   } catch (caught) {
     error = caught;
   }
+
   return { error, stored: await store.list() };
 }
 

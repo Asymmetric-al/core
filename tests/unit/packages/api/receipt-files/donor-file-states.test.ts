@@ -6,14 +6,17 @@ const TENANT = "00000000-0000-4000-8000-00000000000a";
 const OTHER_TENANT = "00000000-0000-4000-8000-00000000000b";
 const DONOR = "00000000-0000-4000-8000-0000000000a3";
 const NOW = new Date("2026-12-06T12:00:00.000Z");
+
 const minutesBefore = (minutes: number) =>
   new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
 const OTHER_DONOR = "00000000-0000-4000-8000-0000000000b3";
 
 type Row = Record<string, unknown>;
 
 const gift = (n: number) =>
   `00000000-0000-4000-8000-${String(200000 + n).padStart(12, "0")}`;
+
 const factsId = (n: number, version = 1) =>
   `00000000-0000-4000-8000-${String(300000 + n * 10 + version).padStart(12, "0")}`;
 
@@ -22,6 +25,7 @@ function facts(
   input: { version?: number; donorId?: string; tenantId?: string } = {},
 ): Row {
   const version = input.version ?? 1;
+
   return {
     id: factsId(n, version),
     tenant_id: input.tenantId ?? TENANT,
@@ -63,6 +67,7 @@ function file(
 function fakeClient(tables: Record<string, Row[]>) {
   const calls: Array<{ fn: string; ids: string[] }> = [];
   const flight = { open: 0, most: 0 };
+
   return {
     calls,
     flight,
@@ -73,33 +78,43 @@ function fakeClient(tables: Record<string, Row[]>) {
       if (fn !== "donor_own_receipt_file_states") {
         throw new Error(`unexpected rpc: ${fn}`);
       }
+
       const requested = args.p_posted_gift_ids ?? [];
       calls.push({ fn, ids: requested });
       flight.open += 1;
       flight.most = Math.max(flight.most, flight.open);
       const idSet = new Set(requested);
       const latestFacts = new Map<string, Row>();
+
       for (const row of tables.gift_receipt_facts ?? []) {
         if (row.tenant_id !== TENANT) continue;
         const gId = String(row.posted_gift_id);
+
         if (!idSet.has(gId)) continue;
         const seen = latestFacts.get(gId);
+
         if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
           latestFacts.set(gId, row);
         }
       }
+
       const ownFactsById = new Map<string, Row>();
+
       for (const fact of latestFacts.values()) {
         if (fact.donor_id === DONOR) {
           ownFactsById.set(String(fact.id), fact);
         }
       }
+
       const latestFiles = new Map<string, Row>();
+
       for (const row of tables.gift_receipt_files ?? []) {
         if (row.tenant_id !== TENANT) continue;
         const fId = String(row.facts_id);
+
         if (!ownFactsById.has(fId)) continue;
         const seen = latestFiles.get(fId);
+
         if (
           !seen ||
           Number(row.template_version) > Number(seen.template_version)
@@ -107,7 +122,9 @@ function fakeClient(tables: Record<string, Row[]>) {
           latestFiles.set(fId, row);
         }
       }
+
       const answer: Row[] = [];
+
       for (const [fId, fileRow] of latestFiles) {
         const fact = ownFactsById.get(fId)!;
         answer.push({
@@ -120,8 +137,10 @@ function fakeClient(tables: Record<string, Row[]>) {
           receipt_file_reissue_pending: fileRow.receipt_file_reissue_pending,
         });
       }
+
       return new Promise((settle) => setTimeout(settle, 0)).then(() => {
         flight.open -= 1;
+
         return { data: answer, error: null };
       });
     },
@@ -130,12 +149,14 @@ function fakeClient(tables: Record<string, Row[]>) {
 
 async function load(tables: Record<string, Row[]>, postedGiftIds: string[]) {
   const client = fakeClient(tables);
+
   const files = await loadDonorReceiptFiles(client as never, {
     tenantId: TENANT,
     donorId: DONOR,
     postedGiftIds,
     now: NOW,
   });
+
   return { files, client };
 }
 
@@ -154,6 +175,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       [gift(1)],
     );
+
     expect(files.get(gift(1))).toEqual({
       state: "ready",
       url: `/api/donor/receipt-files/${gift(1)}`,
@@ -180,6 +202,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(gift),
     );
+
     expect(Object.fromEntries(files)).toEqual({
       [gift(1)]: { state: "pending" },
       [gift(2)]: { state: "pending" },
@@ -205,6 +228,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
         },
         [gift(1)],
       );
+
       expect(files.get(gift(1)), status).toEqual(expected);
     }
   });
@@ -223,6 +247,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       [gift(1)],
     );
+
     expect(files.size).toBe(0);
   });
 
@@ -236,6 +261,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       [gift(1)],
     );
+
     expect(files.size).toBe(0);
     expect(client.calls).toEqual([
       { fn: "donor_own_receipt_file_states", ids: [gift(1)] },
@@ -257,6 +283,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
         },
         [gift(1)],
       );
+
       expect(files.get(gift(1)), status).toEqual(expected);
     }
   });
@@ -264,6 +291,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
   it("(item 2) the database's row limit never leaves out a gift's newest version: of 1,001 versions the newest is another donor's, so this donor is offered nothing", async () => {
     const versionId = (version: number) =>
       `00000000-0000-4000-9000-${String(version).padStart(12, "0")}`;
+
     const versions: Row[] = Array.from({ length: 1001 }, (_, index) => ({
       id: versionId(index + 1),
       tenant_id: TENANT,
@@ -272,6 +300,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       receipt_number: 1001,
       donor_id: index === 1000 ? OTHER_DONOR : DONOR,
     }));
+
     const { files } = await load(
       {
         gift_receipt_facts: versions,
@@ -286,6 +315,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       [gift(1)],
     );
+
     expect(files.size).toBe(0);
   });
 
@@ -300,15 +330,18 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       pending_reason: index === 1000 ? "renderer_not_configured" : null,
       claimed_at: null,
     }));
+
     const { files } = await load(
       { gift_receipt_facts: [facts(1)], gift_receipt_files: templates },
       [gift(1)],
     );
+
     expect(files.size).toBe(0);
   });
 
   it("(item 3) asks one group of 100 gifts after another, never all at once", async () => {
     const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
+
     const { files, client } = await load(
       {
         gift_receipt_facts: ids.map((_, index) => facts(index + 1)),
@@ -318,6 +351,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       ids,
     );
+
     expect(files.size).toBe(250);
     expect(client.calls).toHaveLength(3);
     expect(client.flight.most).toBe(1);
@@ -325,6 +359,7 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
 
   it("reads through donor_own_receipt_file_states in deduplicated groups of at most 100 ids with zero direct table reads", async () => {
     const ids = Array.from({ length: 250 }, (_, index) => gift(index + 1));
+
     const { files, client } = await load(
       {
         gift_receipt_facts: ids.map((_, index) => facts(index + 1)),
@@ -334,12 +369,14 @@ describe("AL-2681 P4b the donor's stored receipt files for the giving history", 
       },
       [...ids, ids[0]!],
     );
+
     expect(files.size).toBe(250);
     expect(client.calls.map((c) => c.fn)).toEqual([
       "donor_own_receipt_file_states",
       "donor_own_receipt_file_states",
       "donor_own_receipt_file_states",
     ]);
+
     for (const call of client.calls) {
       expect(call.ids.length).toBeGreaterThan(0);
       expect(call.ids.length).toBeLessThanOrEqual(100);
@@ -357,8 +394,10 @@ it("withholds even a ready file when the database marks it for reissue", async (
     },
     [gift(1)],
   );
+
   expect(files.get(gift(1))).toEqual({ state: "reissuing" });
 });
+
 it("fails closed when the current file's reissue marker is malformed", async () => {
   await expect(
     load(

@@ -54,6 +54,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (giving) await removeGivingWorld(db, giving);
+
   if (world)
     await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
   await db?.end();
@@ -71,6 +72,7 @@ test("a worker's page shows the worker's frame by the alias, with the approved t
   await expect(
     frame.getByRole("heading", { level: 2, name: FRAME_WORDS.alias }),
   ).toBeVisible();
+
   for (const words of [
     FRAME_WORDS.tagline,
     FRAME_WORDS.story,
@@ -173,6 +175,7 @@ test("restricting a worker removes the worker's listed page and its frame on the
       page.getByRole("region", { name: FRAME_WORDS.restrictAlias }),
     ).toBeVisible();
   }
+
   await restrictFrameWorker(db, world);
   expect((await page.goto(at(world.paths.restrict)))?.status()).toBe(404);
   await expect(
@@ -194,9 +197,11 @@ test("the home page lists the organization's own funds checkout takes a gift to,
   await expect(
     page.getByRole("heading", { name: WORDS.homeHeadline }),
   ).toBeVisible();
+
   const list = page
     .locator("#support-our-ministry")
     .getByRole("region", { name: "Support our ministry" });
+
   await expect(list).toBeVisible();
   await expect(
     list.getByRole("heading", { name: FRAME_WORDS.orgFund }),
@@ -216,9 +221,11 @@ test("a link to the home page's Support our ministry lands on the list, though t
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 360 });
+
   const list = page
     .locator("#support-our-ministry")
     .getByRole("region", { name: "Support our ministry" });
+
   await page.goto(at("/"));
   await expect(list).toBeVisible();
   await expect(list).not.toBeInViewport();
@@ -237,13 +244,16 @@ test("every call to give the frames and the home page's list draw addresses chec
   page,
 }) => {
   const seen: string[] = [];
+
   for (const path of ["/", world.paths.worker, world.paths.restricted]) {
     expect((await page.goto(at(path)))?.status(), path).toBe(200);
     const drawn = page.locator("section[aria-labelledby]");
     await expect(drawn.first()).toBeVisible();
     seen.push(...((await giveAddresses(drawn)) as string[]));
   }
+
   expect(seen.length).toBeGreaterThanOrEqual(3);
+
   for (const address of seen) {
     expect(address).toMatch(GIVE_ADDRESS);
     expect(address).not.toMatch(/[?&]fund=/);

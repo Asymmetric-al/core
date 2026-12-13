@@ -12,6 +12,7 @@ import {
 } from "./helpers/n2-on";
 
 test.skip(!proofReady(), "Needs the local path-routing proof stack.");
+
 test.use({ trace: "off" });
 
 test("the admitted seed home refuses an unproved export and an expired staff session", async ({
@@ -23,11 +24,13 @@ test("the admitted seed home refuses an unproved export and an expired staff ses
   const { assignment } = await documentScope(page);
   expect(assignment).toBeTruthy();
   const path = "/admin/api/admin/crm/reports/export?slice=donors";
+
   const headers = {
     "x-asym-tenant": TA,
     "x-asym-assignment": assignment!,
     "x-asym-scope-generation": String(generation()),
   };
+
   const fetchExport = () =>
     page.evaluate(
       async ({ path, headers }) => {
@@ -36,6 +39,7 @@ test("the admitted seed home refuses an unproved export and an expired staff ses
           cache: "no-store",
           redirect: "manual",
         });
+
         return {
           status: response.status,
           code: (await response.json()).code,

@@ -17,21 +17,26 @@ vi.mock(
   import("../../../../packages/api/src/shared/queries"),
   async (original) => ({ ...(await original()), findOwnDonor: h.findOwnDonor }),
 );
+
 vi.mock("next/cache", () => ({
   cacheLife: vi.fn(),
   cacheTag: vi.fn(),
   revalidateTag: vi.fn(),
 }));
+
 vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
   ...(await importOriginal()),
   getAuthContext: h.getAuthContext,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
 }));
+
 vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: h.resolveDonorPortalContext,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -39,6 +44,7 @@ vi.mock(
     createRequestSessionClient: async () => postsClient(),
   }),
 );
+
 vi.mock("@asym/database/supabase/post-interactions", () => ({
   fetchUserPostInteractions: vi.fn(async () => []),
   toUserPostInteractionSets: () => ({
@@ -113,15 +119,19 @@ function throwingClient() {
 
 function postsClient() {
   const query: Record<string, unknown> = {};
+
   for (const name of ["select", "order", "range", "or"]) {
     query[name] = vi.fn(() => query);
   }
+
   query.eq = vi.fn((column: string, value: unknown) => {
     h.drafts.push([column, value]);
+
     return query;
   });
   query.then = (resolve: (value: unknown) => unknown) =>
     resolve({ data: [], error: null });
+
   const placed = {
     select: () => ({
       maybeSingle: async () => ({
@@ -130,13 +140,16 @@ function postsClient() {
       }),
     }),
   };
+
   return {
     from: vi.fn(() => query),
     rpc: vi.fn((fn: string) => {
       h.touched.push(`session.rpc.${fn}`);
+
       if (fn === "donor_own_donations") {
         return Promise.resolve({ data: [], error: null });
       }
+
       return placed;
     }),
   };
@@ -152,6 +165,7 @@ function watchedRequest(url: string, method = "POST") {
     },
     ...(method === "GET" ? {} : { body: "{}" }),
   });
+
   for (const reader of ["text", "json", "arrayBuffer", "blob", "formData"]) {
     Object.defineProperty(request, reader, {
       value: () => {
@@ -160,6 +174,7 @@ function watchedRequest(url: string, method = "POST") {
       },
     });
   }
+
   return request;
 }
 
@@ -236,14 +251,17 @@ describe.each([
     const response = await call();
     expect(response.status, `donor reaches ${route}`).toBe(status);
     expect(await response.text()).toContain(content);
+
     if (route.startsWith("billing")) {
       expect(h.findOwnDonor).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ userId: "user-donor", tenantId: TENANT }),
       );
       expect(h.getAdminClient).not.toHaveBeenCalled();
+
       return;
     }
+
     expect(
       h.resolveDonorPortalContext.mock.calls.map(([, profile, tenant]) => [
         profile,
@@ -294,24 +312,30 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
   it("the donor app mounts no /api/posts item route under any segment name", () => {
     const app = "apps/donor/app";
+
     const scanned = globSync("**/route.{ts,tsx,js,jsx}", {
       cwd: resolve(import.meta.dirname, "../../../..", app),
       followSymlinks: true,
     }).map((route) => route.split(sep).join("/"));
+
     expect(scanned, "the scan must find the donor posts list route").toContain(
       "api/posts/route.ts",
     );
+
     const routes = scanned
       .filter((route) => {
         const segments = route.split("/").slice(0, -1);
+
         const pathname = segments
           .filter(
             (segment) => !segment.startsWith("@") && !/^\(.*\)$/.test(segment),
           )
           .join("/");
+
         return /^api\/posts\/\[[^/]+\]$/.test(pathname);
       })
       .map((route) => app + "/" + route);
+
     expect(
       routes,
       "Donor /api/posts/[segment] item routes must be absent",
@@ -321,8 +345,10 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   it("the missionary app mounts the shared list, create, update and delete handlers", async () => {
     const posts =
       await import("../../../../apps/missionary/app/api/posts/route");
+
     const post =
       await import("../../../../apps/missionary/app/api/posts/[postId]/route");
+
     expect(
       { ...posts },
       "Missionary /api/posts must mount the shared GET and POST",
@@ -339,11 +365,13 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
       error: null,
     }));
     h.getAuthContext.mockResolvedValue(context("staff"));
+
     const response = await postsGET(
       new NextRequest("http://localhost:3000/api/posts?status=draft", {
         headers: { authorization: "Bearer fixture" },
       }),
     );
+
     expect(response.status).toBe(403);
   });
 
@@ -372,11 +400,13 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
       error: null,
     }));
     h.getAuthContext.mockResolvedValue(context("missionary"));
+
     const response = await postsGET(
       new NextRequest("http://localhost:4000/api/posts?status=draft", {
         headers: { authorization: "Bearer fixture" },
       }),
     );
+
     expect(response.status).toBe(200);
     expect(h.drafts).toContainEqual(["author_user_id", "user-missionary"]);
   });
@@ -387,11 +417,13 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
       error: null,
     }));
     h.getAuthContext.mockResolvedValue(context("donor"));
+
     const response = await postsGET(
       new NextRequest("http://localhost:3000/api/posts?status=draft", {
         headers: { authorization: "Bearer fixture" },
       }),
     );
+
     expect(response.status).toBe(403);
   });
 });

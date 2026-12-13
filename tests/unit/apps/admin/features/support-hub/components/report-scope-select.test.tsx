@@ -83,7 +83,6 @@ vi.mock(
   }),
 );
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Integration test exercises the app's actual selector and route-state contract.
 import { ReportScopeSelect } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportScopeSelect";
 
 describe("ReportScopeSelect", () => {

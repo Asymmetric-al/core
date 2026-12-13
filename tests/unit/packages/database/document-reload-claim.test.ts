@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock("../../../../packages/database/document-reload", () => ({
   reloadDocument,
 }));
@@ -29,6 +30,7 @@ async function newDocument(how?: NavigationTimingType) {
         ] as PerformanceEntryList)
       : [],
   );
+
   return import("../../../../packages/database/document-reload-claim");
 }
 
@@ -94,18 +96,21 @@ describe("a plain navigation between two scopes reloads once at most (record 962
 
       for (let document = 0; document < 5; document += 1) {
         const reloaded = await newDocument("reload");
+
         if (rendersInScope) {
           reloaded.forgetDocumentReload();
         } else {
           expect(reloaded.requestDocumentReload()).toBe(false);
         }
       }
+
       expect(reloadDocument).toHaveBeenCalledTimes(1);
     },
   );
 
   it("going back and forth by plain navigation reloads once per navigation, never on its own", async () => {
     const addresses = ["/admin/~finance/gifts", "/admin/~development/workers"];
+
     for (let step = 0; step < 6; step += 1) {
       goTo(addresses[step % 2]!);
       const left = await newDocument(step === 0 ? "navigate" : "reload");
@@ -113,6 +118,7 @@ describe("a plain navigation between two scopes reloads once at most (record 962
       goTo(addresses[(step + 1) % 2]!);
       expect(left.requestDocumentReload()).toBe(true);
     }
+
     expect(reloadDocument).toHaveBeenCalledTimes(6);
     const settled = await newDocument("reload");
     settled.forgetDocumentReload();

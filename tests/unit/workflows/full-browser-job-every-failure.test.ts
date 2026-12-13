@@ -10,8 +10,10 @@ import {
 const steps = allSteps(
   loadWorkflowJobs(".github/workflows/ci-integration.yml")["test-e2e"]!,
 );
+
 const names = (list: readonly WorkflowStep[]) => list.map((step) => step.name);
 const named = (name: string) => steps.find((step) => step.name === name)!;
+
 const answered = (...servers: string[]) =>
   `\${{ !cancelled() && ${servers
     .map((server) => `steps.${server}-ready.outcome == 'success'`)
@@ -49,15 +51,20 @@ const SETUP_AND_TEARDOWN: Record<string, string | null> = {
 const browser = steps.find((step) => step.id === "chromium")!;
 const after = browser ? steps.slice(steps.indexOf(browser) + 1) : [];
 const browserSteps = steps.filter((step) => String(step.name) in SERVERS);
+
 const expected = (step: WorkflowStep): string | null | undefined => {
   const name = String(step.name ?? "");
+
   if (name in SERVERS) return answered(...SERVERS[name]!);
+
   return name in SETUP_AND_TEARDOWN ? SETUP_AND_TEARDOWN[name] : undefined;
 };
+
 const wrong = (list: readonly WorkflowStep[]) =>
   list
     .filter((step) => (step.if ?? null) !== expected(step))
     .map((step) => `${step.name}: ${JSON.stringify(step.if ?? null)}`);
+
 const notSkipped = (
   run: ReturnType<typeof runJobSteps>,
   list: readonly WorkflowStep[],
@@ -66,12 +73,14 @@ const notSkipped = (
 describe("the full browser job: one run reports every failure (AL-2671)", () => {
   it("names the browser install as the last common setup step, with every listed step after it", () => {
     expect(browser?.name).toBe("Install Playwright Chromium");
+
     for (const name of [
       ...Object.keys(SERVERS),
       ...Object.keys(SETUP_AND_TEARDOWN),
     ]) {
       expect(names(after), name).toContain(name);
     }
+
     expect(named("Start missionary app").id).toBe("missionary-start");
   });
 
@@ -154,6 +163,7 @@ describe("the full browser job: one run reports every failure (AL-2671)", () => 
     const run = runJobSteps(steps, {
       failing: [named("Start missionary app")],
     });
+
     expect(run.result).toBe("failure");
     expect(
       notSkipped(run, [
@@ -169,6 +179,7 @@ describe("the full browser job: one run reports every failure (AL-2671)", () => 
     const run = runJobSteps(steps, {
       failing: [named("Run Playwright production gate")],
     });
+
     expect(run.outcomes.get(named("Start missionary app"))).toBe("success");
     expect(run.outcomes.get(named("Wait for missionary health endpoint"))).toBe(
       "success",

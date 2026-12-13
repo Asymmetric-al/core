@@ -11,7 +11,6 @@ import {
 import { checkPattern } from "@ui-sdk/core/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the conversation pane's public UI boundary.
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 
 vi.mock(
@@ -23,10 +22,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/use-focus-return",
   () => ({ useFocusReturn: () => {} }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader",
   () => ({
@@ -37,10 +38,12 @@ vi.mock(
     ),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline",
   () => ({ ConversationTimeline: () => <p>Thread messages</p> }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer",
   () => ({
@@ -61,9 +64,11 @@ describe("ConversationDetail layouts", () => {
         layout="sheet"
       />,
     );
+
     const dialog = screen.getByRole("dialog", {
       name: "Receipt for my March gift",
     });
+
     expect(dialog).toBeTruthy();
     expect(screen.getByText("Thread messages")).toBeTruthy();
     expect(screen.queryByTestId("composer")).toBeNull();
@@ -130,9 +135,11 @@ describe("ConversationDetail layouts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     const toggle = screen.getByRole("button", { name: "Hide composer" });
     const composer = screen.getByTestId("composer");
+
     const region = document.getElementById(
       toggle.getAttribute("aria-controls") ?? "",
     );
+
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(region?.contains(composer)).toBe(true);
 

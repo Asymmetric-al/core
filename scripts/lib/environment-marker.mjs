@@ -15,6 +15,7 @@ const MARKER_FUNCTION = "platform.environment_kind()";
  */
 export function assessEnvironmentMarker(kind) {
   if (kind === DISPOSABLE) return { ok: true, kind };
+
   if (kind === null || kind === undefined || kind === "")
     return {
       ok: false,
@@ -22,6 +23,7 @@ export function assessEnvironmentMarker(kind) {
       reason:
         "has no environment marker, so it counts as not disposable (plan 7.5)",
     };
+
   return {
     ok: false,
     kind,
@@ -33,6 +35,7 @@ export function assessEnvironmentMarker(kind) {
 export function describeDatabase(databaseUrl) {
   try {
     const url = new URL(databaseUrl);
+
     return `${url.hostname}:${url.port || "5432"}${url.pathname || "/"}`;
   } catch {
     return "<unparseable database URL>";
@@ -59,12 +62,15 @@ export function readEnvironmentMarker({
     `select to_regprocedure('${MARKER_FUNCTION}') is not null`,
     psqlBin,
   );
+
   if (present !== "t") return null;
+
   const kind = query(
     databaseUrl,
     `select coalesce(${MARKER_FUNCTION}, '')`,
     psqlBin,
   );
+
   return kind === "" ? null : kind;
 }
 
@@ -81,6 +87,7 @@ export function requireDisposableTarget({
   hint = "",
 }) {
   let kind;
+
   try {
     kind = readKind();
   } catch (error) {
@@ -88,11 +95,14 @@ export function requireDisposableTarget({
       `refusing to ${action} ${where}: ${error instanceof Error ? error.message : error}`,
     );
   }
+
   const verdict = assessEnvironmentMarker(kind);
+
   if (!verdict.ok)
     throw new Error(
       `refusing to ${action} ${where}: it ${verdict.reason}${verdict.kind === null ? hint : ""}`,
     );
+
   return verdict;
 }
 
@@ -107,6 +117,7 @@ export function requireDisposableDatabase({
   psqlBin,
 }) {
   if (!databaseUrl) throw new Error(`refusing to ${action}: no database URL`);
+
   return requireDisposableTarget({
     where: describeDatabase(databaseUrl),
     action,

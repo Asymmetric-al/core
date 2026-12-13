@@ -44,19 +44,25 @@ export function harness({
   const auth = configuration(ENVIRONMENT);
   const engine = createEngine({ base });
   const state = createFixtureState(base);
+
   const control = new FixtureControl(state, {
     cancel: (runId) => engine.cancel(runId),
     fire,
   });
+
   const archon = new Archon(auth, (input, init) =>
     engine.handle(init?.method ?? "GET", String(input)),
   );
+
   const ids = requestIds(auth.password);
+
   const settings = factoryConfiguration({
     FACTORY_CONFIG_FILE: FIXTURE_CONFIG_FILE,
     ...env,
   });
+
   const policy = factoryPolicyReader(settings);
+
   const factory = new Factory({
     auth,
     settings,
@@ -67,5 +73,6 @@ export function harness({
     engine: archon,
     ids,
   });
+
   return { auth, engine, state, control, archon, ids, policy, factory };
 }

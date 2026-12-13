@@ -2,6 +2,7 @@
 function isCheckoutPath(nextPath: string | null): boolean {
   if (!nextPath) return false;
   const pathname = nextPath.split(/[?#]/, 1)[0] ?? "";
+
   return pathname === "/checkout" || pathname.startsWith("/checkout/");
 }
 

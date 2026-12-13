@@ -71,6 +71,7 @@ describe("Web Studio single chrome", () => {
     const layout = read(
       "apps/admin/src/cms-ui/web-studio/shell/studio-layout.tsx",
     );
+
     expect(layout).toContain('data-testid="web-studio-native-shell"');
     expect(layout).toContain("data-web-studio-shell");
   });

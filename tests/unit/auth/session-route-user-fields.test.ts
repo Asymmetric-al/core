@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const OTHER_ORGANIZATION = "00000000-0000-0000-0000-00000000000a";
+
 const PROVIDER_USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   aud: "authenticated",
@@ -18,6 +19,7 @@ const PROVIDER_USER = {
   is_anonymous: false,
   a_field_added_later: "anything",
 };
+
 const NAMED = ["email", "id"];
 
 vi.mock("@asym/database/supabase/server", () => ({

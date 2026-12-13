@@ -88,6 +88,7 @@ describe("contribution action authorization parity", () => {
             : "direct";
 
           let routeAllows = true;
+
           try {
             assertContributionActionPermission(auth, actionType, { mode });
           } catch {

@@ -32,6 +32,7 @@ export async function writeTestSend(
     ) {
       throw new UnknownOutcomeError(UNKNOWN_TEST_SEND);
     }
+
     throw caught;
   }
 }

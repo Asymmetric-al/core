@@ -19,6 +19,7 @@ const signalOf = (person: string) => `session-of-${person}`;
 const reads = vi.hoisted(() => ({
   queue: [] as Array<string | null | undefined>,
 }));
+
 vi.mock(
   "../../../../packages/database/document-session",
   async (importOriginal) => {
@@ -26,6 +27,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../packages/database/document-session")
       >();
+
     return {
       ...real,
       readBrowserSessionSignal: () =>
@@ -35,11 +37,14 @@ vi.mock(
     };
   },
 );
+
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -51,6 +56,7 @@ vi.mock(
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const PERSON_A = "00000000-0000-4000-8000-0000000000a1";
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
+
 const SCOPE = {
   userId: PERSON_A,
   tenantId: TENANT,
@@ -66,6 +72,7 @@ function sentHeaders(): Headers[] {
       RequestInfo | URL,
       RequestInit | undefined,
     ];
+
     return new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     );
@@ -76,6 +83,7 @@ async function load() {
   vi.resetModules();
   const scope = await import("../../../../packages/database/document-scope");
   const ownApi = await import("../../../../packages/database/own-api");
+
   return { ...scope, ...ownApi };
 }
 
@@ -97,6 +105,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   window.history.replaceState(null, "", `/${TENANT}/care`);
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

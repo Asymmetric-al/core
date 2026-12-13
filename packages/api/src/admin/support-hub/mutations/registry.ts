@@ -37,11 +37,13 @@ import type {
 
 export const saveSupportLabel = (input: SaveLabelInput) =>
   supportHubAdapter.labels.save(saveLabelSchema.parse(input));
+
 export const deleteSupportLabel = (id: string) =>
   supportHubAdapter.labels.delete(id);
 
 export const saveSupportMacro = (input: SaveMacroInput) =>
   supportHubAdapter.macros.save(saveMacroSchema.parse(input));
+
 export const deleteSupportMacro = (id: string) =>
   supportHubAdapter.macros.delete(id);
 
@@ -52,6 +54,7 @@ export const saveSupportCannedResponse = async (
   const responses = await supportHubAdapter.cannedResponses.list();
   const existing = responses.find((response) => response.id === parsed.id);
   const shortCode = parsed.shortCode.trim().replace(/^\//, "");
+
   if (
     shortCode !== existing?.shortCode &&
     !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(shortCode)
@@ -60,6 +63,7 @@ export const saveSupportCannedResponse = async (
       "Use lowercase letters, numbers and hyphens.",
     );
   }
+
   if (
     responses.some(
       (response) =>
@@ -73,46 +77,57 @@ export const saveSupportCannedResponse = async (
       409,
     );
   }
+
   return supportHubAdapter.cannedResponses.save({ ...parsed, shortCode });
 };
+
 export const deleteSupportCannedResponse = (id: string) =>
   supportHubAdapter.cannedResponses.delete(id);
 
 export const saveSupportSavedView = (input: SaveSavedViewInput) =>
   supportHubAdapter.savedViews.save(saveSavedViewSchema.parse(input));
+
 export const deleteSupportSavedView = (id: string) =>
   supportHubAdapter.savedViews.delete(id);
 
 export const saveSupportTeam = (input: SaveTeamInput) =>
   supportHubAdapter.teams.save(saveTeamSchema.parse(input));
+
 export const deleteSupportTeam = (id: string) =>
   supportHubAdapter.teams.delete(id);
 
 export const saveSupportBusinessHours = (input: SaveBusinessHoursInput) =>
   supportHubAdapter.businessHours.save(saveBusinessHoursSchema.parse(input));
+
 export const deleteSupportBusinessHours = (id: string) =>
   supportHubAdapter.businessHours.delete(id);
 
 export const saveSupportSlaPolicy = (input: SaveSlaPolicyInput) =>
   supportHubAdapter.slaPolicies.save(saveSlaPolicySchema.parse(input));
+
 export const setDefaultSupportSlaPolicy = (id: string) =>
   supportHubAdapter.slaPolicies.setDefault(id);
+
 export const deleteSupportSlaPolicy = (id: string) =>
   supportHubAdapter.slaPolicies.delete(id);
 
 export const saveSupportSignature = (input: SaveSignatureInput) =>
   supportHubAdapter.signatures.save(saveSignatureSchema.parse(input));
+
 export const setDefaultSupportSignature = (id: string) =>
   supportHubAdapter.signatures.setDefault(id);
+
 export const deleteSupportSignature = (id: string) =>
   supportHubAdapter.signatures.delete(id);
 
 export const saveSupportAutomationRule = (input: SaveAutomationRuleInput) =>
   supportHubAdapter.automationRules.save(saveAutomationRuleSchema.parse(input));
+
 export const toggleSupportAutomationRule = (input: ToggleAutomationRuleInput) =>
   supportHubAdapter.automationRules.toggle(
     toggleAutomationRuleSchema.parse(input),
   );
+
 export const deleteSupportAutomationRule = (id: string) =>
   supportHubAdapter.automationRules.delete(id);
 

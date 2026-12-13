@@ -17,14 +17,18 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 // jsdom cannot load a new document; the reload is observed instead.
 const reload = vi.hoisted(() => ({ reloadDocument: vi.fn() }));
+
 vi.mock("@asym/database/document-reload", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   return { ...actual, ...reload };
 });
+
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return { ...actual, ...reload };
   },
 );
@@ -65,6 +69,7 @@ function donorContext(overrides: Partial<AuthContext> = {}): AuthContext {
 }
 
 afterEach(cleanup);
+
 // The bounded reload's claim lives in session storage: no case inherits
 // another's (check of the fix lists, JR11).
 beforeEach(() => window.sessionStorage.clear());
@@ -73,6 +78,7 @@ describe("readPortalDocumentScope", () => {
   it("scopes a donor portal document to the person's resolved donor membership", async () => {
     const { readPortalDocumentScope } =
       await import("../../../packages/auth/tenant-server");
+
     expect(await readPortalDocumentScope(donorContext())).toEqual({
       userId: USER,
       tenantId: TENANT,
@@ -109,6 +115,7 @@ describe("readPortalDocumentScope", () => {
   ])("gives no scope for %s", async (_label, overrides) => {
     const { readPortalDocumentScope } =
       await import("../../../packages/auth/tenant-server");
+
     expect(await readPortalDocumentScope(donorContext(overrides))).toBeNull();
   });
 });
@@ -124,16 +131,20 @@ describe("PortalDocument", () => {
     // applies under the portal's path, so the page is at a portal address.
     window.history.replaceState(null, "", "/donor-dashboard");
     vi.resetModules();
+
     const { PortalDocument } =
       await import("../../../packages/auth/portal-document");
+
     const { getDocumentScope, useDocumentScope } =
       await import("../../../packages/database/document-scope");
+
     const scope = {
       userId: USER,
       tenantId: TENANT,
       assignmentId: ASSIGNMENT,
       addressPrefix: "",
     };
+
     function Probe() {
       return <p>{`tenant ${useDocumentScope()?.tenantId ?? "none"}`}</p>;
     }
@@ -157,21 +168,26 @@ describe("PortalDocument", () => {
   async function renderPortalAt(path: string) {
     window.history.replaceState(null, "", path);
     vi.resetModules();
+
     const { PortalDocument } =
       await import("../../../packages/auth/portal-document");
+
     const scopeModule =
       await import("../../../packages/database/document-scope");
+
     const scope = {
       userId: USER,
       tenantId: TENANT,
       assignmentId: ASSIGNMENT,
       addressPrefix: "",
     };
+
     const view = render(
       <PortalDocument scope={scope}>
         <p>portal page</p>
       </PortalDocument>,
     );
+
     return { view, scope, ...scopeModule };
   }
 
@@ -179,14 +195,17 @@ describe("PortalDocument", () => {
     const { getDocumentScope, useDocumentScope, scope } = await renderPortalAt(
       "/donor-dashboard/history",
     );
+
     expect(getDocumentScope()).toEqual(scope);
 
     // A soft navigation to the public site, in the donor app's one root layout.
     window.history.pushState(null, "", "/checkout?amount=50");
     expect(getDocumentScope()).toBeNull();
+
     function PublicProbe() {
       return <p>{`public scope ${useDocumentScope()?.tenantId ?? "none"}`}</p>;
     }
+
     render(<PublicProbe />);
     expect(screen.getByText("public scope none")).toBeTruthy();
   });
@@ -208,12 +227,16 @@ describe("PortalDocument", () => {
     // functions return nothing (the case above).
     window.history.replaceState(null, "", "/donor-dashboard");
     vi.resetModules();
+
     const { PortalDocument } =
       await import("../../../packages/auth/portal-document");
+
     const { useTenantHref } =
       await import("../../../packages/auth/tenant-navigation");
+
     function SharedLinks() {
       const toHref = useTenantHref();
+
       return (
         <>
           <a href={toHref("/donor-dashboard/settings")}>settings</a>
@@ -223,6 +246,7 @@ describe("PortalDocument", () => {
         </>
       );
     }
+
     render(
       <PortalDocument
         scope={{

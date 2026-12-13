@@ -5,6 +5,7 @@ export function isSupportQueryValidationError(error: unknown): boolean {
 
   const status =
     "status" in error ? (error as { status?: unknown }).status : undefined;
+
   return status === 400 || status === 422;
 }
 
@@ -15,6 +16,7 @@ export function shouldRethrowSupportLoadError(error: unknown): boolean {
 
   const digest =
     "digest" in error ? (error as { digest?: unknown }).digest : undefined;
+
   if (
     typeof digest === "string" &&
     (digest.startsWith("NEXT_") || digest === "HANGING_PROMISE_REJECTION")
@@ -24,6 +26,7 @@ export function shouldRethrowSupportLoadError(error: unknown): boolean {
 
   const status =
     "status" in error ? (error as { status?: unknown }).status : undefined;
+
   if (
     typeof status === "number" &&
     status >= 400 &&

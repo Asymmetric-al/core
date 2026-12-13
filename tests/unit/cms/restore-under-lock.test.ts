@@ -25,11 +25,14 @@ function makeReq({
   versionMissing = false,
 } = {}) {
   const find = vi.fn(async () => ({ docs: locks }));
+
   const findVersionByID = vi.fn(async () => {
     if (versionMissing)
       throw Object.assign(new Error("Not Found"), { status: 404 });
+
     return { id: VERSION, parent: PAGE };
   });
+
   const req = {
     user: { id: ME, collection: "principal-links" },
     context: {},
@@ -39,6 +42,7 @@ function makeReq({
       findVersionByID,
     },
   };
+
   return { req, find, findVersionByID };
 }
 
@@ -60,6 +64,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
     const { req, find, findVersionByID } = makeReq({
       locks: [{ user: { value: OTHER }, updatedAt: secondsAgo(10) }],
     });
+
     await expect(restore(req)).rejects.toMatchObject({ status: 423 });
     expect(findVersionByID).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -88,6 +93,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
     const { req } = makeReq({
       locks: [{ user: { value: { id: OTHER } }, updatedAt: secondsAgo(10) }],
     });
+
     await expect(restore(req)).rejects.toMatchObject({ status: 423 });
   });
 
@@ -95,6 +101,7 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
     const { req } = makeReq({
       locks: [{ user: { value: ME }, updatedAt: secondsAgo(10) }],
     });
+
     await expect(restore(req)).resolves.toMatchObject({ id: VERSION });
   });
 
@@ -115,9 +122,11 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
     await expect(
       restore(makeReq({ versionMissing: true }).req),
     ).resolves.toMatchObject({ id: VERSION });
+
     const { req, find, findVersionByID } = makeReq({
       locks: [{ user: { value: OTHER }, updatedAt: secondsAgo(10) }],
     });
+
     await expect(restore(req, "update")).resolves.toMatchObject({
       id: VERSION,
     });
@@ -179,6 +188,7 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
       tenant: TENANT,
       asActor: true,
     } as never;
+
     return [
       ...(refusePublishedStatus(args) as Array<{ path: string }>),
       ...(refuseLiveWrite(args) as Array<{ path: string }>),
@@ -188,10 +198,12 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
   it("coerces _status to draft on restoreVersion with draft: true and passes publish/live rules", () => {
     const req = { user: actorUser, context: {} };
     runWriteMode(req, "restoreVersion", { id: VERSION, draft: true });
+
     const coerced = runBeforeValidate(req, "update", {
       _status: "published",
       title: "Restored",
     });
+
     expect(coerced._status).toBe("draft");
     expect(ruleCheck(req, "update", coerced)).toEqual([]);
   });
@@ -220,9 +232,11 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     ]);
 
     const createReq = { user: actorUser, context: {} };
+
     const created = runBeforeValidate(createReq, "create", {
       _status: "published",
     });
+
     expect(created._status).toBe("published");
     expect(ruleCheck(createReq, "create", created)).toEqual([
       expect.objectContaining({ path: "_status" }),
@@ -247,6 +261,7 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
   async function validateSlug(slug: string) {
     const beforeChange = Pages.hooks?.beforeChange?.[0];
     expect(beforeChange).toBeTypeOf("function");
+
     const req = {
       user: actorUser,
       context: {},
@@ -256,6 +271,7 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
         find: vi.fn(async () => ({ docs: [{ id: SITE, tenant: TENANT }] })),
       },
     };
+
     const data = {
       tenant: TENANT,
       site: SITE,
@@ -264,6 +280,7 @@ describe("WP7 PR 3 invariant 4: Pages admits bare 'home' while keeping home/* an
       slug,
       _status: "draft",
     };
+
     return beforeChange!({
       collection: Pages,
       context: req.context,

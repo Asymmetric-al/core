@@ -51,10 +51,13 @@ function parseNullableString(value: unknown): string | null {
 
 function parseNullableNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return value;
+
   if (typeof value === "string" && value.length > 0) {
     const parsed = Number(value);
+
     return Number.isFinite(parsed) ? parsed : null;
   }
+
   return null;
 }
 
@@ -62,11 +65,13 @@ function parseFulfilPayload(data: unknown): FulfilSitePublishResult {
   if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "Failed to fulfil site publish");
   }
+
   const record = data as Record<string, unknown>;
   const tenantId = parseNullableString(record.tenant_id);
   const intentId = parseNullableString(record.intent_id);
   const siteId = parseNullableString(record.site_id);
   const reach = record.reach;
+
   if (
     !tenantId ||
     !intentId ||
@@ -75,6 +80,7 @@ function parseFulfilPayload(data: unknown): FulfilSitePublishResult {
   ) {
     throw new ApiHttpError(500, "Failed to fulfil site publish");
   }
+
   return {
     tenantId: tenantId.toLowerCase(),
     intentId: intentId.toLowerCase(),
@@ -97,6 +103,7 @@ export async function fulfilSitePublish(
   input: FulfilSitePublishInput,
 ): Promise<FulfilSitePublishResult> {
   const { client, error } = getAdminClient();
+
   if (error || !client) {
     throw new ApiHttpError(
       503,
@@ -140,6 +147,7 @@ export async function fulfilSitePublish(
     if (rpcError.code === "42501") {
       throw new ApiHttpError(403, "Forbidden");
     }
+
     if (
       rpcError.code === "22023" ||
       rpcError.code === "22004" ||
@@ -147,9 +155,11 @@ export async function fulfilSitePublish(
     ) {
       throw new ApiHttpError(400, "Invalid publish payload");
     }
+
     if (rpcError.code === "P0002") {
       throw new ApiHttpError(404, "Publish intent not found");
     }
+
     if (
       rpcError.code === "40001" ||
       rpcError.code === "23505" ||
@@ -157,13 +167,16 @@ export async function fulfilSitePublish(
     ) {
       throw new ApiHttpError(409, "Publish conflict");
     }
+
     logApiError("cms.publish.fulfil", rpcError);
+
     if (!provesRollback(rpcError.code)) {
       throw new ApiHttpError(
         503,
         "Publish outcome could not be confirmed; retry safely.",
       );
     }
+
     throw new ApiHttpError(500, "Failed to fulfil site publish");
   }
 

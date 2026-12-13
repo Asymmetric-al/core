@@ -42,14 +42,17 @@ function mapDomainAuthentication(
   index: number,
 ): DomainAuthentication | null {
   const name = asString(domain.name) || asString(domain.domain);
+
   if (!name) {
     return null;
   }
 
   const explicitValid = asBoolean(domain.valid);
+
   const status =
     asString(domain.status) ??
     (explicitValid === true ? "verified" : "unknown");
+
   const records = extractRows(domain.records).map((record) => ({
     type: asString(record.type) ?? undefined,
     name: asString(record.name) ?? "",
@@ -78,6 +81,7 @@ function mapSenderIdentity(
 ): SenderIdentity | null {
   const domainName = asString(domain.name);
   const domainStatus = asString(domain.status);
+
   if (!domainName || domainStatus !== "verified") {
     return null;
   }
@@ -86,6 +90,7 @@ function mapSenderIdentity(
     asString(domain.default_from_email) ??
     asString(domain.from_email) ??
     `noreply@${domainName}`;
+
   const fromName = asString(domain.default_from_name) ?? domainName;
   const replyTo = asString(domain.default_reply_to_email);
 
@@ -185,6 +190,7 @@ function isSenderDomainVerified(
   }
 
   const senderDomain = getEmailDomain(defaultFromEmail);
+
   return senderDomain != null && verifiedDomainNames.includes(senderDomain);
 }
 
@@ -197,6 +203,7 @@ function getSenderDomainMismatchWarning(
   }
 
   const senderDomain = getEmailDomain(defaultFromEmail);
+
   if (!senderDomain) {
     return null;
   }
@@ -282,6 +289,7 @@ export function createResendValidationSnapshot(
   const domainAuthentication = validation.domainAuthentication ?? [];
   const warnings = validation.warnings ?? [];
   const deliverabilityScore = validation.deliverabilityScore ?? 0;
+
   const domainAuthenticated = domainAuthentication.some(
     (domain) => domain.valid,
   );
@@ -314,6 +322,7 @@ function mapDeliverabilityWarning(
   const code = asString(value.code);
   const message = asString(value.message);
   const severity = asString(value.severity);
+
   if (
     !code ||
     !message ||
@@ -340,14 +349,17 @@ export function parseResendValidationSnapshot(
   const senderIdentities = extractRows(value.senderIdentities)
     .map((sender, index) => mapPersistedSenderIdentity(sender, index))
     .filter((sender): sender is SenderIdentity => Boolean(sender));
+
   const domainAuthentication = extractRows(value.domainAuthentication)
     .map((domain, index) => mapDomainAuthentication(domain, index))
     .filter((domain): domain is DomainAuthentication => Boolean(domain));
+
   const warnings = Array.isArray(value.warnings)
     ? value.warnings
         .map((warning) => mapDeliverabilityWarning(warning))
         .filter((warning): warning is DeliverabilityWarning => Boolean(warning))
     : [];
+
   const deliverabilityScore = asNumber(value.deliverabilityScore);
   const validatedAt = asString(value.validatedAt);
   const domainAuthenticated = asBoolean(value.domainAuthenticated);
@@ -382,6 +394,7 @@ export function isResendValidationSendReady(
   const domainsUnobservable = snapshot.warnings.some(
     (warning) => warning.code === "RESTRICTED_API_KEY",
   );
+
   return (
     (snapshot.domainAuthenticated || domainsUnobservable) &&
     !getFirstBlockingDeliverabilityWarning(snapshot.warnings)
@@ -443,9 +456,11 @@ async function listAllDomainPages(resend: Resend): Promise<{
     }
 
     const lastId = asIdString(pageRows[pageRows.length - 1]?.id);
+
     if (!lastId) {
       return { error: null, rows, truncated: true };
     }
+
     after = lastId;
   }
 
@@ -463,15 +478,18 @@ async function getDomainWithRetry(
 
   for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
     lastResponse = await resend.domains.get(domainId);
+
     if (!lastResponse.error) {
       return lastResponse;
     }
 
     const details = extractResendErrorDetails(lastResponse.error);
     details.retryAfter ??= extractRetryAfterSeconds(lastResponse.headers);
+
     const retryable =
       details.name === "rate_limit_exceeded" ||
       details.statusCode === HTTP_STATUS.TOO_MANY_REQUESTS;
+
     if (!retryable || attempt === RETRY_CONFIG.maxRetries) {
       return lastResponse;
     }
@@ -493,14 +511,17 @@ async function enrichDomainRowsWithDetails(
     RESEND_LIMITS.defaultRequestsPerSecond,
     async (domainRow) => {
       const domainId = asIdString(domainRow.id);
+
       if (!domainId) {
         return domainRow;
       }
 
       try {
         const domainResponse = await getDomainWithRetry(resend, domainId);
+
         if (domainResponse.error || !isJsonRecord(domainResponse.data)) {
           incomplete = true;
+
           return domainRow;
         }
 
@@ -510,6 +531,7 @@ async function enrichDomainRowsWithDetails(
         };
       } catch {
         incomplete = true;
+
         return domainRow;
       }
     },
@@ -544,10 +566,12 @@ export async function validateResendApiKey(
 
   try {
     const listedDomains = await listAllDomainPages(resend);
+
     const restrictedListing =
       listedDomains.error != null &&
       extractResendErrorDetails(listedDomains.error).name ===
         "restricted_api_key";
+
     if (listedDomains.error) {
       if (restrictedListing) {
         warnings.push({
@@ -560,6 +584,7 @@ export async function validateResendApiKey(
       } else {
         const details = extractResendErrorDetails(listedDomains.error);
         const code = mapResendErrorCode(details.name, details.statusCode);
+
         return {
           valid: false,
           error: details.message,
@@ -569,10 +594,13 @@ export async function validateResendApiKey(
     }
 
     const listedRows = listedDomains.error ? [] : listedDomains.rows;
+
     const skipDomainCompletenessWarnings =
       restrictedListing || listedDomains.truncated;
+
     const { rows: domainRows, incomplete: domainDetailsIncomplete } =
       await enrichDomainRowsWithDetails(resend, listedRows);
+
     if (domainDetailsIncomplete) {
       warnings.push({
         code: "DOMAIN_DETAILS_INCOMPLETE",
@@ -582,9 +610,11 @@ export async function validateResendApiKey(
         helpUrl: DELIVERABILITY_HELP_URLS.DOMAIN_AUTHENTICATION,
       });
     }
+
     const domainAuthentication = domainRows
       .map((domain, index) => mapDomainAuthentication(domain, index))
       .filter((domain): domain is DomainAuthentication => Boolean(domain));
+
     const senderIdentities = domainRows
       .map((domain, index) => mapSenderIdentity(domain, index))
       .filter((sender): sender is SenderIdentity => Boolean(sender));
@@ -592,6 +622,7 @@ export async function validateResendApiKey(
     const verifiedDomains = domainAuthentication.filter(
       (domain) => domain.valid,
     );
+
     const verifiedDomainNames = getVerifiedDomainNames(domainAuthentication);
 
     if (listedDomains.truncated) {
@@ -640,6 +671,7 @@ export async function validateResendApiKey(
         options.defaultFromEmail,
         verifiedDomainNames,
       );
+
       if (senderDomainMismatchWarning) {
         warnings.push(senderDomainMismatchWarning);
       }
@@ -648,6 +680,7 @@ export async function validateResendApiKey(
     // Metadata scope lookup is optional. We do not infer permissions when this fails.
     try {
       const keyResponse = await resend.apiKeys.list({ limit: 1 });
+
       if (!keyResponse.error) {
         const rows = extractRows(keyResponse.data);
         const firstKey = rows[0];
@@ -688,6 +721,7 @@ export async function validateResendApiKey(
     };
   } catch (error) {
     const details = extractResendErrorDetails(error);
+
     return {
       valid: false,
       error: `Failed to validate API key: ${details.message}`,

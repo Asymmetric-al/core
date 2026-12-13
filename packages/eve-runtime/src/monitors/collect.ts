@@ -12,6 +12,7 @@ export interface EveMonitorGithubReader {
 
 function limit(config: EveEngineeringMonitorConfig): number {
   const value = config.threshold.maxItems;
+
   return typeof value === "number" && Number.isSafeInteger(value)
     ? Math.min(Math.max(value, 1), 100)
     : 25;
@@ -42,12 +43,14 @@ async function collectCiFailures(
   }>(
     `/repos/Asymmetric-al/core/actions/runs?status=completed&per_page=${limit(config)}`,
   );
+
   const conclusions = new Set([
     "failure",
     "timed_out",
     "cancelled",
     "action_required",
   ]);
+
   return (response.workflow_runs ?? []).flatMap((run) => {
     if (
       !run.id ||
@@ -60,6 +63,7 @@ async function collectCiFailures(
     ) {
       return [];
     }
+
     return [
       {
         type: "ci_failure",
@@ -95,11 +99,14 @@ async function collectStalePullRequests(
       updated_at?: string;
     }>
   >(`/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`);
+
   const configured = config.threshold.ageSeconds;
+
   const thresholdSeconds =
     typeof configured === "number" && configured >= 3_600
       ? configured
       : 604_800;
+
   return pulls.flatMap((pull) => {
     if (
       !pull.number ||
@@ -110,9 +117,11 @@ async function collectStalePullRequests(
     ) {
       return [];
     }
+
     const labels = (pull.labels ?? []).flatMap((label) =>
       label.name ? [label.name.toLowerCase()] : [],
     );
+
     return [
       {
         type: "stale_pull_request",
@@ -138,6 +147,7 @@ async function collectFailingEvals(
   github: EveMonitorGithubReader,
 ): Promise<EveEngineeringMonitorEvidence[]> {
   const failures = await collectCiFailures(config, github);
+
   return failures.flatMap((failure) => {
     if (
       failure.type !== "ci_failure" ||
@@ -145,6 +155,7 @@ async function collectFailingEvals(
     ) {
       return [];
     }
+
     return [
       {
         type: "failing_eval",
@@ -191,8 +202,10 @@ async function collectSecurityAlerts(
       `/repos/Asymmetric-al/core/code-scanning/alerts?state=open&per_page=${limit(config)}`,
     ),
   ]);
+
   const dependencyEvidence = dependabot.flatMap((alert) => {
     const advisory = alert.security_advisory;
+
     if (
       !alert.number ||
       !alert.created_at ||
@@ -202,6 +215,7 @@ async function collectSecurityAlerts(
     ) {
       return [];
     }
+
     return [
       {
         type: "dependency_security_alert",
@@ -217,11 +231,14 @@ async function collectSecurityAlerts(
       } satisfies EveEngineeringMonitorEvidence,
     ];
   });
+
   const scanningEvidence = codeScanning.flatMap((alert) => {
     const severity = alert.rule?.security_severity_level;
+
     if (!alert.number || !alert.created_at || !alert.html_url || !severity) {
       return [];
     }
+
     return [
       {
         type: "dependency_security_alert",
@@ -238,6 +255,7 @@ async function collectSecurityAlerts(
       } satisfies EveEngineeringMonitorEvidence,
     ];
   });
+
   return [...dependencyEvidence, ...scanningEvidence];
 }
 
@@ -254,15 +272,20 @@ async function collectProtectedPullRequests(
       requested_reviewers?: unknown[];
     }>
   >(`/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`);
+
   const findings: EveEngineeringMonitorEvidence[] = [];
+
   for (const pull of pulls) {
     if (!pull.number || !pull.head?.sha || !pull.html_url) continue;
+
     const files = await github<Array<{ filename?: string }>>(
       `/repos/Asymmetric-al/core/pulls/${pull.number}/files?per_page=100`,
     );
+
     const protectedAreas = detectEveGithubProtectedAreas(
       files.flatMap((file) => (file.filename ? [file.filename] : [])),
     );
+
     if (protectedAreas.length === 0) continue;
     findings.push({
       type: "protected_area_pull_request",
@@ -279,6 +302,7 @@ async function collectProtectedPullRequests(
       targetRevision: pull.head.sha,
     });
   }
+
   return findings;
 }
 
@@ -293,12 +317,15 @@ async function collectRateLimit(
       graphql?: { limit?: number; remaining?: number; reset?: number };
     };
   }>("/rate_limit");
+
   const configured = config.threshold.remainingPercent;
   const threshold = typeof configured === "number" ? configured : 10;
+
   return Object.entries(response.resources ?? {}).flatMap(([scope, value]) => {
     const total = value?.limit;
     const remaining = value?.remaining;
     const reset = value?.reset;
+
     if (
       !total ||
       remaining === undefined ||
@@ -307,6 +334,7 @@ async function collectRateLimit(
     ) {
       return [];
     }
+
     return [
       {
         type: "budget_rate_limit",

@@ -31,9 +31,11 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
   it("styles links through shared button variants without replacing anchor semantics", () => {
     const ref = createRef<HTMLAnchorElement>();
     const click = vi.fn((event) => event.preventDefault());
+
     function RouterLink(props: ComponentProps<"a">) {
       return <a {...props} />;
     }
+
     render(
       <ButtonLink
         ref={ref}
@@ -64,8 +66,10 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
 
   it("keeps amount radios labelled, controlled, keyboard-selectable and outside form submission", async () => {
     const submitted = vi.fn((event) => event.preventDefault());
+
     function Amounts() {
       const [value, setValue] = useState(25);
+
       return (
         <form onSubmit={submitted}>
           <RadioGroup
@@ -93,6 +97,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
         </form>
       );
     }
+
     render(<Amounts />);
     const first = screen.getByRole("radio", { name: "$25" });
     const second = screen.getByRole("radio", { name: "$50" });
@@ -117,6 +122,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
         <RadioGroupItem value="one" aria-label="Ordinary radio" />
       </RadioGroup>,
     );
+
     expect(screen.getByRole("radio").classList.contains("size-4")).toBe(true);
     expect(
       container.querySelector('[data-slot="radio-group-indicator"]'),
@@ -130,6 +136,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
           <div />
         </ChartContainer>,
       );
+
     expect(chart()).toContain("aspect-video");
     const filled = chart("fill");
     expect(filled).toContain("h-full aspect-auto");
@@ -138,6 +145,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
 
   it("keeps stored editor content, its label and bottom toolbar while the feed owns its density", () => {
     const changed = vi.fn();
+
     const { container } = render(
       <LegacyRichTextEditor
         variant="feed"
@@ -157,6 +165,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
         proseInvert={false}
       />,
     );
+
     const editable = container.querySelector('[contenteditable="true"]');
     expect(editable?.getAttribute("aria-label")).toBe("Post content");
     expect(editable?.textContent).toBe("Stored update");
@@ -180,6 +189,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
         </AccordionItem>
       </Accordion>,
     );
+
     const item = container.querySelector('[data-slot="accordion-item"]');
     const panel = container.querySelector('[data-slot="accordion-content"]');
     expect(item?.classList.contains("rounded-2xl")).toBe(true);

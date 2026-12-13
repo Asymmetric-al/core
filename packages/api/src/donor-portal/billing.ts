@@ -16,10 +16,13 @@ const donorBilling = withOperation(
     const lookup = await findOwnDonor(sessionClient, auth).catch(() => {
       throw new ApiHttpError(500, "Internal error");
     });
+
     if (lookup.status === "none")
       throw new ApiHttpError(404, "Donor record not found");
+
     if (lookup.status === "multiple")
       throw new ApiHttpError(409, "Multiple donor records for this account");
+
     return request.method === "GET"
       ? NextResponse.json(listDonorWallet())
       : NextResponse.json(BILLING_UNAVAILABLE, { status: 503 });

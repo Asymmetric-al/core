@@ -20,6 +20,7 @@ import {
 } from "../../../scripts/archon-factory/pack/deliver/scripts/publish-logic.mjs";
 
 const acceptance = { revision: "rev1", criteria: [{ id: "C1" }, { id: "C2" }] };
+
 const final = (overrides: Record<string, unknown> = {}) => ({
   task_status: "DONE",
   decision: "PASS",
@@ -52,6 +53,7 @@ describe("Ezra's final result (independence#10)", () => {
       }),
       acceptance,
     );
+
     expect(result.decision).toBe("INCONCLUSIVE");
     expect(result.notes.join(" ")).toMatch(/FAIL/);
   });
@@ -69,6 +71,7 @@ describe("Ezra's final result (independence#10)", () => {
         },
       ],
     });
+
     expect(finalDecision(failing, acceptance).decision).toBe("FAIL");
     const { repair, fingerprint } = failRepair(failing);
     expect(repair).toEqual({
@@ -139,6 +142,7 @@ describe("publication gate (I8, independence#3)", () => {
       }),
       candidate: "c0ffee",
     });
+
     expect(problems).toEqual([expect.stringMatching(/micaiah/i)]);
   });
 
@@ -218,6 +222,7 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
         },
       ],
     });
+
     const { repair, fingerprint } = failRepair(failing);
     expect(repair).toEqual({
       acceptance: [
@@ -238,6 +243,7 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
         ],
       }),
     );
+
     expect(repair).toMatchObject({
       acceptance: [],
       implementation: ["[C2] e Correction: c"],
@@ -259,11 +265,13 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
         ],
       }),
     );
+
     expect(repair).toMatchObject({
       acceptance: [],
       implementation: ["[C1] e Correction: c"],
     });
     expect(criterionOwner({ owner: "acceptance" })).toBe("acceptance");
+
     for (const owner of ["implementation", "tests", "", undefined, null, 1])
       expect(criterionOwner({ owner }), String(owner)).toBe("implementation");
   });
@@ -288,6 +296,7 @@ describe("Ezra's final assignment (I9, S5.8, R6.4)", () => {
       materials: "/materials/ezra-final",
       request: "Fix totals",
     });
+
     expect(text).toMatch(/candidate_sha: c0ffee/);
     expect(text).toMatch(/owner/);
     expect(text).toMatch(
@@ -312,6 +321,7 @@ describe("what a read-only role is told about the change and its checks", () => 
       tests: [["tests/x/a.test.ts", "blob1"]],
     },
   };
+
   const final = (changed?: string[]) =>
     finalAcceptanceText({
       issue: 101,
@@ -348,12 +358,14 @@ describe("what a read-only role is told about the change and its checks", () => 
       }),
     ).toContain("Files changed from base b0 to candidate c1 (0)");
     const many = Array.from({ length: 450 }, (_, index) => `f/${index}.ts`);
+
     const section = changeSection({
       base: "b0",
       candidate: "c1",
       changed: many,
       materials: "/m",
     });
+
     expect(section).toContain("(450)");
     expect(section).toContain("- f/399.ts");
     expect(section).not.toContain("- f/400.ts");
@@ -447,6 +459,7 @@ describe("what the PR body says about the independent reviews", () => {
       ),
       "utf8",
     );
+
     expect(source).toContain("reviewsLine(value.reviews)");
     expect(source).toContain("briefText(value.brief.summary)");
     expect(source).not.toContain("value.reviews?.micaiah?.decision");
@@ -463,11 +476,13 @@ describe("the coordinator brief in the PR body", () => {
       { length: 200 },
       (_, n) => `Line ${n} of the brief.`,
     );
+
     const text = briefText(lines.join("\n"), 400);
     expect(text.length).toBeLessThanOrEqual(400 + 60);
     const kept = text.split("\n");
     expect(kept.at(-1)).toBe("_(The coordinator brief is shortened here.)_");
     expect(kept.at(-2)).toBe("");
+
     for (const line of kept.slice(0, -2)) expect(lines).toContain(line);
   });
 });
@@ -483,6 +498,7 @@ describe("hook evidence in the PR body (boundary-shell-secrets#2, publication-me
       },
       { prePush: true },
     );
+
     expect(line).toMatch(
       /^- Pre-commit hook \(lint-staged\) ran and passed in this round; /,
     );
@@ -513,6 +529,7 @@ describe("hook evidence in the PR body (boundary-shell-secrets#2, publication-me
       );
       expect(line).toMatch(/no pre-commit receipt/);
     }
+
     for (const publication of [
       undefined,
       {},
@@ -549,6 +566,7 @@ describe("pending acceptance corrections at publication (I8)", () => {
         acceptanceRevision: "rev1",
       },
     };
+
     expect(publicationGate({ value, candidate: "c0ffee" })).toEqual([
       expect.stringMatching(/acceptance correction/i),
     ]);

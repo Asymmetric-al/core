@@ -7,6 +7,7 @@ import { formatSource } from "../../../scripts/lib/format-source.mts";
 
 it("uses only trusted options; managed content keeps its package order", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "managed-format-"));
+
   try {
     const marker = path.join(root, "executed");
     const probe = `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(marker)}, 'bad');`;
@@ -26,6 +27,7 @@ it("uses only trusted options; managed content keeps its package order", async (
       ),
     ).toEqual(["a", "z"]);
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
+
     for (const profile of ["trusted", "managed"] as const)
       await expect(
         formatSource("sample.ts", "export const =", profile),
@@ -38,6 +40,7 @@ it("uses only trusted options; managed content keeps its package order", async (
       "scripts/lib/format-options.mts",
       path.join(root, "format-options.mts"),
     );
+
     const missing = spawnSync(
       process.execPath,
       [
@@ -47,6 +50,7 @@ it("uses only trusted options; managed content keeps its package order", async (
       ],
       { cwd: root, encoding: "utf8" },
     );
+
     expect(missing.status).toBe(1);
     expect(missing.stderr).toMatch(/oxfmt/i);
   } finally {

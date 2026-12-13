@@ -113,6 +113,7 @@ export function ResizableImageView({
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const [resizing, setResizing] = useState(false);
+
   const resizeState = useRef({
     side: "right" as "left" | "right",
     startX: 0,
@@ -136,20 +137,26 @@ export function ResizableImageView({
     const grows =
       (side === "right" && event.key === "ArrowRight") ||
       (side === "left" && event.key === "ArrowLeft");
+
     const shrinks =
       (side === "right" && event.key === "ArrowLeft") ||
       (side === "left" && event.key === "ArrowRight");
+
     if (!grows && !shrinks) return;
 
     event.preventDefault();
     const step = (event.shiftKey ? 50 : 10) * (grows ? 1 : -1);
+
     const parentWidth =
       containerRef.current?.parentElement?.offsetWidth ?? Infinity;
+
     const startWidth = imgRef.current?.offsetWidth ?? 0;
+
     const newWidth = Math.max(
       IMAGE_RESIZE_MIN_PX,
       Math.min(startWidth + step, parentWidth),
     );
+
     updateAttributes({ width: `${newWidth}px` });
   }
 
@@ -162,19 +169,23 @@ export function ResizableImageView({
     function onMove(clientX: number) {
       const { side, startX, startWidth } = resizeState.current;
       const dx = side === "right" ? clientX - startX : startX - clientX;
+
       const newWidth = Math.max(
         IMAGE_RESIZE_MIN_PX,
         Math.min(startWidth + dx, parentWidth),
       );
+
       updateAttributes({ width: `${newWidth}px` });
     }
 
     function handleMouseMove(e: globalThis.MouseEvent) {
       onMove(e.clientX);
     }
+
     function handleTouchMove(e: globalThis.TouchEvent) {
       if (e.touches[0]) onMove(e.touches[0].clientX);
     }
+
     function handleEnd() {
       setResizing(false);
     }
@@ -205,6 +216,7 @@ export function ResizableImageView({
   useLayoutEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
+
       return;
     }
 
@@ -249,6 +261,7 @@ export function ResizableImageView({
               }}
               onTouchStart={(e) => {
                 e.preventDefault();
+
                 if (e.touches[0]) startResize(e.touches[0].clientX, "left");
               }}
             />
@@ -263,6 +276,7 @@ export function ResizableImageView({
               }}
               onTouchStart={(e) => {
                 e.preventDefault();
+
                 if (e.touches[0]) startResize(e.touches[0].clientX, "right");
               }}
             />

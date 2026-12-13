@@ -6,6 +6,7 @@ import {
 } from "./lib/openspec-contracts.mjs";
 
 const [capability, mode] = process.argv.slice(2);
+
 if (
   !capability ||
   !["--check", "--write"].includes(mode) ||
@@ -14,8 +15,10 @@ if (
   throw new Error(
     "Usage: openspec-contract-view.mjs <capability|--batch> <--check|--write> (reads spec or JSON batch on stdin)",
   );
+
 const content = readFileSync(0, "utf8");
 const write = mode === "--write";
+
 process.stdout.write(
   capability === "--batch"
     ? JSON.stringify(await renderContractViews(JSON.parse(content), { write }))

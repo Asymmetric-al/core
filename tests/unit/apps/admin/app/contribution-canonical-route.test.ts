@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const redirectMock = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`);
 });
+
 const requestHeaders = new Map<string, string>();
 
 vi.mock("next/navigation", () => ({
   redirect: redirectMock,
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => requestHeaders.get(name) ?? null,
@@ -39,6 +41,7 @@ describe("canonical contribution route", () => {
 
   it("keeps the tenant in the page address (plan 5.2)", async () => {
     requestHeaders.set("x-asym-address-prefix", `/${TENANT}~finance`);
+
     const { default: Page } =
       await import("../../../../../apps/admin/app/(app)/contributions/[contributionId]/page");
 

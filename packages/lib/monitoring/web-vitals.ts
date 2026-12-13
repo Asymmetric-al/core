@@ -64,6 +64,7 @@ export function initWebVitals(options: WebVitalsOptions = {}) {
 
   const handleMetric = (metric: Metric) => {
     const threshold = getThreshold(metric.name);
+
     const isViolation =
       metric.name === "CLS"
         ? metric.value > threshold
@@ -100,4 +101,4 @@ export function reportWebVitalsToEndpoint(endpoint: string) {
   initWebVitals({ analyticsEndpoint: endpoint });
 }
 
-export { type Metric };
+export type { Metric } from "web-vitals";

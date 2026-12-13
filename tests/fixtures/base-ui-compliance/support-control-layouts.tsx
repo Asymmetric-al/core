@@ -1,14 +1,9 @@
 import { useState } from "react";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser regression exercises the actual assignee menu with synthetic agents.
 import { ConversationAssigneeMenu } from "../../../apps/admin/features/support-hub/components/detail/ConversationAssigneeMenu";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser regression exercises the actual macro launcher with synthetic macros.
 import { MacroLauncher } from "../../../apps/admin/features/support-hub/components/macros/MacroLauncher";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser regression measures the actual filter card and selectors.
 import { ReportFilters } from "../../../apps/admin/features/support-hub/components/reports/ReportFilters";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser regression exercises the actual label selector with synthetic labels.
 import { LabelFilter } from "../../../apps/admin/features/support-hub/components/toolbar/LabelFilter";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser regression measures real saved-view hit targets.
 import { SavedViewItem } from "../../../apps/admin/features/support-hub/components/views/SavedViewItem";
 
 import type {
@@ -17,6 +12,7 @@ import type {
 } from "@asym/database/hooks";
 
 const timestamp = "2026-10-01T00:00:00.000Z";
+
 const conversation: SupportConversation = {
   id: "conversation-a",
   tenantId: "tenant-a",

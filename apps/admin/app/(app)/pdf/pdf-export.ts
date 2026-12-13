@@ -18,6 +18,7 @@ export function isUnlayerPdfExportBlocked(input: {
   config: { account: { isConfigured: boolean } } | null;
 }): boolean {
   if (input.engine !== "unlayer" || !input.config) return false;
+
   return !input.config.account.isConfigured;
 }
 
@@ -32,9 +33,11 @@ export async function runUnlayerPdfExport(
   timeoutMs: number = UNLAYER_PDF_EXPORT_TIMEOUT_MS,
 ): Promise<UnlayerPdfExportOutcome> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const noAnswer = new Promise<UnlayerPdfExportOutcome>((resolve) => {
     timer = setTimeout(() => resolve({ status: "no_answer" }), timeoutMs);
   });
+
   const attempt = exportPdf().then(
     (result): UnlayerPdfExportOutcome =>
       result?.url
@@ -42,6 +45,7 @@ export async function runUnlayerPdfExport(
         : { status: "no_file" },
     (error: unknown): UnlayerPdfExportOutcome => ({ status: "failed", error }),
   );
+
   try {
     return await Promise.race([attempt, noAnswer]);
   } finally {

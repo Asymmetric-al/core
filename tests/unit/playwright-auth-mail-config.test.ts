@@ -40,29 +40,36 @@ function serversOf(loaded: typeof config): Server[] {
 function server(app: string, loaded: typeof config = config): Server {
   const servers = serversOf(loaded);
   const found = servers.find((s) => s.command.includes(`apps/${app} `));
+
   if (!found) throw new Error(`no web server for ${app}`);
+
   return found;
 }
 
 function uploadedPaths(): string[] {
   const uploads: string[] = [];
+
   for (const file of readdirSync(".github/workflows").filter((name) =>
     /\.ya?ml$/.test(name),
   )) {
     const document = loadWorkflowDocument(`.github/workflows/${file}`) as {
       jobs?: Record<string, { steps?: WorkflowStep[] }>;
     };
+
     for (const job of Object.values(document.jobs ?? {})) {
       for (const step of job.steps ?? []) {
         if (!String(step.uses ?? "").startsWith("actions/upload-artifact"))
           continue;
+
         for (const line of String(step.with?.path ?? "").split(/\r?\n/)) {
           const entry = line.trim();
+
           if (entry && !entry.startsWith("!")) uploads.push(entry);
         }
       }
     }
   }
+
   return uploads;
 }
 
@@ -76,6 +83,7 @@ it("caps each auth-mail case at four minutes and gives it one attempt", () => {
 it("summarizes a timed-out mail case with its project and a local-stack rerun", async () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "mail-summary-"));
   const summary = path.join(scratch, "summary.md");
+
   try {
     vi.stubEnv("GITHUB_STEP_SUMMARY", summary);
     vi.stubEnv("VITEST_WORKER_ID", undefined);
@@ -166,8 +174,10 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   it("B12: sets its own operations list whatever the shell exports, admitting localhost and not 127.0.0.1", async () => {
     vi.stubEnv("OPERATIONS_NAMES", "evil.example,127.0.0.1:3130");
     vi.resetModules();
+
     const { default: fresh } =
       await import("../../playwright.auth-mail.config");
+
     expect(server("admin", fresh).env?.OPERATIONS_NAMES).toBe(
       `localhost:${adminPort}`,
     );
@@ -178,8 +188,10 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   it("F5: gives each server process the operations list the config names, whatever the shell exports, in the environment Playwright 1.63 starts it with (process.env, then the server's env)", async () => {
     vi.stubEnv("OPERATIONS_NAMES", "evil.example,127.0.0.1:3130");
     vi.resetModules();
+
     const { default: fresh } =
       await import("../../playwright.auth-mail.config");
+
     const seenBy = (app: string) =>
       spawnSync(
         process.execPath,
@@ -192,6 +204,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
           env: { ...process.env, ...server(app, fresh).env },
         },
       ).stdout;
+
     expect(seenBy("admin")).toBe(`localhost:${adminPort}`);
     expect(seenBy("donor")).toBe("<unset>");
     expect(seenBy("missionary")).toBe("<unset>");
@@ -202,6 +215,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(log).toBe(".e2e-logs/auth-mail-admin-server.log");
     const uploads = uploadedPaths();
     expect(uploads).toContain("test-results/auth-mail/");
+
     for (const entry of uploads) {
       if (entry.startsWith("${{ runner.temp }}/")) continue;
       const prefix = entry.replace(/[*?[{$].*$/, "");
@@ -229,6 +243,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
       process.env.AUTH_MAIL_ADMIN_LOG_FILE?.trim() ||
         ".e2e-logs/auth-mail-admin-server.log",
     );
+
     for (const app of ["donor", "missionary"]) {
       expect(server(app).command).not.toContain("tee-dev-server");
     }
@@ -245,8 +260,10 @@ describe("AL-2671: the servers send the organization's mail to the journeys' cat
     vi.stubEnv("AUTH_MAIL_MAIL_PORT", "34199");
     vi.stubEnv("AUTH_MAIL_RESEND_ENCRYPTION_KEY", "r".repeat(64));
     vi.resetModules();
+
     const { default: loaded } =
       await import("../../playwright.auth-mail.config");
+
     for (const app of ["donor", "admin", "missionary"]) {
       expect(server(app, loaded).env).toMatchObject({
         RESEND_BASE_URL: "http://localhost:34199",

@@ -16,6 +16,7 @@ import type { SupportConversation } from "../../../../../../../apps/admin/featur
 const mutations = vi.hoisted(() => ({
   resolve: vi.fn().mockResolvedValue({}),
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -34,17 +35,21 @@ vi.mock(
     useToggleSupportLabel: () => ({ mutateAsync: vi.fn(), isPending: false }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => "fixture-agent" }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-04-15T12:00:00.000Z",
 }));
+
 const first: SupportConversation = {
   id: "fixture-conversation-one",
   subject: "Receipt question",
@@ -76,13 +81,16 @@ const first: SupportConversation = {
   createdAt: "2026-04-15T08:00:00.000Z",
   updatedAt: "2026-04-15T08:00:00.000Z",
 };
+
 const second = {
   ...first,
   id: "fixture-conversation-two",
   subject: "Second receipt question",
   externalContactName: "Second fixture contact",
 };
+
 const rows = [first, second];
+
 function label(row: SupportConversation) {
   return `Select ${row.subject} from ${row.externalContactName}`;
 }
@@ -105,6 +113,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -131,9 +140,11 @@ describe("Support conversation table header", () => {
         onSelectConversation={vi.fn()}
       />,
     );
+
     const subject = within(screen.getByRole("table")).getByText(
       "Receipt question",
     );
+
     const classes = subject.className.split(" ");
     expect(classes).toContain("line-clamp-2");
     expect(classes).not.toContain("truncate");
@@ -162,6 +173,7 @@ describe("Support conversation table header", () => {
         },
       ],
     };
+
     render(
       <SupportTableView
         conversations={[urgent]}
@@ -169,9 +181,11 @@ describe("Support conversation table header", () => {
         onSelectConversation={vi.fn()}
       />,
     );
+
     const row = within(screen.getByRole("table"))
       .getByText("Receipt question")
       .closest("tr")!;
+
     // The Priority column already says Urgent; the board drops the twin too.
     expect(within(row).getAllByText("Urgent")).toHaveLength(1);
     expect(within(row).getByText("Refund")).toBeTruthy();
@@ -204,6 +218,7 @@ describe("Support conversation table header", () => {
 describe("Support conversation table open state", () => {
   it("marks the open conversation's subject without replacing the focused control", () => {
     const onSelectConversation = vi.fn();
+
     const view = render(
       <SupportTableView
         conversations={rows}
@@ -211,8 +226,10 @@ describe("Support conversation table open state", () => {
         onSelectConversation={onSelectConversation}
       />,
     );
+
     const subject = (text: string) =>
       within(screen.getByRole("table")).getByText(text).closest("button")!;
+
     expect(subject("Receipt question").getAttribute("aria-current")).toBe(
       "true",
     );

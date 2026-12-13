@@ -311,85 +311,117 @@ export const supportStore = {
 export type AssignConversationInput = z.input<
   typeof supportStore.inputs.assignConversation
 >;
+
 export type SetConversationStatusInput = z.input<
   typeof supportStore.inputs.setConversationStatus
 >;
+
 export type SnoozeConversationInput = z.input<
   typeof supportStore.inputs.snoozeConversation
 >;
+
 export type UnsnoozeConversationInput = z.input<
   typeof supportStore.inputs.unsnoozeConversation
 >;
+
 export type ToggleConversationLabelInput = z.input<
   typeof supportStore.inputs.toggleConversationLabel
 >;
+
 export type SetConversationPriorityInput = z.input<
   typeof supportStore.inputs.setConversationPriority
 >;
+
 export type AddPrivateNoteInput = z.input<
   typeof supportStore.inputs.addPrivateNote
 >;
+
 export type SendReplyInput = z.input<typeof supportStore.inputs.sendReply> & {
   payload: SupportReplyPayload;
 };
+
 export type SaveMacroInput = z.input<typeof supportStore.inputs.saveMacro>;
+
 export type SaveCannedResponseInput = z.input<
   typeof supportStore.inputs.saveCannedResponse
 >;
+
 export type SaveSavedViewInput = z.input<
   typeof supportStore.inputs.saveSavedView
 >;
+
 export type SaveLabelInput = z.input<typeof supportStore.inputs.saveLabel>;
+
 export type DeleteLabelInput = z.input<typeof supportStore.inputs.deleteLabel>;
+
 export type DeleteSavedViewInput = z.input<
   typeof supportStore.inputs.deleteSavedView
 >;
+
 export type DeleteMacroInput = z.input<typeof supportStore.inputs.deleteMacro>;
+
 export type DeleteCannedResponseInput = z.input<
   typeof supportStore.inputs.deleteCannedResponse
 >;
+
 export type RunMacroInput = z.input<typeof supportStore.inputs.runMacro>;
+
 export type ApplyRoundRobinAssignmentInput = z.input<
   typeof supportStore.inputs.applyRoundRobinAssignment
 >;
+
 export type SaveInboxSettingsInput = z.input<
   typeof supportStore.inputs.saveInboxSettings
 >;
+
 export type SaveBusinessHoursInput = z.input<
   typeof supportStore.inputs.saveBusinessHours
 >;
+
 export type DeleteBusinessHoursInput = z.input<
   typeof supportStore.inputs.deleteBusinessHours
 >;
+
 export type SaveSlaPolicyInput = z.input<
   typeof supportStore.inputs.saveSlaPolicy
 >;
+
 export type DeleteSlaPolicyInput = z.input<
   typeof supportStore.inputs.deleteSlaPolicy
 >;
+
 export type SetDefaultSlaPolicyInput = z.input<
   typeof supportStore.inputs.setDefaultSlaPolicy
 >;
+
 export type SaveTeamInput = z.input<typeof supportStore.inputs.saveTeam>;
+
 export type DeleteTeamInput = z.input<typeof supportStore.inputs.deleteTeam>;
+
 export type SaveSignatureInput = z.input<
   typeof supportStore.inputs.saveSignature
 >;
+
 export type DeleteSignatureInput = z.input<
   typeof supportStore.inputs.deleteSignature
 >;
+
 export type SetDefaultSignatureInput = z.input<
   typeof supportStore.inputs.setDefaultSignature
 >;
+
 export type SaveAutomationRuleInput = z.input<
   typeof supportStore.inputs.saveAutomationRule
 >;
+
 export type DeleteAutomationRuleInput = z.input<
   typeof supportStore.inputs.deleteAutomationRule
 >;
+
 export type ToggleAutomationRuleInput = z.input<
   typeof supportStore.inputs.toggleAutomationRule
 >;
+
 export type SaveNotificationPreferencesInput = z.input<
   typeof supportStore.inputs.saveNotificationPreferences
 >;

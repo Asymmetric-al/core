@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 
-import path from "node:path";
-
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ESLint } from "eslint";
+import { tmpdir } from "node:os";
 import { useContext, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+} from "../../fixtures/quality/launcher.ts";
 
 const routerMock = vi.hoisted(() => ({
   push: vi.fn(),
@@ -48,12 +52,14 @@ vi.mock("next/link", () => ({
     scroll?: boolean;
   }) => {
     const base = process.env.CORE_APP_BASE_PATH ?? "";
+
     const resolved =
       base && href.startsWith("/") && !href.startsWith("//")
         ? href === "/"
           ? base
           : `${base}${href}`
         : href;
+
     return (
       <a href={resolved} {...props}>
         {children}
@@ -66,6 +72,7 @@ vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       loadDocument: loadMock.loadDocument,
@@ -76,6 +83,7 @@ vi.mock(
 
 vi.mock("@asym/database/document-reload", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   return {
     ...actual,
     loadDocument: loadMock.loadDocument,
@@ -108,41 +116,58 @@ vi.mock("../../../apps/missionary/components/sidebar-account-menu", () => ({
 
 const { RouterAdapterContext } =
   await import("../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js");
+
 const { isWebStudioPageAddress, NextRouterAdapter } =
   await import("../../../apps/admin/src/cms/payload-next-router-adapter");
+
 const { ShellNavigationProvider, useStudioDirtyState } =
   await import("../../../apps/admin/components/studio/shell-navigation-guard");
+
 const { StudioTopBar } =
   await import("../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar");
+
 const { MissionControlLink } =
   await import("../../../apps/admin/src/cms-ui/web-studio/shell/mission-control-link");
+
 const {
   buildWebStudioAuthenticatedPreviewPath,
   createWebStudioAuthenticatedPreviewURL,
 } =
   await import("../../../apps/admin/src/cms-ui/web-studio/adapters/preview-url");
+
 const { OrganizationChooser, OrganizationChooserUnavailable } =
   await import("../../../packages/ui/components/auth/organization-chooser");
+
 const { InvitationDoorway } =
   await import("../../../packages/ui/components/auth/InvitationDoorway");
+
 const { ScopeReloadNotice } =
   await import("../../../packages/database/scope-reload-notice");
+
 const { ScopeReloadNotices } =
   await import("../../../packages/ui/components/scope-reload-notices");
+
 const { ownApiFetch, OwnApiPathError } =
   await import("../../../packages/database/own-api");
+
 const { signOutClientSession } =
   await import("../../../packages/auth/client-session");
+
 const { passwordRecoveryRedirectUrl } =
   await import("../../../packages/auth/password-recovery");
+
 const { signUpConfirmationRedirectUrl } =
   await import("../../../packages/auth/sign-up-confirmation");
+
 const { AppSidebar } =
   await import("../../../apps/missionary/components/app-sidebar");
+
 const { SidebarProvider } =
   await import("../../../packages/ui/components/shadcn/sidebar");
+
 const { default: missionaryManifest } =
   await import("../../../apps/missionary/app/manifest");
+
 const {
   captureAndStripInviteFragment,
   clearPendingInviteFragment,
@@ -170,9 +195,11 @@ afterEach(() => {
 describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, and Studio links", () => {
   it("strips verifier on /admin/invite/<s>#<v>, enables Accept, keeps next app-relative, and prefixes loadDocument", async () => {
     window.history.replaceState(null, "", "/admin/invite/sel123#secret-token");
+
     const fetchSpy = vi.fn(async () =>
       Response.json({ tenant_id: TA, redirectPath: `/${TA}` }),
     );
+
     global.fetch = fetchSpy as typeof fetch;
 
     render(
@@ -188,6 +215,7 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
     const acceptBtn = screen.getByRole<HTMLButtonElement>("button", {
       name: /Accept invitation/i,
     });
+
     expect(acceptBtn.disabled).toBe(false);
     fireEvent.click(acceptBtn);
 
@@ -309,10 +337,13 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
     ).toBe(false);
 
     let adapter: React.ContextType<typeof RouterAdapterContext> | null = null;
+
     function Probe() {
       adapter = useContext(RouterAdapterContext);
+
       return null;
     }
+
     render(
       <NextRouterAdapter>
         <Probe />
@@ -378,9 +409,11 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
 
   it("pushes appPathname for own-app links and loads cross-app links in ShellNavigationProvider", () => {
     window.history.replaceState(null, "", "/admin/email");
+
     function DirtyEditor() {
       useStudioDirtyState(true);
       const ref = useRef<HTMLDivElement>(null);
+
       return (
         <div ref={ref}>
           <a href="/admin/crm?view=all">CRM</a>
@@ -388,6 +421,7 @@ describe("Item 6d: Payload router adapter and ShellNavigationProvider under /adm
         </div>
       );
     }
+
     const firstView = render(
       <ShellNavigationProvider>
         <DirtyEditor />
@@ -429,27 +463,41 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
       OwnApiPathError,
     );
 
-    const eslint = new ESLint({
-      cwd: process.cwd(),
-      overrideConfigFile: path.join(process.cwd(), "eslint.config.mjs"),
-      overrideConfig: {
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    const [adminRes] = await eslint.lintText(
-      'export function f() { return fetch("/admin/api/x"); }',
-      { filePath: path.join(process.cwd(), "apps/admin/app/probe.ts") },
-    );
-    expect(
-      adminRes!.messages.some((m) => m.ruleId === "own-api/no-direct-call"),
-    ).toBe(true);
-    const [missRes] = await eslint.lintText(
-      'export function f() { return fetch("/missionary/api/x"); }',
-      { filePath: path.join(process.cwd(), "apps/missionary/app/probe.ts") },
-    );
-    expect(
-      missRes!.messages.some((m) => m.ruleId === "own-api/no-direct-call"),
-    ).toBe(true);
+    const directory = policyFixture();
+
+    try {
+      const findings = lintSamples(
+        directory,
+        new Map([
+          [
+            "apps/admin/app/probe.ts",
+            'export function f() { return fetch("/admin/api/x"); }',
+          ],
+          [
+            "apps/missionary/app/probe.ts",
+            'export function f() { return fetch("/missionary/api/x"); }',
+          ],
+        ]),
+        1,
+      );
+
+      expect(
+        findings.some(
+          (row) =>
+            row.filename === "apps/admin/app/probe.ts" &&
+            row.code === "own-api(no-direct-call)",
+        ),
+      ).toBe(true);
+      expect(
+        findings.some(
+          (row) =>
+            row.filename === "apps/missionary/app/probe.ts" &&
+            row.code === "own-api(no-direct-call)",
+        ),
+      ).toBe(true);
+    } finally {
+      removeFixture(tmpdir(), directory);
+    }
   });
 
   it("renders donor items in missionary AppSidebar as plain <a> to /donor-dashboard/* (never prefixed)", () => {
@@ -522,6 +570,7 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
   it("renders StudioTopBar without crashing and prefixes switchHref when on", async () => {
     const { WebStudioDocument } =
       await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
     pathnameMock.current = "/web-studio/collections/pages";
@@ -557,9 +606,11 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
         .getAttribute("href"),
     ).toBe(`/admin/${TA}`);
     fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+
     const switchItem = await screen.findByRole("menuitem", {
       name: /Switch organization/,
     });
+
     expect(switchItem.getAttribute("href")).toBe(
       "/admin/web-studio/organization?next=%2Fweb-studio%2Fcollections%2Fpages",
     );

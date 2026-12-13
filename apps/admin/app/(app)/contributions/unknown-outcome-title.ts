@@ -39,7 +39,9 @@ export function heldWriteTitle(thing: string): string {
   const decision = DECISIONS.find((candidate) =>
     thing.startsWith(correctionDecisionThing(candidate, "")),
   );
+
   if (decision) return UNKNOWN_DECISION_TITLES[decision];
+
   return Object.hasOwn(HELD_WRITE_TITLES, thing)
     ? (HELD_WRITE_TITLES[thing] ?? UNKNOWN_CHANGE_TITLE)
     : UNKNOWN_CHANGE_TITLE;

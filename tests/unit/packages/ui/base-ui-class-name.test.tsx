@@ -25,9 +25,11 @@ describe("Base UI className merging", () => {
     const callback = vi.fn((state: { open: boolean; disabled: boolean }) =>
       state.open ? "px-4 is-open" : undefined,
     );
+
     const className = mergeBaseUIClassName("px-2 baseline", callback);
     expect(callback).not.toHaveBeenCalled();
     expect(typeof className).toBe("function");
+
     if (typeof className !== "function")
       throw new Error("State callback was lost");
     const state = { open: true, disabled: false };

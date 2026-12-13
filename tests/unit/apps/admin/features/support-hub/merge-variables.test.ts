@@ -71,6 +71,7 @@ describe("applyMergeVariables", () => {
       "Hi {{donor.first_name}} — see {{conversation.subject}}",
       buildMergeVariableContext(buildConversation(), SAMPLE_AGENT),
     );
+
     expect(out).toBe("Hi {{donor.first_name}} — see Receipt question");
   });
 
@@ -82,6 +83,7 @@ describe("applyMergeVariables", () => {
         { ...SAMPLE_AGENT, title: null },
       ),
     );
+
     expect(out).toBe("Hello , agent !");
   });
 
@@ -93,6 +95,7 @@ describe("applyMergeVariables", () => {
         SAMPLE_AGENT,
       ),
     );
+
     // Subbed value is inserted verbatim — escaping is the caller's job.
     expect(out).toBe("<p>Hi Smith & Co <Donor></p>");
   });

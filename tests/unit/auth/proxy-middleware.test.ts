@@ -37,6 +37,7 @@ function createMockRequest(
 ) {
   const nextUrl = new URL(url);
   const headers = new Headers();
+
   if (hostHeader) {
     headers.set("host", hostHeader);
   }
@@ -64,6 +65,7 @@ async function invokeDonorProxy(
   hostHeader?: string,
 ) {
   const { proxy } = await import("../../../apps/donor/proxy");
+
   return proxy(createMockRequest(url, cookieMap, hostHeader) as never);
 }
 
@@ -100,6 +102,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     mockedGetUser.mockResolvedValue({
       data: { user: { id: "00000000-0000-4000-8000-000000000123" } },
     });
+
     for (const [operator, history, expected] of [
       [false, false, "/auth/claim"],
       [false, true, "/no-access"],
@@ -110,17 +113,22 @@ describe("apps/donor/proxy (auth middleware)", () => {
       const rpc = vi.fn(async (name: string) => {
         if (name === "current_user_assignments")
           return { data: [], error: null };
+
         const data =
           name === "caller_is_platform_operator" ? operator : history;
+
         return { data, error: data === null ? { message: "offline" } : null };
       });
+
       mockedCreateServerClient.mockReturnValue({
         auth: { getUser: mockedGetUser, getSession: mockedGetSession },
         rpc,
       });
+
       const response = await invokeDonorProxy(
         "https://give.asymmetric.al/donor-dashboard",
       );
+
       expect(
         rpc.mock.calls.filter(([name]) => name === "caller_has_donor_history"),
       ).toHaveLength(operator === false ? 1 : 0);
@@ -134,6 +142,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     const response = await invokeDonorProxy(
       "https://hope-mission.example/auth/claim",
     );
+
     expect(response.status).toBe(404);
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(mockedGetUser).not.toHaveBeenCalled();
@@ -192,6 +201,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     process.env.E2E_AUTH_BYPASS = "1";
     process.env.NODE_ENV = "development";
     mockedGetUser.mockResolvedValue({ data: { user: null } });
+
     const cookieValue = await createE2EAuthCookieValue({
       userId: "e2e-donor-user",
       role: "donor",
@@ -220,6 +230,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
     process.env.NODE_ENV = "development";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
     mockedGetUser.mockResolvedValue({ data: { user: null } });
+
     const errorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
@@ -242,6 +253,7 @@ describe("apps/donor/proxy (auth middleware)", () => {
       key: null,
       keyType: null,
     });
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);

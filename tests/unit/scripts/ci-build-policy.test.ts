@@ -182,12 +182,15 @@ describe("changed-file reading", () => {
   // in plain --name-only output; the lists must keep the real names.
   it("returns paths git would quote exactly as they are named", () => {
     const root = mkdtempSync(join(tmpdir(), "changed-files-"));
+
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, stdio: "ignore" });
+
     const write = (file: string, text: string) => {
       mkdirSync(dirname(join(root, file)), { recursive: true });
       writeFileSync(join(root, file), text);
     };
+
     try {
       git("init", "-q", "-b", "develop");
       git("config", "user.email", "test@example.invalid");
@@ -226,6 +229,7 @@ describe("changed-file reading", () => {
 
   it("reports an unknown change set when the base is missing", () => {
     const root = mkdtempSync(join(tmpdir(), "changed-files-"));
+
     try {
       execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
       expect(readCompilationChanges({ base: "develop", cwd: root })).toBeNull();
@@ -357,6 +361,7 @@ describe("operator Console compilation policy", () => {
       "admin",
       "factory-console",
     ]);
+
     for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"])
       expect(() => parseBuildSelection(invalid)).toThrow(
         "Invalid compilation app selection",
@@ -368,6 +373,7 @@ describe("operator Console compilation policy", () => {
     expect(NEXT_APPS.map((app: { id: string }) => app.id)).toEqual(
       COMPILATION_APPS,
     );
+
     for (const app of COMPILATION_APPS)
       expect(scripts[`build:${app}`]).toBe(
         `node scripts/verify/ci-build.mjs --app ${app}`,
@@ -411,6 +417,7 @@ describe("required CI gate", () => {
     "the executed gate rejects invalid requested output %j with otherwise successful needs",
     (requested) => {
       const job = loadWorkflowJobs(".github/workflows/ci.yml")["ci-gate"]!;
+
       const execution = executeGateJob(
         job,
         {
@@ -419,6 +426,7 @@ describe("required CI gate", () => {
         },
         EVENT_SCENARIOS.find((scenario) => !scenario.fork)!,
       );
+
       expect(execution.jobRan).toBe(true);
       expect(execution.status).not.toBe(0);
     },
@@ -435,6 +443,7 @@ describe("required CI gate", () => {
         },
       },
     );
+
     expect(execution.status).toBe(1);
   });
 
@@ -542,6 +551,7 @@ describe("required CI gate rejects a non-success unit result (#2158 criterion 12
 
 describe("ci-integration hosted gates require success from each heavy need (#2158 criterion 12)", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
+
   const GATES = {
     "e2e-smoke-gate": SMOKE_GATE_NEEDS,
     "integration-gate": ["migrate", "smoke", "e2e-smoke-gate"],
@@ -550,11 +560,14 @@ describe("ci-integration hosted gates require success from each heavy need (#215
   for (const [gateId, heavyNeeds] of Object.entries(GATES)) {
     describe(gateId, () => {
       const job = jobs[gateId];
+
       const script = (): string => {
         const step = findPrimaryShellGateStep(job);
         expect(step?.run, `${gateId} gate step`).toBeTruthy();
+
         return step!.run!;
       };
+
       const run = (overrides: Record<string, string>) =>
         runGate(job, script(), overrides, EVENT_SCENARIOS);
 
@@ -590,6 +603,7 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
   const job = jobs["e2e-gate"]!;
   const heavyNeeds = ["test-e2e", "instant-nav"] as const;
+
   const productionEvents = EVENT_SCENARIOS.filter((scenario) =>
     evaluateIfCondition(
       ifExpression(job),
@@ -599,9 +613,11 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
       }),
     ),
   );
+
   const run = (overrides: Record<string, string>) => {
     const step = findPrimaryShellGateStep(job);
     expect(step?.run, "e2e-gate gate step").toBeTruthy();
+
     return runGate(job, step!.run!, overrides, productionEvents);
   };
 
@@ -641,9 +657,11 @@ function runGate(
   // Every expression must be rendered, so a bash "bad substitution"
   // can never masquerade as the gate rejecting a result.
   expect(renderStepText(script, { results })).not.toContain("${{");
+
   return scenarios.map((scenario) => {
     const execution = executeGateJob(job, { results }, scenario);
     expect(execution.jobRan, `${scenario.label}: gate job ran`).toBe(true);
+
     return execution.status;
   });
 }

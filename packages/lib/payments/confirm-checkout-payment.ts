@@ -92,6 +92,7 @@ export async function confirmCheckoutPayment(
   { transport }: ConfirmCheckoutPaymentDeps,
 ): Promise<ConfirmCheckoutPaymentResult> {
   let result: CheckoutTransportResult;
+
   try {
     result = await transport(request);
   } catch (cause) {

@@ -20,28 +20,33 @@ const mocks = vi.hoisted(() => ({
   metrics: vi.fn(),
   refetch: vi.fn(),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: mocks.query,
   usePendingFollowRequestCount: mocks.followRequests,
 }));
+
 vi.mock("@asym/lib/hooks", async () => {
   const { useLocaleFormat } =
     await import("../../../packages/lib/hooks/use-locale-format");
+
   return {
     useAuth: mocks.auth,
     useDonationMetrics: mocks.metrics,
     useLocaleFormat,
   };
 });
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
+
 vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => (
-    // eslint-disable-next-line @next/next/no-img-element -- AL-1931: test double
     <img src={src} alt={alt} />
   ),
 }));
+
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -53,16 +58,19 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -157,12 +165,14 @@ function setup(overrides: Record<string, unknown> = {}) {
     profile: { id: "auth-fixture" },
     loading: false,
   });
+
   const metric = (total: number) => ({
     total,
     change: null,
     trend: "neutral",
     data: [],
   });
+
   mocks.metrics.mockReturnValue({
     currency: "USD",
     thisMonth: metric(12500),
@@ -377,6 +387,7 @@ describe("missionary home", () => {
     setup();
     mocks.auth.mockReturnValue({ profile: null, loading: true });
     show({});
+
     for (const [id] of mocks.metrics.mock.calls) expect(id).toBe("");
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(within(card).queryByText("$125.00")).toBeNull();
@@ -397,7 +408,9 @@ describe("missionary home", () => {
     status: 409,
     code: "WORKER_RECORD_NOT_SET_UP",
   });
+
   const notice = () => screen.queryByTestId("worker-record-not-set-up");
+
   const offersNothingRefused = () => {
     expect(screen.queryByRole("link", { name: "Add partner" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Write an update" })).toBeNull();

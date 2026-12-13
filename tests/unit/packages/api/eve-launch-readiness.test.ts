@@ -116,6 +116,7 @@ function launchAdminSupabase(input: {
           resolve,
           reject,
         );
+
       return query;
     },
   } as unknown as AdminSupabaseClient;
@@ -127,6 +128,7 @@ describe("Eve final launch readiness", () => {
       document: validManifest(),
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result).toMatchObject({
       blockers: [],
       evidenceCount: 72,
@@ -139,10 +141,12 @@ describe("Eve final launch readiness", () => {
     document.slices = document.slices.filter(
       ({ sliceId }) => sliceId !== "436",
     );
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.ready).toBe(false);
     expect(result.blockers).toContain("slice_missing:436");
   });
@@ -154,10 +158,12 @@ describe("Eve final launch readiness", () => {
       ...target,
       deploymentId: "dpl_other",
     };
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.ready).toBe(false);
     expect(result.blockers).toContain(
       `composition:${document.composition[0]!.checkId}_stale`,
@@ -170,10 +176,12 @@ describe("Eve final launch readiness", () => {
   it("rejects operator-defined evidence freshness that is too permissive", () => {
     const document = validManifest();
     document.composition[0]!.evidence.observedAt = "2026-07-16T10:00:00.000Z";
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.blockers).toContain(
       `composition:${document.composition[0]!.checkId}_observation_stale`,
     );
@@ -186,10 +194,12 @@ describe("Eve final launch readiness", () => {
     const document = validManifest();
     document.slices[0]!.status = "draft_only";
     document.slices[1]!.implementationRevision = "c".repeat(40);
+
     const result = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     expect(result.blockers).toContain("slice_not_implemented:417");
     expect(result.blockers).toContain("slice_revision_mismatch:418");
   });
@@ -206,10 +216,12 @@ describe("Eve final launch readiness", () => {
 
   it("creates the manifest and audit through one human command on the caller's session, naming no organization or actor", async () => {
     const document = validManifest();
+
     const evaluation = evaluateEveLaunchReadiness({
       document,
       now: new Date("2026-07-18T10:30:00.000Z"),
     });
+
     const rpc = vi.fn().mockResolvedValue({
       data: {
         audit_id: "43700000-0000-4000-8000-000000000010",
@@ -243,6 +255,7 @@ describe("Eve final launch readiness", () => {
   it("expires each due canary through the worker command of its own launch, and counts only what the database expired in the listed organization", async () => {
     const A = "43700000-0000-4000-8000-0000000000a1";
     const B = "43700000-0000-4000-8000-0000000000b1";
+
     const answers: Record<string, unknown> = {
       "43700000-0000-4000-8000-00000000000a": {
         tenant_id: A,
@@ -259,6 +272,7 @@ describe("Eve final launch readiness", () => {
         launch_id: "43700000-0000-4000-8000-00000000000c",
       },
     };
+
     const rpc = vi.fn(async (name: string, args: Record<string, unknown>) =>
       name === "due_eve_launch_canaries"
         ? {
@@ -310,6 +324,7 @@ describe("Eve final launch readiness", () => {
             error: null,
           },
     );
+
     await expect(
       expireEveLaunchCanaries({
         supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
@@ -319,6 +334,7 @@ describe("Eve final launch readiness", () => {
 
   it("re-evaluates stored manifests so expired evidence never reads as ready", async () => {
     const document = validManifest();
+
     const manifestRow = {
       audit_id: "43700000-0000-4000-8000-000000000010",
       content_hash: hashEveLaunchManifest(document),
@@ -333,6 +349,7 @@ describe("Eve final launch readiness", () => {
       status: "ready",
       tenant_id: "43700000-0000-4000-8000-000000000001",
     };
+
     const loadAdminView = () =>
       loadEveLaunchAdminView({
         profileId: "43700000-0000-4000-8000-000000000002",
@@ -359,6 +376,7 @@ describe("Eve final launch readiness", () => {
     const token = ["eyJ" + "a".repeat(12), "b".repeat(12), "c".repeat(12)].join(
       ".",
     );
+
     const row = (id: string, document: EveLaunchManifestDocument) => ({
       audit_id: "43700000-0000-4000-8000-000000000010",
       content_hash: "f".repeat(64),
@@ -375,6 +393,7 @@ describe("Eve final launch readiness", () => {
       status: "not_ready",
       tenant_id: "43700000-0000-4000-8000-000000000001",
     });
+
     const legacy = validManifest();
     legacy.runbooks[0]!.path = `docs/guides/operations/eve-launch.md?t=${token}`;
     const valid = validManifest();
@@ -435,6 +454,7 @@ describe("Eve final launch readiness", () => {
       document.runbooks[0]!.path = path;
       const result = eveLaunchManifestDocumentSchema.safeParse(document);
       expect(result.success).toBe(false);
+
       if (!result.success)
         expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
           "runbooks",

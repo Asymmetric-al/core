@@ -55,10 +55,13 @@ vi.mock("@supabase/supabase-js", () => ({
             : { fn, host: args.p_host },
         );
         const state = names.state[args.p_host] ?? "gone";
+
         if (state === "unavailable") {
           return { data: null, error: { message: "lookup failed" } };
         }
+
         if (state === "gone") return { data: [], error: null };
+
         if (fn === "admit_public_request_v2") {
           return state === "admitted"
             ? {
@@ -73,6 +76,7 @@ vi.mock("@supabase/supabase-js", () => ({
               }
             : { data: [], error: null };
         }
+
         return {
           data: [
             {
@@ -104,6 +108,7 @@ beforeEach(() => {
     "fetch",
     vi.fn(async (input: unknown, init: RequestInit = {}) => {
       upstream.calls.push({ url: String(input), init });
+
       return upstream.answer();
     }),
   );
@@ -162,6 +167,7 @@ const tunnel = createErrorTunnel("donor");
 describe("the error tunnel forwards only to the configured project", () => {
   it("forwards the envelope unchanged to the configured key's project, with no header of the visitor's", async () => {
     const body = envelope();
+
     const response = await tunnel.POST(
       post(body, {
         origin: SITE,
@@ -172,6 +178,7 @@ describe("the error tunnel forwards only to the configured project", () => {
         "content-type": "text/plain;charset=UTF-8",
       }),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls).toHaveLength(1);
     const [{ url, init }] = upstream.calls;
@@ -196,6 +203,7 @@ describe("the error tunnel forwards only to the configured project", () => {
         `${SITE}/api/monitoring?o=1&p=2&r=eu&dsn=${encodeURIComponent("https://k@elsewhere.example.test/3")}`,
       ),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls.map((call) => call.url)).toEqual([ENDPOINT]);
   });
@@ -241,6 +249,7 @@ describe("the error tunnel bounds the body", () => {
       origin: SITE,
       "content-length": String(ERROR_TUNNEL_MAX_BYTES + 1),
     });
+
     await expectEmpty(await tunnel.POST(request), 413);
     expect(upstream.calls).toEqual([]);
   });
@@ -248,22 +257,27 @@ describe("the error tunnel bounds the body", () => {
   it("refuses a streamed body that grows past the bound", async () => {
     const chunk = new Uint8Array(64 * 1024).fill(120);
     let sent = 0;
+
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (sent > ERROR_TUNNEL_MAX_BYTES) {
           controller.close();
+
           return;
         }
+
         sent += chunk.byteLength;
         controller.enqueue(chunk);
       },
     });
+
     const request = new NextRequest(`${SITE}/api/monitoring`, {
       method: "POST",
       headers: { origin: SITE },
       body: stream,
       duplex: "half",
     } as RequestInit & { duplex: "half" });
+
     await expectEmpty(await tunnel.POST(request), 413);
     expect(upstream.calls).toEqual([]);
   });
@@ -281,12 +295,14 @@ describe("the error tunnel admits its one method with evidence of the page's own
     "answers %s with 405, Allow: POST and no body",
     async (method) => {
       const handler = tunnel[method as keyof typeof tunnel];
+
       const response = await handler(
         new NextRequest(`${SITE}/api/monitoring`, {
           method,
           headers: { origin: SITE },
         }),
       );
+
       await expectEmpty(response, 405);
       expect(response.headers.get("allow")).toBe("POST");
       expect(upstream.calls).toEqual([]);
@@ -375,6 +391,7 @@ describe.each([
     const response = await tunnel.POST(
       post(envelope(), { origin: CORE_DONOR }, `${CORE_DONOR}/api/monitoring`),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls).toHaveLength(1);
     expect(names.asked).toEqual([]);
@@ -451,6 +468,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
 
   it("admits the front's own origin when the front stamped the request", async () => {
     const stamp = await signFrontStamp(FRONT, "/admin", key);
+
     const response = await admin().POST(
       fromFront({
         origin: FRONT,
@@ -458,6 +476,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
         [FRONT_STAMP_HEADER]: stamp,
       }),
     );
+
     await expectEmpty(response, 200);
     expect(upstream.calls.map((call) => call.url)).toEqual([ENDPOINT]);
   });
@@ -465,6 +484,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
   it("refuses the front's origin without a stamp, with a forged or another prefix's stamp, and another origin with a good stamp", async () => {
     const good = await signFrontStamp(FRONT, "/admin", key);
     const otherPrefix = await signFrontStamp(FRONT, "/missionary", key);
+
     for (const headers of [
       { origin: FRONT },
       {
@@ -490,16 +510,19 @@ describe("the error tunnel of a dashboard with routing on", () => {
     ]) {
       await expectEmpty(await admin().POST(fromFront(headers)), 403);
     }
+
     expect(upstream.calls).toEqual([]);
   });
 
   it("admits the front's origin when the front speaks HTTPS and the dashboard is reached over HTTP", async () => {
     const stamp = await signFrontStamp(FRONT, "/admin", key);
+
     const headers = {
       origin: FRONT,
       [FRONT_ORIGIN_HEADER]: FRONT,
       [FRONT_STAMP_HEADER]: stamp,
     };
+
     const overHttp = "http://admin-internal.asymmetric.al/admin/api/monitoring";
     await expectEmpty(
       await admin().POST(post(envelope(), headers, overHttp, "/admin")),
@@ -526,6 +549,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
     "refuses an unstamped request on the %s dashboard's own name with 403 and nothing forwarded",
     async (app, host, base) => {
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+
       const response = await createErrorTunnel(app).POST(
         post(
           envelope(),
@@ -534,6 +558,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
           base,
         ),
       );
+
       await expectEmpty(response, 403);
       expect(upstream.calls).toEqual([]);
     },
@@ -580,6 +605,7 @@ describe("the error tunnel of a dashboard with routing on", () => {
     ]) {
       await expectEmpty(await admin().POST(request), 403);
     }
+
     expect(upstream.calls).toEqual([]);
   });
 });

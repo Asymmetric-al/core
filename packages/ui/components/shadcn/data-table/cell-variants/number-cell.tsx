@@ -47,15 +47,18 @@ function NumberCellEditor<TData extends RowData>({
       if (e.key === "Enter") {
         e.preventDefault();
         const numValue = localValue === "" ? null : parseFloat(localValue);
+
         if (numValue !== null && !isNaN(numValue)) {
           const clampedValue = Math.max(
             min ?? -Infinity,
             Math.min(max ?? Infinity, numValue),
           );
+
           onValueChange?.(clampedValue);
         } else if (localValue === "") {
           onValueChange?.(null);
         }
+
         onEditComplete?.();
       } else if (e.key === "Escape") {
         e.preventDefault();
@@ -77,21 +80,25 @@ function NumberCellEditor<TData extends RowData>({
 
   const handleCommitNumberDraft = useCallback(() => {
     const numValue = localValue === "" ? null : parseFloat(localValue);
+
     if (numValue !== null && !isNaN(numValue)) {
       const clampedValue = Math.max(
         min ?? -Infinity,
         Math.min(max ?? Infinity, numValue),
       );
+
       onValueChange?.(clampedValue);
     } else if (localValue === "") {
       onValueChange?.(null);
     }
+
     onEditComplete?.();
   }, [localValue, min, max, onValueChange, onEditComplete]);
 
   const handleNumberDraftChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const inputValue = e.target.value;
+
       if (
         inputValue === "" ||
         inputValue === "-" ||
@@ -169,6 +176,7 @@ export function NumberCell<TData extends RowData>({
 
     try {
       const formatter = new Intl.NumberFormat(locale, options);
+
       return formatter.format(format === "percent" ? value / 100 : value);
     } catch {
       return value.toString();

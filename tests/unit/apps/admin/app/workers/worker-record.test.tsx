@@ -23,6 +23,7 @@ import {
 
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 const SECRET = "Legal Kestrel";
+
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
 
@@ -78,10 +79,12 @@ type Reply =
 const fetchMock = vi.fn();
 let current = worker();
 let posts: { path: string; body: unknown }[] = [];
+
 let postReply: (path: string) => Reply = () => ({
   status: 200,
   body: { worker: current },
 });
+
 let client: QueryClient;
 
 function respond(reply: { status: number; body: unknown }) {
@@ -104,10 +107,13 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {
       const path = String(url);
+
       if (init?.method === "POST") {
         posts.push({ path, body: JSON.parse(String(init.body)) });
+
         return respond(await postReply(path));
       }
+
       return respond({ status: 200, body: { worker: current } });
     });
   vi.stubGlobal(
@@ -151,6 +157,7 @@ const cache = () =>
 
 async function openDialog(name: RegExp) {
   fireEvent.click(await screen.findByRole("button", { name }));
+
   return screen.findByRole("dialog");
 }
 
@@ -164,9 +171,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   it("returns staff to their review queue and keeps a direct record link rooted in Workers", async () => {
     state.search = "review=unreviewed";
     const view = show();
+
     const queue = await screen.findByRole("link", {
       name: "Unreviewed workers",
     });
+
     expect(queue.getAttribute("href")).toBe("/workers?review=unreviewed");
     view.unmount();
     state.search = "";
@@ -186,6 +195,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ).toBeTruthy();
     expect(screen.getByText("Recorded, hidden")).toBeTruthy();
     expect(screen.getByText("Legal name")).toBeTruthy();
+
     for (const name of [
       "Confirm level for Worker Kestrel",
       "Restrict Worker Kestrel",
@@ -259,6 +269,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("a dialog stays open with its button disabled while pending, sends one POST for a double click and for a double submit, and closes only on success", async () => {
     let release: (reply: { status: number; body: unknown }) => void = () => {};
+
     postReply = () =>
       new Promise((resolve) => {
         release = resolve;
@@ -428,6 +439,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       show();
       let dialog = await openDialog(opener);
       fillReason(dialog, "Half-written reason");
+
       if (how === "Escape") fireEvent.keyDown(dialog, { key: "Escape" });
       else fireEvent.click(within(dialog).getByRole("button", { name: how }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -518,6 +530,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       .queryAllByRole("radio")
       .filter((radio) => radio.getAttribute("aria-checked") === "true")
       .map((radio) => radio.getAttribute("aria-label") ?? radio.id);
+
   const levelUnder = async (overrides: Record<string, unknown>) => {
     current = worker(overrides);
     await act(async () => {
@@ -630,9 +643,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       within(dialog).getByRole("radio", { name: "Standard" }),
     ).toBeTruthy();
     expect(checked(dialog)).toEqual([]);
+
     const submit = within(dialog).getByRole("button", {
       name: "Lift restriction",
     }) as HTMLButtonElement;
+
     expect(submit.disabled).toBe(false);
     fireEvent.submit(submit.closest("form")!);
     expect(
@@ -654,6 +669,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   it("B2 (bot round): an answer that the change may have been saved shows its text in the open dialog and reads the worker again", async () => {
     const text =
       "The change may have been saved. Reload this worker before trying again.";
+
     postReply = () => ({
       status: 500,
       body: { error: text, code: "OUTCOME_UNKNOWN", requestId: "r" },
@@ -664,12 +680,14 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("checkbox", { name: "Do not publish" }),
     );
+
     const reads = () =>
       fetchMock.mock.calls.filter(
         ([url, init]) =>
           String(url) === `/api/admin/workers/${WORKER}` &&
           (init as RequestInit | undefined)?.method !== "POST",
       ).length;
+
     const before = reads();
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
     const alert = await within(dialog).findByRole("alert");
@@ -688,11 +706,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       if (init?.method === "POST") {
         posts.push({ path: String(url), body: JSON.parse(String(init.body)) });
         readsFail = true;
+
         return respond({
           status: 500,
           body: { error: "Lost", code: "OUTCOME_UNKNOWN", requestId: "r" },
         });
       }
+
       return respond(
         readsFail
           ? { status: 500, body: { error: "Unavailable" } }
@@ -726,6 +746,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("validates on submit: Confirm, Restrict, Lift and Reveal keep their button enabled, and a submit without a reason marks Reason invalid with its text, moves focus to it and sends nothing (WP5 rest 2b, issue 2835 item 1; red: the button is disabled and nothing says why)", async () => {
     show();
+
     for (const [trigger, submitName] of [
       [/Confirm level for Worker Kestrel/, "Confirm level"],
       [/Restrict Worker Kestrel/, "Restrict"],
@@ -733,13 +754,16 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       [/Show legal name for Worker Kestrel/, "Show legal name"],
     ] as const) {
       const dialog = await openDialog(trigger);
+
       if (submitName === "Lift restriction")
         fireEvent.click(
           within(dialog).getByRole("radio", { name: "Standard" }),
         );
+
       const submit = within(dialog).getByRole("button", {
         name: submitName,
       }) as HTMLButtonElement;
+
       expect(submit.disabled).toBe(false);
       fireEvent.click(submit);
       const reason = within(dialog).getByLabelText("Reason");
@@ -751,6 +775,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     }
+
     expect(posts).toEqual([]);
   });
 
@@ -818,6 +843,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   const MAY_HAVE_SAVED =
     "The change may have been saved. Reload this worker before trying again.";
+
   const recordReads = () =>
     fetchMock.mock.calls.filter(
       ([url, init]) =>
@@ -973,6 +999,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     "with the switch %s, the invitation is emailed from the organization: the dialog says so and shows no link or Copy (AL-2671 N4 2b)",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
       try {
         state.mc = {
           capabilities: [
@@ -1034,6 +1061,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     "with the switch %s, says the invitation was emailed only when it was, gives the failure guidance when it was not, and announces a sent invitation in a status region mounted empty before the submit (items 34, 35)",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
       try {
         state.mc = {
           capabilities: [
@@ -1058,6 +1086,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
               }
             : { status: 200, body: { worker: current } };
         show();
+
         const ask = async () => {
           fireEvent.click(
             await screen.findByRole("button", {
@@ -1065,8 +1094,10 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
             }),
           );
           const dialog = await screen.findByRole("dialog");
+
           return dialog;
         };
+
         const send = (dialog: HTMLElement) => {
           fireEvent.change(within(dialog).getByLabelText("E-mail address"), {
             target: { value: "heron@example.org" },
@@ -1078,6 +1109,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
             within(dialog).getByRole("button", { name: "Create invitation" }),
           );
         };
+
         const dialog = await ask();
         const region = dialog.querySelector('[role="status"]');
         expect(region, "mounted before the submit").not.toBeNull();
@@ -1244,6 +1276,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "Sign in to your record" },
     });
+
     return dialog;
   }
 
@@ -1251,10 +1284,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     const dialog = await issueInvitation();
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const path = String(url);
+
       if (init?.method === "POST") {
         posts.push({ path, body: JSON.parse(String(init.body)) });
+
         return respond(await postReply(path));
       }
+
       return respond({ status: 500, body: { error: "down" } });
     });
     fireEvent.click(
@@ -1272,6 +1308,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   describe("an invitation whose outcome is unknown stays held: neither the worker's record nor the organization's invitations, which cannot show whose an invitation is, release it (AL-2674 note 12)", () => {
     const INVITATIONS = "/api/admin/members/invitations";
+
     const pending = {
       id: "00000000-0000-4000-8000-00000000e0e1",
       tenant_id: "00000000-0000-4000-8000-00000000a0a1",
@@ -1295,23 +1332,29 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       let sent = false;
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         const path = String(url);
+
         if (init?.method === "POST") {
           sent = true;
           posts.push({ path, body: JSON.parse(String(init.body)) });
+
           return respond({ status: 502, body: null });
         }
+
         if (path.startsWith(INVITATIONS)) {
           if (readFails()) return respond({ status: 503, body: null });
+
           return respond({
             status: 200,
             body: { invitations: sent ? invitations : before },
           });
         }
+
         return respond({ status: 200, body: { worker: current } });
       });
       fireEvent.click(
         within(dialog).getByRole("button", { name: "Create invitation" }),
       );
+
       return dialog;
     }
 
@@ -1352,9 +1395,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     it("offers Read again after a failed invitation list read and keeps the hold when a retry succeeds", async () => {
       let fails = true;
       const dialog = await inviteWithUnknownOutcome([], [], () => fails);
+
       const retry = await within(dialog).findByRole("button", {
         name: "Read again",
       });
+
       expect(within(dialog).getByText(/couldn’t be read either/i)).toBeTruthy();
       fails = false;
       fireEvent.click(retry);
@@ -1395,6 +1440,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       const dialog = await inviteWithUnknownOutcome([
         { ...pending, expires_at: "2020-01-01T00:00:00+00:00" },
       ]);
+
       await expectStillHeld(dialog);
     });
 
@@ -1469,9 +1515,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Lift restriction" }),
     );
+
     const box = within(dialog).getByRole("checkbox", {
       name: "Clear do not publish",
     });
+
     await waitFor(() => expect(box.getAttribute("aria-invalid")).toBe("true"));
     const described = (box.getAttribute("aria-describedby") ?? "").split(" ");
     expect(
@@ -1483,6 +1531,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 describe("AL-2674: a worker's command reads its route's answer through the routes' schema", () => {
   const UNKNOWN =
     "The change may have been saved. Reload this worker before trying again.";
+
   const FAILURE = "Something went wrong. Nothing was changed.";
 
   function answerPostsWith(
@@ -1493,17 +1542,23 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     let gate = Promise.resolve();
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const path = String(url);
+
       if (init?.method === "POST") {
         posts.push({ path, body: JSON.parse(String(init.body)) });
+
         if (gateReads)
           gate = new Promise<void>((resolve) => {
             release = resolve;
           });
+
         return respond(reply);
       }
+
       await gate;
+
       return respond({ status: 200, body: { worker: current } });
     });
+
     return { release: () => release() };
   }
 
@@ -1515,6 +1570,7 @@ describe("AL-2674: a worker's command reads its route's answer through the route
       within(dialog).getByRole("checkbox", { name: "Do not publish" }),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
+
     return dialog;
   }
 
@@ -1582,11 +1638,14 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     let readable = true;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const path = String(url);
+
       if (init?.method === "POST") {
         posts.push({ path, body: JSON.parse(String(init.body)) });
         readable = false;
+
         return respond({ status: 502, body: null });
       }
+
       return respond(
         readable
           ? { status: 200, body: { worker: current } }
@@ -1613,6 +1672,7 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     const valueOf = (label: string) =>
       screen.getByText(label, { selector: "dt" }).nextElementSibling
         ?.textContent;
+
     const read = answerPostsWith({ status: 502, body: null });
     show();
     await screen.findByText("Level", { selector: "dt" });
@@ -1658,9 +1718,11 @@ describe("AL-2674: a worker's command reads its route's answer through the route
       target: { value: "heron@example.org" },
     });
     fillReason(invite, "Sign in to your record");
+
     const create = within(invite).getByRole("button", {
       name: "Create invitation",
     }) as HTMLButtonElement;
+
     fireEvent.click(create);
     expect(
       await within(invite).findByText("Invitation may have been created"),

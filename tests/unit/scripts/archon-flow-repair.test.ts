@@ -13,10 +13,13 @@ import {
 
 const M1 =
   "[M1 P1] totals ignore refunds -> wrong balance at apps/x/a.ts:3. Correction: subtract refunds";
+
 const L1 =
   "[L1 P2] C2 asserts the wrong currency -> false failure at tests/x/a.test.ts:9. Correction: assert USD";
+
 const THREAD =
   "[review-thread https://example.invalid/t/1] the export drops the last page";
+
 const CHECK =
   "[failed-check https://example.invalid/c/2] C3 expects the old message";
 
@@ -41,6 +44,7 @@ describe("repair hand-off between rounds (I2)", () => {
       implementation: [M1],
       source: "after-assess",
     });
+
     expect(ezraCorrections(repair)).toEqual([L1]);
   });
 
@@ -53,6 +57,7 @@ describe("repair hand-off between rounds (I2)", () => {
         source: "after-assess",
       }),
     );
+
     expect(remaining).toEqual({
       acceptance: [],
       implementation: [M1],
@@ -70,6 +75,7 @@ describe("repair hand-off between rounds (I2)", () => {
         source: "readiness",
       }),
     );
+
     expect(bezalelRepairs(remaining)).toEqual([THREAD]);
   });
 
@@ -84,6 +90,7 @@ describe("repair hand-off between rounds (I2)", () => {
     const changed = withContextChange(
       makeRepair({ implementation: [M1], source: "after-assess" }),
     );
+
     expect(ezraCorrections(changed)).toEqual([CONTEXT_CHANGE]);
     expect(bezalelRepairs(changed)).toEqual([M1]);
     expect(withContextChange(changed)).toEqual(changed);
@@ -206,6 +213,7 @@ describe("repair hand-off between rounds (I2)", () => {
       implementation: [M1],
       source: "after-assess",
     });
+
     expect(repairFingerprint("review", repair)).toBe(
       `review:${L1}|${M1}`.slice(0, 407),
     );

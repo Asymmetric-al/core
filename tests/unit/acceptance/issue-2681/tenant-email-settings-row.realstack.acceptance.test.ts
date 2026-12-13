@@ -42,6 +42,7 @@ function rowFields() {
     readFileSync(STORE, "utf8").match(
       /export interface TenantEmailSettingsRow \{([\s\S]*?)\n\}/,
     )?.[1] ?? "";
+
   return [...body.matchAll(/^\s+(\w+): ([^;]+);$/gm)].map(([, name, type]) => ({
     name: name!,
     type: type!.replace(/\s*\|\s*null\b/, "").trim(),
@@ -81,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
            FROM information_schema.columns
           WHERE table_schema = 'public' AND table_name = 'tenant_email_settings'`,
       );
+
       const columns = new Map(
         rows.map(
           (r: {
@@ -93,6 +95,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ),
       );
+
       const fields = rowFields();
       expect(fields.map((f) => f.name)).not.toContain(
         "resend_api_key_encrypted",

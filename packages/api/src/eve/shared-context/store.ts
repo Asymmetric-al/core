@@ -68,6 +68,7 @@ const resolutionRowSchema = z
 
 function toClaim(row: unknown): EveSharedContextClaim {
   const parsed = claimRowSchema.parse(row);
+
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -91,6 +92,7 @@ function toClaim(row: unknown): EveSharedContextClaim {
 
 function toConflict(row: unknown): EveSharedContextConflict {
   const parsed = conflictRowSchema.parse(row);
+
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -104,6 +106,7 @@ function toConflict(row: unknown): EveSharedContextConflict {
 
 function toResolution(row: unknown): EveSharedContextResolution {
   const parsed = resolutionRowSchema.parse(row);
+
   return {
     id: parsed.id,
     tenantId: parsed.tenant_id,
@@ -141,6 +144,7 @@ function claimRpcPayload(claim: EveSharedContextClaim) {
 
 function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
   if (!conflict) return null;
+
   return {
     id: conflict.id,
     tenant_id: conflict.tenantId,
@@ -158,6 +162,7 @@ async function loadResolutions(input: {
   tenantId: string;
 }): Promise<Map<string, EveSharedContextResolution>> {
   if (input.conflictIds.length === 0) return new Map();
+
   const { data, error } = await input.client
     .from("eve_shared_context_resolutions")
     .select(
@@ -165,10 +170,13 @@ async function loadResolutions(input: {
     )
     .eq("tenant_id", input.tenantId)
     .in("conflict_id", input.conflictIds);
+
   if (error) throw new Error(error.message);
+
   return new Map(
     (data ?? []).map((row) => {
       const resolution = toResolution(row);
+
       return [resolution.conflictId, resolution];
     }),
   );
@@ -187,14 +195,18 @@ function createSharedContextReader(
         .eq("tenant_id", tenantId)
         .eq("id", conflictId)
         .maybeSingle();
+
       if (error) throw new Error(error.message);
+
       if (!data) return null;
       const conflict = toConflict(data);
+
       const resolutions = await loadResolutions({
         conflictIds: [conflict.id],
         client,
         tenantId,
       });
+
       return { ...conflict, resolution: resolutions.get(conflict.id) };
     },
     async loadSnapshot({ rootSessionId, tenantId }) {
@@ -216,14 +228,18 @@ function createSharedContextReader(
           .eq("root_session_id", rootSessionId)
           .order("created_at", { ascending: true }),
       ]);
+
       if (claimsResult.error) throw new Error(claimsResult.error.message);
+
       if (conflictsResult.error) throw new Error(conflictsResult.error.message);
       const conflicts = (conflictsResult.data ?? []).map(toConflict);
+
       const resolutions = await loadResolutions({
         conflictIds: conflicts.map((conflict) => conflict.id),
         client,
         tenantId,
       });
+
       return {
         rootSessionId,
         claims: (claimsResult.data ?? []).map(toClaim),
@@ -249,6 +265,7 @@ export function createEveSharedContextStore(
           p_conflict: conflictRpcPayload(conflict),
         },
       );
+
       if (error) throw new Error(error.message);
     },
     async appendResolution(resolution) {
@@ -268,6 +285,7 @@ export function createEveSharedContextStore(
           },
         },
       );
+
       if (error) throw new Error(error.message);
     },
   };
@@ -288,6 +306,7 @@ export function createSessionEveSharedContextStore(
           p_conflict: conflictRpcPayload(conflict),
         },
       );
+
       if (error) throw new Error(error.message);
     },
     async appendResolution(resolution) {
@@ -308,6 +327,7 @@ export function createSessionEveSharedContextStore(
           },
         },
       );
+
       if (error) throw new Error(error.message);
     },
   };

@@ -5,9 +5,11 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 type ContributionDetailInputForTest = Parameters<
   typeof buildContributionDetail
 >[0];
+
 type ContributionAdjustmentForTest = NonNullable<
   ContributionDetailInputForTest["adjustments"]
 >[number];
+
 type ContributionDetailForTest = ReturnType<typeof buildContributionDetail>;
 
 function donationInput(
@@ -69,15 +71,18 @@ function availabilityFor(
   const entry = detail.actionAvailability.find(
     (candidate) => candidate.actionType === actionType,
   );
+
   if (!entry) {
     throw new Error(`No availability entry for ${actionType}`);
   }
+
   return entry;
 }
 
 describe("contribution operations detail read model", () => {
   it("shows the posted amount and fund in staff detail while preserving the original charge", () => {
     const donation = donationInput({ intakeFormat: "line_based" });
+
     const updatedFund = {
       id: "fund_2",
       name: "Field support",
@@ -86,6 +91,7 @@ describe("contribution operations detail read model", () => {
       start_date: null,
       end_date: null,
     };
+
     const postedLines = [
       {
         donation_id: donation.id,
@@ -98,6 +104,7 @@ describe("contribution operations detail read model", () => {
         amount: 12000,
       },
     ];
+
     const detail = buildContributionDetail({
       donation,
       isLineBasedGift: true,
@@ -114,6 +121,7 @@ describe("contribution operations detail read model", () => {
         },
       ],
     });
+
     expect(detail.shared.amountCents).toBe(12000);
     expect(detail.shared.designationSummary).toMatchObject({
       fundId: "fund_2",
@@ -130,6 +138,7 @@ describe("contribution operations detail read model", () => {
       intakeFormat: "line_based",
       fundId: null,
     });
+
     const detail = buildContributionDetail({
       donation,
       isPostedLineBasedGift: true,
@@ -155,9 +164,54 @@ describe("contribution operations detail read model", () => {
         },
       ],
     });
+
     expect(detail.effective.changedFields).toEqual([]);
     expect(detail.effective.materiallyDiffers).toBe(false);
     expect(detail.designations.lines[0]?.memo).toBe("Original note");
+    expect(detail.shared.amountNetOfRefunds).toBe(true);
+    expect(detail.shared.correctionState).toBe("none");
+
+    const pendingDetail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedCorrectionState: "pending",
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 10000,
+        },
+      ],
+    });
+
+    expect(pendingDetail.shared.correctionState).toBe("pending");
+    expect(pendingDetail.shared.amountNetOfRefunds).toBe(true);
+
+    const appliedDetail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedCorrectionState: "applied",
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 8000,
+        },
+      ],
+    });
+
+    expect(appliedDetail.shared.correctionState).toBe("applied");
+    expect(appliedDetail.shared.amountNetOfRefunds).toBe(true);
   });
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({
@@ -463,6 +517,7 @@ describe("contribution operations detail read model", () => {
     const refundEntry = detail.actionAvailability.find(
       (entry) => entry.actionType === "refund",
     );
+
     expect(refundEntry?.available).toBe(false);
     expect(refundEntry?.blockedReason).toMatch(
       /no payment provider charge to refund against/i,
@@ -828,6 +883,7 @@ describe("contribution operations detail read model", () => {
         lastLinkedGiftAt: "2026-06-01T00:00:00.000Z",
       },
     });
+
     expect(linked.recurring.agreement?.id).toBe("pledge_1");
     expect(linked.recurring.agreement).toMatchObject({
       missionaryId: "missionary_1",
@@ -846,6 +902,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: "pledge_1",
       },
     });
+
     expect(linkedWithoutLoadedAgreement.recurring.agreement).toBeNull();
     expect(linkedWithoutLoadedAgreement.recurring.isRecurring).toBe(true);
     expect(
@@ -863,6 +920,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: null,
       },
     });
+
     expect(providerOnly.recurring.agreement).toBeNull();
     expect(providerOnly.recurring.providerRecurrenceWithoutAgreement).toBe(
       true,
@@ -877,6 +935,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: null,
       },
     });
+
     expect(oneTime.recurring.providerRecurrenceWithoutAgreement).toBe(false);
     expect(oneTime.shared.recurringLinkState).toBe("none");
 
@@ -890,6 +949,7 @@ describe("contribution operations detail read model", () => {
         pledgeId: "pledge_1",
       },
     });
+
     expect(oneTimeWithAgreementLink.recurring.isRecurring).toBe(false);
     expect(oneTimeWithAgreementLink.recurring.pledgeId).toBe("pledge_1");
     expect(
@@ -905,6 +965,7 @@ describe("contribution operations detail read model", () => {
       pledgeId: "pledge_1",
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const agreement = {
       id: "pledge_1",
       status: "active",
@@ -925,6 +986,7 @@ describe("contribution operations detail read model", () => {
       donation,
       recurringAgreement: agreement,
     });
+
     // A new gift arriving under the same agreement changes only the
     // gift-history context; it must not invalidate in-flight corrections
     // on this gift via the optimistic-concurrency revision.
@@ -1265,6 +1327,7 @@ describe("contribution operations detail read model", () => {
     const donation = donationInput({
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const adjustment = adjustmentInput({
       id: "adj_same_count",
       effectiveValues: { amountCents: 8_000 },
@@ -1274,6 +1337,7 @@ describe("contribution operations detail read model", () => {
       donation,
       adjustments: [adjustment],
     });
+
     const reversed = buildContributionDetail({
       donation,
       adjustments: [{ ...adjustment, status: "reversed" }],
@@ -1292,6 +1356,7 @@ describe("contribution operations detail read model", () => {
     const donation = donationInput({
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const pending = buildContributionDetail({
       donation,
       stagedGift: {
@@ -1303,6 +1368,7 @@ describe("contribution operations detail read model", () => {
         twentyRecordId: null,
       },
     });
+
     const posted = buildContributionDetail({
       donation,
       stagedGift: {
@@ -1322,6 +1388,7 @@ describe("contribution operations detail read model", () => {
     const donation = donationInput({
       updatedAt: "2026-05-21T00:00:00.000Z",
     });
+
     const queued = buildContributionDetail({
       donation,
       crmLinks: [
@@ -1335,6 +1402,7 @@ describe("contribution operations detail read model", () => {
         },
       ],
     });
+
     const failed = buildContributionDetail({
       donation,
       crmLinks: [

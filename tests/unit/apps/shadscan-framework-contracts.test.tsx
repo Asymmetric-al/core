@@ -41,6 +41,7 @@ describe("Shadscan shared runtime and framework conventions", () => {
       addEventListener() {},
       removeEventListener() {},
     }));
+
     const { baseElement } = render(
       <ThemeProvider
         attribute="class"
@@ -52,6 +53,7 @@ describe("Shadscan shared runtime and framework conventions", () => {
         <Toaster />
       </ThemeProvider>,
     );
+
     act(() => {
       toast.success("Saved successfully");
     });
@@ -70,10 +72,12 @@ describe("Shadscan shared runtime and framework conventions", () => {
         path.join(process.cwd(), "apps", app, "app/layout.tsx"),
         "utf8",
       );
+
       const config = fs.readFileSync(
         path.join(process.cwd(), "apps", app, "next.config.ts"),
         "utf8",
       );
+
       expect(layout).toContain('from "@asym/ui/components/shadcn/sonner"');
       expect(layout).toContain("<Toaster />");
       expect(layout.indexOf("<Toaster />")).toBeLessThan(
@@ -99,6 +103,7 @@ describe("Shadscan shared runtime and framework conventions", () => {
         ),
         "text/html",
       );
+
       expect(document.querySelector("h1")?.textContent).toBeTruthy();
       expect(document.querySelector("button")?.textContent).toContain(
         "Try again",
@@ -117,6 +122,7 @@ describe("Shadscan shared runtime and framework conventions", () => {
         renderToStaticMarkup(<Boundary />),
         "text/html",
       );
+
       const recovery = document.querySelector("a[href]");
       expect(document.querySelector("h1")?.textContent).toContain("not found");
       expect(recovery?.getAttribute("href")).toMatch(/^\//);

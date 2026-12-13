@@ -41,6 +41,7 @@ const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
+
 const PROOFS_ROOT = path.join(REPO_ROOT, DOCUMENT_CUTOVER_PROOFS_DIR);
 const LOCAL_ENV = { SUPABASE_URL: "http://127.0.0.1:54321" };
 
@@ -56,9 +57,11 @@ const cleanup: string[] = [];
 
 beforeEach(() => {
   output = [];
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
   mkdirSync(PROOFS_ROOT, { recursive: true });
@@ -67,9 +70,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+
   for (const entry of cleanup.splice(0)) {
     rmSync(entry, { recursive: true, force: true });
   }
+
   rmSync(outsideDir, { recursive: true, force: true });
 });
 
@@ -81,6 +86,7 @@ function uniqueProofsEntry(kind: string): {
   const name = `__unit-2169-${kind}-${randomBytes(6).toString("hex")}`;
   const absolute = path.join(PROOFS_ROOT, name);
   cleanup.push(absolute);
+
   return { relative: `${DOCUMENT_CUTOVER_PROOFS_DIR}/${name}`, absolute };
 }
 
@@ -157,6 +163,7 @@ describe("#2067 review r4341709686 — proof writes are realpath-contained", () 
     // passes; a detector run then plants a symlink at that path before the
     // proof is written (a race the writer must still refuse).
     let planted = false;
+
     const detectors = buildFixtureDetectors(
       new DocumentEnvironmentFixture(),
     ).map((detector) => ({
@@ -166,6 +173,7 @@ describe("#2067 review r4341709686 — proof writes are realpath-contained", () 
           planted = true;
           symlinkOut(out.absolute);
         }
+
         return detector.inspectSurface(surfaceId);
       },
     }));

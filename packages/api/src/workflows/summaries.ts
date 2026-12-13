@@ -56,8 +56,11 @@ type SummaryLedgerRow = Pick<
 
 function dispatchStateFor(row: SummaryLedgerRow): WorkflowSummaryState {
   if (row.status === "dead_letter") return "dead_letter";
+
   if (row.status === "failed") return "retrying";
+
   if (row.status === "pending") return "dispatching";
+
   return "processing";
 }
 
@@ -69,6 +72,7 @@ async function loadDonationSagaOutcomes(
   subjectIds: string[],
 ): Promise<OutcomeBySubjectId> {
   const outcomes: OutcomeBySubjectId = new Map();
+
   if (subjectIds.length === 0) return outcomes;
 
   const { data, error } = await client
@@ -81,6 +85,7 @@ async function loadDonationSagaOutcomes(
 
   for (const row of data ?? []) {
     const status = String(row.status);
+
     if (status === "completed") outcomes.set(String(row.id), "completed");
     else if (status === "dead_letter")
       outcomes.set(String(row.id), "dead_letter");
@@ -97,6 +102,7 @@ async function loadStripeEventOutcomes(
   subjectIds: string[],
 ): Promise<OutcomeBySubjectId> {
   const outcomes: OutcomeBySubjectId = new Map();
+
   if (subjectIds.length === 0) return outcomes;
 
   const { data, error } = await client
@@ -109,6 +115,7 @@ async function loadStripeEventOutcomes(
 
   for (const row of data ?? []) {
     const status = String(row.processing_status);
+
     if (status === "processed" || status === "ignored") {
       outcomes.set(String(row.id), "completed");
     } else if (status === "dead_letter") {
@@ -129,6 +136,7 @@ async function loadInboundEmailOutcomes(
   subjectIds: string[],
 ): Promise<OutcomeBySubjectId> {
   const outcomes: OutcomeBySubjectId = new Map();
+
   if (subjectIds.length === 0) return outcomes;
 
   const [emailResult, reviewResult] = await Promise.all([
@@ -147,6 +155,7 @@ async function loadInboundEmailOutcomes(
 
   if (emailResult.error)
     throw new Error("workflow_summaries_failed: email_inbound_messages");
+
   if (reviewResult.error)
     throw new Error(
       "workflow_summaries_failed: support_inbound_routing_reviews",
@@ -205,6 +214,7 @@ export async function summarizeWorkflowRuns(
   const rows = (data ?? []) as unknown as SummaryLedgerRow[];
 
   const subjectIdsByType = new Map<string, string[]>();
+
   for (const row of rows) {
     if (row.status !== "dispatched") continue;
     const list = subjectIdsByType.get(row.subject_type) ?? [];
@@ -242,6 +252,7 @@ export async function summarizeWorkflowRuns(
             : row.subject_type === "email_inbound_message"
               ? inboundOutcomes.get(row.subject_id)
               : undefined;
+
       if (outcome) state = outcome;
     }
 

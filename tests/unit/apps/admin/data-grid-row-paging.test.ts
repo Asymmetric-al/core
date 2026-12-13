@@ -10,9 +10,11 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(join(root, dir), { withFileTypes: true }).flatMap(
     (entry) => {
       const path = join(dir, entry.name);
+
       if (entry.isDirectory()) {
         return entry.name === "node_modules" ? [] : sourceFiles(path);
       }
+
       return /\.tsx?$/.test(entry.name) ? [path] : [];
     },
   );
@@ -29,13 +31,17 @@ describe("Admin data grids and row paging", () => {
         "features: dataGridFeatures",
       ),
     );
+
     expect(grids.length).toBeGreaterThan(10);
+
     const unpaged = grids.filter((path) => {
       const source = readFileSync(join(root, path), "utf8");
       const pager = /^\s*pagination=\{/m.test(source);
       const allRows = /manualPagination:\s*true/.test(source);
+
       return !pager && !allRows;
     });
+
     expect(unpaged).toEqual([]);
   });
 });

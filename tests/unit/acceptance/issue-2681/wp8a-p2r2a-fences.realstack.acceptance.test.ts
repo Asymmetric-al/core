@@ -38,6 +38,7 @@ const FUNCTIONS = [
   "tenant_guard.money_apply_payment_event(uuid)",
   "tenant_guard.money_enqueue_payment_request(uuid)",
 ];
+
 const TRIGGER_FUNCTIONS = [
   "private.donations_line_status()",
   "private.staged_gifts_generation()",
@@ -59,11 +60,15 @@ function unqualifiedCalls(definition: string) {
     .slice(definition.indexOf("AS $"))
     .replace(/--[^\n]*/g, "")
     .replace(/'(?:[^']|'')*'/g, "''");
+
   const names = new Set<string>();
+
   for (const m of body.matchAll(/(^|[^.\w"])([a-z_][a-z0-9_]*)\s*\(/gi)) {
     const name = m[2]!.toLowerCase();
+
     if (!SQL_WORDS.has(name)) names.add(name);
   }
+
   return [...names].sort();
 }
 
@@ -78,6 +83,7 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await lineIntake(db, fx.A);
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
+
       return { intake, pi };
     };
 
@@ -87,12 +93,15 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, pi } = await paid(fx);
         const e = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         const before = JSON.stringify(await moneyRows(db, fx.A.tenant));
+
         const code = async (attemptNo: number) => {
           const r = await tryApply(db, e.id, attemptNo);
+
           return r.ok
             ? `ok ${String((r.rows[0]!.r as Outcome).outcome)}`
             : `${r.code} ${r.message}`;
         };
+
         expect(await code(0)).toBe("55000 lease_lost");
         expect(await claimEvent(db, e.id)).toMatchObject({
           outcome: "claimed",
@@ -132,8 +141,11 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
         const base = { pi, amount: intake.amount };
+
         type P = Record<string, unknown>;
+
         const pio = (p: P) => (p.data as { object: P }).object;
+
         const cases: [string, (p: P) => P][] = [
           ["account", (p) => ({ ...p, account: "acct_Other0001" })],
           ["mode", (p) => ({ ...p, livemode: true })],
@@ -153,7 +165,9 @@ describe.skipIf(!ADMIN_URL)(
           ["object mode", (p) => ((pio(p).livemode = true), p)],
           ["metadata", (p) => ((pio(p).metadata = null), p)],
         ];
+
         const got: string[] = [];
+
         for (const [label, payload] of cases) {
           const e = await storeEvent(db, fx.A, { ...base, payload });
           await claimEvent(db, e.id);
@@ -165,6 +179,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
         }
+
         for (const [label, rawText] of [
           [
             "amount 10300.0",
@@ -189,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
         }
+
         expect(got).toEqual(
           [...cases.map(([l]) => l), "amount 10300.0", "received 10300.0"].map(
             (l) => `${l}: 22023 payment_event_malformed`,
@@ -205,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "charge.succeeded",
           payload: (p) => ({ ...p, data: { object: { object: "charge" } } }),
         });
+
         expect(await work(db, ignored.id)).toEqual({
           outcome: "ignored_type",
           attempt: 1,
@@ -223,6 +240,7 @@ describe.skipIf(!ADMIN_URL)(
     it("D1: the function table of index section 3.5; anon and authenticated get 42501 on the wrapper and the entry; the entry called with another tenant is 42501; the wrapper on an event with no tenant answers unknown_anchor; the catalog gate passes", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const table = (
           await db.query(
             `SELECT p.oid::regprocedure::text AS f, pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer,
@@ -235,7 +253,9 @@ describe.skipIf(!ADMIN_URL)(
             [[...FUNCTIONS, ...TRIGGER_FUNCTIONS]],
           )
         ).rows;
+
         const sp = ['search_path=""'];
+
         const row = (
           f: string,
           owner: string,
@@ -248,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
           config: sp,
           execute,
         });
+
         expect(table).toEqual([
           row(
             "apply_payment_outcome(uuid,integer)",
@@ -300,6 +321,7 @@ describe.skipIf(!ADMIN_URL)(
         const e = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await claimEvent(db, e.id);
         const denied: string[] = [];
+
         for (const who of ["anon", "authenticated"])
           for (const [sql, params] of [
             ["SELECT public.apply_payment_outcome($1, 1)", [e.id]],
@@ -312,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
             denied.push(`${who} ${(await attempt(db, sql, [...params])).code}`);
             await role(db, null);
           }
+
         expect(denied).toEqual([
           "anon 42501",
           "anon 42501",
@@ -322,13 +345,16 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
         );
         await role(db, "service_role");
+
         const crossed = await attempt(
           db,
           "SELECT tenant_guard.apply_payment_outcome($1, $2, 1)",
           [fx.B.tenant, e.id],
         );
+
         await role(db, null);
         expect(refusal(crossed)).toBe("42501 not_found");
+
         const tenantless = (
           await db.query(
             `INSERT INTO public.stripe_connect_events
@@ -340,6 +366,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           )
         ).rows[0].id as string;
+
         for (const id of [tenantless, randomUUID()]) {
           await role(db, "service_role");
           expect(
@@ -352,6 +379,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual({ outcome: "unknown_anchor", event_id: id });
           await role(db, null);
         }
+
         expect(await apply(db, e.id, 1)).toMatchObject({ outcome: "applied" });
         await enterAs(db, "tenant_guard", fx.B.tenant);
         expect(
@@ -369,15 +397,19 @@ describe.skipIf(!ADMIN_URL)(
     it("D1 (static): M5's four functions and R2a's seven trigger functions name their columns (no * and no %ROWTYPE) and call no unqualified built-in", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const defs = (
           await db.query(
             "SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS d FROM pg_proc AS p WHERE p.oid = ANY($1::regprocedure[]) ORDER BY 1",
             [[...FUNCTIONS, ...TRIGGER_FUNCTIONS]],
           )
         ).rows as { f: string; d: string }[];
+
         expect(defs).toHaveLength(11);
+
         const findings = defs.flatMap(({ f, d }) => {
           const body = d.replace(/'(?:[^']|'')*'/g, "''");
+
           return [
             ...(/(SELECT|RETURNING|,)\s+\*|\.\*|%ROWTYPE/i.test(body)
               ? [`${f}: * or %ROWTYPE`]
@@ -385,6 +417,7 @@ describe.skipIf(!ADMIN_URL)(
             ...unqualifiedCalls(d).map((name) => `${f}: unqualified ${name}()`),
           ];
         });
+
         expect(findings).toEqual([]);
         expect(
           unqualifiedCalls(

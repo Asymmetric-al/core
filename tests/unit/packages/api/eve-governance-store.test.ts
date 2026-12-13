@@ -19,6 +19,7 @@ function createReadClient(input: {
     eq: vi.fn(),
     maybeSingle: vi.fn().mockResolvedValue({ data: input.state, error: null }),
   };
+
   stateQuery.select.mockReturnValue(stateQuery);
   stateQuery.eq.mockReturnValue(stateQuery);
 
@@ -28,6 +29,7 @@ function createReadClient(input: {
     order: vi.fn(),
     limit: vi.fn().mockResolvedValue({ data: input.runs ?? [], error: null }),
   };
+
   runsQuery.select.mockReturnValue(runsQuery);
   runsQuery.eq.mockReturnValue(runsQuery);
   runsQuery.order.mockReturnValue(runsQuery);
@@ -94,6 +96,7 @@ describe("Eve governance store", () => {
 
   it("AL-2681 late finding 18: the view, read from two organizations' runs, shows the caller's organization's runs alone, newest first, at most twenty", async () => {
     const OTHER = "00000000-0000-4000-8000-00000000000b";
+
     const run = (n: number, tenant: string, day: number) => ({
       id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`,
       tenant_id: tenant,
@@ -104,7 +107,9 @@ describe("Eve governance store", () => {
       status: "completed",
       updated_at: `2026-11-${String(day).padStart(2, "0")}T00:00:00.000Z`,
     });
+
     const own = Array.from({ length: 22 }, (_, i) => run(i + 1, TENANT, i + 1));
+
     const { from } = strictTableClient({
       eve_governance_state: [{ id: "global", ...persistedState }],
       eve_run_summaries: [...own, run(99, OTHER, 30)],
@@ -125,6 +130,7 @@ describe("Eve governance store", () => {
 
   it("upserts decision summaries by run id", async () => {
     const upsert = vi.fn().mockResolvedValue({ error: null });
+
     const client = {
       from: vi.fn().mockReturnValue({ upsert }),
     } as unknown as AdminSupabaseClient;

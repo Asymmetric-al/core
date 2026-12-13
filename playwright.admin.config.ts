@@ -2,10 +2,9 @@ import {
   ADMIN_SURFACE,
   defineBoneyardConfig,
   resolveSurfaceBaseUrl,
-  shouldReuseExistingServer,
 } from "./tests/e2e/playwright-shared";
 
-export { shouldReuseExistingServer };
+export { shouldReuseExistingServer } from "./tests/e2e/playwright-shared";
 
 export function resolveAdminBaseUrl(
   env: NodeJS.ProcessEnv = process.env,

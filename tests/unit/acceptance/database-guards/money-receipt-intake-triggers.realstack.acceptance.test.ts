@@ -31,6 +31,7 @@ import {
 
 const hex64 = () => randomUUID().replaceAll("-", "").repeat(2);
 const STEP_REFUSAL = "receipt_sequence_must_advance_by_exactly_one";
+
 const UPDATERS = [
   {
     role: "postgres",
@@ -75,6 +76,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       expect(a.ok, `${why}: ${refusal(a)}`).toBe(true);
       expect(a.rows, `${why} must write exactly one row`).toHaveLength(1);
+
       if (expected)
         expect(
           a.rows[0],
@@ -84,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function legacyDonation(side: Tenant) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status)
@@ -95,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function correction(side: Tenant, donation: string) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.contribution_corrections
@@ -117,7 +121,9 @@ describe.skipIf(!ADMIN_URL)(
           feeCoverCents,
           lines,
         });
+
         const checked = await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE");
+
         return checked.ok
           ? attempt(db, "SELECT id FROM public.posted_gifts WHERE id = $1", [
               gift,
@@ -271,6 +277,7 @@ describe.skipIf(!ADMIN_URL)(
           const created = await insertAttempt(A.tenant, donationA, null);
           accepted(created, "fixture attempt");
           const id = created.rows[0]!.id as string;
+
           const update = (set: string, value: string) =>
             attempt(
               db,
@@ -377,6 +384,7 @@ describe.skipIf(!ADMIN_URL)(
       it("leaves UPDATE of next_number to the table's owner and tenant_guard alone", () =>
         inTx(db, async () => {
           await role(db, null);
+
           const holders = (
             await db.query(
               `SELECT pg_catalog.pg_get_userbyid(c.relowner) AS holder
@@ -396,6 +404,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY 1`,
             )
           ).rows.map((r) => r.holder as string);
+
           expect(
             holders,
             "every role that can move the counter is exercised below",
@@ -410,6 +419,7 @@ describe.skipIf(!ADMIN_URL)(
             await sequence(side, 41);
             await enterAs(db, who, side.tenant);
             const key = [side.tenant, side.entity];
+
             const set = (value: string) =>
               attempt(
                 db,
@@ -463,12 +473,15 @@ describe.skipIf(!ADMIN_URL)(
              VALUES ($1, $2, 41), ($3, $4, 41)`,
             [fx.A.tenant, fx.A.entity, fx.B.tenant, fx.B.entity],
           );
+
           const intake = await giftIntake(db, fx.A, {
             lines: [{ amount: 4150 }],
           });
+
           await pay(db, intake);
           const gift = (await giftOf(db, intake.donationId))!;
           await role(db, null);
+
           const revision = (
             await db.query(
               "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
@@ -490,6 +503,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           );
+
           expect(posted).toMatchObject({
             receipt_eligibility: "eligible",
             receipt_number: 41,
@@ -556,15 +570,18 @@ describe.skipIf(!ADMIN_URL)(
       it("accepts initial facts for an eligible gift and refuses a non-initial reason, a memo or non-object line, and an ineligible gift", () =>
         inTx(db, async () => {
           const side = await seedTenant(db, "receipt-facts");
+
           const eligible = await insertPostedGift(db, side, {
             amount: 2500,
             lines: [{ amount: 2500 }],
           });
+
           const ineligible = await insertPostedGift(db, side, {
             amount: 2500,
             eligibility: "issuer_tax_id_missing",
             lines: [{ amount: 2500 }],
           });
+
           await role(db, null);
 
           refused(
@@ -646,6 +663,7 @@ describe.skipIf(!ADMIN_URL)(
       it("accepts keeping or raising process_attempts and refuses lowering it", () =>
         inTx(db, async () => {
           await role(db, null);
+
           const id = (
             await db.query(
               `INSERT INTO public.stripe_connect_events
@@ -656,6 +674,7 @@ describe.skipIf(!ADMIN_URL)(
               [`evt_guard_${randomUUID().replaceAll("-", "")}`, hex64()],
             )
           ).rows[0].id as string;
+
           const setAttempts = (n: number) =>
             attempt(
               db,

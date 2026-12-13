@@ -19,10 +19,12 @@ import {
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
+
 describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+
   async function fixture() {
     const { A } = await seedTwoTenants(db);
     const admin = await staff(db, A, "admin");
@@ -30,22 +32,27 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
     const intake = await giftIntake(db, A);
     await pay(db, intake);
     const stage = (await giftOf(db, intake.donationId))!;
+
     const rev = (
       await db.query(
         "select updated_at::text rev from public.staged_gifts where id=$1",
         [stage.id],
       )
     ).rows[0].rev;
+
     const posted = await asCaller(
       db,
       admin,
       "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
       [A.tenant, stage.id, rev, randomUUID(), "Post test gift"],
     );
+
     expect(posted.ok, posted.message).toBe(true);
     const gift = posted.rows[0].r.posted_gift_id;
+
     return { A, admin, other, gift };
   }
+
   const setPolicy = (who: Staff, mode: string) =>
     asCaller(
       db,
@@ -56,12 +63,15 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
 
   const requestSql =
     "select public.request_contribution_change($1,'anonymity_correction',$2,'Reviewed visibility',true,$3,false) r";
+
   const itemSql =
     "select public.apply_posted_gift_item($1,$2,'anonymity_correction',$3,$4,'Reviewed visibility',true) r";
+
   it("requires the reviewed revision and keeps request replays bound to it", () =>
     inTx(db, async () => {
       const f = await fixture();
       const key = randomUUID();
+
       const request = (revision?: number) =>
         asCaller(db, f.admin, requestSql, [
           f.gift,
@@ -71,6 +81,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
           },
           key,
         ]);
+
       expect((await request()).code).toBe("22023");
       const saved = await request(0);
       expect(saved.ok, saved.message).toBe(true);
@@ -121,29 +132,35 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
     async (kind) => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();
+
       try {
         await db.query("begin");
         const f = await fixture();
+
         const prepared = await asCaller(db, f.admin, itemSql, [
           f.gift,
           randomUUID(),
           { anonymous: true },
           0,
         ]);
+
         expect(prepared.ok, prepared.message).toBe(true);
         await db.query("commit");
         await db.query("begin");
+
         const approval = await asCaller(
           db,
           f.other,
           "select public.decide_contribution_change_request($1,'approve','Reviewed anonymity',true) r",
           [prepared.rows[0].r.id],
         );
+
         expect(approval.ok, approval.message).toBe(true);
         await right.query("begin");
         await right.query("set local statement_timeout='8s'");
         const key = randomUUID();
         const pid = await pidOf(right);
+
         const pending =
           kind === "request"
             ? asCaller(right, f.admin, requestSql, [
@@ -157,6 +174,7 @@ describe.skipIf(!ADMIN_URL)("reviewed posted gift revisions", () => {
                 { anonymous: false },
                 0,
               ]);
+
         const waited = await blockedBy(db, pid);
         await db.query("commit");
         const result = await pending;

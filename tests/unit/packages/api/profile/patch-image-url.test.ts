@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 type Row = Record<string, unknown>;
+
 const m = vi.hoisted(() => ({
   ctx: {} as Row,
   rows: {} as Record<string, Row | null>,
@@ -24,21 +25,26 @@ function fakeSession() {
           }),
         };
       }
+
       if (name === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
           error: null,
         });
       }
+
       if (name === "update_own_profile") {
         const profilePatch = (args.p_profile_patch ?? {}) as Row;
         const missionaryPatch = (args.p_missionary_patch ?? {}) as Row;
+
         if (Object.keys(profilePatch).length > 0) {
           m.writes.push({ table: "profiles", values: profilePatch });
         }
+
         if (Object.keys(missionaryPatch).length > 0) {
           m.writes.push({ table: "missionaries", values: missionaryPatch });
         }
+
         return Promise.resolve({
           data: {
             profile: m.rows.profiles,
@@ -47,11 +53,13 @@ function fakeSession() {
           error: null,
         });
       }
+
       return m.sessionRpc(name, args);
     },
     from(table: string) {
       if (table === "field_policies") {
         const filters: Record<string, string> = {};
+
         const byRecord: Record<string, readonly string[]> = {
           profiles: ["email", "first_name", "last_name", "avatar_url"],
           missionaries: [
@@ -63,10 +71,12 @@ function fakeSession() {
             "social_links",
           ],
         };
+
         const chain: Row = {
           select: () => chain,
           eq: (col: string, val: string) => {
             filters[col] = val;
+
             return chain;
           },
           is: async () => ({
@@ -85,13 +95,18 @@ function fakeSession() {
             error: null,
           }),
         };
+
         return chain;
       }
+
       let values: Row | null = null;
+
       const result = () => {
         if (values) m.writes.push({ table, values });
+
         return { data: values ? null : (m.rows[table] ?? null), error: null };
       };
+
       const q: Row = {
         select: () => q,
         eq: () => q,
@@ -101,6 +116,7 @@ function fakeSession() {
         then: (ok: (v: unknown) => unknown) =>
           Promise.resolve(result()).then(ok),
       };
+
       return q;
     },
   };
@@ -111,6 +127,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: async () => m.ctx,
   requireAuth: () => undefined,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -118,10 +135,12 @@ vi.mock(
     createRequestSessionClient: async () => fakeSession(),
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/profile/image-url",
   async (importOriginal) => {
     const actual = await importOriginal<typeof ImageUrl>();
+
     return {
       ...actual,
       checkProfileImageUrl: vi.fn(actual.checkProfileImageUrl),
@@ -139,8 +158,10 @@ const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "cccccccc-0000-4000-8000-00000000000c";
 const ASSET = "11111111-1111-4111-8111-111111111111";
 const CUSTODY = `/api/media/${ASSET}`;
+
 const own = (purpose: string) =>
   `${ORIGIN}/storage/v1/object/public/profiles/${purpose}/${T}/${U}/x.webp`;
+
 const STORED_AVATAR = "https://images.unsplash.com/photo-1?w=400";
 const STORED_COVER = `${ORIGIN}/storage/v1/object/public/profiles/covers/${U}-1.webp`;
 
@@ -161,6 +182,7 @@ async function patch(body: Row, role = "missionary") {
     isAuthenticated: true,
     memberships: membershipsForRole(role, T),
   };
+
   const res = await PATCH(
     // Typed as the browser sends it: the shared JSON reader refuses an
     // untyped or text/plain body (AL-2677, fix check G1).
@@ -173,8 +195,10 @@ async function patch(body: Row, role = "missionary") {
       body: JSON.stringify(body),
     }),
   );
+
   return { status: res.status, body: (await res.json()) as Row };
 }
+
 const written = (table: string) =>
   m.writes.filter((w) => w.table === table).map((w) => w.values);
 
@@ -235,6 +259,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "donor",
     );
+
     expect(donorBad.status).toBe(400);
     expect(typeof donorBad.body.error).toBe("string");
     expect(m.sessionRpc).not.toHaveBeenCalled();
@@ -248,6 +273,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "staff",
     );
+
     expect(staffBad.status).toBe(400);
     expect(typeof staffBad.body.error).toBe("string");
     expect(checkProfileImageUrl).toHaveBeenCalledWith(
@@ -268,8 +294,10 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
         { firstName: "Changed", coverUrl: own("avatars") },
         role,
       );
+
       expect(r.status).toBe(400);
     }
+
     expect(m.writes).toEqual([]);
   });
 
@@ -281,6 +309,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       },
       "donor",
     );
+
     expect(r.status).toBe(200);
     expect(written("profiles")).toHaveLength(1);
     expect(written("profiles")[0]).not.toHaveProperty("avatar_url");
@@ -290,10 +319,12 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
 
   it("returns 503 with no write for a staff public URL when NEXT_PUBLIC_SUPABASE_URL is unset; donor rejects public URL and clears via set_donor_avatar", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+
     const staffRes = await patch(
       { firstName: "Changed", avatarUrl: own("avatars") },
       "staff",
     );
+
     expect(staffRes.status).toBe(503);
     expect(m.writes).toEqual([]);
 
@@ -301,6 +332,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       { firstName: "Changed", avatarUrl: own("avatars") },
       "donor",
     );
+
     expect(donorLegacy.status).toBe(400);
     expect(m.writes).toEqual([]);
     expect(m.sessionRpc).not.toHaveBeenCalled();
@@ -318,6 +350,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
       { avatarUrl: null, missionField: "Training" },
       "donor",
     );
+
     expect(res.status).toBe(403);
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect(m.writes).toEqual([]);

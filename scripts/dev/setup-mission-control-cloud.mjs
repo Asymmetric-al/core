@@ -52,23 +52,28 @@ function parseArgs(args) {
 
 function envLineKey(line) {
   const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/);
+
   return match?.[1] ?? null;
 }
 
 function unquoteEnvValue(value) {
   const trimmed = value.trim();
+
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
     (trimmed.startsWith("'") && trimmed.endsWith("'"))
   ) {
     return trimmed.slice(1, -1);
   }
+
   return trimmed;
 }
 
 function envLineValue(line) {
   const index = line.indexOf("=");
+
   if (index < 0) return "";
+
   return unquoteEnvValue(line.slice(index + 1));
 }
 
@@ -99,8 +104,10 @@ export function applyMissionControlCloudEnvDefaults(
   const seen = new Set();
   const changedKeys = [];
   const preservedKeys = [];
+
   const nextLines = lines.map((line) => {
     const key = envLineKey(line);
+
     if (!key || !(key in defaults)) {
       return line;
     }
@@ -108,21 +115,27 @@ export function applyMissionControlCloudEnvDefaults(
     seen.add(key);
     const defaultValue = defaults[key];
     const currentValue = envLineValue(line);
+
     if (shouldReplaceEnvValue(key, currentValue, options)) {
       changedKeys.push(key);
+
       return formatEnvLine(key, defaultValue);
     }
 
     preservedKeys.push(key);
+
     return line;
   });
 
   const missingKeys = Object.keys(defaults).filter((key) => !seen.has(key));
+
   if (missingKeys.length > 0) {
     if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== "") {
       nextLines.push("");
     }
+
     nextLines.push("# Mission Control Cloud Agent defaults");
+
     for (const key of missingKeys) {
       changedKeys.push(key);
       nextLines.push(formatEnvLine(key, defaults[key]));
@@ -139,6 +152,7 @@ export function applyMissionControlCloudEnvDefaults(
 async function ensureEnvFile(options) {
   const envPath = path.join(repoRoot, ".env.local");
   const current = existsSync(envPath) ? await readFile(envPath, "utf8") : "";
+
   const result = applyMissionControlCloudEnvDefaults(
     current,
     missionControlCloudEnvDefaults,

@@ -118,6 +118,7 @@ describe("admin/crm/table-preferences/row-action", () => {
       tenantDefault: null,
       entries: ENTRIES,
     });
+
     expect(resolved.actionType).toBe("resend_receipt");
     expect(resolved.source).toBe("user_pin");
   });
@@ -130,6 +131,7 @@ describe("admin/crm/table-preferences/row-action", () => {
       tenantDefault: null,
       entries: ENTRIES,
     });
+
     expect(resolved.actionType).toBe("resend_receipt");
     expect(resolved.source).toBe("system");
     expect(resolved.explanation).toMatch(/no longer exists/i);
@@ -166,6 +168,7 @@ describe("admin/crm/table-preferences/row-action", () => {
         blockedReason: "This gift is already fully refunded.",
       }),
     ];
+
     const resolved = resolveCrmRowAction({
       userPin: { actionId: "refund" },
       tenantDefault: null,

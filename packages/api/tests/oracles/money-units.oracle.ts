@@ -17,6 +17,7 @@ import {
 } from "../../src/money";
 
 type Outcome = { units: number } | { refused: true };
+
 type ObservedOutcome = Outcome | { crash: string };
 
 const REFUSAL_LIMIT =
@@ -41,17 +42,21 @@ const UNKNOWN_CODES = [
 
 function tableExponent(code: string): number {
   const entry = CURRENCY_METADATA[code];
+
   if (entry === undefined) throw new Error(`no metadata for ${code}`);
+
   return entry.exponent;
 }
 
 function exactDecimal(units: bigint, exponent: number): string {
   const magnitude = units < 0n ? -units : units;
   const digits = magnitude.toString().padStart(exponent + 1, "0");
+
   const major =
     exponent === 0
       ? digits
       : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+
   return `${units < 0n ? "-" : ""}${major}`;
 }
 
@@ -60,6 +65,7 @@ function outcomeOf(run: () => number): ObservedOutcome {
     return { units: run() };
   } catch (error) {
     if (error instanceof MoneyError) return REFUSED;
+
     return { crash: error instanceof Error ? error.name : "non-error throw" };
   }
 }
@@ -79,6 +85,7 @@ const replaceAt = (
   );
 
 type ExactAmount = { code: string; units: number };
+
 type ExactPlan = ExactAmount & { text: string };
 
 const NO_UNITS = "no units";
@@ -102,6 +109,7 @@ const owedUnits = (plan: ExactPlan): Outcome => ({ units: plan.units });
 
 function exactAmountStates(plan: ExactPlan): Array<string> {
   const exponent = tableExponent(plan.code);
+
   return [
     ...(plan.units === 0 ? [NO_UNITS] : []),
     ...(plan.units === Number.MAX_SAFE_INTEGER ? [LARGEST_AMOUNT] : []),
@@ -218,6 +226,7 @@ type WholeAmount = { code: string; whole: number };
 
 const WHOLE_NUMBER_IN_THREE_DECIMALS =
   "a whole number in a three-decimal currency";
+
 const NEGATIVE_WHOLE_NUMBER = "a negative whole number";
 
 const wholeAmounts: fc.Arbitrary<WholeAmount> = fc.record({
@@ -299,6 +308,7 @@ type FractionalAmount = {
   numerator: number;
   negative: boolean;
 };
+
 type FractionalPlan = FractionalAmount & { amount: number };
 
 const NUMERIC_QUARTER = "numeric 1.25 USD";
@@ -318,6 +328,7 @@ const fractionalAmounts: fc.Arbitrary<FractionalAmount> = fc.record({
 function planFractionalAmount(amount: FractionalAmount): FractionalPlan {
   const parts = 2 ** tableExponent(amount.code);
   const numerator = 1 + ((amount.numerator - 1) % (parts - 1));
+
   return {
     ...amount,
     numerator,
@@ -327,9 +338,11 @@ function planFractionalAmount(amount: FractionalAmount): FractionalPlan {
 
 function owedFractionalUnits(plan: FractionalPlan): Outcome {
   const exponent = BigInt(tableExponent(plan.code));
+
   const magnitude =
     BigInt(plan.whole) * 10n ** exponent +
     BigInt(plan.numerator) * 5n ** exponent;
+
   return { units: Number(plan.negative ? -magnitude : magnitude) };
 }
 
@@ -422,6 +435,7 @@ type FinerAmount = {
   lastDigit: number;
   zerosAfter: number;
 };
+
 type FinerPlan = FinerAmount & { text: string; binaryFraction: number };
 
 const ONE_DIGIT_TOO_FINE = "one digit beyond the smallest unit";
@@ -442,6 +456,7 @@ function planFinerAmount(amount: FinerAmount): FinerPlan {
   const exponent = tableExponent(amount.code);
   const exact = exactDecimal(BigInt(amount.units), exponent);
   const finer = `${"0".repeat(amount.zerosBefore)}${amount.lastDigit}${"0".repeat(amount.zerosAfter)}`;
+
   return {
     ...amount,
     binaryFraction: (2 * (amount.units % 1_000_000) + 1) / 2 ** (exponent + 1),
@@ -587,6 +602,7 @@ oracleProperty({
 });
 
 type UnsafeAmount = { code: string; beyond: number; negative: boolean };
+
 type UnsafePlan = UnsafeAmount & { text: string };
 
 const ONE_PAST_THE_LIMIT = "one unit past the largest safe amount";
@@ -602,6 +618,7 @@ const unsafeAmounts: fc.Arbitrary<UnsafeAmount> = fc.record({
 
 function planUnsafeAmount(amount: UnsafeAmount): UnsafePlan {
   const magnitude = BigInt(Number.MAX_SAFE_INTEGER) + BigInt(amount.beyond);
+
   return {
     ...amount,
     text: exactDecimal(
@@ -734,8 +751,10 @@ function tryUnknownCurrency(
     outcomeOf(() => {
       if (call.entry === "parse")
         return parseMoneyToMinorUnits(call.amount, code);
+
       if (call.entry === "send")
         return toStripeMinorUnits(call.amount, code, call.operation);
+
       return fromStripeMinorUnits(call.amount, code, call.operation);
     }),
   );
@@ -844,8 +863,10 @@ function checkParseChoices(
   allowed: ParseChoices,
 ) {
   const actual = seenAt(trace, "parsed");
+
   if (allowed.some((choice) => !differs("parsed", law, actual, choice)))
     return pass;
+
   return violation("parsed", "parse result outside the allowed outcomes", law, {
     actual,
     expected: allowed,
@@ -900,6 +921,7 @@ oracleProperty({
 });
 
 type DecimalWidth = { code: string; coefficient: number; offset: number };
+
 const decimalWidths: fc.Arbitrary<DecimalWidth> = fc.record({
   code: fc.constantFrom(...SUPPORTED_CODES),
   coefficient: fc.integer({ min: -1_000_000, max: 1_000_000 }),
@@ -912,6 +934,7 @@ function planDecimalWidth({ code, coefficient, offset }: DecimalWidth) {
   const extra = Math.max(offset, 0);
   const decimal = exactDecimal(BigInt(coefficient), places);
   const suffix = extra > 0 && places === 0 ? "." : "";
+
   return {
     code,
     coefficient,
@@ -928,6 +951,7 @@ function allowedWidthUnits(plan: WrittenDecimal): ParseChoices {
   const units = Number(
     BigInt(plan.coefficient) * 10n ** BigInt(plan.exponent - plan.places),
   );
+
   return plan.extra ? [REFUSED, { units }] : [{ units }];
 }
 
@@ -1033,7 +1057,9 @@ function tableRules(
   operation: StripeMoneyOperation,
 ): ProviderRules {
   const entry = CURRENCY_METADATA[code];
+
   if (entry === undefined) throw new Error(`no metadata for ${code}`);
+
   return operation === "charge"
     ? {
         canonical: entry.exponent,
@@ -1055,9 +1081,11 @@ function sameValueAt(
   if (!Number.isSafeInteger(units)) return null;
   const numerator = BigInt(units) * 10n ** BigInt(toExponent);
   const denominator = 10n ** BigInt(fromExponent);
+
   if (numerator % denominator !== 0n) return null;
   const amount = numerator / denominator;
   const limit = BigInt(Number.MAX_SAFE_INTEGER);
+
   return amount > limit || amount < -limit ? null : amount;
 }
 
@@ -1075,8 +1103,10 @@ const LAST_DIGIT_RULE = "an amount the provider's multiple forbids";
 const PAYOUT = "a payout";
 const FRACTION_OF_A_UNIT = "a fraction of a minor unit";
 const INEXACT_COARSER_UNIT = "an amount between two coarser provider units";
+
 const EXACT_COARSER_UNIT =
   "an amount exactly divisible into coarser provider units";
+
 const TOO_LARGE_FOR_THE_PROVIDER = "an amount too large in provider units";
 const ROUND_AMOUNT_PAST_THE_LIMIT = 90_071_992_547_410;
 
@@ -1107,6 +1137,7 @@ const providerAmounts: fc.Arbitrary<ProviderAmount> = fc.record({
 function owedProviderAmount(plan: ProviderAmount): Outcome {
   const rules = tableRules(plan.code, plan.operation);
   const amount = sameValueAt(plan.units, rules.canonical, rules.provider);
+
   return amount !== null && amount % BigInt(rules.multiple) !== 0n
     ? REFUSED
     : unitsOrRefusal(amount);
@@ -1115,6 +1146,7 @@ function owedProviderAmount(plan: ProviderAmount): Outcome {
 function sendingStates(plan: ProviderAmount): Array<string> {
   const rules = tableRules(plan.code, plan.operation);
   const amount = sameValueAt(plan.units, rules.canonical, rules.provider);
+
   return [
     ...(rules.provider > rules.canonical ? [WIDER_PROVIDER_UNIT] : []),
     ...(amount !== null && amount % BigInt(rules.multiple) !== 0n
@@ -1269,8 +1301,11 @@ const WIDER_UNIT_READ = "an amount read from the provider's smaller unit";
 
 function owedCanonicalAmount(plan: ProviderAmount): Outcome {
   const rules = tableRules(plan.code, plan.operation);
+
   if (!Number.isSafeInteger(plan.units)) return REFUSED;
+
   if (BigInt(plan.units) % BigInt(rules.multiple) !== 0n) return REFUSED;
+
   return unitsOrRefusal(
     sameValueAt(plan.units, rules.provider, rules.canonical),
   );
@@ -1278,6 +1313,7 @@ function owedCanonicalAmount(plan: ProviderAmount): Outcome {
 
 function readingStates(plan: ProviderAmount): Array<string> {
   const rules = tableRules(plan.code, plan.operation);
+
   return [
     ...(rules.provider > rules.canonical ? [WIDER_UNIT_READ] : []),
     ...(Number.isSafeInteger(plan.units) &&
@@ -1403,6 +1439,7 @@ type TablePlan = ReturnType<typeof planCurrencyOperation>;
 
 function owedTableJourney(plan: TablePlan) {
   const expected = new Map<string, Outcome>();
+
   for (const { code, operation, major } of plan) {
     const rules = tableRules(code, operation);
     const units = Number(BigInt(major) * 10n ** BigInt(rules.canonical));
@@ -1414,6 +1451,7 @@ function owedTableJourney(plan: TablePlan) {
     expected.set(`${code} one sent`, owedProviderAmount(oneUnit));
     expected.set(`${code} one read`, owedCanonicalAmount(oneUnit));
   }
+
   return expected;
 }
 
@@ -1424,17 +1462,21 @@ function runTableJourney(
   for (const { code, operation, major } of plan) {
     const parsed = outcomeOf(() => parseMoneyToMinorUnits(String(major), code));
     observe(`${code} parsed`, parsed);
+
     if ("units" in parsed) {
       const sent = outcomeOf(() =>
         toStripeMinorUnits(parsed.units, code, operation),
       );
+
       observe(`${code} sent`, sent);
+
       if ("units" in sent)
         observe(
           `${code} read`,
           outcomeOf(() => fromStripeMinorUnits(sent.units, code, operation)),
         );
     }
+
     observe(
       `${code} one sent`,
       outcomeOf(() => toStripeMinorUnits(1, code, operation)),
@@ -1454,6 +1496,7 @@ function checkTableJourney(
   const observed = new Map(
     trace.map(({ checkpoint, value }) => [checkpoint, value]),
   );
+
   for (const [checkpoint, owed] of expected) {
     const difference = differs(
       checkpoint,
@@ -1461,8 +1504,10 @@ function checkTableJourney(
       observed.get(checkpoint),
       owed,
     );
+
     if (difference) return difference;
   }
+
   return pass;
 }
 

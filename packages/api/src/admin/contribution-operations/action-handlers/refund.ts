@@ -28,6 +28,7 @@ export async function executeRefund<TContribution>(
   if (input.command.type !== "refund") {
     throw new ApiHttpError(400, "Unsupported contribution action: refund");
   }
+
   const amount = requirePositiveSafeInteger(input.command.amount, "amount");
 
   if (requiresCorrectionApproval(input)) {
@@ -40,6 +41,7 @@ export async function executeRefund<TContribution>(
   );
 
   const refund = requireDependency(input.dependencies, "refundContribution");
+
   const rawOutcome = await refund({
     recordContext: {
       actorProfileId: input.actorProfileId,
@@ -60,9 +62,11 @@ export async function executeRefund<TContribution>(
       ? { correctionRequestApproval: input.correctionRequestApproval }
       : {}),
   });
+
   const providerOutcome = sanitizeProviderOutcome(rawOutcome);
   const decisionRecorded = rawOutcome.decisionRecorded === true;
   const record = rawOutcome.executionRecord;
+
   if (record && !record.createdByHolder) {
     return {
       canonicalContribution: await loadCanonicalContribution(input),
@@ -74,17 +78,20 @@ export async function executeRefund<TContribution>(
       taskIds: [],
     };
   }
+
   const pendingReferenceId =
     providerOutcome.status === "pending" ||
     providerOutcome.status === "requires_action"
       ? normalizedToken(providerOutcome.referenceId)
       : null;
+
   if (providerOutcome.status === "pending" && !pendingReferenceId) {
     throw new ApiHttpError(
       502,
       "Pending refund outcome returned no reference.",
     );
   }
+
   const correctionId =
     record?.correctionId ??
     (await createCorrectionRecord(
@@ -96,17 +103,20 @@ export async function executeRefund<TContribution>(
         afterSummary: { refundAmount: amount },
       }),
     ));
+
   if (pendingReferenceId) {
     const linkAndReconcilePendingRefundAttempt = requireDependency(
       input.dependencies,
       "linkAndReconcilePendingRefundAttempt",
     );
+
     await linkAndReconcilePendingRefundAttempt({
       tenantId: input.tenantId,
       providerReferenceId: pendingReferenceId,
       correctionId,
     });
   }
+
   const auditEventId =
     record?.auditEventId ??
     (await appendAuditEvent(
@@ -117,6 +127,7 @@ export async function executeRefund<TContribution>(
         afterSummary: { refundAmount: amount },
       }),
     ));
+
   const notification = await sendCorrectionNotification(input, {
     auditEventId,
     correctionId,

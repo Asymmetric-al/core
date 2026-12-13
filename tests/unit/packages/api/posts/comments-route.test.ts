@@ -21,14 +21,17 @@ vi.mock("@asym/auth/context", () => ({
     assignmentId: "assignment-1",
   }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => ({
       select: (columns: string) => {
         state.selected.push(`${table}: ${columns}`);
+
         const chain = {
           eq: (column: string, value: unknown) => {
             state.eqs.push([table, column, value]);
+
             return chain;
           },
           maybeSingle: async () =>
@@ -36,11 +39,13 @@ vi.mock("@asym/database/supabase/server", () => ({
               ? { data: null, error: state.postError }
               : { data: state.postFound ? { id: "found" } : null, error: null },
         };
+
         return chain;
       },
     }),
     rpc: async (...args: unknown[]) => {
       state.rpcCalls.push(args);
+
       return { data: state.comments, error: state.commentsError };
     },
   }),
@@ -55,6 +60,7 @@ async function get() {
     new Request(`http://localhost/api/posts/${POST}/comments`) as never,
     { params: Promise.resolve({ postId: POST }) },
   );
+
   return { status: response.status, body: await response.json() };
 }
 
@@ -115,6 +121,7 @@ describe("GET /api/posts/[postId]/comments", () => {
       new Request("http://localhost/api/posts/not-a-post/comments") as never,
       { params: Promise.resolve({ postId: "not-a-post" }) },
     );
+
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "Post not found" });
     expect(state.selected).toEqual([]);
@@ -240,6 +247,7 @@ describe("GET /api/posts/[postId]/comments", () => {
       new Request(`http://localhost/api/posts/${POST}/comments`) as never,
       { params: Promise.resolve({ postId: POST }) },
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });

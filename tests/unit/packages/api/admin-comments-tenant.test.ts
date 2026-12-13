@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAuthContextMock, session } = vi.hoisted(() => ({
@@ -31,6 +31,7 @@ import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { GET } from "../../../../packages/api/src/admin/comments/index";
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
+
 const D18 =
   "(D-18: AL-2677 WP4b Wave 3: comments are read and changed on the caller's session)";
 
@@ -61,6 +62,7 @@ function commentsQuery(rows: unknown[]) {
   const query: Record<string, ReturnType<typeof vi.fn>> & {
     then?: PromiseLike<unknown>["then"];
   } = {};
+
   for (const name of ["select", "eq", "order", "range"])
     query[name] = vi.fn(() => query);
   query.then = (onFulfilled, onRejected) =>
@@ -68,14 +70,18 @@ function commentsQuery(rows: unknown[]) {
       onFulfilled,
       onRejected,
     );
+
   return query;
 }
 
-function sessionRequest(url: string, init: RequestInit = {}): NextRequest {
-  return new Request(url, {
+function sessionRequest(
+  url: string,
+  init: ConstructorParameters<typeof NextRequest>[1] = {},
+): NextRequest {
+  return new NextRequest(url, {
     ...init,
     headers: { ...init.headers, authorization: "Bearer fixture" },
-  }) as NextRequest;
+  });
 }
 
 function patchRequest(content: string): NextRequest {
@@ -99,10 +105,12 @@ describe("admin comments tenant isolation", () => {
     `GET prefers stored full_name with a first/last fallback: $expected ${D18}`,
     async ({ full_name, expected }) => {
       const comments = commentsQuery([{ id: "comment", user_id: "author" }]);
+
       const rpc = vi.fn(async () => ({
         data: [authorRow({ full_name })],
         error: null,
       }));
+
       session.client = { from: vi.fn(() => comments), rpc };
 
       const response = await GET(
@@ -150,6 +158,7 @@ describe("admin comments tenant isolation", () => {
       data: null,
       error: { code: "P0002", message: "Comment not found." },
     }));
+
     session.client = { rpc };
 
     const response = await PATCH(patchRequest("  Edited comment  "), {
@@ -173,6 +182,7 @@ describe("admin comments tenant isolation", () => {
           }
         : { data: [authorRow()], error: null },
     );
+
     session.client = { rpc };
 
     const response = await PATCH(patchRequest("  Edited comment  "), {
@@ -197,6 +207,7 @@ describe("admin comments tenant isolation", () => {
       { id: "c-a1", post: { tenant_id: TENANT_A, id: "p1" } },
       { id: "c-a2", post: { tenant_id: TENANT_A, id: "p2" } },
     ]);
+
     session.client = { from: vi.fn(() => query), rpc: vi.fn() };
 
     const response = await GET(
@@ -219,6 +230,7 @@ describe("admin comments tenant isolation", () => {
     const embeds = query.select.mock.calls
       .map(([select]) => String(select))
       .filter((select) => select.includes("post:"));
+
     expect(embeds).toHaveLength(1);
     expect(embeds[0]).toContain("posts!post_comments_same_tenant_post_fkey");
     expect(embeds[0]).not.toContain("posts!post_id");
@@ -226,21 +238,27 @@ describe("admin comments tenant isolation", () => {
 
   it(`suppresses custody /api/media/ avatar URLs on comment authors in both GET and PATCH moderation responses ${D18}`, async () => {
     const custodyAvatar = "/api/media/11111111-1111-4111-8111-111111111111";
+
     const authors = vi.fn(async () => ({
       data: [authorRow({ avatar_url: custodyAvatar })],
       error: null,
     }));
+
     session.client = {
       from: vi.fn(() => commentsQuery([{ id: "c-1", user_id: "author" }])),
       rpc: authors,
     };
+
     const getRes = await GET(
       sessionRequest("https://core.example/api/admin/comments"),
     );
+
     expect(getRes.status).toBe(200);
+
     const getBody = (await getRes.json()) as {
       comments: Array<{ author: { avatar_url: string | null } | null }>;
     };
+
     expect(getBody.comments[0]?.author?.avatar_url).toBeNull();
 
     session.client = {
@@ -253,13 +271,17 @@ describe("admin comments tenant isolation", () => {
           : authors(),
       ),
     };
+
     const patchRes = await PATCH(patchRequest("Edited"), {
       params: Promise.resolve({ commentId: "c-1" }),
     });
+
     expect(patchRes.status).toBe(200);
+
     const patchBody = (await patchRes.json()) as {
       comment: { author: { avatar_url: string | null } | null };
     };
+
     expect(patchBody.comment.author?.avatar_url).toBeNull();
   });
 });

@@ -75,6 +75,7 @@ test.describe("development-missionary smoke", () => {
         name: /^monthly support$|^giving by month$/i,
       })
       .first();
+
     await expect(missionaryContent).toBeVisible();
 
     await assertNoErrorBanner(page);
@@ -103,11 +104,14 @@ test.describe("development-missionary smoke", () => {
     // redirected on this origin; never fetched from that host. `.invalid`
     // never resolves, so even a fault would reach no one.
     const origin = new URL(page.url()).origin;
+
     const crossing = await page.request.get(
       `${origin}${prefix}//example.invalid/latest/meta-data`,
       { maxRedirects: 0 },
     );
+
     const location = crossing.headers()["location"];
+
     if (location) {
       expect(crossing.status()).toBeGreaterThanOrEqual(300);
       expect(crossing.status()).toBeLessThan(400);

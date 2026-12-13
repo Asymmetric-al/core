@@ -11,6 +11,7 @@ import {
 import type { Payload } from "payload";
 
 const secret = "public-v4-compatibility-test-secret";
+
 const userFields = {
   id: 1,
   collection: "cms-users",
@@ -20,25 +21,31 @@ const userFields = {
 function previousFormatToken(authVersion?: number) {
   const encode = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
+
   const now = Math.floor(Date.now() / 1000);
+
   const header = {
     alg: "HS256",
     typ: "JWT",
     ...(authVersion === undefined ? {} : { authVersion }),
   };
+
   const signingInput = `${encode(header)}.${encode({
     ...userFields,
     iat: now,
     exp: now + 60,
   })}`;
+
   const signature = createHmac("sha256", secret)
     .update(signingInput)
     .digest("base64url");
+
   return `${signingInput}.${signature}`;
 }
 
 function authenticationFixture(disableLocalStrategy = false) {
   const findByID = vi.fn(async () => ({ ...userFields }));
+
   // The successful-token case also validates this deliberately partial storage fixture.
   const payload = {
     config: {
@@ -63,6 +70,7 @@ function authenticationFixture(disableLocalStrategy = false) {
     },
     findByID,
   } as unknown as Payload;
+
   const authenticate = (token: string) =>
     JWTAuthentication({
       payload,
@@ -71,6 +79,7 @@ function authenticationFixture(disableLocalStrategy = false) {
         DisableAutologin: "true",
       }),
     });
+
   return { authenticate, findByID };
 }
 
@@ -93,16 +102,21 @@ describe("public Payload JWT compatibility", () => {
 
   it("authenticates the public SDK token when a local strategy is enabled", async () => {
     const fixture = authenticationFixture();
+
     const { token } = await jwtSign({
       fieldsToSign: userFields,
       secret,
       tokenExpiration: 60,
     });
+
     const encodedHeader = token.split(".")[0];
+
     if (!encodedHeader) throw new Error("The SDK returned an empty JWT header");
+
     const header: unknown = JSON.parse(
       Buffer.from(encodedHeader, "base64url").toString("utf8"),
     );
+
     expect(header).toEqual(
       expect.objectContaining({ authVersion: JWT_AUTH_VERSION }),
     );
@@ -117,11 +131,13 @@ describe("public Payload JWT compatibility", () => {
 
   it("keeps even a current JWT from bypassing Core's disabled local strategy", async () => {
     const fixture = authenticationFixture(true);
+
     const { token } = await jwtSign({
       fieldsToSign: userFields,
       secret,
       tokenExpiration: 60,
     });
+
     expect(await fixture.authenticate(token)).toEqual({ user: null });
     expect(fixture.findByID).not.toHaveBeenCalled();
   });

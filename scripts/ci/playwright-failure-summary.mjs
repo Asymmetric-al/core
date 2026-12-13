@@ -17,6 +17,7 @@ export default class PlaywrightFailureSummary {
     this.config = config;
     this.suite = suite;
     const file = process.env.GITHUB_STEP_SUMMARY;
+
     if (!file) return;
     appendFileSync(
       file,
@@ -35,6 +36,7 @@ export default class PlaywrightFailureSummary {
     const config = this.config?.configFile
       ? path.relative(process.cwd(), this.config.configFile)
       : "Playwright";
+
     const projects = [
       ...new Set(
         this.suite
@@ -43,6 +45,7 @@ export default class PlaywrightFailureSummary {
           .filter(Boolean),
       ),
     ];
+
     return (
       "Browser tests: " +
       config +
@@ -53,20 +56,26 @@ export default class PlaywrightFailureSummary {
   onEnd(result) {
     if (!this.suite) return;
     this.reportOutcome(result.status);
+
     if (result.status === "passed") return;
     const config = path.relative(process.cwd(), this.config.configFile);
+
     const rerun =
       config === "playwright.auth-mail.config.ts"
         ? "bun run test:e2e:auth-mail"
         : "bunx playwright test --config " + shellArgument(config);
+
     const entries = [];
+
     for (const test of this.suite.allTests()) {
       if (test.outcome() !== "unexpected") continue;
       const file = path.relative(process.cwd(), test.location.file);
       const project = test.parent.project()?.name;
+
       const selectProject = project
         ? " --project " + shellArgument(project)
         : "";
+
       entries.push({
         names: [test.title],
         command:
@@ -76,19 +85,24 @@ export default class PlaywrightFailureSummary {
           shellArgument(file + ":" + test.location.line),
       });
     }
+
     appendTestFailures(entries);
   }
 
   reportOutcome(status) {
     const { headline, details } = summarizeRun(this.suite.allTests(), status);
     const file = process.env.GITHUB_STEP_SUMMARY;
+
     if (!file) {
       process.stdout.write(
         [this.heading(), headline, ...details].join("\n") + "\n",
       );
+
       return;
     }
+
     const lines = ["**" + escapeSummaryText(headline) + "**", ""];
+
     if (details.length)
       lines.push(
         "<pre>" + escapeSummaryText(details.join("\n")) + "</pre>",

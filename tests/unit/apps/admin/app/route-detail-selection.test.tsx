@@ -31,6 +31,7 @@ const route = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
 }));
+
 const queries = vi.hoisted(() => ({
   grid: vi.fn(),
   detail: vi.fn(),
@@ -38,11 +39,13 @@ const queries = vi.hoisted(() => ({
 
 function navigate(search: string) {
   route.search = search;
+
   for (const listener of route.listeners) listener();
 }
 
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } = await import("react");
+
   return {
     usePathname: () => route.pathname,
     useRouter: () => ({ push: route.push, replace: route.replace }),
@@ -50,10 +53,12 @@ vi.mock("next/navigation", async () => {
       const search = useSyncExternalStore(
         (listener) => {
           route.listeners.add(listener);
+
           return () => route.listeners.delete(listener);
         },
         () => route.search,
       );
+
       return new URLSearchParams(search);
     },
   };
@@ -76,6 +81,7 @@ vi.mock("@asym/database/hooks", () => ({
     onRefresh: () => undefined,
   }),
 }));
+
 vi.mock(
   "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions",
   () => ({
@@ -87,12 +93,15 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("@asym/ui/components/primitives/page-shell", () => ({
   PageShell: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+
 vi.mock("@asym/ui/components/boneyard-skeleton", () => ({
   BoneyardSkeleton: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
+
 vi.mock("../../../../../apps/admin/app/(app)/contributions/main-body", () => ({
   ContributionsMainBody: ({
     onOpenContributionById,
@@ -109,6 +118,7 @@ vi.mock("../../../../../apps/admin/app/(app)/contributions/main-body", () => ({
     </>
   ),
 }));
+
 vi.mock("@asym/ui/components/shadcn/data-table", () => ({
   DataTableResponsive: ({
     data,
@@ -130,6 +140,7 @@ vi.mock("@asym/ui/components/shadcn/data-table", () => ({
     </>
   ),
 }));
+
 // The CRM grid is the shared ReUI DataGridPanel; render each row as one
 // "Open {name}" control wired to the panel's row-click contract.
 vi.mock("@asym/ui/components/data-grid-panel", async (importOriginal) => ({
@@ -152,6 +163,7 @@ vi.mock("@asym/ui/components/data-grid-panel", async (importOriginal) => ({
     </>
   ),
 }));
+
 vi.mock(
   "../../../../../apps/admin/app/(app)/crm/columns",
   async (importOriginal) => ({
@@ -161,6 +173,7 @@ vi.mock(
     getCrmColumns: () => [],
   }),
 );
+
 vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
   // A closing drawer (open=false, sliding out) is no longer the selection;
   // the records workspace suite covers its slide-out lifecycle.
@@ -197,6 +210,7 @@ vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
       </>
     ) : null,
 }));
+
 vi.mock(
   "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay",
   async (importOriginal) => ({
@@ -223,6 +237,7 @@ vi.mock(
 
 const GIFT_A = "00000000-0000-4000-8000-000000000101";
 const GIFT_B = "00000000-0000-4000-8000-000000000102";
+
 const donorRow = {
   id: "donor-a",
   displayName: "Alice Donor",
@@ -292,6 +307,7 @@ describe("route-owned detail selection", () => {
       import("../../../../../apps/admin/app/(app)/contributions/page-client"),
       import("../../../../../apps/admin/app/(app)/crm/page-client"),
     ]);
+
     ContributionsPage = contributions.default;
     MissionControlCRM = crm.default;
   });
@@ -389,6 +405,7 @@ describe("route-owned detail selection", () => {
         pathname === "/crm" ? "donor=donor-a&search=alice" : "search=alice";
       route.push.mockImplementation(() => {});
       const view = render(<Page />, { wrapper: QueryProvider });
+
       const buttonPrefix =
         pathname === "/crm" ? "Open donor gift" : "Open gift";
 
@@ -531,9 +548,11 @@ describe("route-owned detail selection", () => {
       route.pathname = "/crm";
       route.search = selection === "deep link" ? "donor=donor-a" : "";
       const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
+
       if (selection === "row click") {
         fireEvent.click(view.getByRole("button", { name: "Open Alice Donor" }));
       }
+
       expect(
         view.getByRole("dialog", { name: "Donor details" }).textContent,
       ).toBe("Alice Donor");
@@ -562,11 +581,13 @@ describe("route-owned detail selection", () => {
   it("keeps a deep-linked donor after its grid row arrives and is later filtered out", () => {
     route.pathname = "/crm";
     route.search = "donor=donor-a";
+
     const grid = queries.grid.mock.results.at(-1)?.value ?? {
       columnFilters: [],
       sorting: [],
       isLoading: false,
     };
+
     queries.grid.mockReturnValue({ ...grid, rows: [] });
     const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
     expect(view.queryByRole("dialog", { name: "Donor details" })).toBeNull();
@@ -591,6 +612,7 @@ describe("route-owned detail selection", () => {
       route.search = "donor=donor-a";
       const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
       const grid = queries.grid.mock.results.at(-1)!.value;
+
       const refreshedRow = {
         ...donorRow,
         displayName: "Alice Updated",
@@ -642,6 +664,7 @@ describe("route-owned detail selection", () => {
         email: "alice.canonical.updated@example.test",
       },
     };
+
     queries.detail.mockReturnValue({
       data: refreshedDetail,
       dataUpdatedAt: 2000,
@@ -687,6 +710,7 @@ describe("route-owned detail selection", () => {
         "Alice Fresh Detail",
         "alice.fresh@example.test",
       );
+
       freshDetail.donor.phone = "+1 555 0100";
       freshDetail.support.lifetimeGivingCents = 12500;
       queries.detail.mockReturnValue({
@@ -702,9 +726,11 @@ describe("route-owned detail selection", () => {
 
       queries.grid.mockReturnValue({ ...grid, rows: [] });
       view.rerender(<MissionControlCRM />);
+
       const drawer = within(
         view.getByRole("dialog", { name: "Donor details" }),
       );
+
       expect(drawer.getByText("Alice Fresh Detail")).toBeTruthy();
       expect(drawer.getByText("alice.fresh@example.test")).toBeTruthy();
       expect(drawer.getByText("+1 555 0100")).toBeTruthy();
@@ -737,10 +763,12 @@ describe("route-owned detail selection", () => {
     (cacheState) => {
       route.pathname = "/crm";
       route.search = "donor=donor-a";
+
       const cachedDetail = makeCrmDetail(
         "Alice Cached",
         "alice.cached@example.test",
       );
+
       queries.detail.mockReturnValue({
         data: cachedDetail,
         dataUpdatedAt: 1000,
@@ -750,11 +778,13 @@ describe("route-owned detail selection", () => {
       });
       const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
       const grid = queries.grid.mock.results.at(-1)!.value;
+
       const refreshedRow = {
         ...donorRow,
         displayName: "Alice Current",
         email: "alice.current@example.test",
       };
+
       queries.grid.mockReturnValue({ ...grid, rows: [refreshedRow] });
       view.rerender(<MissionControlCRM />);
       expect(view.getByText("Alice Current")).toBeTruthy();

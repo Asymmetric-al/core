@@ -17,6 +17,7 @@ vi.mock("@asym/database/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     status: { isLoading: false, error: null },
@@ -35,10 +36,10 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   }),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The partner totals are the unit under test.
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 
 afterEach(cleanup);
+
 beforeEach(() => {
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";

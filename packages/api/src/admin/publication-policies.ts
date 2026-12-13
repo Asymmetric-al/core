@@ -37,15 +37,18 @@ export const GET = withOperation(
     const table = (
       sessionClient as unknown as { from(table: string): PolicyRead }
     ).from("publication_policies");
+
     const { data, error } = await table
       .select("ministry_assignment_id, path, mode, reason, set_at")
       .eq("tenant_id", auth.tenantId)
       .order("set_at", { ascending: false });
+
     if (error)
       return NextResponse.json(
         { error: "Couldn’t load the publication policies." },
         { status: 500 },
       );
+
     return NextResponse.json(
       { policies: data ?? [] } satisfies PublicationPoliciesAnswer,
       { headers: { "Cache-Control": "private, no-store" } },
@@ -57,11 +60,14 @@ export const GET = withOperation(
 export const PUT = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = policyBodySchema.safeParse(await readJsonBodyOrNull(request));
+
     if (!body.success)
       return NextResponse.json({ error: "Invalid policy" }, { status: 400 });
     const { ministryAssignmentId, path, mode, reason } = body.data;
+
     if (normalizesToNothing(reason))
       return NextResponse.json({ error: "Give a reason." }, { status: 400 });
+
     const { error } = await commandClient(sessionClient).rpc(
       "set_publication_policy",
       {
@@ -72,16 +78,19 @@ export const PUT = withOperation(
         p_reason: reason,
       },
     );
+
     if (error?.code === "42501")
       return NextResponse.json(
         { error: "You can’t change this missionary’s publication policy." },
         { status: 403 },
       );
+
     if (error?.code === "22023")
       return NextResponse.json(
         { error: error.message ?? "Invalid policy" },
         { status: 400 },
       );
+
     if (error && !provesRollback(error.code))
       return NextResponse.json(
         {
@@ -91,11 +100,13 @@ export const PUT = withOperation(
         },
         { status: 503 },
       );
+
     if (error)
       return NextResponse.json(
         { error: "Something went wrong. Nothing was changed." },
         { status: 500 },
       );
+
     return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },
   { capability: "safety.restrict_publication" },

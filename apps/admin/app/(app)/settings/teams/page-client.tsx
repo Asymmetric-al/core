@@ -123,6 +123,7 @@ function ReadAfterWriteFailed({
   onReadAgain,
 }: Pick<AfterUnknownWrite, "readFailed" | "onReadAgain">) {
   if (!readFailed) return null;
+
   return (
     <>
       <p>{READ_FAILED_TOO}</p>
@@ -162,12 +163,15 @@ const mailDeliveryText: Record<
 function isPendingInvitationLive(invitation: PendingInvitation): boolean {
   if (invitation.status !== "issued") return false;
   const expiresMs = Date.parse(invitation.expires_at);
+
   return Number.isNaN(expiresMs) ? true : expiresMs > Date.now();
 }
 
 function formatExpiry(iso: string): string {
   const date = new Date(iso);
+
   if (Number.isNaN(date.getTime())) return iso;
+
   return date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
@@ -237,30 +241,37 @@ function MembersDirectory({
     staleTime: 30_000,
     retry: false,
   });
+
   const peopleReread = useRereadAfterUnknown(MEMBERS_QUERY_KEY, people);
+
   const invitationsReread = useRereadAfterUnknown(
     INVITATIONS_QUERY_KEY,
     invitations,
   );
+
   const afterMembersWrite: AfterUnknownWrite = {
     held: peopleReread.write,
     readFailed: peopleReread.readFailed,
     onReadAgain: peopleReread.readAgain,
     onUnknown: peopleReread.afterWriteError,
   };
+
   const afterInvitationsWrite: AfterUnknownWrite = {
     held: invitationsReread.write,
     readFailed: invitationsReread.readFailed,
     onReadAgain: invitationsReread.readAgain,
     onUnknown: invitationsReread.afterWriteError,
   };
+
   const memberHolds = peopleReread.holds;
   const membersHeld = peopleReread.unavailable;
 
   const [search, setSearch] = useState("");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "name", desc: false },
   ]);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 10,
@@ -269,29 +280,40 @@ function MembersDirectory({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [roleTargetKey, setRoleTargetKey] = useState<string | null>(null);
   const [revokeTargetKey, setRevokeTargetKey] = useState<string | null>(null);
+
   const [revokeInviteTargetId, setRevokeInviteTargetId] = useState<
     string | null
   >(null);
+
   const roleTarget =
     (people.data ?? []).find(
       (account) => memberRowKey(account) === roleTargetKey,
     ) ?? null;
+
   const revokeTarget =
     (people.data ?? []).find(
       (account) => memberRowKey(account) === revokeTargetKey,
     ) ?? null;
+
   const pendingInvitations = (invitations.data ?? []).filter(
     isPendingInvitationLive,
   );
+
+  const revokedInvitations = (invitations.data ?? []).filter(
+    (invitation) => invitation.status === "revoked",
+  );
+
   const revokeInviteTarget =
     pendingInvitations.find(
       (invitation) => invitation.id === revokeInviteTargetId,
     ) ?? null;
+
   const memberDialogOpen = roleTarget !== null || revokeTarget !== null;
   const invitationDialogOpen = inviteOpen || revokeInviteTarget !== null;
 
   const headingId = useId();
   const invitationsHeadingId = useId();
+  const revokedInvitationsHeadingId = useId();
 
   const isOwnRow = useCallback(
     (account: StaffAccount): boolean =>
@@ -314,6 +336,7 @@ function MembersDirectory({
 
   const refreshAll = async () => {
     await queryClient.invalidateQueries({ queryKey: MEMBERS_QUERY_KEY });
+
     if (canManage) {
       await queryClient.invalidateQueries({ queryKey: INVITATIONS_QUERY_KEY });
     }
@@ -341,12 +364,14 @@ function MembersDirectory({
         id: "role",
         accessorFn: (account) => {
           const baseLabel = staffRoleLabel(account);
+
           if (
             (account.is_tenant_admin || account.role === "admin") &&
             account.staff_role
           ) {
             return `${baseLabel} ${staffSubroleLabel(account.staff_role)}`;
           }
+
           return baseLabel;
         },
         header: ({ column }) => (
@@ -354,10 +379,13 @@ function MembersDirectory({
         ),
         cell: ({ row }) => {
           const account = row.original;
+
           const isAdmin =
             Boolean(account.is_tenant_admin) || account.role === "admin";
+
           if (Object.hasOwn(memberHolds, account.membership_id ?? ""))
             return <Badge variant="outline">{NOT_CONFIRMED}</Badge>;
+
           return (
             <div className="flex flex-wrap items-center gap-1.5">
               <span>{staffRoleLabel(account)}</span>
@@ -387,8 +415,10 @@ function MembersDirectory({
           const account = row.original;
           const self = isOwnRow(account);
           const isStaff = account.role === "staff" || account.role === "admin";
+
           const isAdmin =
             Boolean(account.is_tenant_admin) || account.role === "admin";
+
           const name = staffName(account);
 
           return (
@@ -541,11 +571,14 @@ function MembersDirectory({
               }
               renderMobileRow={({ original }) => {
                 const self = isOwnRow(original);
+
                 const isStaff =
                   original.role === "staff" || original.role === "admin";
+
                 const isAdmin =
                   Boolean(original.is_tenant_admin) ||
                   original.role === "admin";
+
                 return (
                   <Item variant="outline" render={<div />}>
                     <ItemContent>
@@ -709,6 +742,51 @@ function MembersDirectory({
           </section>
         ) : null}
 
+        {canManage && !invitations.isError && revokedInvitations.length > 0 ? (
+          <section
+            aria-labelledby={revokedInvitationsHeadingId}
+            className="flex flex-col gap-3"
+          >
+            <h2
+              id={revokedInvitationsHeadingId}
+              className="text-lg font-semibold"
+            >
+              Revoked invitations
+            </h2>
+            <ul className="flex flex-col gap-2">
+              {revokedInvitations.map((invitation) => {
+                const revocationReason = invitation.revocation_reason?.trim();
+
+                return (
+                  <li key={invitation.id}>
+                    <Item variant="outline" render={<div />}>
+                      <ItemContent>
+                        <ItemTitle>
+                          <span>{invitation.email}</span>
+                          <Badge variant="secondary">Revoked</Badge>
+                        </ItemTitle>
+                        <ItemDescription>
+                          {invitation.role === "missionary"
+                            ? "Missionary"
+                            : invitation.is_tenant_admin
+                              ? `Administrator · ${staffSubroleLabel(invitation.staff_role)}`
+                              : staffSubroleLabel(invitation.staff_role)}
+                          {invitation.revoked_at
+                            ? ` · Revoked ${formatExpiry(invitation.revoked_at)}`
+                            : null}
+                        </ItemDescription>
+                        {revocationReason ? (
+                          <ItemDescription>{revocationReason}</ItemDescription>
+                        ) : null}
+                      </ItemContent>
+                    </Item>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+
         {!canManage ? (
           <Alert role="note">
             <AlertTitle>Read-only directory</AlertTitle>
@@ -834,6 +912,7 @@ function InviteMemberDialog({
     const requestId = ++requestIdRef.current;
     setError(null);
     setSubmitting(true);
+
     try {
       const proposal = {
         email: email.trim(),
@@ -842,13 +921,17 @@ function InviteMemberDialog({
         isTenantAdmin: role === "staff" && isTenantAdmin,
         reason: reason.trim(),
       };
+
       const draft = JSON.stringify(proposal);
+
       if (issuance.current?.draft !== draft)
         issuance.current = { draft, key: crypto.randomUUID() };
+
       const body = JSON.stringify({
         ...proposal,
         issuanceKey: issuance.current.key,
       });
+
       const answer = await writeRoute(
         () =>
           ownApiFetch("/api/admin/members/invitations", {
@@ -864,6 +947,7 @@ function InviteMemberDialog({
         { refused: "Could not create invitation.", unknown: ANSWER_UNREAD },
         routeErrorText,
       );
+
       if (requestIdRef.current !== requestId) return;
       setCreated({
         email: email.trim(),
@@ -879,6 +963,7 @@ function InviteMemberDialog({
       onInvited();
     } catch (caught) {
       const error = writeFailure(caught, "Could not create invitation.");
+
       if (isUnknownOutcome(error)) onUnknown(error);
       else if (requestIdRef.current === requestId) setError(error.message);
     } finally {
@@ -900,6 +985,7 @@ function InviteMemberDialog({
             : created?.delivery === "not-mailed"
               ? notMailedTitle(created.reason)
               : "Invite member";
+
   const description =
     created?.delivery === "queued"
       ? "The invitation is queued for email delivery."
@@ -912,6 +998,7 @@ function InviteMemberDialog({
             : created?.delivery === "not-mailed"
               ? notMailedLine(created.reason)
               : "Invite a staff member or missionary to your organization.";
+
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
@@ -1017,6 +1104,7 @@ function InviteMemberDialog({
                 onValueChange={(value) => {
                   if (value === "staff" || value === "missionary") {
                     setRole(value);
+
                     if (value === "missionary") setIsTenantAdmin(false);
                   }
                 }}
@@ -1119,14 +1207,17 @@ function ChangeRoleDialog({
   const initialSubrole: StaffSubroleValue = isStaffSubrole(target?.staff_role)
     ? target.staff_role
     : "development";
+
   const initialAdmin = Boolean(
     target && (target.is_tenant_admin || target.role === "admin"),
   );
 
   const [staffRole, setStaffRole] = useState<StaffSubroleValue>(initialSubrole);
+
   const [isTenantAdmin, setIsTenantAdmin] = useState(
     isSelf ? false : initialAdmin,
   );
+
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1136,6 +1227,7 @@ function ChangeRoleDialog({
   const currentKey = target
     ? `${memberRowKey(target)}@${target.updated_at ?? ""}`
     : null;
+
   if (currentKey !== lastTargetKey) {
     setLastTargetKey(currentKey);
     setStaffRole(initialSubrole);
@@ -1147,13 +1239,17 @@ function ChangeRoleDialog({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+
     if (!target?.membership_id || !target.updated_at) {
       setError("Reload the member list before changing this role.");
+
       return;
     }
+
     setError(null);
     setStaleConflict(false);
     setSubmitting(true);
+
     try {
       await writeRoute(
         () =>
@@ -1181,10 +1277,13 @@ function ChangeRoleDialog({
       onClose();
     } catch (caught) {
       const error = writeFailure(caught, "Could not update member role.");
+
       if (isUnknownOutcome(error)) {
         onUnknown(error, target.membership_id);
+
         return;
       }
+
       if (
         error instanceof RefusedWrite &&
         error.status === 409 &&
@@ -1192,6 +1291,7 @@ function ChangeRoleDialog({
       ) {
         setStaleConflict(true);
       }
+
       setError(error.message);
     } finally {
       setSubmitting(false);
@@ -1330,6 +1430,7 @@ function RevokeMembershipDialog({
   const [lastKey, setLastKey] = useState<string | null>(null);
 
   const currentKey = target ? memberRowKey(target) : null;
+
   if (currentKey !== lastKey) {
     setLastKey(currentKey);
     setReason("");
@@ -1338,9 +1439,11 @@ function RevokeMembershipDialog({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+
     if (!target?.membership_id) return;
     setError(null);
     setSubmitting(true);
+
     try {
       await writeRoute(
         () =>
@@ -1364,6 +1467,7 @@ function RevokeMembershipDialog({
       onClose();
     } catch (caught) {
       const error = writeFailure(caught, "Could not revoke membership.");
+
       if (isUnknownOutcome(error)) onUnknown(error, target.membership_id);
       else setError(error.message);
     } finally {
@@ -1448,6 +1552,7 @@ function RevokeInvitationDialog({
   const [lastId, setLastId] = useState<string | null>(null);
 
   const currentId = target?.id ?? null;
+
   if (currentId !== lastId) {
     setLastId(currentId);
     setReason("");
@@ -1456,9 +1561,11 @@ function RevokeInvitationDialog({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+
     if (!target) return;
     setError(null);
     setSubmitting(true);
+
     try {
       await writeRoute(
         () =>
@@ -1479,6 +1586,7 @@ function RevokeInvitationDialog({
       onClose();
     } catch (caught) {
       const error = writeFailure(caught, "Could not revoke invitation.");
+
       if (isUnknownOutcome(error)) onUnknown(error);
       else setError(error.message);
     } finally {

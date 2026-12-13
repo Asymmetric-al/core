@@ -18,6 +18,7 @@ export async function executeEveGithubOperation(
   const input = prepareEveGithubOperation(rawInput);
   const { request } = input;
   const target = `${input.owner}/${input.repo}:${request.operation}`;
+
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
     action: `github.operator.${request.operation}`,
@@ -29,11 +30,13 @@ export async function executeEveGithubOperation(
     async effect() {
       const approvalId =
         request.operation === "push_safe_fix" ? request.approvalId : undefined;
+
       const policy = await dependencies.consultPolicy({
         approvalId,
         identity: input.identity,
         targetKey: eveGithubOperationTargetKey(input),
       });
+
       const auditBase = {
         action: `github.operator.${request.operation}`,
         change: {
@@ -68,6 +71,7 @@ export async function executeEveGithubOperation(
           store: dependencies.auditStore,
           event: { ...auditBase, result: "blocked" },
         });
+
         return {
           executed: false,
           operation: request.operation,
@@ -79,12 +83,14 @@ export async function executeEveGithubOperation(
         store: dependencies.auditStore,
         event: { ...auditBase, result: "started" },
       });
+
       try {
         const resource = await dependencies.performOperation(input);
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...auditBase, result: "succeeded" },
         });
+
         return { executed: true, operation: request.operation, ...resource };
       } catch (error) {
         await traceEveAuditEvent({

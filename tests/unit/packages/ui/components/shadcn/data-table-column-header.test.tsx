@@ -45,6 +45,7 @@ describe("DataTableColumnHeader accessible names", () => {
     const trigger = screen.getByRole("button", {
       name: "Name, not sorted, column options",
     });
+
     fireEvent.click(trigger);
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Sort descending" }),
@@ -67,6 +68,7 @@ describe("DataTableColumnHeader accessible names", () => {
     const trigger = screen.getByRole("button", {
       name: "Name, column options",
     });
+
     fireEvent.click(trigger);
 
     await screen.findByRole("menuitem", { name: "Hide column" });

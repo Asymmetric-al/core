@@ -185,6 +185,7 @@ it.skipIf(!ADMIN_URL)(
     const replay = new Replay(ADMIN_URL, true);
     const org = organization();
     const start = "20270150010000";
+
     const row = `
       select b.id as batch, i.donation_id as donation, g.id as staged, f.donor_id as follower
       from public.contribution_operation_batches b
@@ -192,6 +193,7 @@ it.skipIf(!ADMIN_URL)(
       join public.staged_gifts g on g.id = i.staged_gift_id and g.donation_id = i.donation_id and g.tenant_id = b.tenant_id
       join public.follower_requests f on f.tenant_id = b.tenant_id
       where b.id = $1`;
+
     const expected = [
       {
         batch: org.batch,
@@ -200,6 +202,7 @@ it.skipIf(!ADMIN_URL)(
         follower: org.donor,
       },
     ];
+
     try {
       await replay.build(
         (file) => file.slice(0, 14) > "20270152020000",
@@ -259,6 +262,7 @@ describe.skipIf(!ADMIN_URL)(
       ...then: [string, unknown[]][]
     ): Promise<Outcome> {
       await db.query("savepoint batch_keys_probe");
+
       try {
         if (role === "service_role") {
           await db.query(
@@ -266,10 +270,14 @@ describe.skipIf(!ADMIN_URL)(
           );
           await db.query("set local role service_role");
         }
+
         let result = await db.query(sql, params);
+
         if (role === "service_role") await db.query("reset role");
+
         for (const [next, nextParams] of then)
           result = await db.query(next, nextParams);
+
         return { rows: result.rows };
       } catch (error) {
         return { code: (error as { code?: string }).code, rows: [] };
@@ -280,6 +288,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const insertItem = (org: Organization, refs: Record<string, string>) => {
       const columns = Object.keys(refs);
+
       return attempt(
         "service_role",
         `insert into public.contribution_operation_batch_items (batch_id, tenant_id${columns.map((c) => `, ${c}`).join("")})
@@ -307,6 +316,7 @@ describe.skipIf(!ADMIN_URL)(
           order by c.conname`,
         [KEYS.map((key) => key.name)],
       );
+
       expect(rows).toEqual(
         [...KEYS]
           .sort((a, b) => a.name.localeCompare(b.name))
@@ -409,8 +419,10 @@ describe.skipIf(!ADMIN_URL)(
         operation_audit_event_id: own.auditEvent,
         task_id: own.task,
       });
+
       expect(item.code).toBeUndefined();
       expect(item.rows).toHaveLength(1);
+
       for (const [role, sql, params] of [
         [
           "service_role",
@@ -464,6 +476,7 @@ describe.skipIf(!ADMIN_URL)(
       const event = randomUUID();
       const notice = randomUUID();
       await db.query("savepoint batch_keys_parents");
+
       try {
         await db.query(
           "insert into public.contribution_operation_batch_items (id, batch_id, tenant_id, staged_gift_id, operation_audit_event_id, task_id) values ($1, $2, $3, $4, $5, $6)",
@@ -503,6 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           own.emailLog,
         ]);
         await db.query("delete from public.donors where id = $1", [own.donor]);
+
         const { rows } = await db.query(
           `select
              (select row(tenant_id, staged_gift_id, operation_audit_event_id, task_id)::text from public.contribution_operation_batch_items where id = $1) as item,
@@ -511,6 +525,7 @@ describe.skipIf(!ADMIN_URL)(
              (select row(tenant_id, email_send_log_id)::text from public.contribution_notification_events where id = $4) as notice`,
           [item, batch, event, notice],
         );
+
         expect(rows).toEqual([
           {
             item: `(${own.tenant},,,)`,

@@ -11,15 +11,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2650: Shadscan proof mounts the real Console at its public UI boundary.
 import { Console } from "../../../../apps/factory-console/src/components/console";
-// eslint-disable-next-line no-restricted-imports -- AL-2650: The Console's own scope key, so the mounted identity matches the fixture.
 import { consoleScope } from "../../../../apps/factory-console/src/lib/contracts";
-// eslint-disable-next-line no-restricted-imports -- AL-2650: Requests go through the Console's production BFF dispatcher, not a stub.
 import { dispatch } from "../../../../apps/factory-console/src/server/api";
-// eslint-disable-next-line no-restricted-imports -- AL-2650: Run ids of the Console's own synthetic factory fixture.
 import { RUN } from "../../../../apps/factory-console/tests/fixtures/factory-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-2650: The Console's own TEST-ONLY factory wiring (state, control and engine seams).
 import { harness } from "../../../../apps/factory-console/tests/fixtures/harness";
 
 /**
@@ -35,6 +30,7 @@ import { harness } from "../../../../apps/factory-console/tests/fixtures/harness
  */
 
 type Fixture = ReturnType<typeof harness>;
+
 type Call = { method: string; path: string };
 
 const READ_TIMEOUT = { timeout: 15_000 };
@@ -42,9 +38,11 @@ const ASK_REQUEST = "cr-fixtureask-0000000000000000-0000000000000000";
 
 function deferred() {
   let release = () => {};
+
   const promise = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   return { promise, release };
 }
 
@@ -68,16 +66,21 @@ function serve(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), fixture.auth.origin);
+
       const call = {
         method: init?.method ?? "GET",
         path: url.pathname.slice("/api/console/".length),
       };
+
       calls.push(call);
+
       if (down?.(call)) throw new TypeError("fetch failed");
       await hold?.(call);
+
       return dispatch(new Request(url, init), fixture.factory);
     },
   );
+
   return calls;
 }
 
@@ -87,6 +90,7 @@ function mount(fixture: Fixture) {
     operator: fixture.auth.owner,
     codebase: fixture.auth.codebaseId,
   };
+
   return render(
     <Console
       scope={consoleScope(identity)}
@@ -113,7 +117,9 @@ function activePanel() {
       .getAllByRole("tab")
       .find((tab) => tab.getAttribute("aria-selected") === "true"),
   );
+
   if (!panel) throw new Error("No section panel is active");
+
   return panel;
 }
 
@@ -123,8 +129,10 @@ async function openTab(name: string) {
   await act(async () => {
     fireEvent.click(tab);
   });
+
   return waitFor(() => {
     const panel = panelOf(tab);
+
     if (
       tab.getAttribute("aria-selected") !== "true" ||
       !panel ||
@@ -132,6 +140,7 @@ async function openTab(name: string) {
       panel.hasAttribute("inert")
     )
       throw new Error(`The ${name} section is not active yet`);
+
     return panel;
   }, READ_TIMEOUT);
 }
@@ -223,10 +232,13 @@ describe("Console custom controls are named (custom-controls-have-labels)", () =
       { name: "End state" },
       READ_TIMEOUT,
     );
+
     expect(endState.textContent).toContain("Choose an end state");
+
     const hint = document.getElementById(
       endState.getAttribute("aria-describedby") ?? "",
     );
+
     expect(hint?.textContent).toContain("there is no current scope");
     // The proposal cannot be applied until the named control has a value.
     expect(
@@ -294,6 +306,7 @@ describe("Console dialogs are named (dialogs-have-accessible-names)", () => {
       { name: "Issue #103" },
       READ_TIMEOUT,
     );
+
     expect(
       within(sheet).getByRole("heading", { name: "Issue #103" }),
     ).toBeTruthy();
@@ -310,16 +323,20 @@ describe("Console dialogs are named (dialogs-have-accessible-names)", () => {
     await live();
 
     const runs = await openTab("Agents & runs");
+
     const openRun = within(runs)
       .getAllByRole("button", { name: /^Open run/ })
       .find((button) => button.textContent?.includes(RUN.repair));
+
     if (!openRun) throw new Error("The fixture run is not listed");
     fireEvent.click(openRun);
+
     const run = await screen.findByRole(
       "dialog",
       { name: "Run detail" },
       READ_TIMEOUT,
     );
+
     fireEvent.click(within(run).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -353,6 +370,7 @@ describe("Console status messages are announced (status-messages-announced)", ()
       "Loading Samson's conversations…",
       "Loading the conversation…",
     ]);
+
     for (const region of regions)
       expect(region.getAttribute("aria-live")).toBe("polite");
     // The flagged text is the visible reason beside the disabled Send button.
@@ -411,11 +429,13 @@ describe("Console status messages are announced (status-messages-announced)", ()
 
     const issues = await openTab("Phases & issues");
     fireEvent.click(within(issues).getAllByRole("button", { name: "#103" })[0]);
+
     const sheet = await screen.findByRole(
       "dialog",
       { name: "Issue #103" },
       READ_TIMEOUT,
     );
+
     // Two polite regions: the pending read, and the sheet's own freshness
     // notice, which stays mounted and empty while the read is not stale.
     const regions = within(sheet).getAllByRole("status");
@@ -423,6 +443,7 @@ describe("Console status messages are announced (status-messages-announced)", ()
       "",
       "Loading issue #103…",
     ]);
+
     for (const region of regions)
       expect(region.getAttribute("aria-live")).toBe("polite");
     await act(async () => {
@@ -442,11 +463,13 @@ describe("Console status messages are announced (status-messages-announced)", ()
     fireEvent.click(
       within(health).getAllByRole("button", { name: "Open report" })[0],
     );
+
     const report = await screen.findByRole(
       "dialog",
       { name: "Analysis report" },
       READ_TIMEOUT,
     );
+
     const loading = within(report).getByRole("status");
     expect(loading.textContent).toBe("Loading the analysis report…");
     expect(loading.getAttribute("aria-live")).toBe("polite");
@@ -468,16 +491,19 @@ describe("Console status messages are announced (status-messages-announced)", ()
     fireEvent.click(screen.getByRole("button", { name: "Pause live updates" }));
     const issues = await openTab("Phases & issues");
     fireEvent.click(within(issues).getAllByRole("button", { name: "#102" })[0]);
+
     const sheet = await screen.findByRole(
       "dialog",
       { name: "Issue #102" },
       READ_TIMEOUT,
     );
+
     const hold = await within(sheet).findByRole(
       "button",
       { name: "Hold issue #102" },
       READ_TIMEOUT,
     );
+
     await waitFor(() => expect(unavailable(hold)).toBe(false), READ_TIMEOUT);
 
     // The region is mounted and empty while the read is fresh, so the change
@@ -510,21 +536,26 @@ describe("Console status messages are announced (status-messages-announced)", ()
     await live();
     fireEvent.click(screen.getByRole("button", { name: "Pause live updates" }));
     const runs = await openTab("Agents & runs");
+
     const openRun = within(runs)
       .getAllByRole("button", { name: /^Open run/ })
       .find((button) => button.textContent?.includes(RUN.repair));
+
     if (!openRun) throw new Error("The fixture run is not listed");
     fireEvent.click(openRun);
+
     const dialog = await screen.findByRole(
       "dialog",
       { name: "Run detail" },
       READ_TIMEOUT,
     );
+
     const cancel = await within(dialog).findByRole(
       "button",
       { name: "Cancel this run" },
       READ_TIMEOUT,
     );
+
     await waitFor(() => expect(unavailable(cancel)).toBe(false), READ_TIMEOUT);
 
     const freshness = within(dialog).getByRole("status");
@@ -548,17 +579,21 @@ describe("Console async actions show pending state (async-action-pending-state)"
   it("disables Send, shows progress and sends one request while a message is in flight", async () => {
     const fixture = harness();
     const ask = deferred();
+
     const calls = serve(fixture, {
       hold: (call) => (call.path === "chat/ask" ? ask.promise : null),
     });
+
     mount(fixture);
     await live();
     const chat = await openTab("Samson");
+
     const message = await within(chat).findByLabelText(
       "Message to Samson",
       {},
       READ_TIMEOUT,
     );
+
     const send = within(chat).getByRole("button", { name: "Send to Samson" });
     await waitFor(() =>
       expect(
@@ -592,6 +627,7 @@ describe("Console async actions show pending state (async-action-pending-state)"
 
     // A second submit while pending is dropped before it reaches the server.
     const form = message.closest("form");
+
     if (!form) throw new Error("The composer form is missing");
     fireEvent.submit(form);
     fireEvent.click(send);
@@ -682,6 +718,7 @@ describe("Console says when there is nothing to show (empty-state-present)", () 
 
   it("gives an emptied collection its own message in the owning view", async () => {
     const fixture = harness();
+
     for (const name of [...fixture.state.docs.keys()])
       if (name.startsWith("core/chat/")) fixture.state.docs.delete(name);
     serve(fixture);
@@ -712,6 +749,7 @@ describe("Console navigation needs no mobile panel (mobile-nav-present)", () => 
     expect(sections.parentElement?.classList.contains("overflow-x-auto")).toBe(
       true,
     );
+
     for (const element of [
       sections,
       ...within(sections).getAllByRole("tab"),
@@ -738,15 +776,18 @@ describe("Console navigation needs no mobile panel (mobile-nav-present)", () => 
       ["Agents & runs", "Run pages", "Next runs", "Previous runs", "flex-wrap"],
     ] as const) {
       const panel = await openTab(tab);
+
       const pager = await within(panel).findByRole(
         "navigation",
         { name: label },
         READ_TIMEOUT,
       );
+
       expect(within(pager).getByRole("button", { name: older })).toBeTruthy();
       expect(within(pager).getByRole("button", { name: newer })).toBeTruthy();
       expect(pager.querySelector("a")).toBeNull();
       expect(pager.classList.contains(mobileLayout)).toBe(true);
+
       for (
         let element: Element | null = pager;
         element && element !== panel;

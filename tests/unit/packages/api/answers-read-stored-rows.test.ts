@@ -243,6 +243,7 @@ describe("An answer reader takes every row its database stores", () => {
         emailRow({ id: "email-scalar", design_json: 3, editor_metadata: "x" }),
       ],
     });
+
     const saved = emailTemplateSavedAnswerSchema.safeParse({
       success: true,
       template: emailRow({ design_json: "legacy" }),

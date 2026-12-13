@@ -5,6 +5,7 @@ import type {
 } from "../engineering-monitors/types";
 
 export const EVE_NOTIFICATION_CHANNELS = ["email", "discord"] as const;
+
 export type EveNotificationChannel = (typeof EVE_NOTIFICATION_CHANNELS)[number];
 
 export const EVE_NOTIFICATION_STATUSES = [
@@ -16,6 +17,7 @@ export const EVE_NOTIFICATION_STATUSES = [
   "terminal_failed",
   "cancelled",
 ] as const;
+
 export type EveNotificationStatus = (typeof EVE_NOTIFICATION_STATUSES)[number];
 
 export interface EveNotificationEnvelope {

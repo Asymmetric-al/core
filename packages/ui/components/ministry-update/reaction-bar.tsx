@@ -201,6 +201,7 @@ function ChipReactionButton({
 
   React.useEffect(() => {
     const timeouts = timeoutsRef.current;
+
     return () => {
       for (const timeout of timeouts) {
         clearTimeout(timeout);
@@ -210,6 +211,7 @@ function ChipReactionButton({
 
   const handleToggleReaction = () => {
     const activating = !state.mine;
+
     if (activating && !reduceMotion) {
       const burst: Particle[] = Array.from(
         { length: PARTICLE_COUNT },
@@ -219,7 +221,9 @@ function ChipReactionButton({
           offsetRotate: (Math.random() - 0.5) * 90,
         }),
       );
+
       setParticles((previous) => [...previous, ...burst]);
+
       const timeout = setTimeout(() => {
         setParticles((previous) =>
           previous.filter(
@@ -227,8 +231,10 @@ function ChipReactionButton({
           ),
         );
       }, PARTICLE_LIFETIME_MS);
+
       timeoutsRef.current.push(timeout);
     }
+
     onToggle();
   };
 
@@ -346,6 +352,7 @@ function CommentsButton({
       </button>
     );
   }
+
   return (
     <button
       type="button"
@@ -394,6 +401,7 @@ function StaticReactionBar({
       {reactions.map((kind) => {
         const config = REACTION_VISUALS[kind];
         const state = snapshot[kind];
+
         return (
           <span
             key={kind}
@@ -445,6 +453,7 @@ function InteractiveReactionBar({
     onChange,
     onError,
   });
+
   const reduceMotion = useReducedMotion() === true;
   const [commentsOpen, setCommentsOpen] = React.useState(false);
   const [commentsMounted, setCommentsMounted] = React.useState(false);
@@ -453,10 +462,13 @@ function InteractiveReactionBar({
     if (comments === "hidden") {
       return;
     }
+
     if (typeof comments === "object") {
       comments.onOpen(snapshot.updateId);
+
       return;
     }
+
     // Mount the dialog (and its react-query usage) only once the viewer
     // actually opens comments; fetching is lazy behind `enabled: open`.
     setCommentsMounted(true);
@@ -550,6 +562,7 @@ export function ReactionBar({
       />
     );
   }
+
   return (
     <InteractiveReactionBar
       update={update}

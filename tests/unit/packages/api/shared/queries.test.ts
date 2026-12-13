@@ -28,6 +28,7 @@ function createSingleChainMock<T>(result: {
   const from = vi.fn().mockReturnValue(query);
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   const supabase = { from, rpc };
+
   return { supabase, from, query, select, eq, single, rpc };
 }
 
@@ -96,21 +97,25 @@ describe("api/shared/queries", () => {
   });
 
   const person = { userId: "user-1", tenantId: "tenant-1" };
+
   const link = (tenant_id: string, user_id: string, party_id: string) => ({
     tenant_id,
     user_id,
     party_id,
   });
+
   const donorRow = (
     id: string,
     tenant_id: string,
     party_id: string | null,
     extra: Record<string, unknown> = {},
   ) => ({ id, tenant_id, party_id, name: `name of ${id}`, ...extra });
+
   const elsewhere = {
     links: [link("tenant-2", "user-1", "party-elsewhere")],
     donors: [donorRow("donor-elsewhere", "tenant-2", "party-elsewhere")],
   };
+
   const world = (
     links: ReturnType<typeof link>[],
     donors: ReturnType<typeof donorRow>[],
@@ -207,6 +212,7 @@ describe("api/shared/queries", () => {
       account_links: [link("tenant-1", "user-1", "party-1")],
       donors: [donorRow("donor-1", "tenant-1", "party-1")],
     };
+
     await expect(
       findOwnDonor(
         strictTableClient(tables, {
@@ -249,6 +255,7 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
 
   function linksClient(rows: ReturnType<typeof link>[]) {
     const chunks = vi.spyOn(StrictTableQuery.prototype, "in");
+
     return {
       client: strictTableClient({ account_links: rows }),
       chunks: () => chunks.mock.calls.map(([, ids]) => [...ids]),
@@ -286,6 +293,7 @@ describe("api/shared/queries linkedLoginsByParty (AL-2678 WP5-Expand)", () => {
 
   it("reads the links in chunks of 150 Parties", async () => {
     const parties = Array.from({ length: 151 }, (_, i) => `party-${i}`);
+
     const mock = linksClient([
       ...parties.map((party) => link("tenant-1", party, `user-${party}`)),
       link("tenant-2", "party-150", "user-elsewhere"),

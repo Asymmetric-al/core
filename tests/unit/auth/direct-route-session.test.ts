@@ -11,10 +11,12 @@ const mocks = vi.hoisted(() => ({
   createRequestSessionClient: vi.fn(),
   handler: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original()),
   getAuthContext: mocks.getAuthContext,
 }));
+
 vi.mock(
   "../../../packages/api/src/shared/request-session-client",
   async (original) => ({

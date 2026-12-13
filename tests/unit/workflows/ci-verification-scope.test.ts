@@ -31,10 +31,13 @@ type Step = Record<string, unknown> & {
 
 const CI = loadWorkflowJobs(".github/workflows/ci.yml");
 const CII = loadWorkflowJobs(".github/workflows/ci-integration.yml");
+
 const stepsOf = (job: WorkflowJob | undefined) =>
   ((job?.steps ?? []) as Step[]).filter(Boolean);
+
 const checkoutOf = (job: WorkflowJob | undefined) =>
   stepsOf(job).find((step) => step.uses?.startsWith("actions/checkout@"));
+
 const PR_SHAS = {
   CI_BASE_SHA: "${{ github.event.pull_request.base.sha }}",
   CI_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
@@ -64,6 +67,7 @@ describe("test-unit runs every unit test as shards", () => {
     const upload = steps.find((s) =>
       s.uses?.startsWith("actions/upload-artifact@"),
     );
+
     expect(upload?.if).toBe("always()");
     expect(String(upload?.with?.name)).toBe(
       "unit-test-coverage-${{ matrix.shard }}",
@@ -84,6 +88,7 @@ describe("lint enforces the design-system configuration", () => {
     const step = stepsOf(CI.lint).find(
       (s) => s.run === "bun run verify:shadcn-config",
     );
+
     expect(step).toBeDefined();
     expect(step?.if).toBeUndefined();
     expect(step?.["continue-on-error"]).toBeUndefined();
@@ -92,9 +97,11 @@ describe("lint enforces the design-system configuration", () => {
   it("checks the service-key ceiling against the base right after the comment ratchet (D-18: AL-2671 ruling-pin-tax Q1)", () => {
     const steps = stepsOf(CI.lint);
     const run = "bun run verify:service-role-clients -- --require-base";
+
     const matching = steps.filter((s) =>
       s.run?.includes("verify:service-role-clients"),
     );
+
     expect(matching).toHaveLength(1);
     const step = matching[0]!;
     expect(step.run).toBe(run);
@@ -106,9 +113,11 @@ describe("lint enforces the design-system configuration", () => {
       SERVICE_ROLE_CEILING_PUSHED_FROM:
         "${{ github.event_name == 'push' && github.event.before || '' }}",
     });
+
     const ratchet = steps.findIndex(
       (s) => s.name === "Check the comment ratchet",
     );
+
     expect(ratchet).toBeGreaterThanOrEqual(0);
     expect(steps.indexOf(step)).toBe(ratchet + 1);
   });
@@ -117,6 +126,7 @@ describe("lint enforces the design-system configuration", () => {
 describe("a failed build prints prerender diagnostics", () => {
   const steps = stepsOf(CI.build);
   const compile = steps.findIndex((s) => s.name === "Compile requested apps");
+
   const debug = steps.findIndex((s) =>
     s.run?.includes("scripts/verify/ci-build.mjs --debug-prerender"),
   );
@@ -152,6 +162,7 @@ describe("the required browser smoke starts beside migrate", () => {
     const step = stepsOf(CII["test-e2e-smoke"]).find(
       (step) => step.name === "Run Playwright smoke suite",
     );
+
     expect(step?.run).toBe("bun run test:e2e:smoke");
     expect(
       step?.if,
@@ -171,6 +182,7 @@ describe("the required browser smoke starts beside migrate", () => {
 
 describe("instant-nav runs on develop pull requests as a non-required job", () => {
   const job = CII["instant-nav"]!;
+
   const github = (scenario: (typeof EVENT_SCENARIOS)[number]) =>
     scenario.github as { event_name: string; base_ref: string; ref: string };
 
@@ -178,12 +190,14 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
     "%s",
     (_label, scenario) => {
       const { event_name, base_ref, ref } = github(scenario);
+
       const expected =
         !scenario.fork &&
         (event_name === "workflow_dispatch" ||
           (event_name === "pull_request" &&
             (base_ref === "production" || base_ref === "develop")) ||
           (event_name === "push" && ref === "refs/heads/production"));
+
       const ctx = scenarioContext(scenario, {});
       expect(evaluateIfCondition(job.if, ctx)).toBe(expected);
       expect(evaluateFlag(job["continue-on-error"], ctx)).toBe(false);
@@ -191,19 +205,23 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
   );
 
   const steps = stepsOf(job);
+
   const scope = steps.find(
     (s) => s.run === "node scripts/verify/instant-navigation-scope.mjs",
   );
+
   // Every step after the scope step does the guards' work, except the report
   // upload, which runs always().
   const work = steps
     .slice(steps.indexOf(scope!) + 1)
     .filter((step) => step.if !== "always()");
+
   const GUARD_STEPS = [
     "Build donor with the testing API exposed",
     "Start donor production server",
     "Instant navigation guards",
   ];
+
   const IDLE_LIMIT_STEP =
     "Staff idle limit on a production build of Mission Control";
 
@@ -226,6 +244,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
   const RUNS_JOB = EVENT_SCENARIOS.filter((scenario) =>
     evaluateIfCondition(job.if, scenarioContext(scenario, {})),
   );
+
   it.each(
     RUNS_JOB.flatMap((scenario) =>
       ["true", "false", ""].flatMap((run) =>
@@ -253,16 +272,20 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
           },
         },
       };
+
       const developPullRequest =
         event_name === "pull_request" && base_ref === "develop";
+
       const guards = !(developPullRequest && run === '"false"');
       const idleLimit = !(developPullRequest && idle === '"false"');
+
       for (const step of work) {
         const expected = GUARD_STEPS.includes(step.name ?? "")
           ? guards
           : step.name === IDLE_LIMIT_STEP
             ? idleLimit
             : guards || idleLimit;
+
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(expected);
       }
     },
@@ -270,8 +293,10 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
 
   const DEVELOP_PULL_REQUEST = RUNS_JOB.find((scenario) => {
     const { event_name, base_ref } = github(scenario);
+
     return event_name === "pull_request" && base_ref === "develop";
   })!;
+
   it.each(["maybe", "0", "no", "true ", " false", "false\n", "falsey"])(
     "a develop pull request whose scope step wrote %j runs every step",
     (output) => {
@@ -279,6 +304,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
       ctx.contexts.steps = {
         [scope!.id!]: { outputs: { run: output, idle: output } },
       };
+
       for (const step of work)
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(true);
     },
@@ -291,6 +317,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
       ctx.contexts.steps = {
         [scope!.id!]: { outputs: { run: output, idle: output } },
       };
+
       for (const step of work)
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(false);
     },
@@ -318,6 +345,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
         [scope!.id!]: { outputs: { run: "", idle: "" } },
       };
       ctx.status = { success: false, failure: true, cancelled: false };
+
       for (const step of work)
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(false);
     },

@@ -117,7 +117,9 @@ export function operatorMfaFailure(
   if (error?.code === "insufficient_aal") {
     return { ok: false, message: "", reread: true, mismatch: false };
   }
+
   const key = error?.code ? MESSAGE_FOR_CODE.get(error.code) : undefined;
+
   if (key) {
     return {
       ok: false,
@@ -126,6 +128,7 @@ export function operatorMfaFailure(
       mismatch: key === "mismatch",
     };
   }
+
   if (error?.status === 429) {
     return {
       ok: false,
@@ -134,6 +137,7 @@ export function operatorMfaFailure(
       mismatch: false,
     };
   }
+
   return {
     ok: false,
     message: OPERATOR_MFA_MESSAGES.generic,
@@ -155,9 +159,12 @@ type Snapshot =
 
 async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
   const listed = await client.auth.mfa.listFactors();
+
   if (listed.error || !listed.data) return { error: listed.error };
   const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+
   if (level.error || !level.data) return { error: level.error };
+
   const verified = listed.data.all
     .filter(
       (factor) => factor.factor_type === "totp" && factor.status === "verified",
@@ -168,6 +175,7 @@ async function readSnapshot(client: OperatorMfaClient): Promise<Snapshot> {
       friendlyName: factor.friendly_name ?? "Authenticator",
       createdAt: factor.created_at,
     }));
+
   return { verified, level: level.data.currentLevel };
 }
 
@@ -183,21 +191,26 @@ export async function confirmOperatorSession(
     data: { user },
     error: userError,
   } = await client.auth.getUser();
+
   if (userError) {
     if (!providerDidNotAnswer(userError)) return false;
     throw new Error(
       `The signed-in user could not be read (status ${userError.status ?? "none"}, code ${userError.code ?? "none"}).`,
     );
   }
+
   if (!user) return false;
   const { data, error } = await client.rpc("platform_operator_session");
+
   if (error) {
     if (error.code === "42501") return false;
     throw new Error(
       `The platform operator check failed: ${error.message ?? error.code ?? "no detail"}`,
     );
   }
+
   if (data === null || typeof data !== "object") return false;
+
   return (data as { operator_id?: unknown }).operator_id === user.id;
 }
 
@@ -243,12 +256,16 @@ function isWholeRow(
 function historyRow(value: unknown): PlatformHistoryRow | null {
   if (value === null || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
+
   if (record.tenant_id !== null) return null;
   const row: Partial<Record<HistoryField, string>> = {};
+
   for (const field of HISTORY_FIELDS) {
     const text = record[PLATFORM_HISTORY_COLUMNS[field]];
+
     if (typeof text === "string") row[field] = text;
   }
+
   return isWholeRow(row) ? row : null;
 }
 
@@ -260,16 +277,21 @@ export async function readPlatformHistory(
     const { data, error } = await client.rpc("platform_eve_history", {
       p_limit: limit,
     });
+
     if (error) {
       return error.code === "42501" ? { kind: "refused" } : { kind: "failed" };
     }
+
     if (!Array.isArray(data)) return { kind: "failed" };
     const rows: PlatformHistoryRow[] = [];
+
     for (const value of data) {
       const row = historyRow(value);
+
       if (!row) return { kind: "failed" };
       rows.push(row);
     }
+
     return { kind: "rows", rows };
   } catch {
     return { kind: "failed" };
@@ -281,20 +303,27 @@ export async function readFactorState(
 ): Promise<FactorState> {
   try {
     let current = await readSnapshot(client);
+
     if ("error" in current) return failedState(current.error);
+
     if (current.verified.length === 0 && current.level === "aal2") {
       const refreshed = await client.auth.refreshSession();
+
       if (refreshed.error) return failedState(refreshed.error);
       current = await readSnapshot(client);
+
       if ("error" in current) return failedState(current.error);
     }
+
     if (current.verified.length === 0) return { kind: "enrol" };
+
     if (current.level !== "aal2") {
       return {
         kind: "challenge",
         factorIds: current.verified.map((factor) => factor.id),
       };
     }
+
     return (await confirmOperatorSession(client))
       ? { kind: "area", factors: current.verified }
       : { kind: "refused" };
@@ -305,6 +334,7 @@ export async function readFactorState(
 
 function utcStamp(now: Date): string {
   const iso = now.toISOString();
+
   return `${iso.slice(0, 10)} ${iso.slice(11, 19)}`;
 }
 
@@ -323,12 +353,15 @@ export async function enrolFactor(
   try {
     const friendlyName = `Authenticator ${utcStamp(now)} UTC`;
     let enrolled = await enrol(client, friendlyName);
+
     if (enrolled.error?.code === "mfa_factor_name_conflict") {
       enrolled = await enrol(client, `${friendlyName} (2)`);
     }
+
     if (enrolled.error || !enrolled.data) {
       return operatorMfaFailure(enrolled.error);
     }
+
     return {
       ok: true,
       factorId: enrolled.data.id,
@@ -363,10 +396,13 @@ export async function judgeCode(
       factorId,
       code,
     });
+
     if (!error) return { outcome: { ok: true }, judged: true };
     const status = error.status;
+
     const unjudged =
       typeof status === "number" && (status === 0 || status >= 500);
+
     return { outcome: operatorMfaFailure(error), judged: !unjudged };
   } catch {
     return { outcome: operatorMfaFailure(null), judged: false };
@@ -385,12 +421,16 @@ export async function removeFactor(
   client: OperatorMfaClient,
 ): Promise<{ ok: true } | OperatorMfaFailure> {
   let deleted = false;
+
   try {
     const removed = await client.auth.mfa.unenroll({ factorId });
+
     if (removed.error) return operatorMfaFailure(removed.error);
     deleted = true;
     const refreshed = await client.auth.refreshSession();
+
     if (refreshed.error) return { ...REMOVED_BUT_NOT_REFRESHED };
+
     return { ok: true };
   } catch {
     return deleted

@@ -16,6 +16,7 @@ beforeEach(() => {
   getQueryClient().clear();
   vi.stubGlobal("fetch", () => new Promise(() => {}));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -54,11 +55,13 @@ describe("Eve asynchronous status feedback", () => {
           json: async () => ({ error: "Read unavailable" }),
         }),
       );
+
       const view = render(
         <QueryProvider>
           <Panel />
         </QueryProvider>,
       );
+
       await view.findByText(errorCopy);
       expect(view.queryAllByText(emptyCopy)).toHaveLength(0);
     },
@@ -73,6 +76,7 @@ describe("Eve asynchronous status feedback", () => {
         <Panel />
       </QueryProvider>,
     );
+
     expect(view.getByRole("status").textContent).toContain(label);
   });
 
@@ -82,6 +86,7 @@ describe("Eve asynchronous status feedback", () => {
         <EveApprovalBudgetPanel />
       </QueryProvider>,
     );
+
     expect(view.getByRole("status").textContent).toContain(
       "Loading approval and budget policy…",
     );

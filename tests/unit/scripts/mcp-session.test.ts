@@ -13,6 +13,7 @@ describe("STDIO MCP discovery", () => {
         supportedVersions: ["2026-07-28"],
         capabilities: { tools: {} },
       }));
+
       await expect(
         createMcpSession({ request, transport: "stdio" }),
       ).rejects.toThrow(/malformed discovery|Unsupported MCP result/);
@@ -26,10 +27,13 @@ describe("MCP legacy HTTP discovery", () => {
     const request = vi.fn(async (method: string) => {
       if (method === "server/discover")
         throw new McpRpcError(-32601, undefined, 404);
+
       if (method === "initialize")
         return { protocolVersion: "2025-11-25", capabilities: { tools: {} } };
+
       return undefined;
     });
+
     await expect(createMcpSession({ request })).resolves.toMatchObject({
       mode: "legacy",
       protocol: "2025-11-25",
@@ -46,6 +50,7 @@ describe("MCP legacy HTTP discovery", () => {
       supportedVersions: ["2026-07-28"],
       capabilities: [],
     }));
+
     await expect(createMcpSession({ request })).rejects.toThrow(
       /malformed discovery/,
     );
@@ -66,6 +71,7 @@ describe("modern MCP result contracts", () => {
             }
           : result,
       );
+
       const session = await createMcpSession({ request });
       await expect(session.rpc("tools/list", {})).rejects.toThrow(
         "Unsupported MCP result type",
@@ -87,6 +93,7 @@ describe("modern MCP result contracts", () => {
           }
         : undefined,
     );
+
     const session = await createMcpSession({ request });
     await expect(
       session.rpc("notifications/cancelled", {}, true),

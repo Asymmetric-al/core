@@ -31,6 +31,7 @@ vi.mock("next/headers", () => ({
     throw new Error("an API request carries its own headers");
   }),
 }));
+
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@supabase/ssr")>()),
   // No Supabase session: the signed fixture identity is the caller.
@@ -43,6 +44,7 @@ const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const USER = "00000000-0000-4000-8000-0000000e2e30";
+
 const IN_DEMO: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e31",
   tenantId: DEMO,
@@ -50,6 +52,7 @@ const IN_DEMO: E2EAuthMembership = {
   staffRole: "development",
   isTenantAdmin: false,
 };
+
 const IN_SECOND: E2EAuthMembership = {
   ...IN_DEMO,
   id: "00000000-0000-4000-8000-0000000e2e32",
@@ -64,6 +67,7 @@ const ENV_KEYS = [
   "E2E_AUTH_SECRET",
   "E2E_AUTH_ALLOWED_SUPABASE_REFS",
 ] as const;
+
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
 );
@@ -90,6 +94,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
   for (const key of ENV_KEYS) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -99,6 +104,7 @@ afterEach(() => {
 /** The admin app's API, as the proxy hands it a request: role class set. */
 async function serve(path: string, headers: HeadersInit = {}) {
   const { getAuthContext } = await import("../../../../packages/auth/context");
+
   const request = new Request(`http://localhost:3030${path}`, {
     headers: {
       ...Object.fromEntries(new Headers(headers)),
@@ -106,7 +112,9 @@ async function serve(path: string, headers: HeadersInit = {}) {
       "x-asym-role-class": "staff",
     },
   });
+
   const auth = await getAuthContext(request);
+
   return {
     isAuthenticated: auth.isAuthenticated,
     tenantId: auth.tenantId,
@@ -124,8 +132,10 @@ async function loadDocument(
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) =>
     Response.json(await serve(path, init.headers)),
   );
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   // A scope is valid only inside its segment (council round 1, A8 and SB2), so
   // the page is at an address in it, as a signed-in page is.
   window.history.replaceState(
@@ -133,6 +143,7 @@ async function loadDocument(
     "",
     scope ? `/${scope.tenantId}/care/directory` : "/",
   );
+
   if (scope) {
     render(
       createElement(
@@ -148,6 +159,7 @@ async function loadDocument(
       ),
     );
   }
+
   return import("../../../../packages/database/own-api");
 }
 

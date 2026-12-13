@@ -63,10 +63,12 @@ const SITE = {
 async function liveHeaders(extra: Record<string, string> = {}) {
   const host = extra.host ?? HOST;
   const pathname = extra["x-asym-pathname"] ?? "/about-us";
+
   const stamp =
     extra["x-asym-site-chrome"] ??
     (await signSiteChromeProof(host, pathname)) ??
     "";
+
   return new Headers({
     host,
     "x-asym-release-id": R1,
@@ -84,6 +86,7 @@ async function composeWithPublicLayout(
   const layout = await import("../../../apps/donor/app/(public)/layout");
   const layoutMeta = await layout.generateMetadata();
   const leafMeta = await generateLeafMetadata();
+
   return { ...layoutMeta, ...leafMeta };
 }
 
@@ -103,8 +106,10 @@ describe("public layout metadata separates Core's identity from organization hos
   it("omits Core defaults and sets applicationName to the Site name on an organization host", async () => {
     const { generateMetadata } =
       await import("../../../apps/donor/app/(public)/layout");
+
     const metadata = await generateMetadata();
     expect(metadata.applicationName).toBe(SITE.name);
+
     for (const forbidden of [
       "keywords",
       "authors",
@@ -119,6 +124,7 @@ describe("public layout metadata separates Core's identity from organization hos
     ]) {
       expect(metadata).not.toHaveProperty(forbidden);
     }
+
     expect(metadata.openGraph).toEqual({
       type: "website",
       siteName: SITE.name,
@@ -128,8 +134,10 @@ describe("public layout metadata separates Core's identity from organization hos
 
   it("keeps Core's full metadata defaults on Core's own host without calling readPublicSite", async () => {
     const { siteConfig } = await import("@asym/config/site");
+
     const { generateMetadata } =
       await import("../../../apps/donor/app/(public)/layout");
+
     state.headers = new Headers({
       host: "localhost:3168",
       "x-asym-pathname": "/privacy",
@@ -170,11 +178,13 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
     const metadata = await layout.generateMetadata();
     const headerHtml = renderToStaticMarkup(await chrome.SiteHeader());
     const brandHtml = renderToStaticMarkup(await chrome.SiteFooterBrand());
+
     const footerHtml = renderToStaticMarkup(
       <Footer credit={await chrome.SiteFooterCredit()} />,
     );
 
     expect(readPublicSite).not.toHaveBeenCalled();
+
     for (const forbidden of [
       "keywords",
       "authors",
@@ -189,6 +199,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
     ]) {
       expect(metadata).not.toHaveProperty(forbidden);
     }
+
     expect(metadata.openGraph).not.toHaveProperty("images");
     expect(headerHtml).not.toMatch(/give ?hope/i);
     expect(brandHtml).not.toMatch(/give ?hope/i);
@@ -207,6 +218,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
     const { Footer } = await import("@asym/ui/components/public/footer");
 
     const metadata = await layout.generateMetadata();
+
     const footerHtml = renderToStaticMarkup(
       <Footer credit={await chrome.SiteFooterCredit()} />,
     );
@@ -222,6 +234,7 @@ describe("Y4: legal and checkout leaves carry no Core social image on organizati
   it("strips Core social card images and identity from privacy and checkout on an organization host", async () => {
     const privacy =
       await import("../../../apps/donor/app/(public)/(solid)/privacy/page");
+
     const checkout =
       await import("../../../apps/donor/app/(public)/(solid)/checkout/page");
 
@@ -236,6 +249,7 @@ describe("Y4: legal and checkout leaves carry no Core social image on organizati
     const checkoutMeta = await composeWithPublicLayout(
       checkout.generateMetadata,
     );
+
     expect(checkoutMeta.title).toEqual({ absolute: "Complete Your Donation" });
     expect(checkoutMeta.applicationName).toBe(SITE.name);
     expect(checkoutMeta.referrer).toBe("no-referrer");
@@ -254,8 +268,10 @@ describe("Y4: legal and checkout leaves carry no Core social image on organizati
       host: "localhost:3168",
       "x-asym-pathname": "/privacy",
     });
+
     const privacy =
       await import("../../../apps/donor/app/(public)/(solid)/privacy/page");
+
     const checkout =
       await import("../../../apps/donor/app/(public)/(solid)/checkout/page");
 
@@ -271,6 +287,7 @@ describe("Y4: legal and checkout leaves carry no Core social image on organizati
     const checkoutMeta = await composeWithPublicLayout(
       checkout.generateMetadata,
     );
+
     expect(checkoutMeta.referrer).toBe("no-referrer");
     expect(checkoutMeta.openGraph).toMatchObject({
       images: [expect.objectContaining({ url: siteConfig.ogImage })],
@@ -290,8 +307,10 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       "x-asym-pathname": "/login",
     });
     const login = await import("../../../apps/donor/app/(auth)/login/page");
+
     const dashboardGroup =
       await import("../../../apps/donor/app/(dashboard)/layout");
+
     const dashboardLeaf =
       await import("../../../apps/donor/app/(dashboard)/donor-dashboard/layout");
 
@@ -315,6 +334,7 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       ...(await dashboardGroup.generateMetadata()),
       ...dashboardLeaf.metadata,
     };
+
     expect(dashboardMeta.metadataBase).toEqual(new URL(siteConfig.url));
     expect(dashboardMeta.title).toEqual({
       default: `${siteConfig.name} | ${siteConfig.tagline}`,
@@ -338,11 +358,13 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       "x-asym-pathname": "/login",
     });
     const login = await import("../../../apps/donor/app/(auth)/login/page");
+
     const dashboardGroup =
       await import("../../../apps/donor/app/(dashboard)/layout");
 
     const loginMeta = await login.generateMetadata();
     const dashboardMeta = await dashboardGroup.generateMetadata();
+
     for (const meta of [loginMeta, dashboardMeta]) {
       for (const forbidden of [
         "metadataBase",
@@ -363,11 +385,13 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
 
   it("keeps /no-access metadata neutral on an organization host and keeps Core defaults on Core's host", async () => {
     const { siteConfig } = await import("@asym/config/site");
+
     const noAccess =
       (await import("../../../apps/donor/app/no-access/page")) as {
         generateMetadata?: () => Promise<Record<string, unknown>>;
         metadata?: Record<string, unknown>;
       };
+
     expect(typeof noAccess.generateMetadata).toBe("function");
     expect(noAccess.metadata).toBeUndefined();
 
@@ -380,6 +404,7 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       title: "No access",
       description: "Your account does not have permission to view this page.",
     });
+
     for (const forbidden of [
       "metadataBase",
       "keywords",

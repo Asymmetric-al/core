@@ -29,6 +29,7 @@ afterEach(() => {
 
 function hrefsOf(html: string) {
   const document = new DOMParser().parseFromString(html, "text/html");
+
   return Array.from(document.querySelectorAll("a[href]"), (link) =>
     link.getAttribute("href"),
   );
@@ -37,9 +38,11 @@ function hrefsOf(html: string) {
 describe("public footer", () => {
   it("links only to pages that exist, once each, and the Donor Portal only through the slot the website fills", () => {
     render(<Footer giving={<a href="/slot">Slot</a>} />);
+
     const hrefs = screen
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
+
     expect(hrefs).toEqual([
       "/slot",
       "https://asymmetric.al/",
@@ -81,10 +84,12 @@ describe("the donor not-found pages", () => {
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
+
     const retained = {
       name: "Harbor Light Mission",
       menu: [{ label: "Worker Restricted", href: "/worker-restricted" }],
     };
+
     render(
       <SiteChromeProvider>
         <SiteNavbar site={retained} />

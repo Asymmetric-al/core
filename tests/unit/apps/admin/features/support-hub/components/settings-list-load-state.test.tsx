@@ -10,27 +10,16 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { AutomationRuleList } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { BusinessHoursList } from "../../../../../../../apps/admin/features/support-hub/components/settings/business-hours/BusinessHoursList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { CannedResponseList } from "../../../../../../../apps/admin/features/support-hub/components/settings/canned-responses/CannedResponseList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { AgentsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/collaborators/AgentsList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { TeamList } from "../../../../../../../apps/admin/features/support-hub/components/settings/collaborators/TeamList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { LabelsSettingsPanel } from "../../../../../../../apps/admin/features/support-hub/components/settings/labels/LabelsSettingsPanel";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { MacroList } from "../../../../../../../apps/admin/features/support-hub/components/settings/macros/MacroList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { SavedViewsList } from "../../../../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: the shared settings load state is exercised directly.
 import { SettingsListState } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsListState";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { SignatureList } from "../../../../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: settings lists are exercised at their public UI boundary.
 import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyList";
 
 import type * as React from "react";
@@ -44,8 +33,10 @@ interface HookState {
 
 const hooks = vi.hoisted(() => {
   const state: Record<string, HookState> = {};
+
   const read = (name: string) => () => {
     const entry = state[name];
+
     return {
       data: entry?.data ?? [],
       isLoading: entry?.isLoading ?? false,
@@ -55,6 +46,7 @@ const hooks = vi.hoisted(() => {
       access: { agentId: null, canManageAll: true },
     };
   };
+
   return { state, read };
 });
 
@@ -65,12 +57,14 @@ vi.mock(
     useSupportTeams: hooks.read("useSupportTeams"),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-automation-rules",
   () => ({
     useSupportAutomationRules: hooks.read("useSupportAutomationRules"),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({
@@ -78,32 +72,39 @@ vi.mock(
     useSupportSlaPolicies: hooks.read("useSupportSlaPolicies"),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({
     useSupportCannedResponses: hooks.read("useSupportCannedResponses"),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: hooks.read("useSupportLabels") }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
   () => ({ useSupportMacros: hooks.read("useSupportMacros") }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
   () => ({ useSupportSavedViews: hooks.read("useSupportSavedViews") }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
   () => ({ useSupportSignatures: hooks.read("useSupportSignatures") }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => {
     const mutation = () => ({ mutateAsync: vi.fn(), isPending: false });
+
     return {
       useDeleteSupportAutomationRule: mutation,
       useDeleteSupportBusinessHours: mutation,
@@ -122,10 +123,12 @@ vi.mock(
     };
   },
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => vi.fn().mockResolvedValue(false) }),
 );
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 interface ListCase {
@@ -233,6 +236,7 @@ function setHook(name: string, patch: Partial<HookState>) {
 beforeEach(() => {
   for (const key of Object.keys(hooks.state)) delete hooks.state[key];
 });
+
 afterEach(cleanup);
 
 describe("Support settings lists while loading or after a failed load", () => {
@@ -245,6 +249,7 @@ describe("Support settings lists while loading or after a failed load", () => {
         `Loading ${noun}`,
       );
       expect(screen.queryByText(emptyTitle)).toBeNull();
+
       if (createButton) {
         expect(
           screen.getByRole("button", { name: createButton }),
@@ -261,12 +266,14 @@ describe("Support settings lists while loading or after a failed load", () => {
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toContain(`Couldn’t load ${noun}`);
       expect(screen.queryByText(emptyTitle)).toBeNull();
+
       // A failed read must not lead staff into creating a duplicate.
       if (createButton) {
         expect(
           screen.getByRole("button", { name: createButton }),
         ).toHaveProperty("disabled", true);
       }
+
       fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       await waitFor(() =>
         expect(hooks.state[hook]?.refetch).toHaveBeenCalledOnce(),
@@ -351,12 +358,14 @@ describe("Support settings lists while loading or after a failed load", () => {
 describe("SettingsListState", () => {
   it("disables Try again while the retry runs", async () => {
     let finish: () => void = () => undefined;
+
     const onRetry = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           finish = resolve;
         }),
     );
+
     render(
       <SettingsListState
         noun="labels"
@@ -468,6 +477,7 @@ describe("Support settings that are stored but not applied yet", () => {
       description: null,
       actions,
     });
+
     setHook("useSupportMacros", {
       data: [macro([{ kind: "set_status", status: "resolved" }])],
     });
@@ -488,10 +498,12 @@ describe("Support settings that are stored but not applied yet", () => {
     render(<BusinessHoursList />);
     fireEvent.click(screen.getByRole("button", { name: "New schedule" }));
     const timezone = screen.getByRole("textbox", { name: "Timezone" });
+
     const describedBy = (timezone.getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ");
+
     expect(describedBy).toMatch(/reads the times as UTC/);
   });
 });

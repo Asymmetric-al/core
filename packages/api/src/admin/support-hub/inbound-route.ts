@@ -20,12 +20,15 @@ function assertRouteManageError(
   error: { code?: string; message?: string } | null,
 ) {
   if (!error) return;
+
   if (error.code === "42501") {
     throw new ApiHttpError(403, "Forbidden");
   }
+
   if (error.code === "P0002") {
     throw new ApiHttpError(404, "Inbound route not found.");
   }
+
   throw new ApiHttpError(500, "Inbound route update failed.");
 }
 
@@ -55,6 +58,7 @@ export const PATCH = withOperation<RouteParams>(
       p_inbox_id: parsed.data.inboxId ?? null,
       p_is_active: parsed.data.isActive ?? null,
     });
+
     assertRouteManageError(error);
 
     return NextResponse.json({ updated: true });
@@ -71,6 +75,7 @@ export const DELETE = withOperation<RouteParams>(
 
     const { routeId } = await (routeContext as RouteParams).params;
     const routeIdParsed = z.string().uuid().safeParse(routeId);
+
     if (!routeIdParsed.success) {
       return NextResponse.json({ error: "Invalid route id." }, { status: 400 });
     }
@@ -79,6 +84,7 @@ export const DELETE = withOperation<RouteParams>(
       p_tenant_id: ctx.tenantId,
       p_route_id: routeIdParsed.data,
     });
+
     assertRouteManageError(error);
 
     return NextResponse.json({ deleted: true });

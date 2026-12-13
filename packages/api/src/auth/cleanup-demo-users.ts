@@ -40,21 +40,28 @@ const DONOR_MONEY_TABLES = [
 
 async function rowsOf<T>(query: QueryResult<T>): Promise<T[]> {
   const { data, error } = await query;
+
   if (error) throw new Error(error.message);
+
   return data ?? [];
 }
 
 async function hasGivingHistory(supabase: AdminClient, userId: string) {
   const named = async (table: string, column: string, values: string[]) => {
     if (values.length === 0) return false;
+
     const { count, error } = await supabase
       .from(table)
       .select("id", { count: "exact", head: true })
       .in(column, values);
+
     if (error) throw new Error(error.message);
+
     return (count ?? 0) > 0;
   };
+
   const rpcs = supabase as unknown as CleanupRpcs;
+
   const [
     links,
     membershipTenants,
@@ -79,7 +86,9 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
       supabase.from("profiles").select("tenant_id").eq("id", userId),
     ),
   ]);
+
   const partyIds = [...new Set(links.map((link) => link.party_id))];
+
   const [missionaries, linkedDonors] =
     partyIds.length === 0
       ? [[], []]
@@ -91,24 +100,29 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
             supabase.from("donors").select("id").in("party_id", partyIds),
           ),
         ]);
+
   const missionaryIds = [
     ...new Set([
       ...missionaries.map((row) => row.id),
       ...legacyMissionaries.map((row) => row.id),
     ]),
   ];
+
   const donorIds = [
     ...new Set([
       ...linkedDonors.map((row) => row.id),
       ...legacyDonors.map((row) => row.id),
     ]),
   ];
+
   for (const table of MONEY_TABLES) {
     if (await named(table, "missionary_id", missionaryIds)) return true;
   }
+
   for (const table of DONOR_MONEY_TABLES) {
     if (await named(table, "donor_id", donorIds)) return true;
   }
+
   const tenantIds = [
     ...new Set([
       ...membershipTenants.filter((id): id is string => typeof id === "string"),
@@ -120,6 +134,7 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
         .filter((id): id is string => typeof id === "string"),
     ]),
   ];
+
   for (const tenantId of tenantIds) {
     const gifts = await rowsOf(
       rpcs.rpc("actor_gifts_without_donor", {
@@ -127,13 +142,16 @@ async function hasGivingHistory(supabase: AdminClient, userId: string) {
         p_user_id: userId,
       }),
     );
+
     if (gifts.length > 0) return true;
   }
+
   return false;
 }
 
 export async function POST(request: Request) {
   const cronSecret = serverEnv.CRON_SECRET;
+
   if (!cronSecret) {
     return NextResponse.json(
       { error: "Endpoint not configured" },
@@ -147,13 +165,16 @@ export async function POST(request: Request) {
 
   try {
     const { client: supabase, error: adminError } = getAdminClient();
+
     if (!supabase) {
       return NextResponse.json({ error: adminError }, { status: 503 });
     }
+
     const { data: users, error } = await supabase.auth.admin.listUsers();
 
     if (error) {
       logApiError("auth.cleanup_demo_users.list", error);
+
       return NextResponse.json(
         { error: "Failed to list demo users." },
         { status: 500 },
@@ -166,6 +187,7 @@ export async function POST(request: Request) {
     const demoUsersToDelete = users.users.filter((user) => {
       const isDemo = user.email?.startsWith("demo-");
       const createdAt = new Date(user.created_at).getTime();
+
       return isDemo && createdAt < twentyFourHoursAgo;
     });
 
@@ -180,9 +202,11 @@ export async function POST(request: Request) {
         retained.push({ id: user.id, reason: "giving history" });
         continue;
       }
+
       const { error: deleteError } = await supabase.auth.admin.deleteUser(
         user.id,
       );
+
       if (deleteError) {
         logApiError("auth.cleanup_demo_users.delete", deleteError);
         errors.push({ id: user.id, error: "Failed to delete demo user." });
@@ -203,6 +227,7 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     logApiError("auth.cleanup_demo_users", error);
+
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 },

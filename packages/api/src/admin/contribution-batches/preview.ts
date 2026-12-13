@@ -70,6 +70,7 @@ function getSkipReason(
     if (!hasNonEmptyString(payload.fundId)) {
       return "Missing payload.fundId for allocation correction.";
     }
+
     if (!hasNonEmptyString(payload.missionaryId)) {
       return "Missing payload.missionaryId for allocation correction.";
     }
@@ -101,6 +102,7 @@ export function createContributionBatchPreview(input: {
 
   for (const record of input.records) {
     const skipReason = getSkipReason(input.actionType, record);
+
     if (skipReason) {
       skippedRecords.push({
         batchItemId: record.batchItemId,
@@ -132,6 +134,7 @@ export function chooseContributionBatchExecutionMode(input: {
   selectedCount: number;
 }): ContributionBatchExecutionMode {
   const policy = getBulkContributionActionPolicy(input.actionType);
+
   if (
     policy.backgroundRequired ||
     input.selectedCount > IMMEDIATE_BATCH_LIMIT

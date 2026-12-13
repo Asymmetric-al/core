@@ -30,12 +30,15 @@ import type * as AuthModule from "../../../../packages/auth/context";
 import type * as EnvModule from "../../../../packages/env";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
+
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   return {
     getAdminClient: () => {
       client ??= createClient(
@@ -43,12 +46,15 @@ vi.mock("@asym/database/supabase/admin", () => {
         process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
         { auth: { persistSession: false, autoRefreshToken: false } },
       );
+
       return { client, error: null };
     },
   };
 });
+
 vi.mock("@asym/env", async (orig) => {
   const real = await orig<typeof EnvModule>();
+
   return {
     ...real,
     serverEnv: new Proxy(real.serverEnv, {
@@ -61,6 +67,7 @@ vi.mock("@asym/env", async (orig) => {
     }),
   };
 });
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),
@@ -79,12 +86,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const as = (who: Person, tenant: "TA" | "TB" = "TA") => {
       s.auth = f.auth(who, tenant);
+
       return {
         get: (path: string) => f.request(who, "GET", path),
         send: (method: string, path: string, body?: unknown) =>
           f.request(who, method, path, body),
       };
     };
+
     const route = (key: string) => ({
       params: Promise.resolve({
         taskId: key,
@@ -94,28 +103,38 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         id: key,
       }),
     });
+
     const json = async (response: Response) => {
       const body = await response.clone().json();
+
       return { status: response.status, body };
     };
+
     const rowCount = async (sql: string, params: unknown[]) =>
       Number((await f.db.query(sql, params)).rows[0].n);
 
     async function workspace(who: Person, tenant: "TA" | "TB") {
       const c = as(who, tenant);
+
       const snapshot = await json(
         await portal.GET(c.get("/api/missionary/portal")),
       );
+
       expect(snapshot.status, JSON.stringify(snapshot.body)).toBe(200);
+
       const roster = await json(
         await partners.GET(c.get("/api/missionary/donors")),
       );
+
       const list = await json(await tasks.GET(c.get("/api/missionary/tasks")));
+
       const requests = await json(
         await followers.GET(c.get("/api/follower-requests?status=pending")),
       );
+
       const own = await json(await posts.GET(c.get("/api/posts?status=draft")));
       const ids = (rows: { id: string }[]) => rows.map((row) => row.id).sort();
+
       return {
         worker: snapshot.body.portal.publicPage.missionaryId as string,
         partners: ids(snapshot.body.portal.donorRelationships),
@@ -184,16 +203,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("staff read a worker's gift history by the worker's id, also when that id is another person's profile id, and by a profile id only where no worker has that id (C9; red: the id that is Y's worker and X's login answers 500)", async () => {
       const giftsFor = async (asked: string) => {
         const c = as("S", "TA");
+
         const answer = await json(
           await metrics.GET(
             c.get(`/api/missionaries/${asked}/metrics`),
             route(asked),
           ),
         );
+
         return answer.status === 200
           ? (answer.body.donations as { id: string }[]).map((g) => g.id).sort()
           : answer.status;
       };
+
       expect(await giftsFor(f.user.X)).toEqual([id.gY]);
       expect(await giftsFor(id.wXA)).toEqual([id.gXA]);
       expect(await giftsFor(f.user.Y)).toEqual([id.gY]);
@@ -203,16 +225,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("the gift history: X asked by X's own profile id gets X's gifts in A, never Y's, whose worker id it equals; Y asked by its worker id gets Y's; another worker's id is not found (ruling 2, never-1, never-2; red: X's analytics answers 500 here)", async () => {
       const giftsOf = async (who: Person, asked: string) => {
         const c = as(who, "TA");
+
         const answer = await json(
           await metrics.GET(
             c.get(`/api/missionaries/${asked}/metrics`),
             route(asked),
           ),
         );
+
         return answer.status === 200
           ? (answer.body.donations as { id: string }[]).map((g) => g.id).sort()
           : answer.status;
       };
+
       expect(await giftsOf("X", f.user.X)).toEqual([id.gXA]);
       expect(await giftsOf("X", id.wXA)).toEqual([id.gXA]);
       expect(await giftsOf("Y", f.wY())).toEqual([id.gY]);
@@ -223,6 +248,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("writes work in each organization and land on the caller's worker key: a task, an activity, a follower decision, a partner's tags, the own record (invariant 2, never-3)", async () => {
       for (const tenant of ["TA", "TB"] as const) {
         const c = as("X", tenant);
+
         const created = await json(
           await tasks.POST(
             c.send("POST", "/api/missionary/tasks", {
@@ -230,17 +256,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             }),
           ),
         );
+
         expect(created.status, JSON.stringify(created.body)).toBe(201);
+
         const key = await f.db.query(
           "select missionary_id, ministry_assignment_id as key, tenant_id from public.missionary_tasks where id = $1",
           [created.body.task.id],
         );
+
         expect(key.rows[0]).toEqual({
           missionary_id: f.user.X,
           key: tenant === "TA" ? id.wXA : id.wXB,
           tenant_id: id[tenant],
         });
       }
+
       const c = as("X", "TA");
       expect(
         (
@@ -261,12 +291,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           )
         ).status,
       ).toBe(200);
+
       const decided = await json(
         await follower.PATCH(
           c.send("PATCH", "/x", { status: "approved" }),
           route(id.frXA),
         ),
       );
+
       expect(decided.status).toBe(200);
       expect(decided.body.request).toMatchObject({
         id: id.frXA,
@@ -280,10 +312,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           )
         ).status,
       ).toBe(200);
+
       const fields = await f.db.query(
         "select id, mission_field from public.missionaries where id = any($1::uuid[])",
         [[id.wXA, id.wXB, f.wY()]],
       );
+
       expect(
         Object.fromEntries(fields.rows.map((r) => [r.id, r.mission_field])),
       ).toEqual({
@@ -298,6 +332,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "select count(*) from public.donor_activities where tenant_id = any($1::uuid[])",
         [[id.TA, id.TB]],
       );
+
       for (const [who, target] of [
         ["X", "B"],
         ["Y", "X"],
@@ -337,6 +372,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).status,
         ).toBe(404);
       }
+
       expect(
         (await post.DELETE(as("Y").send("DELETE", "/x"), route(id.postXA)))
           .status,
@@ -347,15 +383,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [[id.TA, id.TB]],
         ),
       ).toBe(before);
+
       const titles = await f.db.query(
         "select id, title from public.missionary_tasks where id = any($1::uuid[])",
         [[id.tXA, id.tXB]],
       );
+
       expect(titles.rows.every((row) => row.title !== "Taken")).toBe(true);
     });
 
     it("an anonymous partner's name and contact reach the worker through none of the new entries: partner list, dashboard, follower requests (never-5)", async () => {
       const c = as("X", "TA");
+
       const bodies = [
         await (await partners.GET(c.get("/api/missionary/donors"))).json(),
         await (await portal.GET(c.get("/api/missionary/portal"))).json(),
@@ -363,11 +402,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await followers.GET(c.get("/api/follower-requests?status=pending"))
         ).json(),
       ];
+
       for (const body of bodies) {
         const text = JSON.stringify(body);
         expect(text).not.toContain("Hidden Quiet Name");
         expect(text).not.toContain(`quiet-${id.dAnon}`);
       }
+
       const request = (
         bodies[2].requests as {
           id: string;
@@ -375,6 +416,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           donor_id: string | null;
         }[]
       ).find((row) => row.id === id.frAnon);
+
       expect(request).toMatchObject({
         name: "Anonymous partner",
         donor_id: null,
@@ -383,6 +425,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("U, a missionary with no worker record here, meets 409 WORKER_RECORD_NOT_SET_UP on all twenty workspace routes, reads and writes alike, and nothing is written (ruling 3, never-4; fix round C8: the ten routes the sweep left out)", async () => {
       const c = as("U", "TA");
+
       const before = await f.db.query(
         `select (select count(*) from public.donor_activities where tenant_id = $1)::int activities,
                 (select count(*) from public.donors where tenant_id = $1)::int partners,
@@ -392,6 +435,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 (select string_agg(id::text || title || coalesce(review_state, ''), '|' order by id) from public.posts where tenant_id = $1) updates`,
         [id.TA],
       );
+
       const routes: [string, () => Promise<Response>][] = [
         ["dashboard", () => portal.GET(c.get("/api/missionary/portal"))],
         [
@@ -507,13 +551,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ),
         ],
       ];
+
       expect(routes).toHaveLength(20);
+
       for (const [name, invoke] of routes) {
         const answer = await invoke();
         const text = await answer.clone().text();
         expect([name, answer.status], text).toEqual([name, 409]);
         expect([name, (await answer.json()).code]).toEqual([name, NOT_SET_UP]);
       }
+
       const after = await f.db.query(
         `select (select count(*) from public.donor_activities where tenant_id = $1)::int activities,
                 (select count(*) from public.donors where tenant_id = $1)::int partners,
@@ -523,6 +570,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 (select string_agg(id::text || title || coalesce(review_state, ''), '|' order by id) from public.posts where tenant_id = $1) updates`,
         [id.TA],
       );
+
       expect(after.rows).toEqual(before.rows);
     });
   },

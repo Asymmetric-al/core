@@ -52,6 +52,7 @@ describe("#2224 criterion 5: one accepted-types test checks the exact accept set
     const r = await runFresh(pick.accept, {
       accept: "image/gif,image/webp,image/png,image/jpeg",
     });
+
     expect(r.outcome, r.details.join("\n")).toBe("passed");
   });
 
@@ -61,11 +62,14 @@ describe("#2224 criterion 5: one accepted-types test checks the exact accept set
       const r = await runFresh(pick.accept, {
         accept: ACCEPT_SET.filter((t) => t !== type).join(","),
       });
+
       expect(r.outcome).toBe("failed");
       const others = ACCEPT_SET.filter((t) => t !== type).map((t) => NAMES[t]!);
+
       const specific = failureLabels(r).filter(
         (l) => NAMES[type]!.test(l) && !others.some((o) => o.test(l)),
       );
+
       expect(
         specific,
         `failure labels: ${JSON.stringify(failureLabels(r))}`,
@@ -77,6 +81,7 @@ describe("#2224 criterion 5: one accepted-types test checks the exact accept set
     const r = await runFresh(pick.accept, {
       accept: [...ACCEPT_SET, "image/svg+xml"].join(","),
     });
+
     expect(r.outcome).toBe("failed");
   });
 
@@ -147,6 +152,7 @@ describe("#2224 criterion 7: invalid type uses an in-memory payload and asserts 
     const files = r.world.inputFiles.flatMap((x) => x.files);
     expect(files).toHaveLength(1);
     const f = files[0]!;
+
     if (f.path) {
       expect(f.path.startsWith(FIXTURES_DIR + path.sep), f.path).toBe(false);
       expect(f.path).toMatch(/acc-2224-out-/);
@@ -163,6 +169,7 @@ describe("#2224 criterion 7: invalid type uses an in-memory payload and asserts 
     const r = await runFresh(pick.invalid, {
       invalidMessage: "Invalid file. Please select an image.",
     });
+
     expect(r.outcome).toBe("failed");
   });
 
@@ -180,10 +187,12 @@ describe("#2224 criterion 7: invalid type uses an in-memory payload and asserts 
     const vfs = new Map<string, Buffer>();
     const a = loadSpec();
     const b = loadSpec();
+
     const [ra, rb] = await Promise.all([
       runTest(a, pick.invalid(a), new World({}, vfs)),
       runTest(b, pick.invalid(b), new World({}, vfs)),
     ]);
+
     expect(ra.outcome, ra.details.join("\n")).toBe("passed");
     expect(rb.outcome, rb.details.join("\n")).toBe("passed");
     expect([...vfs.keys()]).toEqual([]);

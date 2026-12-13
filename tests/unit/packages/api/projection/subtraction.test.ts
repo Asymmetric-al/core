@@ -9,6 +9,7 @@ import {
 
 function scoped(patch: Partial<RowScope>) {
   const x = fixture();
+
   return { ...x, scope: { ...x.scope, ...patch } };
 }
 
@@ -24,6 +25,7 @@ describe("required subtractive restrictions", () => {
         identityField: "owner_id",
       },
     });
+
     expect(resolveProjection(x)).toEqual({
       kind: "allowed",
       projection: { amount: 1250 },
@@ -60,6 +62,7 @@ describe("required subtractive restrictions", () => {
         identityField: "donor_id",
       },
     });
+
     expect(
       resolveProjection({ ...x, row: { ...x.row, donor_id: null } }),
     ).toEqual({ kind: "refused" });
@@ -176,10 +179,12 @@ describe("required subtractive restrictions", () => {
       kind: "remove",
       fields: ["display_name"],
     });
+
     const b: ProjectionPredicate = () => ({
       kind: "remove",
       fields: ["amount", "absent"],
     });
+
     expect([
       resolveProjection(scoped({ predicates: [a, b] })),
       resolveProjection(scoped({ predicates: [b, a] })),
@@ -193,10 +198,12 @@ describe("required subtractive restrictions", () => {
       predicates: [
         ({ row }) => {
           (row.address as { secret: string }).secret = "changed";
+
           return { kind: "retain" };
         },
       ],
     });
+
     const row = { ...x.row, address: { secret: "original" } };
     expect([resolveProjection({ ...x, row }), row.address]).toEqual([
       { kind: "refused" },

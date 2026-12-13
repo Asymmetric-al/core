@@ -83,20 +83,26 @@ const LEGAL_NAME_MISSING = "Give the worker's legal name.";
 const NAME_MAX = 200;
 const EMAIL_INVALID = "Give a valid e-mail address.";
 const ENTITY_MISSING = "Choose the legal entity this worker serves under.";
+
 const ENTITY_REFUSALS = new Set([
   "LEGAL_ENTITY_REQUIRED",
   "LEGAL_ENTITY_NOT_FOUND",
 ]);
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ENTITIES_LOADING = "Loading the legal entities…";
 const ENTITIES_LOADING_PROBLEM = "Wait until the legal entities have loaded.";
 const ENTITIES_FAILED = "The legal entities could not be loaded.";
+
 const ENTITIES_FAILED_PROBLEM =
   "Load the legal entities again before adding the worker.";
+
 const ENTITIES_RETRY = "Load the legal entities again";
 const ENTITIES_NONE = "No legal entity is listed for this organization.";
+
 const ENTITIES_NONE_PROBLEM =
   "A worker needs a legal entity. Load the legal entities again once one is listed.";
+
 const ENTITY_GONE =
   "The legal entity you chose is no longer listed. Choose one again.";
 
@@ -109,10 +115,12 @@ type FieldName =
   | "email"
   | "legalEntityList"
   | "legalEntity";
+
 type Problem = { field: FieldName; message: string; focus: string };
 
 function useFieldErrors() {
   const [errors, setErrors] = useState<Partial<Record<FieldName, string>>>({});
+
   const check = (problems: Problem[]) => {
     setErrors(
       Object.fromEntries(
@@ -120,16 +128,21 @@ function useFieldErrors() {
       ),
     );
     const first = problems[0];
+
     if (first) document.getElementById(first.focus)?.focus();
+
     return problems.length === 0;
   };
+
   const clear = (field: FieldName) =>
     setErrors((current) => {
       if (!(field in current)) return current;
       const next = { ...current };
       delete next[field];
+
       return next;
     });
+
   return { errors, check, clear, reset: () => setErrors({}) };
 }
 
@@ -157,11 +170,13 @@ function useLatchedSubmit(
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const run = async (action: () => Promise<void>) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setPending(true);
     setError(null);
+
     try {
       await action();
     } catch (caught) {
@@ -176,12 +191,14 @@ function useLatchedSubmit(
       setPending(false);
     }
   };
+
   const write =
     typeof thing !== "string"
       ? reread?.write
       : reread?.held(thing)
         ? reread.holds[thing]
         : undefined;
+
   return {
     inFlightRef,
     pending,
@@ -263,6 +280,7 @@ function TextField({
   ]
     .filter(Boolean)
     .join(" ");
+
   return (
     <Field data-invalid={error ? true : undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -316,6 +334,7 @@ function ActionDialog({
   children: ReactNode;
 }) {
   const { pending, held, error } = latch;
+
   return (
     <Dialog
       open={open}
@@ -343,6 +362,7 @@ function ActionDialog({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+
             if (!pending && !held) onSubmit();
           }}
         >
@@ -388,31 +408,39 @@ const CHANGE_UNKNOWN_TITLE = "Change may have been saved";
 function useCommandDialog(worker: Worker, read: ReadSource) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
+
   const reread = useRereadAfterUnknown(
     workerQueryKey(worker.assignmentId),
     read,
   );
+
   const latch = useLatchedSubmit(reread, SECURITY_CHANGE);
   const fields = useFieldErrors();
   const command = useWorkerCommand(worker.assignmentId);
+
   const send = (next: WorkerCommand) =>
     latch.run(async () => {
       await command.mutateAsync(next);
       setOpen(false);
       setReason("");
     });
+
   const openChange = (next: boolean) => {
     setOpen(next);
+
     if (!next) {
       latch.setError(null);
       setReason("");
     }
+
     fields.reset();
   };
+
   const changeReason = (next: string) => {
     setReason(next);
     fields.clear("reason");
   };
+
   return {
     open,
     openChange,
@@ -454,6 +482,7 @@ function LevelChoice({
         value={value ?? ""}
         onValueChange={(next) => {
           const level = SECURITY_LEVELS.find((candidate) => candidate === next);
+
           if (level) onChange(level);
         }}
       >
@@ -482,6 +511,7 @@ export function ConfirmLevelDialog({
 }) {
   const id = useId();
   const dialog = useCommandDialog(worker, read);
+
   return (
     <ActionDialog
       trigger="Confirm level"
@@ -526,33 +556,42 @@ export function RestrictDialog({
 }) {
   const id = useId();
   const dialog = useCommandDialog(worker, read);
+
   const levels = SECURITY_LEVELS.slice(
     SECURITY_LEVELS.indexOf(worker.securityLevel),
   );
+
   const [choice, setChoice] = useState<{
     level: SecurityLevel;
     basis: SecurityLevel;
   }>({ level: worker.securityLevel, basis: worker.securityLevel });
+
   const level =
     choice.basis === worker.securityLevel && levels.includes(choice.level)
       ? choice.level
       : worker.securityLevel;
+
   const choose = (next: SecurityLevel) =>
     setChoice({ level: next, basis: worker.securityLevel });
+
   const [alias, setAlias] = useState("");
   const [doNotPublish, setDoNotPublish] = useState(false);
+
   const needsAlias =
     (level === "restricted" || level === "high_risk") &&
     !worker.publicAlias &&
     normalizesToNothing(alias);
+
   const openChange = (next: boolean) => {
     if (next) {
       choose(worker.securityLevel);
       setAlias("");
       setDoNotPublish(false);
     }
+
     dialog.openChange(next);
   };
+
   return (
     <ActionDialog
       trigger="Restrict"
@@ -576,6 +615,7 @@ export function RestrictDialog({
             : []),
           ...reasonProblem(dialog.reason, `${id}-reason`),
         ];
+
         if (!dialog.fields.check(problems)) return;
         void dialog.send({
           kind: "restrict",
@@ -666,28 +706,35 @@ export function LiftDialog({
 }) {
   const id = useId();
   const dialog = useCommandDialog(worker, read);
+
   const levels = SECURITY_LEVELS.slice(
     0,
     SECURITY_LEVELS.indexOf(worker.securityLevel),
   );
+
   const [choice, setChoice] = useState<{
     level: SecurityLevel | null;
     basis: SecurityLevel;
   }>({ level: null, basis: worker.securityLevel });
+
   const level =
     choice.basis === worker.securityLevel &&
     choice.level !== null &&
     levels.includes(choice.level)
       ? choice.level
       : null;
+
   const [clear, setClear] = useState(false);
+
   const openChange = (next: boolean) => {
     if (next) {
       setChoice({ level: null, basis: worker.securityLevel });
       setClear(false);
     }
+
     dialog.openChange(next);
   };
+
   return (
     <ActionDialog
       trigger="Lift restriction"
@@ -700,6 +747,7 @@ export function LiftDialog({
       onOpenChange={openChange}
       onSubmit={() => {
         const firstLevel = levels[0];
+
         const problems: Problem[] = [
           ...(level === null && !clear
             ? [
@@ -714,6 +762,7 @@ export function LiftDialog({
             : []),
           ...reasonProblem(dialog.reason, `${id}-reason`),
         ];
+
         if (!dialog.fields.check(problems)) return;
         void dialog.send({
           kind: "lift",
@@ -790,6 +839,7 @@ export function RevealDialog({ worker }: { worker: Worker }) {
   const [identity, setIdentity] = useState<RevealedIdentity | null>(null);
   const latch = useLatchedSubmit();
   const fields = useFieldErrors();
+
   const close = () => {
     setIdentity(null);
     setReason("");
@@ -797,6 +847,7 @@ export function RevealDialog({ worker }: { worker: Worker }) {
     fields.reset();
     setOpen(false);
   };
+
   return (
     <ActionDialog
       trigger="Show legal name"
@@ -815,12 +866,14 @@ export function RevealDialog({ worker }: { worker: Worker }) {
       }
       onSubmit={() => {
         if (identity !== null) return;
+
         if (!fields.check(reasonProblem(reason, `${id}-reason`))) return;
         void latch.run(async () => {
           const revealed = await revealWorkerIdentity(
             worker.assignmentId,
             reason,
           );
+
           setIdentity(revealed);
         });
       }}
@@ -893,6 +946,7 @@ function EntityChoice({
         value={value ?? ""}
         onValueChange={(next) => {
           const entity = entities.find((candidate) => candidate.id === next);
+
           if (entity) onChange(entity.id);
         }}
       >
@@ -929,9 +983,11 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const [level, setLevel] = useState<SecurityLevel | null>(null);
   const [chosenEntity, setChosenEntity] = useState<string | null>(null);
   const [reason, setReason] = useState("");
+
   const latch = useLatchedSubmit(
     useRereadAfterUnknown(WORKERS_QUERY_KEY, read),
   );
+
   const fields = useFieldErrors();
   const create = useCreateWorker();
   const { tenant } = useMC();
@@ -940,33 +996,41 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
   const listLoading = !listFailed && entitiesQuery.data === undefined;
   const listError = fields.errors.legalEntityList ?? fields.errors.legalEntity;
   const entities = listFailed ? [] : (entitiesQuery.data ?? []);
+
   const entity =
     chosenEntity !== null &&
     entities.some((candidate) => candidate.id === chosenEntity)
       ? chosenEntity
       : null;
+
   const listEmpty = !listLoading && !listFailed && entities.length === 0;
+
   const entityGone =
     chosenEntity !== null && entity === null && !listLoading && !listFailed;
+
   const choosesEntity =
     !listEmpty &&
     (entities.length > 1 ||
       chosenEntity !== null ||
       Boolean(fields.errors.legalEntity));
+
   const firstEntity = entities[0];
   const retryId = `${id}-entities-retry`;
+
   const entityFocus =
     listFailed || listEmpty
       ? retryId
       : firstEntity
         ? `${id}-entity-${firstEntity.id}`
         : `${id}-reason`;
+
   const focusAfterPending = useRef<string | null>(null);
   useEffect(() => {
     if (latch.pending || !focusAfterPending.current) return;
     document.getElementById(focusAfterPending.current)?.focus();
     focusAfterPending.current = null;
   }, [latch.pending]);
+
   const reset = () => {
     setForm(NEW_WORKER);
     setLevel(null);
@@ -975,13 +1039,17 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
     latch.setError(null);
     fields.reset();
   };
+
   const edit =
     (key: keyof typeof NEW_WORKER, field?: FieldName) => (value: string) => {
       setForm((current) => ({ ...current, [key]: value }));
+
       if (field) fields.clear(field);
     };
+
   const needsAlias =
     (level === "restricted" || level === "high_risk") && !filled(form.alias);
+
   return (
     <ActionDialog
       trigger="Add worker"
@@ -1055,7 +1123,9 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
                 : []),
           ...reasonProblem(reason, `${id}-reason`),
         ];
+
         if (!fields.check(problems)) return;
+
         const body: CreateWorkerBody = {
           displayName: form.displayName,
           legalName: form.legalName,
@@ -1070,6 +1140,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           ...(entity !== null ? { legalEntityId: entity } : {}),
           reason,
         };
+
         void latch.run(async () => {
           try {
             await create.mutateAsync(body);
@@ -1092,10 +1163,13 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
                   focus: focusAfterPending.current,
                 },
               ]);
+
               return;
             }
+
             throw caught;
           }
+
           reset();
           setOpen(false);
         });
@@ -1263,6 +1337,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [created, setCreated] = useState<WorkerInvitation | null>(null);
+
   const latch = useLatchedSubmit(
     useRereadAfterUnknown(
       invitationQueryKey(worker.assignmentId),
@@ -1271,8 +1346,10 @@ export function InviteDialog({ worker }: { worker: Worker }) {
     () => inviteThing(email),
     listCannotShowWhoseInvitation,
   );
+
   const fields = useFieldErrors();
   const invite = useInviteWorker(worker.assignmentId);
+
   const close = () => {
     setEmail("");
     setReason("");
@@ -1281,7 +1358,9 @@ export function InviteDialog({ worker }: { worker: Worker }) {
     fields.reset();
     setOpen(false);
   };
+
   const mailed = created?.delivery ?? null;
+
   return (
     <ActionDialog
       trigger="Invite to sign in"
@@ -1314,6 +1393,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
       }
       onSubmit={() => {
         if (created) return;
+
         const problems: Problem[] = [
           ...(EMAIL_PATTERN.test(email.trim())
             ? []
@@ -1326,6 +1406,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
               ]),
           ...reasonProblem(reason, `${id}-reason`),
         ];
+
         if (!fields.check(problems)) return;
         void latch.run(async () => {
           setCreated(await invite.mutateAsync({ email: email.trim(), reason }));

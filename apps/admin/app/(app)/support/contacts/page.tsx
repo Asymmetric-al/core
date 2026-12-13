@@ -20,7 +20,9 @@ import { Suspense } from "react";
 
 import { shouldRethrowSupportLoadError } from "../../../../features/support-hub/components/workspace/support-load-error";
 import { SupportLoadErrorState } from "../../../../features/support-hub/components/workspace/SupportLoadErrorState";
+
 type Props = { searchParams?: Promise<{ search?: string | string[] }> };
+
 export default function SupportContactsPage(props: Props) {
   return (
     <Suspense fallback={<p role="status">Loading contacts…</p>}>
@@ -30,9 +32,11 @@ export default function SupportContactsPage(props: Props) {
 }
 
 export const metadata = { title: "Support contacts" };
+
 async function ContactsContent({ searchParams }: Props) {
   let contacts;
   let params;
+
   try {
     [contacts, params] = await Promise.all([
       loadSupportContacts(),
@@ -55,15 +59,20 @@ async function ContactsContent({ searchParams }: Props) {
       </PageShell>
     );
   }
+
   const rawSearch = params?.search;
+
   const search =
     (Array.isArray(rawSearch) ? rawSearch[0] : rawSearch)?.trim() ?? "";
+
   const query = search.toLocaleLowerCase();
+
   const matches = contacts.filter((contact) =>
     [contact.name, contact.email, contact.organization].some((value) =>
       value?.toLocaleLowerCase().includes(query),
     ),
   );
+
   return (
     <PageShell
       title="Support contacts"

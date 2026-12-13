@@ -26,6 +26,7 @@ describeLive("the Data API row cap", (stack) => {
   const { maxRows } = readApiSettings(
     readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
   );
+
   let db: pg.Client;
   let b: TenantFixture;
 
@@ -53,6 +54,7 @@ describeLive("the Data API row cap", (stack) => {
       .from("donors")
       .select("id", { count: "exact" })
       .eq("tenant_id", b.tenantId);
+
     expect(error).toBeNull();
     expect(count, "rows that match").toBe(maxRows + 1);
     expect(

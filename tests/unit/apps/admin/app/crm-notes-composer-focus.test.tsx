@@ -54,6 +54,7 @@ vi.mock("@asym/database/hooks", () => ({
     tableError: null,
   }),
 }));
+
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
 }));
@@ -63,10 +64,12 @@ let NotesPage: ComponentType;
 function deferred() {
   let resolve: () => void = () => undefined;
   let reject: (error: Error) => void = () => undefined;
+
   const promise = new Promise<void>((res, rej) => {
     resolve = res;
     reject = rej;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -88,15 +91,19 @@ function startSave() {
   });
   const save = within(composer).getByRole("button", { name: "Save note" });
   const form = save.closest("form");
+
   if (!form) throw new Error("composer form not found");
   save.focus();
   fireEvent.click(save);
   expect(notes.createNote).toHaveBeenCalled();
+
   const setPending = (isCreatingNote: boolean) => {
     notes.isCreatingNote = isCreatingNote;
     view.rerender(<NotesPage />);
   };
+
   setPending(true);
+
   return { form, request, save, setPending, title };
 }
 

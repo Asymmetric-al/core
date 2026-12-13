@@ -7,6 +7,7 @@ const DEFAULT_APPS = ["admin", "donor", "missionary"];
 function isSameHardLink(dest, source) {
   const destStat = fs.statSync(dest);
   const sourceStat = fs.statSync(source);
+
   return (
     destStat.dev === sourceStat.dev &&
     destStat.ino !== 0 &&
@@ -20,6 +21,7 @@ function isLinkedToRootEnv(dest, source, stat = fs.lstatSync(dest)) {
   }
 
   const target = fs.readlinkSync(dest);
+
   return path.resolve(path.dirname(dest), target) === source;
 }
 
@@ -89,6 +91,7 @@ function printResult(result) {
     process.stderr.write(
       `[sync-root-env] No repo-root .env.local found at ${result.source}; create one from your secrets provider.\n`,
     );
+
     return;
   }
 
@@ -96,6 +99,7 @@ function printResult(result) {
     process.stderr.write(
       `[sync-root-env] Refusing to overwrite existing ${result.dest}; rerun with --force to replace it with a link to ${result.source}.\n`,
     );
+
     return;
   }
 

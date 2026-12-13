@@ -39,6 +39,7 @@ async function cleanAssessment() {
 async function approveAt(ageMs: number): Promise<unknown> {
   const assessment = await cleanAssessment();
   const owner = allowlistedOwner();
+
   // Loosely typed: the approval input shape changes in #2067 (no approver
   // flag, provenance instead of attestation); only the freshness rule is
   // under test here.
@@ -59,8 +60,10 @@ async function approveAt(ageMs: number): Promise<unknown> {
     store: new InMemoryDocumentCutoverProofStore(),
     now: () => new Date(COMPLETED_AT.getTime() + ageMs),
   } as unknown as Parameters<typeof recordDocumentCutoverApproval>[0];
+
   try {
     await recordDocumentCutoverApproval(input);
+
     return null;
   } catch (error) {
     return error;
@@ -70,6 +73,7 @@ async function approveAt(ageMs: number): Promise<unknown> {
 function isStaleRejection(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const { code, message } = error as { code?: unknown; message?: unknown };
+
   return (
     code === "assessment_stale" ||
     (typeof message === "string" && /stale|freshness/i.test(message))

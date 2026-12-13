@@ -42,9 +42,11 @@ const suites = discoverSuites();
 const workflow = readFileSync(".github/workflows/local-supabase.yml", "utf8");
 const steps = workflow.split("\n      - ");
 const step = (marker: string) => steps.find((s) => s.includes(marker));
+
 const at = (marker: string) => {
   const offset = workflow.indexOf(marker);
   expect(offset, `the workflow names ${marker}`).toBeGreaterThanOrEqual(0);
+
   return offset;
 };
 
@@ -71,6 +73,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         loadWorkflowDocument(".github/workflows/local-supabase.yml"),
       )["local-supabase"]!.steps!.some((s) => s.run === command),
     ).toBe(true);
+
     for (const path of [
       "playwright.guest-giving.config.ts",
       "tests/e2e/guest-giving.spec.ts",
@@ -100,6 +103,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(at("schema-fingerprint.mjs compare")).toBeLessThan(
       at(`run: ${command}`),
     );
+
     for (const path of [
       "playwright.public-release.config.ts",
       "tests/e2e/public-release.spec.ts",
@@ -121,6 +125,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(config).toContain(
       'testMatch: ["**/public-release.spec.ts", "**/public-site-frames.spec.ts"]',
     );
+
     for (const opened of [
       'GUEST_GIVING_ENABLED: "true"',
       "TURNSTILE_SECRET_KEY: TURNSTILE_TEST_KEYS.secret",
@@ -183,10 +188,12 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const compare = step("schema-fingerprint.mjs compare")!;
     expect(compare).not.toMatch(/^\s*if:/m);
     expect(compare).not.toMatch(/continue-on-error/);
+
     const job = workflow.slice(
       workflow.indexOf("\n  local-supabase:\n"),
       workflow.indexOf("\n    steps:\n"),
     );
+
     expect(job).toContain("runs-on:");
     expect(job).not.toMatch(/continue-on-error/);
   });
@@ -195,9 +202,11 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const start = at("name: Start the local Supabase stack");
     const replay = at("supabase-migrations.mjs --hosted-defaults");
     const compare = at("schema-fingerprint.mjs compare");
+
     const suiteProof = at(
       "run: node scripts/github/run-local-stack-suites.mjs",
     );
+
     expect(start).toBeGreaterThan(0);
     const client = at("run: bash scripts/github/install-postgresql-client.sh");
     expect(start).toBeLessThan(client);
@@ -220,6 +229,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     expect(step("name: Prove the platform operators")).toContain(
       `if: ${SETUP_READY}`,
     );
+
     for (const path of [
       "packages/api/src/shared/request-session-client.ts",
       "scripts/lib/psql.mjs",
@@ -236,8 +246,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts",
       ),
     ).toBe("tenant");
+
     const suite =
       "tests/unit/acceptance/issue-2676/tenant-records.postgrest.acceptance.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
   });
 
@@ -247,8 +259,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts",
       ),
     ).toBe("tenant");
+
     const suite =
       "tests/unit/acceptance/issue-2676/sites.postgrest.acceptance.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
   });
 
@@ -258,9 +272,12 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
+
     for (const reader of [
       "packages/api/src/donor-portal/**",
       "packages/api/src/posts/**",
@@ -277,8 +294,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/identity-keys.postgrest-fixture.ts",
@@ -292,8 +311,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/supporter-names.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "packages/api/src/missionary-portal/**",
@@ -310,8 +331,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/assignment-keys.realstack.acceptance.test.ts",
@@ -336,8 +359,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
@@ -356,8 +381,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "packages/api/src/admin/workers/**",
@@ -372,6 +399,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
   it("runs the workspace's not-set-up journey on every workspace page, started by the journey, the shared state and its code (AL-2678, WP5 rest part C)", () => {
     const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
     expect(config).toContain('"**/auth-worker-not-set-up.spec.ts"');
+
     for (const file of [
       "tests/e2e/auth-worker-not-set-up.spec.ts",
       "packages/missionary/components/worker-record-not-set-up.tsx",
@@ -383,6 +411,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
   it("runs the Add Partner journey through both of the Partners page's buttons with the auth round trips, started by the journey, the dialog, the command's route and the page (AL-2678 WP5 rest)", () => {
     const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
     expect(config).toContain('"**/auth-add-partner.spec.ts"');
+
     for (const file of [
       "tests/e2e/auth-add-partner.spec.ts",
       "packages/missionary/components/add-partner-*",
@@ -404,8 +433,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "packages/api/src/donor-portal/**",
@@ -428,8 +459,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts";
+
     for (const file of [suite, "packages/api/src/admin/crm/**"])
       expect(localSupabaseStarts(file), file).toBe(true);
   });
@@ -445,8 +478,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
+
     const suite =
       "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts";
+
     for (const file of [suite, "packages/api/src/missionary-portal/**"])
       expect(localSupabaseStarts(file), file).toBe(true);
   });
@@ -462,8 +497,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts",
       ),
     ).toBe("workerGift");
+
     const suite =
       "tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts";
+
     for (const file of [
       suite,
       "packages/api/src/donate/**",
@@ -478,6 +515,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts",
       ),
     ).toBe("missionary");
+
     for (const path of [
       "packages/api/src/missionary-portal/**",
       "packages/api/src/follower-requests/**",
@@ -501,8 +539,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "tests/unit/workflows/local-supabase.test.ts",
     ])
       expect(localSupabaseStarts(path), path).toBe(true);
+
     const pullRequest = workflowTriggers(LOCAL_SUPABASE_WORKFLOW)
       .pull_request as { paths?: string[] } | null;
+
     for (const glob of ["packages/api/src/shared/**", "packages/database/**"])
       expect(pullRequest?.paths ?? []).not.toContain(glob);
   });
@@ -525,8 +565,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
       ),
     ).toBe("care");
+
     const suite =
       "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts";
+
     for (const path of [
       "packages/api/src/reads/member-care.ts",
       "packages/api/src/admin/member-care/**",
@@ -546,8 +588,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts",
       ),
     ).toBe("demoCare");
+
     const suite =
       "tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts";
+
     for (const path of [suite, "supabase/seed.sql", "supabase/migrations/**"]) {
       expect(localSupabaseStarts(path), path).toBe(true);
     }
@@ -559,8 +603,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts",
       ),
     ).toBe("tenant");
+
     const suite =
       "tests/unit/acceptance/issue-2676/membership-invitations.postgrest.acceptance.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
   });
 
@@ -570,8 +616,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts",
       ),
     ).toBe("operator");
+
     const suite =
       "tests/unit/acceptance/issue-2676/operator-admin-invite.localstack.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
   });
 
@@ -586,8 +634,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts",
       ),
     ).toBe("operator");
+
     const suite =
       "tests/unit/acceptance/issue-2676/tenant-provisioning.localstack.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
   });
 
@@ -609,8 +659,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts",
       ),
     ).toBe("database");
+
     const suite =
       "tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts";
+
     expect(localSupabaseStarts(suite), suite).toBe(true);
     expect(workflow).not.toContain("supabase/seed-expectations.json");
   });
@@ -621,8 +673,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
         "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
       ),
     ).toBe("media");
+
     const suite =
       "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts";
+
     for (const path of [
       "packages/api/src/storage/**",
       "packages/api/src/media/**",
@@ -640,9 +694,11 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
   const workflowPath = ".github/workflows/local-supabase.yml";
   const doc = loadWorkflowDocument(workflowPath);
   const localJob = workflowJobs(doc, workflowPath)["local-supabase"]!;
+
   const startStep = allSteps(localJob).find(
     (s) => s.name === "Start the local Supabase stack",
   );
+
   const startCommand =
     "bun run supabase -- start -x studio,edge-runtime,logflare,vector,imgproxy,postgres-meta,supavisor";
 
@@ -693,11 +749,13 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
     );
     chmodSync(bunBin, 0o755);
     chmodSync(sleepBin, 0o755);
+
     for (const tool of ["sudo", "ss", "docker"]) {
       const toolBin = path.join(dir, tool);
       writeFileSync(toolBin, "#!/usr/bin/env bash\nexit 1\n");
       chmodSync(toolBin, 0o755);
     }
+
     try {
       const result = spawnSync("bash", ["-c", String(startStep!.run)], {
         encoding: "utf8",
@@ -707,10 +765,12 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
           STOP_OUTCOMES: stopOutcomes.join(" "),
         },
       });
+
       const calls = readFileSync(logFile, "utf8")
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean);
+
       return {
         status: result.status,
         stderr: result.stderr,
@@ -803,9 +863,11 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
       const probeDir = mkdtempSync(
         path.join(os.tmpdir(), "local-supabase-host-probe-"),
       );
+
       const probeLog = path.join(probeDir, "host-calls.log");
       const originalPath = process.env.PATH;
       writeFileSync(probeLog, "");
+
       for (const tool of ["sudo", "ss", "docker"]) {
         const bin = path.join(probeDir, tool);
         writeFileSync(
@@ -819,14 +881,18 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         );
         chmodSync(bin, 0o755);
       }
+
       process.env.PATH = `${probeDir}:${originalPath ?? ""}`;
+
       try {
         const res = runStartScript([1, 0]);
         expect(res.status, res.stderr).toBe(0);
+
         const hostCalls = readFileSync(probeLog, "utf8")
           .split("\n")
           .map((line) => line.trim())
           .filter(Boolean);
+
         expect(
           hostCalls,
           "retry harness must stub sudo, ss, and docker instead of calling host tools",
@@ -837,6 +903,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         } else {
           process.env.PATH = originalPath;
         }
+
         rmSync(probeDir, { recursive: true, force: true });
       }
     },
@@ -846,6 +913,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
 describe("D-18 (AL-2671 lane A3): every path pin in this file reads the pull request trigger, since the stack now starts on every pull request", () => {
   it("holds a pin only for a file the trigger starts on: under a path filter a listed file and no other, with no filter every file", () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "local-supabase-trigger-"));
+
     try {
       const filtered = path.join(dir, "filtered.yml");
       writeFileSync(
@@ -865,6 +933,7 @@ describe("D-18 (AL-2671 lane A3): every path pin in this file reads the pull req
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+
     expect(workflowTriggers(LOCAL_SUPABASE_WORKFLOW)).toHaveProperty(
       "pull_request",
     );

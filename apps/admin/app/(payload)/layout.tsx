@@ -99,6 +99,7 @@ export const prefetch = "force-disabled";
 export default async function PayloadLayout({ children }: Props) {
   // Web Studio has no static shell; reach request time before rendering Payload.
   await connection();
+
   return (
     <>
       <PayloadEmbeddedLayout>{children}</PayloadEmbeddedLayout>
@@ -120,6 +121,7 @@ async function PayloadEmbeddedLayout({ children }: Props) {
   // gives the document the tenant and row it is rendered for.
   const gatePathname =
     (await nextHeaders()).get("x-asym-pathname") ?? "/web-studio";
+
   const access = await requireWebStudioAccess(gatePathname);
 
   try {
@@ -127,6 +129,7 @@ async function PayloadEmbeddedLayout({ children }: Props) {
   } catch (cause) {
     if (cause instanceof PayloadDatabaseConfigurationError) {
       console.error(cause);
+
       return <WebStudioDatabaseConfigurationError />;
     }
 
@@ -135,23 +138,28 @@ async function PayloadEmbeddedLayout({ children }: Props) {
 
   const headerStore = await nextHeaders();
   const parsedCookies = parseCookies(headerStore);
+
   const payload = await getPayload({
     config,
     importMap,
   });
+
   const languageCode = getRequestLanguage({
     config: payload.config,
     cookies: parsedCookies,
     headers: headerStore,
   });
+
   const i18n = await getLocalI18n({
     config: payload.config,
     language: languageCode,
   });
+
   const { responseHeaders, user } = await executeAuthStrategies({
     headers: headerStore,
     payload,
   });
+
   const req = await createPayloadRequest({
     payload,
     req: {
@@ -162,7 +170,9 @@ async function PayloadEmbeddedLayout({ children }: Props) {
       user,
     },
   });
+
   const permissions = await getAccessResults({ req });
+
   const data = await getRootLayoutData({
     cookies: parsedCookies,
     importMap,
@@ -240,6 +250,7 @@ function renderPayloadProviders({
   req: PayloadRequest;
 }) {
   const providers = req.payload.config.admin.components?.providers;
+
   if (!Array.isArray(providers) || providers.length === 0) {
     return children;
   }

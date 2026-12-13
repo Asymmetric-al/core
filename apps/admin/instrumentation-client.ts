@@ -26,6 +26,7 @@ function startMonitoring(): (href: string) => void {
     replaysSessionSampleRate: REPLAY_SESSION_RATE,
     tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
   });
+
   return replayOffSignInScreens(
     Sentry.replayIntegration(getInviteSafeReplayOptions()),
     { install: Sentry.addIntegration, sessionSampleRate: REPLAY_SESSION_RATE },
@@ -38,6 +39,7 @@ export const onRouterTransitionStart: typeof Sentry.captureRouterTransitionStart
   (href, navigationType) => {
     beforeNavigation(href);
     clearPendingInviteFragment(href);
+
     return Sentry.captureRouterTransitionStart(
       scrubInviteFragmentFromUrl(href),
       navigationType,

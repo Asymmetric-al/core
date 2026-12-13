@@ -54,6 +54,7 @@ describe("packages/missionary/components/add-partner-form-model", () => {
         location: "Denver,\u3000 CO\ufeff",
       }),
     ).toBe(intent);
+
     for (const changed of [
       { name: "Alice Jonson" },
       { phone: "555 0100" },
@@ -69,6 +70,7 @@ describe("packages/missionary/components/add-partner-form-model", () => {
 
   it("leaves a name blank exactly when the database's safety normalization leaves nothing, for every code point alone", () => {
     const wrong: string[] = [];
+
     for (let c = 0x00_01; c <= 0x10_ff_ff; c++) {
       if (c >= 0xd8_00 && c <= 0xdf_ff) {
         continue;
@@ -81,6 +83,7 @@ describe("packages/missionary/components/add-partner-form-model", () => {
         wrong.push(c.toString(16));
       }
     }
+
     expect(wrong).toEqual([]);
   });
 });

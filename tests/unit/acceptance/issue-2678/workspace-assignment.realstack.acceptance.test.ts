@@ -29,7 +29,9 @@ const KEYS = [
   ...["postXA", "postXPred", "postXOther", "postY"],
   ...["dXA2", "dXAanon", "dXArestr", "pdXA2", "pdXAanon", "pdXAr"],
 ] as const;
+
 type Key = (typeof KEYS)[number];
+
 const LOGINS = [
   "X",
   "Y",
@@ -61,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
       Key,
       string
     >;
+
     const wY = () => id.X;
     const admin = new pg.Client({ connectionString: ADMIN_URL });
     const s1 = new pg.Client({ connectionString: ADMIN_URL });
@@ -74,16 +77,21 @@ describe.skipIf(!ADMIN_URL)(
       then?: (client: pg.Client) => Promise<void>,
     ): Promise<{ rows: T[] } | Failure> {
       await admin.query("begin");
+
       try {
         await admin.query(GRANTS);
         await admin.query("set local role service_role");
+
         try {
           const result = await admin.query(sql, params);
           await admin.query("reset role");
+
           if (then) await then(admin);
+
           return { rows: result.rows as T[] };
         } catch (error) {
           const e = error as { code?: string; hint?: string; message?: string };
+
           return {
             code: e.code ?? "?",
             hint: e.hint ?? null,
@@ -98,8 +106,10 @@ describe.skipIf(!ADMIN_URL)(
     const rowsOf = <T>(outcome: { rows: T[] } | Failure) => {
       if (!("rows" in outcome))
         throw new Error(`refused: ${outcome.code} ${outcome.message}`);
+
       return outcome.rows;
     };
+
     const ids = (outcome: { rows: { id: string }[] } | Failure) =>
       rowsOf(outcome)
         .map((row) => row.id)
@@ -110,6 +120,7 @@ describe.skipIf(!ADMIN_URL)(
       const q = (k: Key) => `'${id[k]}'::uuid`;
       const users = LOGINS.map(q).join(", ");
       await admin.query("begin");
+
       try {
         await admin.query(`
           insert into public.tenants (id, name, slug) values
@@ -204,13 +215,16 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("rollback");
         throw error;
       }
+
       const keys = await admin.query(
         "select id, ministry_assignment_id as key from public.missionary_tasks where id = any($1::uuid[])",
         [[id.tXA, id.tXB, id.tY, id.tCross, id.tNull]],
       );
+
       const keyOf = Object.fromEntries(
         keys.rows.map((row) => [row.id, row.key]),
       );
+
       expect(keyOf).toEqual({
         [id.tXA]: id.wXA,
         [id.tXB]: id.wXB,
@@ -223,6 +237,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       try {
         await admin.query("begin");
+
         for (const table of [
           "donor_activities",
           "follower_requests",
@@ -276,6 +291,7 @@ describe.skipIf(!ADMIN_URL)(
         ["TA", "mS", null],
         ["TA", "mR", null],
       ];
+
       const got = rowsOf(
         await asService<{ i: number; worker: string | null }>(
           `select c.i, authz.workspace_assignment(c.tenant, c.membership) as worker
@@ -284,6 +300,7 @@ describe.skipIf(!ADMIN_URL)(
           [cases.map((c) => id[c[0]]), cases.map((c) => id[c[1]])],
         ),
       );
+
       expect(got.map((row) => row.worker)).toEqual(cases.map((c) => c[2]));
     });
 
@@ -326,12 +343,14 @@ describe.skipIf(!ADMIN_URL)(
             [id.dXA2, { name: "dark" }],
           ],
         ];
+
         for (const [sql, rest] of calls) {
           const outcome = await asService(sql, [
             id.TA,
             id[membership],
             ...rest,
           ]);
+
           expect(
             "rows" in outcome
               ? "answered"
@@ -339,9 +358,11 @@ describe.skipIf(!ADMIN_URL)(
             sql,
           ).toEqual(NOT_SET_UP);
         }
+
         const dark = await admin.query(
           "select (select count(*) from public.missionary_tasks where title = 'dark')::int + (select count(*) from public.donor_activities where title = 'dark')::int as n",
         );
+
         expect(dark.rows[0].n).toBe(0);
       },
     );
@@ -352,12 +373,15 @@ describe.skipIf(!ADMIN_URL)(
           "select id, donor_id from public.missionary_workspace_tasks($1, $2)",
           [id[tenant], id[membership]],
         );
+
       expect(ids(await tasks("TA", "mXA"))).toEqual([id.tXA, id.tCross].sort());
       expect(ids(await tasks("TB", "mXB"))).toEqual([id.tXB]);
       expect(ids(await tasks("TA", "mYA"))).toEqual([id.tY]);
+
       const donorOf = Object.fromEntries(
         rowsOf(await tasks("TA", "mXA")).map((row) => [row.id, row.donor_id]),
       );
+
       expect(donorOf).toEqual({ [id.tXA]: id.dXA, [id.tCross]: null });
 
       const requests = (tenant: Key, membership: Key) =>
@@ -365,6 +389,7 @@ describe.skipIf(!ADMIN_URL)(
           "select id, donor_name from public.missionary_workspace_follower_requests($1, $2)",
           [id[tenant], id[membership]],
         );
+
       expect(rowsOf(await requests("TA", "mXA"))).toEqual([
         { id: id.frXA, donor_name: "Partner of X in A" },
       ]);
@@ -376,6 +401,7 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.missionary_workspace_activities($1, $2, $3)",
           [id[tenant], id[membership], [id.dXA, id.dXB, id.dY]],
         );
+
       expect(ids(await activities("TA", "mXA"))).toEqual([id.aXA]);
       expect(ids(await activities("TB", "mXB"))).toEqual([id.aXB]);
       expect(ids(await activities("TA", "mYA"))).toEqual([id.aY]);
@@ -385,6 +411,7 @@ describe.skipIf(!ADMIN_URL)(
           "select id from public.missionary_workspace_record($1, $2)",
           [id[tenant], id[membership]],
         );
+
       expect(ids(await record("TA", "mXA"))).toEqual([id.wXA]);
       expect(ids(await record("TB", "mXB"))).toEqual([id.wXB]);
       expect(ids(await record("TA", "mYA"))).toEqual([wY()]);
@@ -420,6 +447,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ),
       );
+
       expect(created).toEqual([
         {
           missionary_id: id.X,
@@ -476,6 +504,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ),
       );
+
       expect(edited).toEqual([
         { title: "Edited", ministry_assignment_id: id.wXA },
       ]);
@@ -486,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.mXA, id.frXA],
         ),
       );
+
       expect(decided).toEqual([
         { id: id.frXA, status: "approved", donor_name: "Partner of X in A" },
       ]);
@@ -500,12 +530,14 @@ describe.skipIf(!ADMIN_URL)(
           ),
           `D-18, fix round C2: an activity on a partner not shown (${hidden})`,
         ).toEqual([]);
+
       const logged = rowsOf(
         await asService<{ donor_id: string; tenant_id: string }>(
           "select donor_id, tenant_id from public.missionary_workspace_activity_create($1, $2, $3, 'call', 'Phone Call', 'Spoke', now())",
           [id.TA, id.mXA, id.dXA2],
         ),
       );
+
       expect(logged).toEqual([{ donor_id: id.dXA2, tenant_id: id.TA }]);
 
       const written = await asService<{ id: string }>(
@@ -516,11 +548,13 @@ describe.skipIf(!ADMIN_URL)(
             "select id, bio from public.missionaries where id = any($1::uuid[])",
             [[id.wXA, wY()]],
           );
+
           expect(
             Object.fromEntries(bios.rows.map((row) => [row.id, row.bio])),
           ).toEqual({ [id.wXA]: null, [wY()]: "Y's bio" });
         },
       );
+
       expect(ids(written)).toEqual([wY()]);
     });
 
@@ -530,6 +564,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.missionary_workspace_post_delete($1, $2, $3, null, null) as id",
           [id.TA, id[membership], id[post]],
         );
+
       for (const [membership, post] of [
         ["mYA", "postXA"],
         ["mXA", "postXPred"],
@@ -540,6 +575,7 @@ describe.skipIf(!ADMIN_URL)(
           rowsOf(await remove(membership, post)),
           `${membership} ${post}`,
         ).toEqual([{ id: null }]);
+
       const removed = await asService<{ id: string | null }>(
         "select public.missionary_workspace_post_delete($1, $2, $3, '203.0.113.9', 'vitest') as id",
         [id.TA, id.mXA, id.postXA],
@@ -548,11 +584,14 @@ describe.skipIf(!ADMIN_URL)(
             "select count(*)::int as n from public.posts where id = $1",
             [id.postXA],
           );
+
           expect(left.rows[0].n).toBe(0);
+
           const audit = await client.query(
             "select user_id, action, resource_type, resource_id, ip_address, user_agent from public.audit_logs where tenant_id = $1 and resource_id = $2",
             [id.TA, id.postXA],
           );
+
           expect(audit.rows).toEqual([
             {
               user_id: id.X,
@@ -565,6 +604,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         },
       );
+
       expect(rowsOf(removed)).toEqual([{ id: id.postXA }]);
     });
 
@@ -574,6 +614,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
           [id.TA, id[membership], id[donor], patch],
         );
+
       for (const [membership, donor] of [
         ["mYA", "dXA2"],
         ["mXA", "dXAanon"],
@@ -585,6 +626,7 @@ describe.skipIf(!ADMIN_URL)(
           rowsOf(await write(membership, donor, { name: "Taken" })),
           `${membership} ${donor}`,
         ).toEqual([{ id: null }]);
+
       const edited = await asService<{ id: string | null }>(
         "select public.missionary_workspace_donor_write($1, $2, $3, $4) as id",
         [
@@ -607,6 +649,7 @@ describe.skipIf(!ADMIN_URL)(
             "select name, phone, tags, address, missionary_id, ministry_assignment_id, giving_preferences, tenant_id from public.donors where id = $1",
             [id.dXA2],
           );
+
           expect(donor.rows).toEqual([
             {
               name: "Edited Pat",
@@ -621,6 +664,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         },
       );
+
       expect(rowsOf(edited)).toEqual([{ id: id.dXA2 }]);
     });
 
@@ -639,6 +683,7 @@ describe.skipIf(!ADMIN_URL)(
         "public.missionary_workspace_follower_requests(uuid,uuid)",
         "public.missionary_workspace_follower_request_write(uuid,uuid,text,uuid,text,text)",
       ];
+
       const result = await admin.query(
         `select n.name,
                 pg_catalog.pg_get_userbyid(p.proowner) = 'postgres'
@@ -651,6 +696,7 @@ describe.skipIf(!ADMIN_URL)(
            left join pg_catalog.pg_proc as p on p.oid = pg_catalog.to_regprocedure(n.name)`,
         [names],
       );
+
       expect(
         Object.fromEntries(result.rows.map((row) => [row.name, row.ok])),
       ).toEqual(Object.fromEntries(names.map((name) => [name, true])));
@@ -664,8 +710,10 @@ describe.skipIf(!ADMIN_URL)(
       outcome: { code: string; hint: string | null };
       left: unknown[];
     };
+
     const UNLINK_XA =
       "with unlinked as (delete from public.account_links where tenant_id = $1 and user_id = $2 returning party_id) update public.missionaries set profile_id = null where tenant_id = $1 and party_id in (select party_id from unlinked)";
+
     const RACES: Record<string, Race> = {
       "a task X creates": {
         sql: "select id from public.missionary_workspace_task_write($1, $2, 'create', null, $3)",
@@ -739,13 +787,16 @@ describe.skipIf(!ADMIN_URL)(
         const race = RACES[label]!;
         const pid1 = await backendPid(s1);
         const pid2 = await backendPid(s2);
+
         let outcome: Promise<{ code: string; hint: string | null }> | null =
           null;
+
         await s1.query("begin");
         await s1.query(GRANTS);
         await s1.query("set local role service_role");
         await s1.query("savepoint raced");
         await s2.query("begin");
+
         try {
           await s2.query(UNLINK_XA, [id.TA, id.X]);
           outcome = s1.query(race.sql, race.params()).then(
@@ -758,6 +809,7 @@ describe.skipIf(!ADMIN_URL)(
           await waitsOrSettles(admin, outcome, pid1, pid2);
           await s2.query("commit");
           const got = await outcome;
+
           if (got.code !== "answered")
             await s1.query("rollback to savepoint raced");
           await s1.query("reset role");
@@ -768,6 +820,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         } finally {
           await s2.query("rollback").catch(() => undefined);
+
           if (outcome) await outcome;
           await s1.query("rollback").catch(() => undefined);
           await admin.query(
@@ -779,10 +832,12 @@ describe.skipIf(!ADMIN_URL)(
             [id.wXA, id.X],
           );
         }
+
         const keys = await admin.query(
           "select ministry_assignment_id as key from public.missionary_tasks where id = $1",
           [id.tXA],
         );
+
         expect(keys.rows[0].key).toBe(id.wXA);
       },
     );

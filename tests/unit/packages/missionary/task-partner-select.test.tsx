@@ -23,9 +23,11 @@ vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
 const { emitChanges } = vi.hoisted(() => ({
   emitChanges: new Map<string, (value: string | null) => void>(),
 }));
+
 // Keep the real control; inject only the documented nullable callback boundary.
 vi.mock("@asym/ui/components/shadcn/combobox", async (importOriginal) => {
   const actual = await importOriginal<typeof ComboboxModule>();
+
   return {
     ...actual,
     Combobox: (props: ComponentProps<typeof ComboboxModule.Combobox>) => {
@@ -40,6 +42,7 @@ vi.mock("@asym/ui/components/shadcn/combobox", async (importOriginal) => {
           trigger: undefined,
         }),
       );
+
       return <actual.Combobox {...props} />;
     },
   };
@@ -61,6 +64,7 @@ function Example({
 }) {
   const [value, setValue] = useState(initial);
   const [open, setOpen] = useState(false);
+
   return (
     <>
       <TaskPartnerSelect
@@ -81,6 +85,7 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
   "scrollIntoView",
 );
+
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
@@ -95,10 +100,12 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   emitChanges.clear();
   vi.unstubAllGlobals();
+
   if (scrollDescriptor)
     Object.defineProperty(
       HTMLElement.prototype,
@@ -123,10 +130,13 @@ describe("Task partner selection", () => {
       created_at: "2026-09-23T00:00:00Z",
       updated_at: "2026-09-23T00:00:00Z",
     };
+
     render(<TaskDialog task={task} open onOpenChange={vi.fn()} />);
+
     const trigger = screen.getByRole("combobox", {
       name: "Partner",
     });
+
     expect(trigger.textContent).toContain("Alex Smith");
     act(() => emitChanges.get("second")?.(null));
     expect(trigger.textContent).toContain("Alex Smith");
@@ -139,6 +149,7 @@ describe("Task partner selection", () => {
   it("keeps a known partner visible through an empty loading or failed donor list", () => {
     const onChange = vi.fn();
     const onBlur = vi.fn();
+
     const props = {
       donors: [],
       value: "second",
@@ -149,6 +160,7 @@ describe("Task partner selection", () => {
       open: false,
       onOpenChange: vi.fn(),
     };
+
     const view = render(<TaskPartnerSelect {...props} />);
     expect(screen.getByRole("combobox").textContent).toContain("Alex Smith");
     expect(screen.getByRole("combobox").textContent).not.toContain(
@@ -183,6 +195,7 @@ describe("Task partner selection", () => {
         onOpenChange={vi.fn()}
       />,
     );
+
     expect(screen.getByRole("combobox").textContent).toContain(
       "Selected partner",
     );
@@ -243,9 +256,11 @@ describe("Task partner selection", () => {
   it("clears with a named button outside the selection trigger", async () => {
     const onBlur = vi.fn();
     render(<Example initial="second" onBlur={onBlur} />);
+
     const clear = screen.getByRole("button", {
       name: "Clear associated partner",
     });
+
     expect(clear.parentElement?.closest("button")).toBeNull();
     fireEvent.click(clear);
     expect(screen.getByLabelText("Selected partner ID").textContent).toBe(

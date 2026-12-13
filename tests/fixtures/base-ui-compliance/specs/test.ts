@@ -24,6 +24,7 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
       });
       await page.route("**/*", async (route) => {
         const url = new URL(route.request().url());
+
         if (
           url.hostname === "127.0.0.1" &&
           url.port === "5198" &&
@@ -37,27 +38,33 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
           await route.abort();
         }
       });
+
       if (!fixture.themeAfterNavigation)
         await page.addInitScript((dark) => {
           const applyTheme = () => {
             if (!document.documentElement) return false;
             document.documentElement.classList.toggle("dark", dark);
+
             return true;
           };
+
           if (!applyTheme()) {
             const observer = new MutationObserver(() => {
               if (applyTheme()) observer.disconnect();
             });
+
             observer.observe(document, { childList: true });
           }
         }, testInfo.project.use.colorScheme === "dark");
       await page.goto(fixture.path);
+
       if (fixture.themeAfterNavigation) {
         await page.evaluate(
           (dark) => document.documentElement.classList.toggle("dark", dark),
           testInfo.project.use.colorScheme === "dark",
         );
       }
+
       expect(
         await page.evaluate(
           () => matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -76,4 +83,4 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
   ],
 });
 
-export { expect };
+export { expect } from "@playwright/test";

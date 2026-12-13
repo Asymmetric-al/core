@@ -33,7 +33,7 @@
     "start:admin": "turbo run start --filter=@asym/admin",
     "start:missionary": "turbo run start --filter=@asym/missionary-app",
     "start:donor": "turbo run start --filter=@asym/donor",
-    "lint": "turbo run lint",
+    "lint": "node tooling/quality/lint.mts --typed && bun run lint:residual && bun run lint:query && bun run lint:ui",
     "lint:ui": "node tooling/eslint-config/lint.mjs",
     "lint:admin": "turbo run lint --filter=@asym/admin",
     "lint:missionary": "turbo run lint --filter=@asym/missionary-app",
@@ -106,6 +106,7 @@
     "verify:supabase-money": "bun run setup:verify && bun run verify:money-units",
     "verify:supabase-env": "node scripts/supabase-env-smoke.mjs",
     "verify:supabase-migrations": "node scripts/verify/supabase-migrations.mjs",
+    "verify:supabase-client-inventory": "node scripts/verify/supabase-client-inventory.mts --check",
     "verify:down-sql-ownership": "node scripts/verify/down-sql-ownership.mjs",
     "verify:migration-expand-only": "node scripts/verify/migration-expand-only.mjs",
     "verify:service-role-clients": "node scripts/verify/service-role-client-gate.mjs",
@@ -174,6 +175,7 @@
     "cms:local:dev": "node scripts/cms/local-dev.mjs",
     "cms:qualify": "node scripts/cms/qualify-payload-pin.mjs",
     "site-studio:walkthrough:cloud": "bash ./scripts/dev/site-studio-cloud-walkthrough.sh",
+    "db:types": "node scripts/db/generate-types.mjs",
     "db:migrate:local": "node scripts/db/require-disposable-database.mjs --local && bun run supabase -- db reset --local --no-seed",
     "db:migrate:hosted": "node scripts/db-migrate-hosted.mjs",
     "seed:demo:local": "bash ./scripts/seed-demo.sh local",
@@ -211,7 +213,11 @@
     "verify:node-version": "node scripts/verify/node-version.mjs",
     "verify:typescript-toolchain": "node scripts/verify/typescript-toolchain.mjs",
     "verify:pdf-package-provenance": "node scripts/verify/pdf-package-provenance.mjs",
-    "lint:query": "turbo run lint:query --concurrency=1"
+    "lint:query": "turbo run lint:query --concurrency=1",
+    "lint:fast": "node tooling/quality/lint.mts",
+    "lint:residual": "node node_modules/eslint/bin/eslint.js --no-config-lookup --config tooling/quality/eslint-residual.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 .",
+    "fix": "node tooling/quality/fix.mts",
+    "verify:lint-pending": "node scripts/verify/lint-pending.mts"
   },
   "dependencies": {
     "@asym/api": "workspace:*",
@@ -266,10 +272,8 @@
     "canvas": "3.2.3",
     "eslint": "10.13.0",
     "eslint-config-next": "16.5.0",
-    "eslint-plugin-import-x": "4.17.1",
     "eslint-plugin-playwright": "2.12.2",
     "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-unused-imports": "4.4.1",
     "fast-check": "4.11.0",
     "glob": "13.0.6",
     "husky": "9.1.7",
@@ -301,8 +305,8 @@
     "sharp": "0.35.5"
   },
   "lint-staged": {
-    "{apps,packages,tooling}/**/*.{ts,tsx,js,jsx,mjs,cjs}": [
-      "node tooling/eslint-config/lint.mjs"
+    "*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}": [
+      "node tooling/quality/lint.mts"
     ],
     "*": [
       "oxfmt --no-error-on-unmatched-pattern --disable-nested-config --check"

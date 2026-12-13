@@ -48,7 +48,9 @@ export async function writeEveSharedContext(input: {
     rootSessionId: input.rootSessionId,
     tenantId: input.identity.tenantId,
   });
+
   let prepared: ReturnType<typeof prepareEveSharedContextClaim>;
+
   try {
     prepared = prepareEveSharedContextClaim({
       accountableRunId: input.accountableRunId,
@@ -89,6 +91,7 @@ export async function writeEveSharedContext(input: {
     action: "write",
     targetKey: `shared-context:${input.rootSessionId}:${prepared.claim.fieldPath}`,
   });
+
   assertAllowed(decision);
   await input.store.appendClaim(prepared);
   await traceEveAuditEvent({
@@ -116,6 +119,7 @@ export async function writeEveSharedContext(input: {
       },
     },
   });
+
   return prepared.claim;
 }
 
@@ -141,16 +145,19 @@ export async function resolveEveSharedContextConflict(input: {
   const resolutionInput = eveSharedContextResolutionSchema.parse(
     input.resolution,
   );
+
   const conflict = await input.store.loadConflict({
     conflictId: resolutionInput.conflictId,
     tenantId: input.identity.tenantId,
   });
+
   if (!conflict || conflict.resolution) {
     throw new EveSharedContextValidationError(
       "invalid_context_write",
       "The disagreement is missing, outside the verified tenant, or already resolved.",
     );
   }
+
   if (
     resolutionInput.selectedClaimIds.some(
       (claimId) => !conflict.claimIds.includes(claimId),
@@ -166,7 +173,9 @@ export async function resolveEveSharedContextConflict(input: {
     action: "resolve",
     targetKey: `shared-context-conflict:${conflict.id}`,
   });
+
   assertAllowed(decision);
+
   const resolution: EveSharedContextResolution = {
     ...resolutionInput,
     id: crypto.randomUUID(),
@@ -174,6 +183,7 @@ export async function resolveEveSharedContextConflict(input: {
     resolverActorId: input.identity.actorId,
     createdAt: new Date().toISOString(),
   };
+
   await input.store.appendResolution(resolution);
   await traceEveAuditEvent({
     store: input.auditStore,
@@ -196,5 +206,6 @@ export async function resolveEveSharedContextConflict(input: {
       },
     },
   });
+
   return resolution;
 }

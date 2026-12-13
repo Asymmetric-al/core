@@ -4,9 +4,11 @@ import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/
 
 export function lineCurrency(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
+
   if (!trimmed || !isSupportedCurrency(trimmed)) {
     return null;
   }
+
   return trimmed.toLowerCase();
 }
 
@@ -25,10 +27,13 @@ export function effectiveGiftCurrency(
   adjustments: ContributionAdjustmentRecord[],
 ): string | null {
   let currency = originalCurrency;
+
   for (const adjustment of adjustments) {
     const values = adjustment.effectiveValues;
+
     if (!("currency" in values) || values.currency === undefined) continue;
     currency = typeof values.currency === "string" ? values.currency : null;
   }
+
   return lineCurrency(currency);
 }

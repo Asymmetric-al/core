@@ -44,6 +44,7 @@ export function AutomationConditionRow({
   const errorId = React.useId();
   const row = `Condition ${index + 1}`;
   const kindLabel = labelForKind(condition.kind);
+
   const invalid = error
     ? { "aria-invalid": true, "aria-describedby": errorId }
     : {};
@@ -219,6 +220,7 @@ function defaultForKind(
       return { kind: "body_contains", value: "" };
     default: {
       const _exhaustive: never = kind;
+
       return { kind: "subject_contains", value: "" };
     }
   }

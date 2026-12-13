@@ -10,6 +10,6 @@ export type Session = AdminSession;
 
 export const Box = m.div;
 
-export const render = flexRender;
+export const render = () => flexRender;
 
 export const loadPage = () => import("../../../../../apps/donor/page");

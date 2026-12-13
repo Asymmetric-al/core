@@ -6,10 +6,13 @@ import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 export const PROFILE_RESTRICTED = "PROFILE_RESTRICTED";
+
 export const PROFILE_RESTRICTED_MESSAGE =
   "Your public profile can’t be changed while a publication restriction is in place.";
+
 export const PROFILE_REVISION_PENDING_OTHER_AUTHOR =
   "PROFILE_REVISION_PENDING_OTHER_AUTHOR";
+
 export const PROFILE_REVISION_PENDING_OTHER_AUTHOR_MESSAGE =
   "Your public profile can’t be changed while another sign-in’s revision is waiting for review.";
 
@@ -39,6 +42,7 @@ export async function readOwnProfileRevision(
     request,
     requestScopeOf(auth),
   );
+
   const { data, error } = await session
     .from("ministry_profile_revisions")
     .select("id, story, tagline, display_name, photo_asset_id, review_state")
@@ -48,8 +52,10 @@ export async function readOwnProfileRevision(
     .order("id", { ascending: false })
     .limit(1)
     .maybeSingle();
+
   if (error)
     throw toApiHttpError(error, "Couldn’t load this profile revision.");
+
   return data as ProfileRevision | null;
 }
 
@@ -66,49 +72,63 @@ export async function submitProfileChanges(
   fallback?: FallbackPublicBaseline,
 ) {
   const previous = await readOwnProfileRevision(request, auth, ministryId);
+
   const previousPhoto =
     previous?.review_state === "withdrawn"
       ? null
       : (previous?.photo_asset_id ?? null);
+
   const baselineStory =
     (previous ? previous.story : fallback?.story)?.trim() || null;
+
   const baselineTagline =
     (previous ? previous.tagline : fallback?.tagline)?.trim() || null;
+
   const baselineName = previous?.display_name?.trim() || null;
+
   const assetId =
     patch.avatarUrl === undefined
       ? previousPhoto
       : patch.avatarUrl === null
         ? null
         : custodyImagePath(patch.avatarUrl)?.split("/").pop();
+
   if (assetId === undefined || assetId?.includes("?"))
     throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
+
   const story =
     patch.bio === undefined ? baselineStory : patch.bio?.trim() || null;
+
   const tagline =
     patch.tagline === undefined
       ? baselineTagline
       : patch.tagline?.trim() || null;
+
   const name =
     patch.displayName === undefined
       ? baselineName
       : patch.displayName?.trim() || null;
+
   const hasPublicPatch =
     patch.bio !== undefined ||
     patch.tagline !== undefined ||
     patch.displayName !== undefined ||
     patch.avatarUrl !== undefined;
+
   const publicChanged =
     story !== baselineStory ||
     tagline !== baselineTagline ||
     name !== baselineName ||
     assetId !== previousPhoto;
+
   if (!patch.submitPublicProfile && (!hasPublicPatch || !publicChanged))
     return previous;
+
   const session = await createRequestSessionClient(
     request,
     requestScopeOf(auth),
   );
+
   const { data, error } = await commandClient(session).rpc(
     "submit_profile_revision",
     {
@@ -119,12 +139,14 @@ export async function submitProfileChanges(
       p_photo_asset_id: assetId,
     },
   );
+
   if (error) {
     if (error.code === "22023")
       throw new ApiHttpError(
         400,
         error.message || "Check your profile details and try again.",
       );
+
     if (
       error.code === "42501" &&
       (error.hint === "profile_restricted" ||
@@ -136,6 +158,7 @@ export async function submitProfileChanges(
         undefined,
         PROFILE_RESTRICTED,
       );
+
     if (
       error.code === "42501" &&
       (error.hint === "profile_revision_pending_other_author" ||
@@ -150,16 +173,19 @@ export async function submitProfileChanges(
       );
     throw toApiHttpError(error, "Couldn’t submit this profile for review.");
   }
+
   if (typeof data !== "string")
     throw new ApiHttpError(
       503,
       "Reload your profile to check whether the revision was saved.",
     );
   const revision = await readOwnProfileRevision(request, auth, ministryId);
+
   if (revision?.id !== data)
     throw new ApiHttpError(
       409,
       "The public profile changed. Reload it to see the current revision.",
     );
+
   return revision;
 }

@@ -84,6 +84,7 @@ function locationsQuery(): unknown {
     order: () => locationsQuery(),
     eq: (column: string, value: unknown) => {
       mocks.eqCalls.push([column, value]);
+
       return locationsQuery();
     },
   });
@@ -145,11 +146,14 @@ it("GET reads locations on the session inside the caller's tenant and names work
       headers: { authorization: "Bearer test-token" },
     }),
   );
+
   expect(response.status).toBe(200);
+
   const json = (await response.json()) as {
     locations: Array<{ id: string }>;
     linkedEntities: { missionaries: Array<{ id: string; full_name: string }> };
   };
+
   expect(json.locations.map((location) => location.id)).toEqual([
     "location-own",
   ]);
@@ -171,11 +175,13 @@ it("GET reads locations on the session inside the caller's tenant and names work
 
 it("GET refuses a donor before reading anything", async () => {
   mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
       headers: { authorization: "Bearer test-token" },
     }),
   );
+
   expect(response.status).toBe(403);
   expect(mocks.sessionFrom).not.toHaveBeenCalled();
   expect(mocks.sessionRpc).not.toHaveBeenCalled();
@@ -194,6 +200,7 @@ it.each(["partner", "custom"])(
         status: "draft",
       }),
     );
+
     expect(response.status).toBe(200);
     expect(mocks.sessionRpc).toHaveBeenCalledWith(
       "upsert_admin_location",
@@ -212,6 +219,7 @@ it("answers 404 when the command finds no location in the caller's tenant", asyn
     data: null,
     error: { code: "P0002", message: "Location not found." },
   });
+
   const updated = await POST(
     jsonRequest("POST", {
       id: "66666666-6666-4666-8666-666666666666",
@@ -222,10 +230,13 @@ it("answers 404 when the command finds no location in the caller's tenant", asyn
       status: "draft",
     }),
   );
+
   expect(updated.status).toBe(404);
   expect(await updated.json()).toMatchObject({ error: "Location not found" });
+
   const deleted = await DELETE(
     jsonRequest("DELETE", { id: "66666666-6666-4666-8666-666666666666" }),
   );
+
   expect(deleted.status).toBe(404);
 });

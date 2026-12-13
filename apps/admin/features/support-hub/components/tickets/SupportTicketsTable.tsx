@@ -1,4 +1,5 @@
 "use client";
+
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
@@ -36,14 +37,17 @@ function TicketSubject({ ticket }: { ticket: SupportTicket }) {
     </div>
   );
 }
+
 function TicketTime({ value }: { value?: string }) {
   const { formatDateTime } = useLocaleFormat();
+
   return value ? (
     <time dateTime={value}>{formatDateTime(value)}</time>
   ) : (
     <>Not scheduled</>
   );
 }
+
 export function SupportTicketsTable({
   tickets,
   queues,
@@ -56,16 +60,19 @@ export function SupportTicketsTable({
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "updatedAt", desc: true },
   ]);
+
   const [pagination, setPagination] = React.useState<PaginationState>({
     pageIndex: 0,
     pageSize: 25,
   });
+
   const trackLabel = React.useCallback(
     (ticket: SupportTicket) =>
       queues.find((queue) => queue.id === ticket.queueId)?.label ??
       "Track unavailable",
     [queues],
   );
+
   const columns = React.useMemo<DataGridColumnDef<SupportTicket>[]>(
     () => [
       {
@@ -116,6 +123,7 @@ export function SupportTicketsTable({
     ],
     [trackLabel],
   );
+
   const table = useTable({
     features: dataGridFeatures,
     data: tickets,
@@ -125,6 +133,7 @@ export function SupportTicketsTable({
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
   });
+
   return (
     <DataGridPanel
       table={table}

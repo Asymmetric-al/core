@@ -11,12 +11,14 @@ export const sharedContributionPaymentStatusSchema = z.enum([
   "failed",
   "refunded",
 ]);
+
 export const sharedContributionReceiptStatusSchema = z.enum([
   "sent",
   "pending",
   "failed",
   "not_sent",
 ]);
+
 export const sharedContributionCrmPostStatusSchema = z.enum([
   "not_required",
   "queued",
@@ -24,11 +26,13 @@ export const sharedContributionCrmPostStatusSchema = z.enum([
   "failed",
   "blocked",
 ]);
+
 export const sharedContributionRefundStateSchema = z.enum([
   "none",
   "partial_refund",
   "refunded",
 ]);
+
 export const sharedContributionCorrectionStateSchema = z.enum([
   "none",
   "pending",
@@ -37,6 +41,7 @@ export const sharedContributionCorrectionStateSchema = z.enum([
 
 export const sharedContributionRowFieldsSchema = z.object({
   receiptSuppressed: z.literal(true).optional(),
+  amountNetOfRefunds: z.literal(true).optional(),
   donationId: z.string(),
   amountCents: z.number(),
   currencyCode: z.string(),

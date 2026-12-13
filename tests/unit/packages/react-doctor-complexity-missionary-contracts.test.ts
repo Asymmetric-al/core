@@ -35,6 +35,7 @@ describe("missionary package high-complexity extraction contracts", () => {
       source.indexOf("function RoundedBar("),
       source.indexOf("const RecurringBarShape = createRoundedBarShape"),
     );
+
     expect(roundedBar).toContain("readRenderableBarGeometry(");
     expect(roundedBar).toContain("roundedStackedBarPath(");
     expect(roundedBar).not.toContain('dataKey === "recurring"');
@@ -82,6 +83,7 @@ describe("missionary package high-complexity extraction contracts", () => {
     const sheet = source.slice(
       source.indexOf("export function TaskDetailsSheet("),
     );
+
     expect(sheet).toContain("<TaskDetailsSheetHeader");
     expect(sheet).toContain("<TaskDetailsMetaGrid");
     expect(sheet).toContain("<TaskDetailsPartnerSection");

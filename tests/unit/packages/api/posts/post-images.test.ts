@@ -12,6 +12,7 @@ import {
 
 const ID = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
 const custody = { url: `/api/media/${ID}`, type: "image" as const };
+
 const legacy = {
   url: "https://images.unsplash.com/photo-1",
   type: "image" as const,
@@ -38,14 +39,17 @@ describe("WP7 2a: an update names custody images only, and readers are given not
 
   it("rejects legacy-only images and removes legacy HTML images from a mixed update", () => {
     const html = '<img alt="old" src="https://example.org/old.jpg">';
+
     const doc = JSON.stringify({
       type: "doc",
       content: [{ type: "image", attrs: { src: legacy.url } }],
     });
+
     for (const content of [html, doc]) {
       expect(postWriteSchema.safeParse({ content }).success).toBe(false);
       expect(postUpdateSchema.safeParse({ content }).success).toBe(false);
     }
+
     expect(normalizeStoredPostContent("News" + html)).toBe("News");
   });
 
@@ -64,15 +68,18 @@ describe("WP7 2a: an update names custody images only, and readers are given not
         ],
       }),
     };
+
     for (const reader of ["author", "someone else"]) {
       const shown = forReader(row, reader) as typeof row;
       expect(shown.media, reader).toEqual([custody]);
       expect(shown.image_url, reader).toBeNull();
+
       const images = (
         JSON.parse(shown.content) as {
           content: { type: string; attrs?: { src: string } }[];
         }
       ).content.filter((node) => node.type === "image");
+
       expect(
         images.map((node) => node.attrs!.src),
         reader,

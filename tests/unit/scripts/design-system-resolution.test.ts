@@ -20,6 +20,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { designSystemConfig } from "../../../tooling/eslint-config/design-system.mjs";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
+
 const workspaces = [
   "apps/admin",
   "apps/donor",
@@ -28,24 +30,31 @@ const workspaces = [
   "packages/ui",
   "packages/missionary",
 ];
+
 // The operator Console keeps its App Router under src/app.
 const appRouterRoot = (workspace: string) =>
   workspace === "apps/factory-console" ? "src/app" : "app";
+
 const linters = new Map<string, ESLint>();
+
 function actualLinter(workspace?: string) {
   const cwd = workspace ? path.join(root, workspace) : root;
   let eslint = linters.get(cwd);
+
   if (!eslint) {
     eslint = new ESLint({
       cwd,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
     linters.set(cwd, eslint);
   }
+
   return eslint;
 }
+
 function consumerPath(workspace: string) {
   return path.join(
     root,
@@ -55,6 +64,7 @@ function consumerPath(workspace: string) {
       : "components/consumer/design-system-resolution-probe.tsx",
   );
 }
+
 function messagesFor(result: ESLint.LintResult, rule = "shadcn/no-restyle") {
   return result.messages.filter((message) => message.ruleId === rule);
 }
@@ -62,17 +72,21 @@ function messagesFor(result: ESLint.LintResult, rule = "shadcn/no-restyle") {
 const fixture = mkdtempSync(
   path.join(os.tmpdir(), "core-design-system-resolution-"),
 );
+
 function write(relative: string, source: string) {
   const filename = path.join(fixture, relative);
   mkdirSync(path.dirname(filename), { recursive: true });
   writeFileSync(filename, source);
+
   return filename;
 }
+
 function copy(relative: string) {
   const target = path.join(fixture, relative);
   mkdirSync(path.dirname(target), { recursive: true });
   cpSync(path.join(root, relative), target, { recursive: true });
 }
+
 for (const relative of [
   "package.json",
   "apps/donor/package.json",
@@ -97,12 +111,15 @@ for (const relative of [
   "packages/ui/styles/globals.css",
 ])
   copy(relative);
+
 function linkPackage(name: string, target: string) {
   const destination = path.join(fixture, "node_modules", name);
   mkdirSync(path.dirname(destination), { recursive: true });
   symlinkSync(target, destination, "junction");
 }
+
 linkPackage("@asym/ui", path.join(fixture, "packages/ui"));
+
 for (const name of [
   "tailwindcss",
   "tw-animate-css",
@@ -115,24 +132,29 @@ for (const name of [
     path.join(root, "node_modules", name),
     path.join(root, "packages/ui/node_modules", name),
   ].find(existsSync);
+
   if (!candidate)
     throw new Error(
       `Cannot construct the installed Core fixture: ${name} is missing`,
     );
   linkPackage(name, realpathSync(candidate));
 }
+
 write(
   "apps/donor/components/ordinary.tsx",
   "export function Button({ className }: { className?: string }) { return <button className={className} />; }",
 );
+
 write(
   "apps/donor/components/forwarded.tsx",
   'import { Button } from "@asym/ui/components/shadcn/button"; export function Forwarded({ className, ...props }) { return <Button className={className} {...props} />; }',
 );
+
 write(
   "apps/donor/components/reexport.ts",
   'export { Button as Action } from "@asym/ui/components/shadcn/button"; export { Button as Ordinary } from "./ordinary";',
 );
+
 write(
   "apps/donor/components/commented-reexport.ts",
   `export {
@@ -143,6 +165,7 @@ write(
   export { /* Unrelated component */ Button as Ordinary } from "./ordinary";
   export { /* Content typography */ CardTitle as Heading } from "@asym/ui/components/shadcn/card";`,
 );
+
 const fixtureLinter = new ESLint({
   cwd: fixture,
   overrideConfigFile: true,
@@ -157,13 +180,17 @@ const fixtureLinter = new ESLint({
     ...designSystemConfig({ rootDir: fixture }),
   ],
 });
+
 afterAll(() => rmSync(fixture, { recursive: true, force: true }));
+
 let sequence = 0;
+
 async function lintFixture(source: string, workspace = "apps/donor") {
   const filename = write(
     `${workspace}/components/consumer/probe-${sequence++}.tsx`,
     source,
   );
+
   return (await fixtureLinter.lintFiles([filename]))[0];
 }
 
@@ -178,13 +205,16 @@ describe("Core component resolution through actual ESLint configurations", () =>
       ]) {
         const source = `import { Button as Action } from "${specifier}"; export const Probe = () => <Action className="p-8" />;`;
         const filePath = consumerPath(workspace);
+
         const [local] = await actualLinter(workspace).lintText(source, {
           filePath,
         });
+
         const [fromRoot] = await actualLinter().lintText(source, { filePath });
         expect(messagesFor(local), `${workspace}: ${specifier}`).toHaveLength(
           1,
         );
+
         const decision = ({
           ruleId,
           messageId,
@@ -198,6 +228,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
           line,
           column,
         });
+
         expect(messagesFor(fromRoot).map(decision)).toEqual(
           messagesFor(local).map(decision),
         );
@@ -209,17 +240,21 @@ describe("Core component resolution through actual ESLint configurations", () =>
   it("does not label unrelated root auth exports as canonical shadcn primitives", async () => {
     const eslint = actualLinter("apps/donor");
     const filePath = consumerPath("apps/donor");
+
     const [auth] = await eslint.lintText(
       'import { AuthCardHeader } from "@asym/ui"; export const Probe = () => <AuthCardHeader className="p-4 bg-primary"/>;',
       { filePath },
     );
+
     expect(
       auth.messages.filter((message) => message.ruleId?.startsWith("shadcn/")),
     ).toEqual([]);
+
     const [invalid] = await eslint.lintText(
       'import { AuthCardHeader } from "@asym/ui"; export const Probe = () => <AuthCardHeader className="bg-zinc-500 p-[13px] hovr:flex" style={{width:13}}/>;',
       { filePath },
     );
+
     expect(messagesFor(invalid)).toEqual([]);
     expect(
       invalid.messages
@@ -238,6 +273,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const [result] = await actualLinter("packages/ui").lintFiles([
       path.join(root, "packages/ui/components/shadcn/button-component.tsx"),
     ]);
+
     expect(
       result.messages.filter((message) =>
         message.ruleId?.startsWith("shadcn/"),
@@ -250,6 +286,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       'import { Button as Action } from "@/components/shadcn/button"; export const Probe = () => <Action className="p-8" />;',
       "packages/ui",
     );
+
     expect(messagesFor(result)).toHaveLength(1);
     expect(messagesFor(result)[0].message).toContain("<Button>");
   });
@@ -258,6 +295,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Forwarded } from "../forwarded"; import { Action, Ordinary } from "../reexport"; export const Probe = () => <><Forwarded className="p-8"/><Action className="p-8"/><Ordinary className="p-8"/></>;',
     );
+
     expect(messagesFor(result)).toHaveLength(2);
     expect(
       messagesFor(result).every((message) =>
@@ -273,6 +311,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Button } from "../ordinary"; export const Probe = () => <Button className="bg-primary p-8" />;',
     );
+
     expect(messagesFor(result)).toEqual([]);
   });
 
@@ -280,6 +319,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Action, SecondaryAction, Ordinary, Heading } from "../commented-reexport"; export const Probe = () => <><Action className="p-8"/><SecondaryAction className="p-8"/><Ordinary className="p-8"/><Heading className="text-xl"/></>;',
     );
+
     expect(messagesFor(result)).toHaveLength(2);
     expect(
       messagesFor(result).every(
@@ -294,6 +334,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Probe = () => <><Button variant="outline" size="xs"/><Button variant="maia" size="icon-xs" className="mt-4"/><Button variant="ghost" size="icon-sm"/></>;',
     );
+
     expect(result.messages).toEqual([]);
   });
 
@@ -308,6 +349,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       const result = await lintFixture(
         `import { Button } from "@asym/ui/components/shadcn/button"; export const Probe = () => <Button className="${className}"/>;`,
       );
+
       expect(messagesFor(result), className).toHaveLength(1);
     }
   });
@@ -316,6 +358,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Button } from "@asym/ui/components/shadcn/button"; import { cn } from "@asym/ui/lib/utils"; const placement="mt-4"; export function Forwarded({wide,className,style,...props}){return <Button className={cn(placement,wide ? "w-full" : "max-w-full",className)} style={style} {...props}/>;}',
     );
+
     expect(result.messages).toEqual([]);
   });
 
@@ -323,14 +366,19 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const valid = await lintFixture(
       'import { cva } from "class-variance-authority"; import { buttonVariants } from "@asym/ui/components/shadcn/button"; const variants=cva("bg-primary",{variants:{tone:{muted:"text-muted-foreground"}}}); export const Probe=()=> <a className={buttonVariants({variant:"link"})}>Read</a>;',
     );
+
     expect(valid.messages).toEqual([]);
+
     const invalid = await lintFixture(
       'import { cva } from "class-variance-authority"; const variants=cva("bg-zinc-500"); export const Probe=()=> <div/>;',
     );
+
     expect(messagesFor(invalid, "shadcn/no-raw-colors")).toHaveLength(1);
+
     const opaque = await lintFixture(
       'import { Button,buttonVariants } from "@asym/ui/components/shadcn/button"; export const Probe=()=> <Button className={buttonVariants({variant:"outline"})}/>;',
     );
+
     expect(messagesFor(opaque, "shadcn/require-static-classes")).toHaveLength(
       1,
     );
@@ -340,10 +388,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const valid = await lintFixture(
       'import { Button } from "@asym/ui/components/shadcn/button"; import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<Button variant="outline" size="icon-xs"/>}/>;',
     );
+
     expect(valid.messages).toEqual([]);
+
     const invalid = await lintFixture(
       'import { Button } from "@asym/ui/components/shadcn/button"; import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<Button className="p-8"/>}/>;',
     );
+
     expect(messagesFor(invalid)).toHaveLength(1);
     expect(messagesFor(invalid)[0].message).toContain("<Button>");
   });
@@ -354,6 +405,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Button } from "@asym/ui/components/shadcn/button"; import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<Button/>} className="p-8"/>;',
     );
+
     expect(messagesFor(result)).toHaveLength(1);
     expect(messagesFor(result)[0].message).toContain("<Button>");
     expect(messagesFor(result)[0].message).toContain("icon-xs");
@@ -363,10 +415,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { TooltipTrigger } from "@asym/ui/components/shadcn/tooltip"; import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; import { buttonVariants } from "@asym/ui/components/shadcn/button"; export const Probe=()=> <><TooltipTrigger render={<a className={buttonVariants({variant:"link"})}/>}/><DialogTrigger render={<button className="px-2 text-sm bg-primary"/>}/></>;',
     );
+
     expect(result.messages).toEqual([]);
+
     const invalid = await lintFixture(
       'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="bg-zinc-500 p-[13px] hovr:flex" style={{width:13}}/>}/>;',
     );
+
     expect(messagesFor(invalid)).toEqual([]);
     expect(invalid.messages.map((message) => message.ruleId).sort()).toEqual([
       "shadcn/no-arbitrary-values",
@@ -380,10 +435,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { CollapsibleTrigger } from "@asym/ui/components/shadcn/collapsible"; export const View=()=> <CollapsibleTrigger render={<button className="px-2 py-4 text-sm bg-primary"/>}/>;',
     );
+
     expect(result.messages).toEqual([]);
+
     const opaque = await lintFixture(
       'import { CollapsibleTrigger } from "@asym/ui/components/shadcn/collapsible"; export const View=()=> <CollapsibleTrigger render={<Unknown className="p-8"/>}/>;',
     );
+
     expect(messagesFor(opaque)).toHaveLength(1);
   });
 
@@ -391,10 +449,13 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const valid = await lintFixture(
       'import { ButtonLink } from "@asym/ui/components/shadcn/button"; import { TooltipTrigger } from "@asym/ui/components/shadcn/tooltip"; export const View=()=> <TooltipTrigger render={<ButtonLink href="/pages" variant="ghost" size="icon-sm"/>}/>;',
     );
+
     expect(valid.messages).toEqual([]);
+
     const invalid = await lintFixture(
       'import { ButtonLink } from "@asym/ui/components/shadcn/button"; import { TooltipTrigger } from "@asym/ui/components/shadcn/tooltip"; export const View=()=> <TooltipTrigger render={<ButtonLink href="/pages" className="p-8"/>}/>;',
     );
+
     expect(messagesFor(invalid)).toHaveLength(1);
     expect(messagesFor(invalid)[0].message).toContain("<ButtonLink>");
   });
@@ -403,6 +464,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Probe=()=> <Button render={<a className="p-8"/>}/>;',
     );
+
     expect(messagesFor(result)).toHaveLength(1);
     expect(messagesFor(result)[0].message).toContain("<Button>");
   });
@@ -410,9 +472,12 @@ describe("Core component resolution through actual ESLint configurations", () =>
   it("invalidates classless-owner proof when its own implementation gains styling", async () => {
     const file = path.join(fixture, "packages/ui/components/shadcn/dialog.tsx");
     const source = readFileSync(file, "utf8");
+
     const probe =
       'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="p-8"/>}/>;';
+
     expect(messagesFor(await lintFixture(probe))).toEqual([]);
+
     try {
       writeFileSync(
         file,
@@ -437,12 +502,14 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<Unknown className="p-8"/>}/>;',
     );
+
     expect(messagesFor(result)).toHaveLength(1);
   });
 
   it("does not infer classless ownership through an unknown higher-order component", async () => {
     const file = path.join(fixture, "packages/ui/components/shadcn/dialog.tsx");
     const source = readFileSync(file, "utf8");
+
     try {
       writeFileSync(
         file,
@@ -451,9 +518,11 @@ describe("Core component resolution through actual ESLint configurations", () =>
           'const DialogTrigger = decorate(({ ...props }: DialogPrimitive.Trigger.Props) => { return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />; });',
         ),
       );
+
       const result = await lintFixture(
         'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="p-8"/>}/>;',
       );
+
       expect(messagesFor(result)).toHaveLength(1);
     } finally {
       writeFileSync(file, source);
@@ -468,9 +537,11 @@ describe("Core component resolution through actual ESLint configurations", () =>
     async (source) => {
       const name = `shadow-${sequence++}`;
       write(`packages/ui/components/shadcn/${name}.tsx`, source);
+
       const result = await lintFixture(
         `import { Probe } from "@asym/ui/components/shadcn/${name}"; export const View=()=> <Probe render={<button className="p-8"/>}/>;`,
       );
+
       expect(messagesFor(result)).toHaveLength(1);
     },
   );
@@ -480,6 +551,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
       "apps/donor/components/headless-field.ts",
       'export { FieldPrimitive as Raw } from "@asym/ui/components/shadcn/field";',
     );
+
     for (const [specifier, imported] of [
       ["@asym/ui/components/shadcn/field", "FieldPrimitive"],
       ["../headless-field", "Raw"],
@@ -487,11 +559,14 @@ describe("Core component resolution through actual ESLint configurations", () =>
       const result = await lintFixture(
         `import { ${imported} as Headless } from "${specifier}"; export const View=()=> <Headless.Label className="text-sm font-medium text-foreground"/>;`,
       );
+
       expect(result.messages).toEqual([]);
     }
+
     const styled = await lintFixture(
       'import { FieldLabel as Heading } from "@asym/ui/components/shadcn/field"; export const View=()=> <Heading className="text-xl"/>;',
     );
+
     expect(messagesFor(styled)).toHaveLength(1);
   });
 
@@ -500,9 +575,11 @@ describe("Core component resolution through actual ESLint configurations", () =>
       "packages/ui/components/shadcn/local-controls.ts",
       'export * as Controls from "./button";',
     );
+
     const result = await lintFixture(
       'import { Controls } from "@asym/ui/components/shadcn/local-controls"; export const View=()=> <Controls.Button className="p-8"/>;',
     );
+
     expect(messagesFor(result)).toHaveLength(1);
     expect(messagesFor(result)[0].message).toContain("<Button>");
     expect(messagesFor(result)[0].message).toContain("icon-xs");
@@ -524,13 +601,17 @@ describe("Core component resolution through actual ESLint configurations", () =>
       "packages/ui/components/shadcn/external-controls.ts",
       'export * as ExternalControls from "@fixture/styled-controls";',
     );
+
     const result = await lintFixture(
       'import { ExternalControls } from "@asym/ui/components/shadcn/external-controls"; export const View=()=> <ExternalControls.Trigger className="p-8"/>;',
     );
+
     expect(messagesFor(result)).toHaveLength(1);
+
     const rawInvalid = await lintFixture(
       'import { FieldPrimitive } from "@asym/ui/components/shadcn/field"; export const View=()=> <FieldPrimitive.Label className="bg-zinc-500 p-[13px] hovr:flex"/>;',
     );
+
     expect(messagesFor(rawInvalid)).toEqual([]);
     expect(rawInvalid.messages.map((message) => message.ruleId).sort()).toEqual(
       [
@@ -545,6 +626,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
     const result = await lintFixture(
       'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export function Probe({renderTarget}) { return <DialogTrigger render={renderTarget} className="p-8"/>; }',
     );
+
     expect(messagesFor(result)).toHaveLength(1);
     expect(messagesFor(result)[0].message).toContain("<DialogTrigger>");
   });

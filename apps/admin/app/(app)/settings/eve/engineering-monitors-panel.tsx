@@ -92,6 +92,7 @@ export function EveEngineeringMonitorsPanel() {
               const latest = query.data?.recentRuns.find(
                 (run) => run.monitorId === config.id,
               );
+
               return (
                 <div key={config.id} className="rounded-lg border p-4">
                   <div className="flex items-start justify-between gap-3">

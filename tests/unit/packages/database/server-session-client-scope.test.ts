@@ -41,8 +41,10 @@ function lastRestHeaders(): Headers {
   const call = fetchMock.mock.calls.findLast(([input]) =>
     String(input instanceof Request ? input.url : input).includes("/rest/v1/"),
   );
+
   expect(call).toBeDefined();
   const [input, init] = call!;
+
   return new Headers(
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
@@ -52,6 +54,7 @@ describe("createClient in @asym/database/supabase/server", () => {
   it("sends the request's tenant and assignment on its Data API reads", async () => {
     const { createClient } =
       await import("../../../../packages/database/supabase/server");
+
     const supabase = await createClient(SCOPE);
 
     await supabase.from("tenants").select("id");
@@ -63,6 +66,7 @@ describe("createClient in @asym/database/supabase/server", () => {
   it("sends neither header for a request with no resolved scope", async () => {
     const { createClient } =
       await import("../../../../packages/database/supabase/server");
+
     const supabase = await createClient(null);
 
     await supabase.from("profiles").select("id");
@@ -81,6 +85,7 @@ describe("createRequestSessionClient in @asym/api", () => {
     async (_label, headers) => {
       const { createRequestSessionClient } =
         await import("../../../../packages/api/src/shared/request-session-client");
+
       const request = new Request(
         "http://localhost/api/admin/crm/table-preferences",
         {
@@ -92,6 +97,7 @@ describe("createRequestSessionClient in @asym/api", () => {
           },
         },
       );
+
       const supabase = await createRequestSessionClient(request, SCOPE);
 
       await supabase.from("crm_table_preferences").select("id");

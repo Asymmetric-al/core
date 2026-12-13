@@ -19,17 +19,20 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.getUserCalls += 1;
+
         return { data: { user: null } };
       },
     },
     rpc: async () => {
       state.rpcCalls += 1;
+
       return { data: [], error: null };
     },
   }),
 }));
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -52,6 +55,7 @@ describe.each([
         new URL(`/invite/${SELECTOR}`, "http://localhost:3030"),
         { method },
       );
+
       const res = await proxy(req);
       expect(res.status).toBe(200);
       expect(res.headers.get("location")).toBeNull();
@@ -70,6 +74,7 @@ describe.each([
     const req = new NextRequest(
       new URL(`/${TENANT}/invite/${SELECTOR}`, "http://localhost:3030"),
     );
+
     const res = await proxy(req);
     expect(res.status).toBe(307);
     expect(new URL(res.headers.get("location")!).pathname).toBe(
@@ -89,6 +94,7 @@ describe.each([
         body: JSON.stringify({ selector: SELECTOR, verifier: "v" }),
       },
     );
+
     expect((await proxy(badOrigin)).status).toBe(403);
 
     const okSameOrigin = new NextRequest(
@@ -102,6 +108,7 @@ describe.each([
         body: JSON.stringify({ selector: SELECTOR, verifier: "v" }),
       },
     );
+
     expect((await proxy(okSameOrigin)).status).toBe(200);
   });
 });

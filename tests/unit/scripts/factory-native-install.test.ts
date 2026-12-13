@@ -22,19 +22,23 @@ import { installNative } from "../../../scripts/factory/install-native.mjs";
 const itPosix = process.platform === "win32" ? it.skip : it;
 
 const roots: string[] = [];
+
 function fixture() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "factory-native-")),
   );
+
   roots.push(root);
   const sourceRoot = path.join(root, "source");
   const home = path.join(root, "home");
   const codexHome = path.join(root, "alternate");
+
   function put(relative: string, bytes: string | Buffer) {
     const file = path.join(sourceRoot, relative);
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, bytes);
   }
+
   put(
     ".codex/config.toml",
     '# unrelated source setting\n# BEGIN Samson native role configuration\n[agents]\nmax_threads = 3\n[agents.builder]\nconfig_file = "agents/builder.toml"\n# END Samson native role configuration\n',
@@ -53,15 +57,19 @@ function fixture() {
     "Generic protocol\n",
   );
   put("package.json", JSON.stringify({ packageManager: "bun@1.2.3" }));
+
   return { sourceRoot, home, codexHome, put };
 }
+
 function snapshot(
   root: string,
 ): Record<string, { bytes: string; mtime: number }> {
   const result: Record<string, { bytes: string; mtime: number }> = {};
+
   function visit(dir: string) {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
+
       if (entry.isDirectory()) visit(file);
       else
         result[path.relative(root, file)] = {
@@ -70,9 +78,12 @@ function snapshot(
         };
     }
   }
+
   visit(root);
+
   return result;
 }
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -82,6 +93,7 @@ it("installs generic native roles in both homes and copies exact skill bytes wit
   const f = fixture();
   const before = snapshot(f.sourceRoot);
   installNative(f);
+
   for (const destination of [path.join(f.home, ".codex"), f.codexHome]) {
     expect(
       readFileSync(path.join(destination, "config.toml"), "utf8"),
@@ -95,6 +107,7 @@ it("installs generic native roles in both homes and copies exact skill bytes wit
       "Generic policy",
     );
   }
+
   expect(
     readFileSync(
       path.join(f.home, ".agents/skills/samson-factory/SKILL.md"),
@@ -146,6 +159,7 @@ it("rejects unmanaged, malformed or missing assets before writing either home", 
     expect(() => installNative(f)).toThrow(/Unmanaged|Malformed/);
     expect(snapshot(path.dirname(f.sourceRoot))).toEqual(before);
   }
+
   const f = fixture();
   rmSync(
     path.join(
@@ -176,6 +190,7 @@ it("verifies read-only and rejects drift in owned config, role, policy and skill
   const clean = snapshot(f.home);
   installNative({ ...f, verify: true });
   expect(snapshot(f.home)).toEqual(clean);
+
   for (const file of [
     path.join(f.home, ".codex/config.toml"),
     path.join(f.home, ".codex/AGENTS.md"),
@@ -207,12 +222,16 @@ it("verifies read-only and rejects drift in owned config, role, policy and skill
 it("enforces setup mode boundaries and the manifest-pinned frozen Bun installation", async () => {
   const { runSetupCloud } =
     await import("../../../scripts/factory/setup-cloud.mjs");
+
   const f = fixture();
   const commands: string[][] = [];
+
   const execute = (command: string, args: string[]) => {
     commands.push([command, ...args]);
+
     return { status: 0, stdout: "1.2.3\n" };
   };
+
   runSetupCloud({ ...f, args: ["--install-only"], execute });
   expect(commands).toEqual([]);
   const before = snapshot(f.home);
@@ -235,6 +254,7 @@ it("enforces setup mode boundaries and the manifest-pinned frozen Bun installati
     ["bun", "run", "skills:verify"],
     ["bun", "run", "verify:workspace-contract"],
   ]);
+
   for (const args of [
     ["--unknown"],
     ["--verify-only", "--install-only"],
@@ -242,6 +262,7 @@ it("enforces setup mode boundaries and the manifest-pinned frozen Bun installati
   ]) {
     expect(() => runSetupCloud({ ...f, args, execute })).toThrow(/Unsupported/);
   }
+
   const fresh = fixture();
   const untouched = snapshot(path.dirname(fresh.sourceRoot));
   expect(() =>
@@ -265,8 +286,10 @@ it("enforces setup mode boundaries and the manifest-pinned frozen Bun installati
 it("refuses read-only readiness when repository manifests have lock drift", async () => {
   const { runSetupCloud } =
     await import("../../../scripts/factory/setup-cloud.mjs");
+
   const { findBunLockDrift } =
     await import("../../../scripts/verify/bun-lock-drift.mjs");
+
   const f = fixture();
   f.put(
     "package.json",
@@ -304,6 +327,7 @@ it("refuses read-only readiness when repository manifests have lock drift", asyn
 it("provides a direct installer entry point with read-only verification and strict flags", async () => {
   const { runNativeCli } =
     await import("../../../scripts/factory/install-native.mjs");
+
   const f = fixture();
   const absent = snapshot(path.dirname(f.sourceRoot));
   expect(() => runNativeCli({ ...f, args: ["--verify-only"] })).toThrow(
@@ -323,6 +347,7 @@ it("provides a direct installer entry point with read-only verification and stri
 it("rejects syntactically malformed source, role and destination TOML before any writes", () => {
   for (const location of ["source", "role", "home", "alternate"]) {
     const f = fixture();
+
     const file =
       location === "source"
         ? path.join(f.sourceRoot, ".codex/config.toml")
@@ -332,7 +357,9 @@ it("rejects syntactically malformed source, role and destination TOML before any
               location === "home" ? path.join(f.home, ".codex") : f.codexHome,
               "config.toml",
             );
+
     mkdirSync(path.dirname(file), { recursive: true });
+
     if (location === "source")
       writeFileSync(file, readFileSync(file, "utf8") + 'model = "unterminated');
     else writeFileSync(file, 'model = "unterminated');
@@ -345,6 +372,7 @@ it("rejects syntactically malformed source, role and destination TOML before any
 it("plans a missing installation without writes and validates merged TOML before installation", async () => {
   const { runNativeCli } =
     await import("../../../scripts/factory/install-native.mjs");
+
   const f = fixture();
   const before = snapshot(path.dirname(f.sourceRoot));
   const planned = installNative({ ...f, planOnly: true });
@@ -380,12 +408,14 @@ it("keeps original bytes and cleans staging files when atomic writes or renames 
       ).replace("max_threads = 3", "max_threads = 4"),
     );
     const before = snapshot(f.home);
+
     const atomicIO = {
       writeFileSync(file: string, bytes: Buffer) {
         if (failure === "write") {
           writeFileSync(file, bytes.subarray(0, 3));
           throw new Error("Injected write failure");
         }
+
         writeFileSync(file, bytes);
       },
       renameSync(from: string, to: string) {
@@ -393,8 +423,10 @@ it("keeps original bytes and cleans staging files when atomic writes or renames 
         renameSync(from, to);
       },
     };
+
     expect(() => installNative({ ...f, atomicIO })).toThrow(/Injected/);
     expect(snapshot(f.home)).toEqual(before);
+
     if (process.platform !== "win32")
       expect(statSync(destination).mode & 0o777).toBe(0o640);
     expect(readdirSync(path.dirname(destination)).sort()).toEqual([
@@ -432,10 +464,12 @@ itPosix(
   () => {
     const f = fixture();
     mkdirSync(f.codexHome, { recursive: true });
+
     const target = path.join(
       path.dirname(f.sourceRoot),
       "personal-config.toml",
     );
+
     writeFileSync(target, 'model = "personal"\n');
     const destination = path.join(f.codexHome, "config.toml");
     symlinkSync(target, destination);
@@ -500,12 +534,15 @@ itPosix(
   "rejects dangling directory aliases before writes in install, plan and verify modes",
   () => {
     const f = fixture();
+
     const missingTarget = path.join(
       path.dirname(f.sourceRoot),
       "missing-target",
     );
+
     symlinkSync(missingTarget, f.codexHome, "dir");
     const before = snapshot(f.sourceRoot);
+
     for (const mode of [{}, { planOnly: true }, { verify: true }]) {
       expect(() => installNative({ ...f, ...mode })).toThrow(
         /dangling|directory alias/i,
@@ -571,10 +608,12 @@ itPosix.each(linkedDirectories)(
     writeFileSync(path.join(external, "SKILL.md"), "Personal skill\n");
     writeFileSync(path.join(external, "protocol.md"), "Personal protocol\n");
     const externalBefore = snapshot(external);
+
     const directory = path.join(
       base === "codex" ? f.codexHome : f.home,
       relative,
     );
+
     rmSync(directory, { recursive: true });
     symlinkSync(external, directory, "dir");
 

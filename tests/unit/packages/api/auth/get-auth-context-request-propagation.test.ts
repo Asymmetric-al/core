@@ -23,6 +23,7 @@ function sourceFilesUnder(relativeDir: string): string[] {
     const relativePath = path
       .join(relativeDir, entry.name)
       .replaceAll("\\", "/");
+
     if (entry.isDirectory()) {
       files.push(...sourceFilesUnder(relativePath));
       continue;
@@ -48,6 +49,7 @@ describe("getAuthContext request propagation", () => {
       if (allowedServerOnlyFiles.has(normalizeRepoPath(filePath))) {
         return false;
       }
+
       return /\bgetAuthContext\(\)/.test(readSource(filePath));
     });
 
@@ -60,6 +62,7 @@ describe("getAuthContext request propagation", () => {
     const memberCareCallersWithoutRequest = adminRouteFiles.filter((filePath) =>
       /\brequireMemberCareAccess\(\)/.test(readSource(filePath)),
     );
+
     const supportHubCallersWithoutRequest = adminRouteFiles.filter((filePath) =>
       /\bwithSupportHubAccess\(async\b/.test(readSource(filePath)),
     );

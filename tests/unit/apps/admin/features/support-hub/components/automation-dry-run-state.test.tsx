@@ -10,10 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: App regression test at the dry-run preview's public UI boundary.
 import { AutomationDryRunPreview } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: Fixtures use the app's public wire-format types.
 import type {
   SupportAutomationRule,
   SupportConversation,
@@ -25,6 +23,7 @@ const hooks = vi.hoisted(() => ({
   isError: false,
   refetch: vi.fn(),
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
   () => ({
@@ -94,6 +93,7 @@ beforeEach(() => {
   hooks.isError = false;
   hooks.refetch.mockReset().mockResolvedValue(undefined);
 });
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -136,13 +136,16 @@ describe("AutomationDryRunPreview selection", () => {
         "Receipt question",
         "inbox-finance",
       );
+
       const address = conversation("conv-2", "Address change", "inbox-general");
       hooks.rows = initiallyLoaded ? [receipt, address] : [];
       const { rerender } = render(<AutomationDryRunPreview rule={rule} />);
+
       if (!initiallyLoaded) {
         hooks.rows = [receipt, address];
         rerender(<AutomationDryRunPreview rule={rule} />);
       }
+
       expect(
         screen.getByRole("combobox", { name: "Conversation to test" })
           .textContent,
@@ -204,6 +207,7 @@ describe("AutomationDryRunPreview result", () => {
     expect(result.textContent).toContain("Rule matches");
     const reasons = within(result).getAllByRole("listitem");
     expect(reasons.length).toBeGreaterThan(0);
+
     for (const reason of reasons) {
       expect(reason.textContent?.trim().startsWith("•")).toBe(false);
     }
@@ -222,9 +226,11 @@ describe("AutomationDryRunPreview result", () => {
         }}
       />,
     );
+
     const group = screen.getByRole("group", {
       name: "Not simulated in this preview",
     });
+
     expect(within(group).getByText("Mark escalated")).toBeTruthy();
     expect(within(group).getByText("Run macro")).toBeTruthy();
     expect(

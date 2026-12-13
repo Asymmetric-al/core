@@ -62,13 +62,16 @@ export function webStudioServerFunctionRefusal(
   selection: Exclude<WebStudioSelectionState, { kind: "unavailable" }>,
 ): WebStudioRefusal | null {
   if (selection.kind === "signed_out") return "no_session";
+
   if (selection.kind === "none") return "no_selection";
   const tenantId = claims.get(WEB_STUDIO_CLAIM_TENANT_HEADER)?.trim();
   const assignmentId = claims.get(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER)?.trim();
+
   const generationHolds =
     selection.generation === undefined ||
     claims.get(WEB_STUDIO_CLAIM_GENERATION_HEADER) ===
       String(selection.generation);
+
   return tenantId === selection.tenantId &&
     assignmentId === selection.assignmentId &&
     generationHolds
@@ -84,10 +87,14 @@ export async function runForWebStudioDocument<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const selection = await readWebStudioSelection();
+
   if (selection.kind === "unavailable") {
     throw new WebStudioServerFunctionUnavailable();
   }
+
   const refusal = webStudioServerFunctionRefusal(await headers(), selection);
+
   if (refusal) throw new WebStudioServerFunctionRefusal(refusal);
+
   return run();
 }

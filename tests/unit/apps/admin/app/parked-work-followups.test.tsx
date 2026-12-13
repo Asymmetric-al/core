@@ -2,6 +2,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,7 +11,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/document-scope", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
   useDocumentScope: () => ({
@@ -19,11 +22,13 @@ vi.mock("@asym/database/document-scope", async (importOriginal) => ({
     assignmentId: "assignment",
   }),
 }));
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.resetAllMocks();
 });
+
 const operation = {
   id: "create",
   kind: "operation",
@@ -35,6 +40,7 @@ const operation = {
   evidenceEventId: "event",
   requiresLines: false,
 };
+
 function show() {
   return render(
     <QueryProvider>
@@ -42,6 +48,7 @@ function show() {
     </QueryProvider>,
   );
 }
+
 it("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,
@@ -51,16 +58,20 @@ it("offers adoption on the owning operation and independent case only", async ()
     requestKind: undefined,
     decisionOperationId: operation.id,
   };
+
   const independent = {
     ...linked,
     id: "independent",
     decisionOperationId: undefined,
   };
+
   vi.mocked(ownApiFetch).mockImplementation(async () =>
     Response.json({ items: [operation, linked, independent], next: null }),
   );
+
   const ui = show(),
     rows = await ui.findAllByRole("listitem");
+
   expect(
     within(rows[0]!).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
@@ -80,8 +91,10 @@ it("shows only eligible directory options for this parked collection", async () 
     collectedCurrency: "usd",
     collectedAmount: 7800,
   };
+
   vi.mocked(ownApiFetch).mockImplementation(async (url) => {
     const path = new URL(String(url), "http://localhost");
+
     if (path.pathname === "/api/admin/funds")
       return Response.json({
         funds: [
@@ -89,6 +102,7 @@ it("shows only eligible directory options for this parked collection", async () 
           { id: "closed", name: "Closed fund" },
         ],
       });
+
     if (path.searchParams.has("target")) {
       expect(Object.fromEntries(path.searchParams)).toMatchObject({
         id: held.id,
@@ -98,8 +112,10 @@ it("shows only eligible directory options for this parked collection", async () 
         target: "fund",
         candidates: "ok,closed",
       });
+
       return Response.json(["ok"]);
     }
+
     return Response.json({ items: [held], next: null });
   });
   const ui = show();
@@ -113,11 +129,14 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
   "refreshes a stale form and preserves an editable evidence refusal (%s)",
   async (scenario) => {
     const stale = scenario !== "evidence refusal";
+
     let generation = 1,
       reads = 0;
+
     vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
       if (opts?.method === "POST") {
         if (stale) generation = 2;
+
         return Response.json(
           stale
             ? {
@@ -128,7 +147,9 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
           { status: 409 },
         );
       }
+
       reads++;
+
       return Response.json({
         items:
           scenario === "already decided" && reads > 1
@@ -148,13 +169,17 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
       ui.getByRole("checkbox", { name: "Confirm this decision" }),
     );
     fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
+
     if (stale) {
       await waitFor(() => expect(reads).toBe(2));
+
       if (scenario === "already decided") {
         await ui.findByText("No parked payments.");
         expect(ui.queryByLabelText("Decision reason")).toBeNull();
+
         return;
       }
+
       await ui.findByText(/Attempt 2/);
       expect(ui.queryByLabelText("Decision reason")).toBeNull();
       fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));
@@ -171,6 +196,185 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
         ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value,
       ).toBe("Reviewed evidence");
       expect(reads).toBe(1);
+    }
+  },
+);
+
+it.each([
+  ["checking", "Asking the provider", false],
+  ["retry", "We could not check with the provider. We’ll try again.", false],
+  [
+    "absent",
+    "The provider has no record of this refund. You may abandon it.",
+    true,
+  ],
+  ["adopted", "Refund adopted and recorded.", false],
+  [
+    "disconnected",
+    "The original payment account is disconnected. The refund remains reserved.",
+    false,
+  ],
+  [
+    "exhausted",
+    "We could not verify this refund. Automatic checks have stopped.",
+    false,
+  ],
+] as const)(
+  "shows the refund check and allowed decision for %s",
+  async (refundCheck, text, canAbandon) => {
+    vi.mocked(ownApiFetch).mockResolvedValue(
+      Response.json({
+        items: [
+          {
+            ...operation,
+            requestKind: "refund",
+            state: refundCheck === "adopted" ? "linked" : "parked",
+            refundCheck,
+            refundCanRetry: false,
+            refundCanAbandon: canAbandon,
+          },
+        ],
+        next: null,
+      }),
+    );
+    const ui = show();
+    expect(await ui.findByText(text)).toBeTruthy();
+    expect(
+      Boolean(ui.queryByRole("button", { name: "Abandon operation" })),
+    ).toBe(canAbandon);
+    expect(ui.queryByRole("button", { name: "Retry operation" })).toBeNull();
+    expect(ui.queryByText("Waiting for signed refund evidence.")).toBeNull();
+  },
+);
+
+it("clears a withdrawn abandon action so the form does not auto-open when absence proof returns", async () => {
+  const absentItem = {
+    ...operation,
+    id: "refund-op",
+    requestKind: "refund",
+    state: "parked",
+    refundCheck: "absent",
+    refundCanRetry: false,
+    refundCanAbandon: true,
+  };
+
+  const expiredItem = {
+    ...absentItem,
+    refundCheck: "scheduled",
+    refundCanAbandon: false,
+  };
+
+  let phase = 0;
+  vi.mocked(ownApiFetch).mockImplementation(async () => {
+    phase += 1;
+    const item = phase === 3 ? expiredItem : absentItem;
+
+    return Response.json({ items: [item], next: null });
+  });
+  const ui = show();
+  fireEvent.click(await ui.findByRole("button", { name: "Abandon operation" }));
+  fireEvent.change(ui.getByLabelText("Decision reason"), {
+    target: { value: "Verified absent" },
+  });
+
+  await getQueryClient().invalidateQueries({
+    queryKey: ["parked-provider-work"],
+  });
+  await waitFor(() => expect(phase).toBe(2));
+  expect(ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value).toBe(
+    "Verified absent",
+  );
+
+  await getQueryClient().invalidateQueries({
+    queryKey: ["parked-provider-work"],
+  });
+  await waitFor(() => expect(phase).toBe(3));
+  await ui.findByText("Waiting to check with the provider.");
+  expect(ui.queryByLabelText("Decision reason")).toBeNull();
+
+  await getQueryClient().invalidateQueries({
+    queryKey: ["parked-provider-work"],
+  });
+  await waitFor(() => expect(phase).toBe(4));
+  await ui.findByRole("button", { name: "Abandon operation" });
+  expect(ui.queryByLabelText("Decision reason")).toBeNull();
+});
+
+it.each(["adopted", "failed"] as const)(
+  "keeps polling linked pending refunds and stops once the check reaches %s",
+  async (terminalCheck) => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "Date",
+      ],
+    });
+
+    try {
+      let reads = 0;
+      vi.mocked(ownApiFetch).mockImplementation(async () => {
+        reads += 1;
+
+        return Response.json({
+          items: [
+            {
+              ...operation,
+              id: "linked-refund",
+              requestKind: "refund",
+              state: "linked",
+              refundCheck: reads === 1 ? "pending" : terminalCheck,
+              refundCanRetry: false,
+              refundCanAbandon: false,
+            },
+          ],
+          next: null,
+        });
+      });
+
+      const flushQuery = async () => {
+        for (
+          let step = 0;
+          step < 50 && getQueryClient().isFetching() > 0;
+          step += 1
+        ) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+      };
+
+      const ui = show();
+      await flushQuery();
+      expect(reads).toBe(1);
+      expect(
+        ui.getByText("The provider has the refund. Waiting for confirmation."),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await flushQuery();
+      expect(reads).toBe(2);
+      expect(
+        ui.getByText(
+          terminalCheck === "adopted"
+            ? "Refund adopted and recorded."
+            : "The provider reported that the refund failed or was canceled.",
+        ),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      await flushQuery();
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
     }
   },
 );

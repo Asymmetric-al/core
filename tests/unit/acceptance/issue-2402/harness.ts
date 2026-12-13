@@ -22,6 +22,7 @@ export const NAME = "20261025125700_crm_table_preference_session_identity.sql";
 export const FORWARD = `${MIG}/${NAME}`;
 export const ROLLBACK = `${MIG}/rollback_${NAME}`;
 export const BASE = "a1375d4651d06f98affe9f5a4cc278edfd29ac30";
+
 export const FNS = [
   "create_crm_table_named_view",
   "update_crm_table_named_view",
@@ -29,23 +30,29 @@ export const FNS = [
   "save_crm_user_table_preference",
   "save_crm_tenant_table_default",
 ];
+
 export const TABLES = [
   "crm_table_named_views",
   "crm_table_user_preferences",
   "crm_table_tenant_defaults",
   "crm_table_preference_audit_events",
 ];
+
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf8") : "";
+
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+
 export const batch = (p: string) =>
   read(p).replace(/^\s*(BEGIN|COMMIT)\s*;\s*$/gim, "");
+
 export const literal = (v: unknown): string =>
   v === null
     ? "NULL"
     : typeof v === "boolean" || typeof v === "number"
       ? String(v)
       : `'${(typeof v === "object" ? JSON.stringify(v) : String(v)).replaceAll("'", "''")}'`;
+
 // Positional RPC matrix: create, update, delete, user preference, tenant default.
 // prettier-ignore
 export const args = (i: number, tenant: string, view: string = randomUUID(), patch: unknown = {}) => [
@@ -55,14 +62,18 @@ export const args = (i: number, tenant: string, view: string = randomUUID(), pat
   [tenant, "crm.giftHistory", "resend_receipt", true, 1, patch],
   [tenant, "crm.giftHistory", "resend_receipt", true, 1, patch],
 ][i]!;
+
 export function call(i: number, values: unknown[], profile?: string) {
   const a = [...values];
+
   if (profile) {
     if (i === 4) a.push(profile, true);
     else a.splice(1, 0, profile);
   }
+
   return `select to_jsonb(public.${FNS[i]}(${a.map(literal).join(",")})) as value`;
 }
+
 export class Stack {
   readonly database = `acc2402_${randomUUID().replaceAll("-", "")}`;
   readonly ids = Object.fromEntries(
@@ -108,11 +119,13 @@ export class Stack {
   }
   async open() {
     await this.admin.connect();
+
     try {
       await this.admin.query(
         `CREATE DATABASE ${this.database} TEMPLATE template0`,
       );
       this.created = true;
+
       const files = [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...readdirSync(MIG)
@@ -121,12 +134,15 @@ export class Stack {
           .map((f) => `${MIG}/${f}`),
         "supabase/seed.sql",
       ];
+
       const { connection, env } = psqlConnection(this.url.toString());
+
       for (const file of files) {
         if (file === FORWARD) {
           await this.db.connect();
           this.original = await this.catalog();
         }
+
         const r = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [
@@ -147,12 +163,14 @@ export class Stack {
             timeout: 30_000,
           },
         );
+
         // Do not echo stderr: connection failures may contain credentials.
         expect(
           r.status,
           `migration/bootstrap failed: ${file} (${r.error?.name ?? "psql"})`,
         ).toBe(0);
       }
+
       if (!this.original.length) {
         await this.db.connect();
         this.original = await this.catalog();
@@ -178,12 +196,14 @@ export class Stack {
     const q = literal,
       id = this.ids,
       p = this.profiles;
+
     await this.db
       .query(`insert into public.tenants(id,name,slug) values (${q(id.A)},'acc2402 A',${q(id.A)}),(${q(id.B)},'acc2402 B',${q(id.B)});
       insert into auth.users(id) select unnest(array[${[...Object.values(id), ...Object.values(p)].map(q)}]::uuid[]);
       delete from public.profiles where id=any(array[${[...Object.values(id), ...Object.values(p)].map(q)}]::uuid[]);
       alter table public.profiles drop constraint if exists profiles_user_id_matches_id;
       delete from authz.memberships where user_id=any(array[${Object.values(id).map(q)}]::uuid[]);`);
+
     const roles: Record<string, string> = {
       staff: "staff",
       admin: "admin",
@@ -194,12 +214,14 @@ export class Stack {
       other: "staff",
       multi: "staff",
     };
+
     for (const [actor, role] of Object.entries(roles)) {
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,$4)",
         [p[actor], id[actor], actor === "other" ? id.B : id.A, role],
       );
     }
+
     await this.db.query(
       `insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values
       ($1,$4,'staff','finance',true),($2,$4,'staff','finance',true),($3,$4,'staff','finance',false)`,
@@ -220,6 +242,7 @@ export class Stack {
   }
   async tx(fn: () => Promise<void>) {
     await this.db.query("begin");
+
     try {
       await this.fixture();
       await fn();
@@ -235,10 +258,13 @@ export class Stack {
     tenant?: string,
   ) {
     await this.db.query("savepoint actor");
+
     try {
       const sub = actor ? this.ids[actor] : "";
       const headerMap: Record<string, string> = {};
+
       if (tenant !== undefined) headerMap["x-asym-tenant"] = tenant;
+
       if (assignment !== undefined) headerMap["x-asym-assignment"] = assignment;
       const headers = Object.keys(headerMap).length > 0 ? headerMap : "";
       const sessionId = await fixtureSessionId(this.db, role, sub);
@@ -248,6 +274,7 @@ export class Stack {
         set_config('request.headers',${literal(headers)},true)`);
       const result = await this.db.query(sql);
       await this.db.query("reset role; release savepoint actor");
+
       return {
         code: null,
         message: "",
@@ -258,6 +285,7 @@ export class Stack {
         "rollback to savepoint actor; release savepoint actor",
       );
       const err = error as { code?: string; message?: string };
+
       return {
         code: err.code,
         message: err.message ?? "",

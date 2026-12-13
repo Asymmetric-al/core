@@ -13,6 +13,7 @@ import { ChangeEmailForm } from "../../../../packages/ui/components/auth/change-
 
 const SENT =
   "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.";
+
 const changeRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
 beforeEach(() => {
@@ -30,6 +31,7 @@ beforeEach(() => {
     }),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -39,10 +41,12 @@ afterEach(() => {
 
 const fill = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
 const submit = () =>
   fireEvent.click(
     screen.getByRole("button", { name: "Send confirmation links" }),
   );
+
 const refusal = (status: number, code: string, error: string) =>
   Response.json({ ok: false, code, error }, { status });
 
@@ -87,13 +91,16 @@ describe.each([
 
     it("puts each refusal on its field, and an outage on the form", async () => {
       render(<ChangeEmailForm />);
+
       const ask = async (answer: Response, text: string) => {
         changeRoute.mockResolvedValueOnce(answer);
         fill("New sign-in e-mail", "next@example.test");
         fill("Current password", "the current phrase");
         submit();
+
         return await screen.findByText(text);
       };
+
       const current = await ask(
         refusal(
           403,
@@ -102,10 +109,12 @@ describe.each([
         ),
         "That isn’t your current password.",
       );
+
       expect(
         screen.getByLabelText("Current password").getAttribute("aria-invalid"),
       ).toBe("true");
       expect(current).toBeTruthy();
+
       const outage = await ask(
         refusal(
           503,
@@ -114,6 +123,7 @@ describe.each([
         ),
         "We can’t send the links right now. Try again in a few minutes.",
       );
+
       expect(outage.closest('[role="alert"]')).not.toBeNull();
     });
 
@@ -129,9 +139,11 @@ describe.each([
       fill("New sign-in e-mail", "next@example.test");
       fill("Current password", "the current phrase");
       submit();
+
       const shown = await screen.findByText(
         "That’s already your sign-in e-mail.",
       );
+
       expect(shown.closest('[role="alert"]')).not.toBeNull();
       expect(
         screen

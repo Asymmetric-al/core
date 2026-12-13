@@ -19,11 +19,14 @@ function gateStatements() {
   const name = readdirSync(MIGRATIONS).find((f) =>
     f.endsWith("_wp8a2_rest2a_tenant_not_null.sql"),
   );
+
   if (!name) throw new Error("the tenant NOT NULL migration is missing");
   const text = readFileSync(join(MIGRATIONS, name), "utf8");
   const start = text.indexOf("-- gate: begin");
   const end = text.indexOf("-- gate: end");
+
   if (start < 0 || end < start) throw new Error("the migration marks no gate");
+
   return text.slice(start, end);
 }
 
@@ -52,6 +55,7 @@ describe.skipIf(!ADMIN_URL)(
     it("only the checkout intake command and the held-collection helper insert donations", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const writers = (
           await db.query(
             `SELECT p.oid::regprocedure::text AS f
@@ -61,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY 1`,
           )
         ).rows.map((r) => r.f as string);
+
         expect(writers).toEqual([
           "private.parked_held_collection(uuid,uuid,uuid,uuid,jsonb,jsonb)",
           "tenant_guard.begin_line_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid)",
@@ -71,23 +76,28 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await beforeTheRule();
         await role(db, "service_role");
+
         const saga = await attempt(
           db,
           "SELECT public.begin_donation_saga(NULL, $1, $1, 1000) AS r",
           [randomUUID()],
         );
+
         const atomic = await attempt(
           db,
           "SELECT public.atomic_create_donation_with_audit(NULL, $1, $1, NULL, 1000) AS r",
           [randomUUID()],
         );
+
         await role(db, null);
         expect([saga.code, atomic.code]).toEqual(["42883", "42883"]);
+
         const orphans = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.donations WHERE tenant_id IS NULL",
           )
         ).rows[0].n;
+
         expect(orphans).toBe(0);
       }));
 
@@ -102,15 +112,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(`${refused.code} ${refused.message}`).toBe(
           "55000 donations_without_tenant",
         );
+
         const still = (
           await db.query(
             "SELECT attnotnull FROM pg_attribute WHERE attrelid = 'public.donations'::regclass AND attname = 'tenant_id'",
           )
         ).rows[0].attnotnull;
+
         expect(still).toBe(false);
         await db.query("DELETE FROM public.donations WHERE tenant_id IS NULL");
         const passed = await attempt(db, gateStatements());
         expect(passed.ok).toBe(true);
+
         const now = (
           await db.query(
             `SELECT a.attnotnull, c.convalidated
@@ -119,22 +132,26 @@ describe.skipIf(!ADMIN_URL)(
               WHERE a.attrelid = 'public.donations'::regclass AND a.attname = 'tenant_id'`,
           )
         ).rows[0];
+
         expect(now).toEqual({ attnotnull: true, convalidated: true });
       }));
 
     it("the count is in the refusal's detail", () =>
       inTx(db, async () => {
         await beforeTheRule();
+
         for (let i = 0; i < 2; i += 1)
           await db.query(
             "INSERT INTO public.donations (id, amount, currency, status) VALUES ($1, 500, 'usd', 'completed')",
             [randomUUID()],
           );
         await db.query("SAVEPOINT gate_detail");
+
         const detail = await db
           .query(gateStatements())
           .then(() => null)
           .catch((e: { detail?: string }) => e.detail ?? null);
+
         await db.query("ROLLBACK TO SAVEPOINT gate_detail");
         expect(detail).toBe(
           "2 donations have no organization; bring each into line before this migration runs.",

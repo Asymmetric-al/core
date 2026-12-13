@@ -60,11 +60,13 @@ describe("Mission Control layout outage handling", () => {
       ),
       { name: "AdminShellUnavailableError", retryable: true },
     );
+
     mocks.getTenantShell.mockRejectedValue(unavailable);
 
     const tree = await resolveAsyncElement(
       AppLayout({ children: <p>Protected financial ledger</p> }),
     );
+
     render(tree as ReactNode);
 
     expect(screen.queryByTestId("mc-shell")).toBeNull();

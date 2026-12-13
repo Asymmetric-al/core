@@ -10,10 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the board's public boundary.
 import { SupportBoardView } from "../../../../../../../apps/admin/features/support-hub/components/board/SupportBoardView";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
 const { move, showError } = vi.hoisted(() => ({
@@ -88,6 +86,7 @@ beforeEach(() => {
   scrollTo.mockReset();
   vi.stubGlobal("scrollTo", scrollTo);
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -188,6 +187,7 @@ describe("Support board lane jump", () => {
       expect.arrayContaining(["flex", "@5xl:hidden"]),
     );
     expect(nav.className.split(" ")).not.toContain("hidden");
+
     for (const button of within(nav).getAllByRole("button")) {
       expect(button.getAttribute("data-size")).toBe("xs");
     }
@@ -197,9 +197,11 @@ describe("Support board lane jump", () => {
     renderBoard({ laneScrollOffset: () => 200 });
     const nav = screen.getByRole("navigation", { name: "Jump to a lane" });
     fireEvent.click(within(nav).getByRole("button", { name: /^Resolved/ }));
+
     const lane = screen.getByRole("region", {
       name: "Resolved conversations, 1 item",
     });
+
     expect(scrollTo).toHaveBeenCalledWith({ top: -200 });
     expect(document.activeElement).toBe(lane);
     // Focusable by script only: no extra Tab stop.
@@ -217,6 +219,7 @@ describe("Support board lane jump", () => {
 describe("Support board keyboard moves", () => {
   it("names each card's move menu for its conversation", () => {
     renderBoard();
+
     for (const row of CONVERSATIONS) {
       expect(moveTrigger(row.id)).toBeTruthy();
     }
@@ -233,9 +236,11 @@ describe("Support board keyboard moves", () => {
     );
     // The card remounts under the Pending lane, taking its menu trigger with it.
     view.rerender(board(movedTo("c1", "pending")));
+
     const lane = screen.getByRole("region", {
       name: "Pending conversations, 2 items",
     });
+
     await waitFor(() =>
       expect(document.activeElement).toBe(openButton(lane, "c1")),
     );
@@ -249,9 +254,11 @@ describe("Support board keyboard moves", () => {
     );
     await waitFor(() => expect(move).toHaveBeenCalled());
     view.rerender(board(movedTo("c1", "snoozed")));
+
     const lane = screen.getByRole("region", {
       name: "Snoozed conversations, 2 items",
     });
+
     await waitFor(() =>
       expect(document.activeElement).toBe(openButton(lane, "c1")),
     );
@@ -295,12 +302,15 @@ describe("Support board keyboard moves", () => {
         {board(conversations)}
       </>
     );
+
     const view = render(withSearch(CONVERSATIONS));
     await chooseMove("c1", "Pending");
     await waitFor(() => expect(move).toHaveBeenCalled());
+
     const search = screen.getByRole("textbox", {
       name: "Search conversations",
     });
+
     search.focus();
     view.rerender(withSearch(movedTo("c1", "pending")));
     await screen.findByRole("region", {
@@ -337,21 +347,26 @@ describe("Support board keyboard moves", () => {
     move.mockImplementation(() =>
       Promise.resolve().then(() => {
         view.rerender(board(movedTo("c1", "snoozed")));
+
         return {};
       }),
     );
     await chooseMove("c1", "Snoozed");
+
     const option = await screen.findByRole("button", {
       name: /^Tomorrow morning/,
     });
+
     option.focus();
     fireEvent.click(option);
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Snooze until" })).toBeNull(),
     );
+
     const lane = screen.getByRole("region", {
       name: "Snoozed conversations, 2 items",
     });
+
     await waitFor(() =>
       expect(document.activeElement).toBe(openButton(lane, "c1")),
     );

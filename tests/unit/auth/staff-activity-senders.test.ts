@@ -41,6 +41,7 @@ it("only the shared reporter sends the staff activity signal", () => {
   const naming = sources().filter((p) =>
     namesActivityHeader(readFileSync(p, "utf8")),
   );
+
   expect(naming.sort()).toEqual([
     "packages/auth/staff-session.ts",
     "packages/database/session-activity.ts",

@@ -25,18 +25,22 @@ const { auditInsert, loadPoliciesMock, tables } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({ rpc: auditInsert }),
 }));
+
 vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
 }));
+
 vi.mock("../../../../../../packages/api/src/field-policies/reader", () => ({
   loadFieldPolicies: loadPoliciesMock,
 }));
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
+
 const ASSIGNMENT = {
   tenantId: TENANT_ID,
   userId: USER_ID,
@@ -51,43 +55,52 @@ function createPagedSessionClient(
   source: Record<string, Record<string, unknown>[]>,
 ) {
   const rangeCalls: Array<{ table: string; from: number; to: number }> = [];
+
   const makeQuery = (table: string, rows: Record<string, unknown>[]) => {
     const predicates: Array<(row: Record<string, unknown>) => boolean> = [];
     const orders: Array<[string, boolean]> = [];
     let slice: [number, number] | null = null;
+
     const chain: Record<string, unknown> = {
       select: () => chain,
       eq: (col: string, val: unknown) => {
         predicates.push((row) => row[col] === val);
+
         return chain;
       },
       neq: (col: string, val: unknown) => {
         predicates.push((row) => row[col] !== val);
+
         return chain;
       },
       in: (col: string, vals: unknown[]) => {
         predicates.push((row) => vals.includes(row[col]));
+
         return chain;
       },
       gte: (col: string, val: unknown) => {
         predicates.push(
           (row) => row[col] != null && String(row[col]) >= String(val),
         );
+
         return chain;
       },
       lt: (col: string, val: unknown) => {
         predicates.push(
           (row) => row[col] != null && String(row[col]) < String(val),
         );
+
         return chain;
       },
       order: (col: string, opts?: { ascending?: boolean }) => {
         orders.push([col, opts?.ascending ?? true]);
+
         return chain;
       },
       range: (from: number, to: number) => {
         rangeCalls.push({ table, from, to });
         slice = [from, to];
+
         return chain;
       },
       then(
@@ -97,24 +110,31 @@ function createPagedSessionClient(
         }) => void,
       ) {
         let out = rows.filter((row) => predicates.every((fn) => fn(row)));
+
         if (orders.length > 0) {
           out = [...out].sort((a, b) => {
             for (const [col, asc] of orders) {
               const av = String(a[col] ?? "");
               const bv = String(b[col] ?? "");
+
               if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
             }
+
             return 0;
           });
         }
+
         if (slice) {
           out = out.slice(slice[0], slice[1] + 1);
         }
+
         resolve({ data: out, error: null });
       },
     };
+
     return chain;
   };
+
   return {
     rangeCalls,
     client: {
@@ -145,16 +165,19 @@ function makeConv(
 
 function callExportRoute(queryString: string) {
   const { client } = createPagedSessionClient(tables);
+
   const auth = {
     isAuthenticated: true,
     tenantId: TENANT_ID,
     userId: USER_ID,
     assignment: ASSIGNMENT,
   };
+
   const request = new Request(
     `http://localhost/api/admin/support/reports/export?${queryString}`,
     { headers: { "sec-fetch-site": "same-origin" } },
   );
+
   return GET({
     auth,
     request,
@@ -213,6 +236,7 @@ describe("Support Hub server report export series parity", () => {
       }),
     );
     const { client, rangeCalls } = createPagedSessionClient(tables);
+
     const series = await buildServerSupportReportSeries(
       client as never,
       TENANT_ID,
@@ -229,6 +253,7 @@ describe("Support Hub server report export series parity", () => {
         columns: null,
       },
     );
+
     expect(series.total).toBe(1250);
     expect(series.buckets).toHaveLength(1);
     expect(series.buckets[0]?.value).toBe(1250);
@@ -309,11 +334,14 @@ describe("Support Hub server report export series parity", () => {
     const res = await callExportRoute(
       "slice=messages-sent&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z&businessHoursOnly=true",
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       total: number;
       buckets: Array<{ key: string; value: number }>;
     };
+
     expect(body.total).toBe(1);
     expect(body.buckets).toEqual([
       { key: "2026-06-01", label: "2026-06-01", value: 1, secondary: null },
@@ -348,6 +376,7 @@ describe("Support Hub server report export series parity", () => {
       }),
     ];
     const { client } = createPagedSessionClient(tables);
+
     const series = await buildServerSupportReportSeries(
       client as never,
       TENANT_ID,
@@ -365,6 +394,7 @@ describe("Support Hub server report export series parity", () => {
       },
       { now: new Date("2026-06-01T12:00:00.000Z") },
     );
+
     expect(series.total).toBe(15);
     expect(series.buckets).toHaveLength(1);
     expect(series.buckets[0]).toMatchObject({
@@ -385,24 +415,31 @@ describe("Support Hub server report export series parity", () => {
     const nyRes = await callExportRoute(
       "slice=volume&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-03T00:00:00.000Z&tz=America/New_York",
     );
+
     expect(nyRes.status).toBe(200);
+
     const nyBody = (await nyRes.json()) as {
       buckets: Array<{ key: string; value: number }>;
     };
+
     expect(nyBody.buckets[0]?.key).toBe("2026-06-01");
 
     const utcRes = await callExportRoute(
       "slice=volume&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-03T00:00:00.000Z&tz=UTC",
     );
+
     expect(utcRes.status).toBe(200);
+
     const utcBody = (await utcRes.json()) as {
       buckets: Array<{ key: string; value: number }>;
     };
+
     expect(utcBody.buckets[0]?.key).toBe("2026-06-02");
 
     const invalidTz = await callExportRoute(
       "slice=volume&format=json&tz=Mars/Olympus_Mons",
     );
+
     expect(invalidTz.status).toBe(400);
   });
 
@@ -442,6 +479,7 @@ describe("Support Hub server report export series parity", () => {
           columns: null,
         },
       );
+
       expect(series.buckets.map((b) => b.value)).toEqual([10, 20]);
       expect(series.total).toBe(15);
     }
@@ -455,6 +493,7 @@ describe("Support Hub server report export series parity", () => {
       makeConv({ id: "c-resolved-1", status: "resolved" }),
     ];
     const { client } = createPagedSessionClient(tables);
+
     const series = await buildServerSupportReportSeries(
       client as never,
       TENANT_ID,
@@ -471,6 +510,7 @@ describe("Support Hub server report export series parity", () => {
         columns: null,
       },
     );
+
     expect(series.total).toBe(3);
     expect(
       series.buckets.map(({ key, label, value }) => ({ key, label, value })),
@@ -499,6 +539,7 @@ describe("Support Hub server report export series parity", () => {
       }),
     ];
     const { client } = createPagedSessionClient(tables);
+
     const series = await buildServerSupportReportSeries(
       client as never,
       TENANT_ID,
@@ -516,6 +557,7 @@ describe("Support Hub server report export series parity", () => {
       },
       { now: new Date("2026-06-01T12:00:00.000Z") },
     );
+
     expect(series.total).toBe(3);
     expect(
       series.buckets.map(({ key, label, value }) => ({ key, label, value })),
@@ -540,6 +582,7 @@ describe("Support Hub server report export series parity", () => {
       { tenant_id: TENANT_ID, conversation_id: "c-2", label_id: "l-1" },
     ];
     const { client } = createPagedSessionClient(tables);
+
     const series = await buildServerSupportReportSeries(
       client as never,
       TENANT_ID,
@@ -556,6 +599,7 @@ describe("Support Hub server report export series parity", () => {
         columns: null,
       },
     );
+
     expect(series.total).toBe(2);
     expect(series.buckets.map((b) => b.value)).toEqual([2, 1]);
   });
@@ -591,6 +635,7 @@ describe("Support Hub server report export series parity", () => {
         },
       ],
     );
+
     const report = {
       slice: "volume" as const,
       generatedAt: "2026-06-01T12:00:00.000Z",
@@ -614,6 +659,7 @@ describe("Support Hub server report export series parity", () => {
       "json",
       null,
     );
+
     const parsed = JSON.parse(jsonOut.body) as Record<string, unknown>;
     expect("total" in parsed).toBe(false);
     expect(parsed.columns).toEqual(["key", "label", "secondary"]);
@@ -628,6 +674,7 @@ describe("Support Hub server report export series parity", () => {
       "csv",
       null,
     );
+
     const lines = csvOut.body.replace(/^\uFEFF/, "").split("\r\n");
     expect(lines[0]).toBe('"key","label","secondary"');
     expect(lines[1]).toBe('"2026-06-01","2026-06-01",""');

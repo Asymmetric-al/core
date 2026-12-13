@@ -48,9 +48,13 @@ export const RUNS_PAGE_SIZE = 50;
 /** The role (or trusted script) that a workflow node runs as. */
 export function nodeRole(workflow: string, node: string): string {
   if (workflow === "core-deliver") return NODE_ROLES[node] ?? "Trusted script";
+
   if (workflow === "core-select" && node === "rank") return "Samson";
+
   if (workflow === "core-answer" && node === "answer") return "Samson";
+
   if (workflow === "core-analyze" && node === "analyst") return "Analyst";
+
   return "Trusted script";
 }
 
@@ -71,7 +75,9 @@ export function linkedIssues(
       issue.run?.id === runId ||
       (issue.lease?.live && issue.lease.runId === runId),
   );
+
   if (current.length || !history) return current.map((issue) => issue.issue);
+
   // The server links every recorded round (Snapshot.runIssues); summaries
   // carry only the latest rounds.
   return [
@@ -95,6 +101,7 @@ function ReadAgain({ label }: { label: string }) {
   const { scope } = useConsole();
   const client = useQueryClient();
   const fetching = useIsFetching({ queryKey: [scope, "snapshot"] }) > 0;
+
   return (
     <div>
       <Button
@@ -126,8 +133,10 @@ function IssueLinks({
     return (
       <span className="text-muted-foreground">Factory state unavailable</span>
     );
+
   if (!issues.length)
     return <span className="text-muted-foreground">{empty}</span>;
+
   return (
     <span className="flex flex-wrap gap-1">
       {issues.slice(0, 3).map((issue) => (
@@ -150,6 +159,7 @@ export function Runs({
 }) {
   const { snapshot } = useConsole();
   const engine = snapshot?.engine;
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Panel
@@ -239,11 +249,15 @@ type AgentRow = {
 function agentRows(details: Record<string, RunDetailView>) {
   const rows: AgentRow[] = [];
   const idle: Run[] = [];
+
   for (const detail of Object.values(details)) {
     const { run } = detail;
+
     if (run.status !== "running" && run.status !== "paused") continue;
     const running = detail.nodes.filter((node) => node.state === "running");
+
     if (!running.length) idle.push(run);
+
     for (const node of running) {
       const timing = detail.timings[node.node_id] ?? null;
       rows.push({
@@ -264,9 +278,11 @@ function agentRows(details: Record<string, RunDetailView>) {
       });
     }
   }
+
   rows.sort((left, right) =>
     (left.nodeStartedAt ?? "").localeCompare(right.nodeStartedAt ?? ""),
   );
+
   return { rows, idle };
 }
 
@@ -281,6 +297,7 @@ function ActiveAgents({
   const issues = factoryIssues(snapshot);
   const { rows, idle } = agentRows(engine.details);
   const unread = Object.entries(engine.detailErrors);
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <p className="text-xs text-muted-foreground">
@@ -416,7 +433,9 @@ function isStatusFilter(value: unknown): value is StatusFilter {
 function matches(run: Run, search: string, status: StatusFilter) {
   if (status !== "all" && run.status !== status) return false;
   const needle = search.trim().toLowerCase();
+
   if (!needle) return true;
+
   return [run.workflow_name, run.id, run.user_message].some((field) =>
     field.toLowerCase().includes(needle),
   );
@@ -441,6 +460,7 @@ function RunList({
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const shown = engine.runs.filter((run) => matches(run, search, status));
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <p className="text-xs text-muted-foreground">
@@ -528,6 +548,7 @@ function RunList({
 function RunTable({ runs }: { runs: Run[] }) {
   const { snapshot, now, openRun } = useConsole();
   const issues = factoryIssues(snapshot);
+
   return (
     <Table>
       <TableCaption>Engine runs on this page, newest first</TableCaption>
@@ -548,6 +569,7 @@ function RunTable({ runs }: { runs: Run[] }) {
       <TableBody>
         {runs.map((run) => {
           const span = elapsed(run.started_at, run.completed_at, now);
+
           return (
             <TableRow key={run.id}>
               <TableHead scope="row">
@@ -630,6 +652,7 @@ function Pagination({
 }) {
   const first = engine.runs.length ? engine.offset + 1 : 0;
   const last = engine.offset + engine.runs.length;
+
   return (
     <nav aria-label="Run pages" className="flex flex-wrap items-center gap-3">
       <Button

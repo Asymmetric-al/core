@@ -65,9 +65,11 @@ export async function loadEveSessionOwnership(input: {
   supabaseAdmin?: AdminSupabaseClient;
 }): Promise<EveSessionOwnershipRecord | null> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve session ownership store client is unavailable.");
   }
+
   const { data, error } = await client
     .from("eve_session_ownership")
     .select(
@@ -90,6 +92,7 @@ export async function claimEveSessionOwnership(input: {
   supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   const sessionId = input.sessionId.trim();
+
   if (!sessionId || sessionId.length > 200) {
     throw new ApiHttpError(400, "Invalid Eve session identifier.");
   }
@@ -103,13 +106,17 @@ export async function claimEveSessionOwnership(input: {
         p_initiator_type: input.identity.initiatorType,
       },
     );
+
     if (!error) return;
+
     if (error.code === "42501") {
       throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
     }
+
     if (error.code === "22023") {
       throw new ApiHttpError(400, "Invalid Eve session identifier.");
     }
+
     throw new Error(error.message);
   }
 
@@ -136,6 +143,7 @@ export async function claimEveSessionOwnership(input: {
     sessionId,
     supabaseAdmin: input.supabaseAdmin,
   });
+
   if (!existing || !recordMatchesIdentity(existing, input.identity)) {
     throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
   }
@@ -155,16 +163,21 @@ export async function assertEveSessionOwnership(input: {
         p_session_id: input.sessionId,
       },
     );
+
     if (!error) return;
+
     if (error.code === "42501") {
       throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
     }
+
     throw new Error(error.message);
   }
+
   const existing = await loadEveSessionOwnership({
     sessionId: input.sessionId,
     supabaseAdmin: input.supabaseAdmin,
   });
+
   if (!existing || !recordMatchesIdentity(existing, input.identity)) {
     throw new ApiHttpError(403, OWNERSHIP_DENIED_MESSAGE);
   }

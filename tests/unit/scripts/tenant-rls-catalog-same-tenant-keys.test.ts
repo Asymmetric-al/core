@@ -12,6 +12,7 @@ import {
 type Failure = { code: string; table: string; detail: string };
 
 const EXCEPTIONS_PATH = "docs/security/same-tenant-key-exceptions.json";
+
 const readExceptions = () =>
   JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf8")) as {
     description: string;
@@ -31,8 +32,10 @@ const reference = (over: Record<string, unknown> = {}) => ({
   columns: ["gift_id"],
   pairs: [["gift_id", "id"]],
   parent: "public.gifts",
+  convalidated: true,
   ...over,
 });
+
 const scopedReference = () =>
   reference({
     columns: ["tenant_id", "gift_id"],
@@ -41,6 +44,7 @@ const scopedReference = () =>
       ["gift_id", "id"],
     ],
   });
+
 const coveringKey = (over: Record<string, unknown> = {}) =>
   reference({
     constraint: "gift_notes_tenant_gift_fkey",
@@ -51,6 +55,7 @@ const coveringKey = (over: Record<string, unknown> = {}) =>
     ],
     ...over,
   });
+
 const entry = (over: Record<string, unknown> = {}) => ({
   child: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
@@ -59,12 +64,14 @@ const entry = (over: Record<string, unknown> = {}) => ({
   reason: "notes",
   ...over,
 });
+
 const list = (
   entries: Record<string, unknown>[],
   reasons: Record<string, string> = {
     notes: "a note may follow its gift's donor into another organization",
   },
 ) => ({ description: "reviewed", reasons, entries });
+
 const setNullKey = (
   columns: [string, boolean][],
   setNullColumns: string[] | null,
@@ -74,6 +81,7 @@ const setNullKey = (
   columns: columns.map(([name, not_null]) => ({ name, not_null })),
   set_null_columns: setNullColumns,
 });
+
 const judge = (
   snapshot: { tenant_references?: unknown[]; set_null_keys?: unknown[] },
   exceptions: unknown = list([], {}),
@@ -84,6 +92,7 @@ const judge = (
       exceptions,
     ) as Failure[]
   ).map((f) => `${f.code} ${f.table}`);
+
 const failingKeys = (
   references: unknown[],
   exceptions: unknown = list([], {}),
@@ -94,6 +103,7 @@ const failingKeys = (
       exceptions,
     ) as Failure[]
   ).map((f) => `${f.code} ${f.detail.split(" ")[0]}`);
+
 const sameTenantCounts = (references: unknown[]) =>
   (
     evaluateTenantRlsCatalog(
@@ -121,6 +131,7 @@ describe("same-tenant keys: a foreign key between two tenant tables carries tena
       { tenant_references: [reference()], set_null_keys: [] },
       list([], {}),
     ) as Failure[];
+
     expect(failures.map((f) => `${f.code} ${f.table}`)).toEqual([
       "SAME_TENANT_KEY_UNSCOPED public.gift_notes",
     ]);
@@ -158,6 +169,7 @@ describe("same-tenant keys: a foreign key between two tenant tables carries tena
         ["gift_id", "alt"],
       ],
     });
+
     expect(failingKeys([reference(), toAlt])).toEqual([
       "SAME_TENANT_KEY_UNSCOPED gift_notes_gift_id_fkey",
     ]);
@@ -186,6 +198,7 @@ describe("same-tenant keys: a foreign key between two tenant tables carries tena
         ["gift_id", "id"],
       ],
     });
+
     expect(failingKeys([reference(), toHomeTenant])).toEqual([
       "SAME_TENANT_KEY_UNSCOPED gift_notes_gift_id_fkey",
       "SAME_TENANT_KEY_UNSCOPED gift_notes_tenant_gift_fkey",
@@ -319,6 +332,7 @@ describe("composite SET NULL keys name the columns they null", () => {
 describe("the reviewed same-tenant key exceptions", () => {
   it("are read by the catalog gate: against a catalog with no unscoped key, every entry is stale", () => {
     const { entries } = readExceptions();
+
     const { failures } = evaluateTenantRlsCatalog(
       {
         tables: [],
@@ -336,19 +350,21 @@ describe("the reviewed same-tenant key exceptions", () => {
       },
       { entries: [] },
     ) as { failures: Failure[] };
+
     expect(
       failures.filter((f) => f.code === "SAME_TENANT_KEY_EXCEPTION_STALE"),
     ).toHaveLength(entries.length);
   });
 
-  it("hold from the migration that scopes the batch keys: a catalog applied through an earlier migration is not held to them, and one applied through it, or with no version, is", () => {
+  it("hold from the migration that validates the batch keys: a catalog applied through an earlier migration is not held to them, and one applied through it, or with no version, is", () => {
     const since = CATALOG_RULES_SINCE.SAME_TENANT_KEYS;
     expect(
       readdirSync("supabase/migrations").filter((f) =>
         f.startsWith(`${since}_`),
       ),
-    ).toEqual(["20270152010000_batch_tenant_keys.sql"]);
+    ).toEqual(["20270152020000_validate_batch_tenant_keys.sql"]);
     const { entries } = readExceptions();
+
     const through = (appliedThrough?: string) => {
       const evaluated = evaluateTenantRlsCatalog(
         {
@@ -387,14 +403,20 @@ describe("the reviewed same-tenant key exceptions", () => {
         failures: Failure[];
         counts: { sameTenantKeys?: unknown };
       };
+
       const codes = evaluated.failures
         .map((f) => f.code)
         .filter((code) => /^(SAME_TENANT_KEY|SET_NULL_KEY)_/.test(code));
+
       return { codes, counts: evaluated.counts };
     };
-    const earlier = through("20270149010000");
-    expect(earlier.codes).toEqual([]);
-    expect(earlier.counts.sameTenantKeys).toBeUndefined();
+
+    for (const before of ["20270149010000", "20270152010000"]) {
+      const earlier = through(before);
+      expect(earlier.codes, before).toEqual([]);
+      expect(earlier.counts.sameTenantKeys, before).toBeUndefined();
+    }
+
     for (const appliedThrough of [since, "20270199000000", undefined]) {
       const held = through(appliedThrough);
       expect(
@@ -410,10 +432,13 @@ describe("the reviewed same-tenant key exceptions", () => {
   });
 
   type Exception = ReturnType<typeof readExceptions>["entries"][number];
+
   function additions(base: Exception[], current: Exception[]) {
     const identity = ({ child, constraint, column, parent }: Exception) =>
       JSON.stringify([child, constraint, column, parent]);
+
     const allowed = new Set(base.map(identity));
+
     return current.filter((entry) => !allowed.has(identity(entry)));
   }
 
@@ -422,6 +447,7 @@ describe("the reviewed same-tenant key exceptions", () => {
     const second = entry({ constraint: "other_fkey" });
     const base = [first, second];
     expect(additions(base, [second])).toEqual([]);
+
     for (const field of ["child", "constraint", "column", "parent"]) {
       const replacement = { ...first, [field]: "different" };
       expect(additions(base, [replacement, second])).toEqual([replacement]);
@@ -430,6 +456,7 @@ describe("the reviewed same-tenant key exceptions", () => {
 
   it("allows removal but no new or repurposed exception relative to develop", (ctx) => {
     const base = "origin/develop";
+
     const listing = spawnSync(
       "git",
       ["ls-tree", "--name-only", base, "--", EXCEPTIONS_PATH],
@@ -437,30 +464,38 @@ describe("the reviewed same-tenant key exceptions", () => {
         encoding: "utf8",
       },
     );
+
     if (listing.status !== 0) {
       expect(
         process.env.GITHUB_ACTIONS,
         "CI must have origin/develop",
       ).not.toBe("true");
       ctx.skip("no origin/develop in this checkout");
+
       return;
     }
+
     const { entries } = readExceptions();
+
     if (!listing.stdout.trim()) {
       expect(entries, "initial reviewed list").toHaveLength(200);
+
       return;
     }
+
     const previous = JSON.parse(
       execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
         encoding: "utf8",
       }),
     ) as ReturnType<typeof readExceptions>;
+
     expect(additions(previous.entries, entries)).toEqual([]);
   });
 
   it("gives each exception a reviewed reason and lists it only once", () => {
     const { description, reasons, entries } = readExceptions();
     expect(description.trim()).not.toBe("");
+
     for (const text of Object.values(reasons)) expect(text.trim()).not.toBe("");
     expect(new Set(entries.map((e) => e.reason))).toEqual(
       new Set(Object.keys(reasons)),
@@ -472,6 +507,7 @@ describe("the reviewed same-tenant key exceptions", () => {
 
   it("no longer lists any key this change scoped", () => {
     const names = new Set(readExceptions().entries.map((e) => e.constraint));
+
     for (const name of [
       "contribution_operation_batch_items_donation_id_fkey",
       "contribution_operation_batch_items_staged_gift_id_fkey",

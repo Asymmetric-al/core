@@ -32,13 +32,16 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "focus-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
+
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
@@ -104,6 +107,7 @@ afterEach(() => {
 function matchesWidth(query: string, width: number) {
   const min = /min-width:\s*(\d+)px/.exec(query);
   const max = /max-width:\s*(\d+)px/.exec(query);
+
   return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]));
 }
 
@@ -132,6 +136,7 @@ it("moves focus into the opened partner and back to its row", async () => {
   const back = await screen.findByRole("button", {
     name: "Back to partner list",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(back));
 
   fireEvent.click(back);

@@ -9,7 +9,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1976: Exercise the actual app-local escape control and page at the session-action boundary.
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 
 import type {
@@ -25,21 +24,25 @@ const session = vi.hoisted(() => ({
       ) => Promise<SignOutClientSessionResult>
     >(),
 }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: session.signOut,
 }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
 beforeEach(() => {
   session.signOut.mockReset();
 });
+
 afterEach(() => cleanup());
 
 it("offers explicit account switching without signing out on mount", () => {

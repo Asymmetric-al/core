@@ -33,11 +33,13 @@ type Files = Record<string, string>;
 function repository(files: Files) {
   const root = mkdtempSync(path.join(os.tmpdir(), "oracle-gap-gate-"));
   roots.push(root);
+
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(root, file);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
   }
+
   return root;
 }
 
@@ -81,6 +83,7 @@ const workspaceFiles = (
 function quietConsole() {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
+
   return vi.spyOn(console, "error").mockImplementation(() => {});
 }
 
@@ -202,6 +205,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
         },
       ],
     });
+
     expect(judge({ report: failing }).problems).toContain(
       "tests/oracles/money-units.oracle.ts: 1 test failed on unchanged code",
     );
@@ -235,6 +239,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
         },
       ],
     });
+
     expect(judge({ report: skipped }).problems).toContain(
       "tests/oracles/money-units.oracle.ts: 1 test skipped",
     );
@@ -244,6 +249,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
     const flaky = report({
       nondeterministic: ["/x/tests/oracles/money-units.oracle.ts > a > b"],
     });
+
     expect(judge({ report: flaky }).problems).toContain(
       "nondeterministic test: /x/tests/oracles/money-units.oracle.ts > a > b",
     );
@@ -254,6 +260,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
       ...expected,
       sources: ["src/money/index.ts", "src/money/metadata.ts"],
     };
+
     expect(judge({ expected: twoSources }).problems).toContain(
       "src/money/metadata.ts: no owned change was judged",
     );
@@ -270,6 +277,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
     const open = report({
       results: [result({ outcome: "survived", class: "not-infected" })],
     });
+
     const verdict = judge({ report: open });
     expect(verdict.problems).toEqual([
       "unlisted gap not-infected at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
@@ -288,6 +296,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
     const open = report({
       results: [result({ outcome: "survived", class: "not-infected" })],
     });
+
     const verdict = judge({ report: open, ledger: [entry()] });
     expect(verdict.problems).toEqual([]);
     expect(verdict.listed).toBe(1);
@@ -310,6 +319,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
         }),
       ],
     });
+
     expect(judge({ report: open, ledger: [entry()] }).problems).toEqual([
       "listed gap changed (money/index.ts:M1): replacement was <=, now >",
     ]);
@@ -341,6 +351,7 @@ describe("the gap gate decides from the recorded results, never from the exit st
     const probe = report({
       results: [result(), result({ outcome: "survived", probeGuard: true })],
     });
+
     expect(judge({ report: probe }).problems).toEqual([]);
   });
 });
@@ -351,7 +362,9 @@ describe("a change the tool cut for doing too much work was judged by no law", (
     key: "src/money/index.ts#parse:drop-not:if ( ! exact )",
     laws: ["exact units"],
   });
+
   const cut = (laws: string[]) => result({ laws });
+
   const overBudget = (results: unknown[], budget = 1) =>
     report({ evidence: { budget, spin: 0 }, results });
 
@@ -359,6 +372,7 @@ describe("a change the tool cut for doing too much work was judged by no law", (
     const verdict = judge({
       report: overBudget([other, cut(["bounded work"])]),
     });
+
     expect(verdict.problems).toEqual([
       "unlisted gap work-budget at src/money/index.ts:10 (money/index.ts:M1): < -> <=",
     ]);
@@ -373,6 +387,7 @@ describe("a change the tool cut for doing too much work was judged by no law", (
       report: overBudget([other, cut(["bounded work"])]),
       ledger: [entry({ outcome: "work-budget", class: "tool-limitation" })],
     });
+
     expect(verdict.problems).toEqual([]);
     expect(verdict.listed).toBe(1);
   });
@@ -381,6 +396,7 @@ describe("a change the tool cut for doing too much work was judged by no law", (
     const verdict = judge({
       report: overBudget([cut(["bounded work", "exact units"])]),
     });
+
     expect(verdict.problems).toEqual([]);
     expect(verdict.noticed).toBe(1);
   });
@@ -392,6 +408,7 @@ describe("a change the tool cut for doing too much work was judged by no law", (
         results: [cut(["bounded work"])],
       }),
     });
+
     expect(verdict.problems).toEqual([]);
     expect(verdict.noticed).toBe(1);
   });
@@ -410,17 +427,21 @@ describe("a run that had both a loop and a budget cut does not say which change 
       key: `src/money/index.ts#parse:binary-swap:${id}`,
       laws: ["bounded work"],
     });
+
   const BUDGET_CUT = "money/index.ts:M1";
   const LOOP = "money/index.ts:M3";
+
   const judgedByALaw = result({
     id: "money/index.ts:M2",
     key: "src/money/index.ts#parse:drop-not:if ( ! exact )",
     laws: ["bounded work", "exact units"],
   });
+
   const mixed = report({
     evidence: { budget: 1, spin: 1 },
     results: [stopped(BUDGET_CUT), judgedByALaw, stopped(LOOP)],
   });
+
   const alone = (id: string, evidence: Record<string, number>) => ({
     exitCode: 0,
     doneLine: DONE,
@@ -438,6 +459,7 @@ describe("a run that had both a loop and a budget cut does not say which change 
   it("names none when the run had only budget cuts, only loops, or no counts", () => {
     const only = (evidence: Record<string, number> | undefined) =>
       unsettledCuts(report({ evidence, results: [stopped(LOOP)] }));
+
     expect(only({ budget: 2, spin: 0 })).toEqual([]);
     expect(only({ budget: 0, spin: 2 })).toEqual([]);
     expect(only(undefined)).toEqual([]);
@@ -445,19 +467,23 @@ describe("a run that had both a loop and a budget cut does not say which change 
 
   it("runs each one alone and keeps those its own run shows looping", async () => {
     const asked: string[] = [];
+
     const spun = await settleCuts(mixed, async (id: string) => {
       asked.push(id);
+
       return alone(
         id,
         id === LOOP ? { budget: 0, spin: 1 } : { budget: 1, spin: 0 },
       );
     });
+
     expect(asked).toEqual([BUDGET_CUT, LOOP]);
     expect(spun).toEqual([LOOP]);
   });
 
   it("runs nothing again when the report already tells them apart", async () => {
     const rerun = vi.fn();
+
     const spun = await settleCuts(
       report({
         evidence: { budget: 0, spin: 1 },
@@ -465,6 +491,7 @@ describe("a run that had both a loop and a budget cut does not say which change 
       }),
       rerun,
     );
+
     expect(spun).toEqual([]);
     expect(rerun).not.toHaveBeenCalled();
   });
@@ -477,9 +504,11 @@ describe("a run that had both a loop and a budget cut does not say which change 
       },
       [LOOP]: { exitCode: 0, doneLine: DONE, report: undefined },
     };
+
     expect(await settleCuts(mixed, async (id: string) => answers[id])).toEqual(
       [],
     );
+
     const survived = {
       ...alone(LOOP, { budget: 0, spin: 1 }),
       report: report({
@@ -487,6 +516,7 @@ describe("a run that had both a loop and a budget cut does not say which change 
         results: [result({ id: LOOP, outcome: "survived" })],
       }),
     };
+
     expect(
       await settleCuts(mixed, async (id: string) =>
         id === LOOP ? survived : alone(id, { budget: 1, spin: 0 }),
@@ -504,11 +534,13 @@ describe("a run that had both a loop and a budget cut does not say which change 
     "keeps reading a change as a budget cut when its own run %s",
     async (_label, flaw) => {
       const solo = alone(LOOP, { budget: 0, spin: 1 });
+
       const spun = await settleCuts(mixed, async (id: string) =>
         id === LOOP
           ? { ...solo, report: { ...solo.report, ...flaw } }
           : alone(id, { budget: 1, spin: 0 }),
       );
+
       expect(spun).toEqual([]);
     },
   );
@@ -623,6 +655,7 @@ describe("the gate's plan for a workspace", () => {
         "a.oracle.ts": oracleText("a.law", '["src/a.ts#h", "src/m.ts"]'),
       }),
     );
+
     const [workspace] = oracleWorkspaces(root);
     expect(planGapRun(root, workspace)).toEqual({
       oracleFiles: ["tests/oracles/a.oracle.ts", "tests/oracles/b.oracle.ts"],
@@ -638,6 +671,7 @@ describe("the gate's plan for a workspace", () => {
         "b.oracle.ts": oracleText("b.law", "[]"),
       }),
     );
+
     const [workspace] = oracleWorkspaces(root);
     expect(planGapRun(root, workspace).problems).toEqual([
       "tests/oracles/b.oracle.ts: line 3: owns must be a non-empty list of string literals",
@@ -648,6 +682,7 @@ describe("the gate's plan for a workspace", () => {
 describe("the gate reads every ledger of the workspace", () => {
   const ledgerText = (...gaps: unknown[]) =>
     JSON.stringify({ version: 1, gaps });
+
   const threeOracles = (ledgers: Files) =>
     repository({
       ...workspaceFiles("packages/p", {
@@ -662,6 +697,7 @@ describe("the gate reads every ledger of the workspace", () => {
         ]),
       ),
     });
+
   const read = (root: string) =>
     readWorkspaceLedgers(root, oracleWorkspaces(root)[0]);
 
@@ -672,6 +708,7 @@ describe("the gate reads every ledger of the workspace", () => {
         "b.oracle.gaps.json": ledgerText(entry({ key: "src/b.ts#g:two" })),
       }),
     );
+
     expect(ledgers.problems).toEqual([]);
     expect(ledgers.gaps.map((gap: { key: string }) => gap.key)).toEqual([
       "src/a.ts#f:one",
@@ -686,6 +723,7 @@ describe("the gate reads every ledger of the workspace", () => {
         "b.oracle.gaps.json": ledgerText(entry({ key: "src/a.ts#f:one" })),
       }),
     );
+
     expect(ledgers.problems).toEqual([
       "tests/oracles/b.oracle.gaps.json: src/a.ts#f:one is already listed in tests/oracles/a.oracle.gaps.json",
     ]);
@@ -698,6 +736,7 @@ describe("the gate reads every ledger of the workspace", () => {
         "a.oracle.gaps.json": JSON.stringify({ version: 2, gaps: [] }),
       }),
     );
+
     expect(ledgers.problems).toEqual([
       "tests/oracles/a.oracle.gaps.json: the ledger version must be 1",
     ]);
@@ -718,13 +757,16 @@ describe("the gate's exit status", () => {
   it("is 0 when every workspace passes, and each one was gated", async () => {
     quietConsole();
     const gated: string[] = [];
+
     const status = await main([], {
       root: twoWorkspaces(),
       gate: async (_root, workspace) => {
         gated.push(workspace.dir);
+
         return { problems: [] };
       },
     });
+
     expect(status).toBe(0);
     expect(gated).toEqual(["packages/a", "packages/b"]);
   });
@@ -732,15 +774,18 @@ describe("the gate's exit status", () => {
   it("is 1 when one workspace has a problem, and the later one is still gated", async () => {
     const errors = quietConsole();
     const gated: string[] = [];
+
     const status = await main([], {
       root: twoWorkspaces(),
       gate: async (_root, workspace) => {
         gated.push(workspace.dir);
+
         return {
           problems: workspace.dir === "packages/a" ? ["unlisted gap x"] : [],
         };
       },
     });
+
     expect(status).toBe(1);
     expect(gated).toEqual(["packages/a", "packages/b"]);
     expect(errors.mock.calls).toEqual([
@@ -751,13 +796,16 @@ describe("the gate's exit status", () => {
   it("gates only the workspace that was named, with the ids after --only", async () => {
     quietConsole();
     const gated: unknown[] = [];
+
     const status = await main(["packages/b", "--", "--only", "b.ts:M1"], {
       root: twoWorkspaces(),
       gate: async (_root, workspace, only) => {
         gated.push([workspace.dir, only]);
+
         return { problems: [] };
       },
     });
+
     expect(status).toBe(0);
     expect(gated).toEqual([["packages/b", ["b.ts:M1"]]]);
   });
@@ -765,6 +813,7 @@ describe("the gate's exit status", () => {
   it("does not gate a workspace that holds only a leftover ledger, which the structure check reports", async () => {
     quietConsole();
     const gated: string[] = [];
+
     const status = await main([], {
       root: repository({
         ...workspaceFiles("packages/a", {
@@ -776,9 +825,11 @@ describe("the gate's exit status", () => {
       }),
       gate: async (_root, workspace) => {
         gated.push(workspace.dir);
+
         return { problems: [] };
       },
     });
+
     expect(status).toBe(0);
     expect(gated).toEqual(["packages/a"]);
   });
@@ -786,13 +837,16 @@ describe("the gate's exit status", () => {
   it("is 1 for a path that is no oracle workspace, and gates nothing", async () => {
     const errors = quietConsole();
     const gated: string[] = [];
+
     const status = await main(["packages/none"], {
       root: twoWorkspaces(),
       gate: async (_root, workspace) => {
         gated.push(workspace.dir);
+
         return { problems: [] };
       },
     });
+
     expect(status).toBe(1);
     expect(gated).toEqual([]);
     expect(errors.mock.calls).toEqual([

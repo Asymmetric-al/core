@@ -48,6 +48,7 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: null } };
       },
     },
@@ -58,6 +59,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
+
       return {
         abortSignal: () =>
           Promise.resolve({
@@ -78,6 +80,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const donorModule = await import("../../../../apps/donor/proxy");
+
 const releaseRequest =
   await import("../../../../apps/donor/lib/public-release-request");
 
@@ -92,6 +95,7 @@ const { getMiddlewareMatchers } = pageStaticInfo as unknown as {
 
 function proxyRunsOn(pathname: string): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
+
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
     { headers: {} } as never,
@@ -103,18 +107,24 @@ const catchAll = getRouteMatcher(getRouteRegex("/[[...cmsSlug]]"));
 
 function nextParams(rawPathname: string): string[] | undefined {
   const params = catchAll(rawPathname);
+
   if (!params) throw new Error(`the catch-all does not match ${rawPathname}`);
+
   return params.cmsSlug as string[] | undefined;
 }
 
 function rendererHeaders(request: Request, response: Response): Headers {
   const overridden = response.headers.get("x-middleware-override-headers");
+
   if (!overridden) return new Headers(request.headers);
   const headers = new Headers();
+
   for (const name of overridden.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
+
     if (value !== null) headers.set(name, value);
   }
+
   return headers;
 }
 
@@ -204,6 +214,7 @@ describe("the one predicate for a path the proxy never sees", () => {
       expect(releaseRequest.isProxySkippedPath(safePath), safePath).toBe(true);
       expect(proxyRunsOn(safePath), safePath).toBe(false);
     }
+
     for (const unsafePath of [
       "/_next/static/%2e/a.js",
       "/_next/static/%2E/a.js",
@@ -231,6 +242,7 @@ describe("the one predicate for a path the proxy never sees", () => {
   it("leaves the error tunnel's exact address to its own route, and no other spelling (AL-2671 N6 part 3c)", () => {
     expect(releaseRequest.isProxySkippedPath("/api/monitoring")).toBe(true);
     expect(releaseRequest.publicPagePath(["api", "monitoring"])).toBeNull();
+
     for (const path of [
       "/api/monitoring/",
       "/api/monitoringx",
@@ -273,10 +285,13 @@ describe("the one host function", () => {
       const request = donorRequest(SITE_A, "/about-us", {
         headers: { host, ...extra },
       });
+
       const response = await donorModule.proxy(request);
+
       const admitted = state.calls.find(
         (call) => call.fn === "admit_public_request_v2",
       )?.args.p_host;
+
       expect(admitted).toBe(host.trim());
       expect(
         releaseRequest.publicRequestHost(rendererHeaders(request, response)),

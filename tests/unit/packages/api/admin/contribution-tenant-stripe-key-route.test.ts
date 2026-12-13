@@ -116,6 +116,7 @@ function makeSupabaseAdmin() {
   return {
     from: (table: string) => {
       if (table !== "tenants") throw new Error(`unexpected table ${table}`);
+
       return {
         select: () => ({
           eq: () => ({
@@ -162,8 +163,10 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
       const consoleError = vi
         .spyOn(console, "error")
         .mockImplementation(() => {});
+
       try {
         state.tenantError = { message: lookupMessage };
+
         const response = await GET(
           new NextRequest(
             `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION}`,
@@ -171,6 +174,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
           ),
           { params: Promise.resolve({ contributionId: CONTRIBUTION }) },
         );
+
         const body = (await response.json()) as Record<string, unknown>;
 
         expect(response.status).toBe(500);

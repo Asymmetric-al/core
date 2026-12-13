@@ -32,6 +32,7 @@ export function SettingsToolbar({
     : isDirty
       ? "You have unsaved changes."
       : savedLabel;
+
   return (
     <div
       className={cn(

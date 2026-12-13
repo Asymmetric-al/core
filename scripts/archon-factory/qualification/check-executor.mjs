@@ -6,24 +6,32 @@ import { executeCandidateCheck } from "../pack/.shared/executor.mjs";
 
 const root = process.argv[2];
 const image = process.argv[3];
+
 assert(
   root && path.isAbsolute(root),
   "Explicit disposable qualification root required",
 );
+
 assert(/^sha256:[a-f0-9]{64}$/.test(image), "Inspected image ID required");
+
 await mkdir(root, { recursive: true, mode: 0o700 });
+
 const workspace = await mkdtemp(path.join(root, "qualification-"));
+
 await writeFile(
   path.join(workspace, "preserved.txt"),
   "unfinished candidate\n",
 );
+
 const common = {
   dockerExecutable: "/usr/bin/docker",
   image,
   workspaceRoot: root,
   workspaceDirectory: workspace,
 };
+
 const results = [];
+
 const successful = await executeCandidateCheck({
   ...common,
   command: [
@@ -48,31 +56,46 @@ const successful = await executeCandidateCheck({
   `,
   ],
 });
+
 assert.equal(successful.status, "passed");
+
 assert.equal(successful.cleanupConfirmed, true);
+
 assert.equal(
   await readFile(path.join(workspace, "result.txt"), "utf8"),
   "verified",
 );
+
 results.push(successful);
+
 const failed = await executeCandidateCheck({
   ...common,
   command: ["node", "-e", "process.exit(7)"],
 });
+
 assert.equal(failed.status, "failed");
+
 assert.equal(failed.exitCode, 7);
+
 assert.equal(failed.cleanupConfirmed, true);
+
 results.push(failed);
+
 const timedOut = await executeCandidateCheck({
   ...common,
   limits: { timeoutMs: 2000 },
   command: ["node", "-e", "setInterval(() => {}, 1000)"],
 });
+
 assert.equal(timedOut.status, "timed_out");
+
 assert.equal(timedOut.cleanupConfirmed, true);
+
 results.push(timedOut);
+
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), 2000);
+
 try {
   const cancelled = await executeCandidateCheck({
     ...common,
@@ -83,24 +106,29 @@ try {
       "require('node:child_process').spawn('node',['-e','setInterval(()=>{},1000)']);setInterval(()=>{},1000)",
     ],
   });
+
   assert.equal(cancelled.status, "cancelled");
   assert.equal(cancelled.cleanupConfirmed, true);
   results.push(cancelled);
 } finally {
   clearTimeout(timer);
 }
+
 assert.equal(
   await readFile(path.join(workspace, "preserved.txt"), "utf8"),
   "unfinished candidate\n",
 );
+
 const evidence = {
   qualification: "live-disposable-checks",
   image,
   workspace,
   results,
 };
+
 await writeFile(
   path.join(workspace, "qualification-receipt.json"),
   JSON.stringify(evidence, null, 2),
 );
+
 console.log(JSON.stringify(evidence));

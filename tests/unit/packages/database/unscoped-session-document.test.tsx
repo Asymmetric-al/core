@@ -221,12 +221,14 @@ test.each([
   async ({ boundary, replace, conflict }) => {
     const { SessionDocument, DocumentScopeProvider } =
       await import("../../../../packages/database/document-scope");
+
     const { ownApiFetch } =
       await import("../../../../packages/database/own-api");
 
     window.history.replaceState(null, "", "/web-studio/collections/pages");
 
     const sent: Request[] = [];
+
     const fetcher = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         sent.push(
@@ -324,6 +326,7 @@ test.each([
 
     for (const request of sent) {
       const headers = request.headers;
+
       const action =
         new URL(request.url).pathname === "/web-studio/collections/pages";
 
@@ -586,6 +589,7 @@ test.each([
 test("an invalid request still rejects the promise when the document owns a session", async () => {
   const { SessionDocument } =
     await import("../../../../packages/database/document-scope");
+
   const { ownApiFetch } = await import("../../../../packages/database/own-api");
 
   render(<SessionDocument signal={baseline}>Live</SessionDocument>);

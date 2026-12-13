@@ -27,8 +27,10 @@ function passedOnRetry(test) {
 
 export function classifyTest(test) {
   const outcome = test.outcome();
+
   if (outcome !== "flaky" && finalStatus(test) === "interrupted")
     return "notFinished";
+
   switch (outcome) {
     case "flaky":
       return "flaky";
@@ -61,9 +63,12 @@ function attemptsOf(test) {
 
 export function testName(test, cwd = process.cwd()) {
   const file = path.relative(cwd, test.location.file).split(path.sep).join("/");
+
   const titles =
     typeof test.titlePath === "function" ? test.titlePath().slice(3) : [];
+
   const project = test.parent?.project?.()?.name;
+
   return (
     file +
     ":" +
@@ -77,15 +82,18 @@ export function testName(test, cwd = process.cwd()) {
 function section(heading, tests, describe) {
   if (!tests.length) return [];
   const lines = [heading];
+
   for (const test of tests.slice(0, LISTED_PER_SECTION)) {
     lines.push("  " + testName(test), ...describe(test).map((l) => "    " + l));
   }
+
   if (tests.length > LISTED_PER_SECTION)
     lines.push(
       "  … and " +
         (tests.length - LISTED_PER_SECTION) +
         " more; the job log lists every test.",
     );
+
   return lines;
 }
 
@@ -105,12 +113,16 @@ export function summarizeRun(tests, status) {
     skipped: [],
     notFinished: [],
   };
+
   for (const test of tests) by[classifyTest(test)].push(test);
+
   const incomplete =
     status === "interrupted" ||
     status === "timedout" ||
     by.notFinished.length > 0;
+
   let headline;
+
   if (!tests.length) {
     headline =
       "No tests ran (" +
@@ -124,6 +136,7 @@ export function summarizeRun(tests, status) {
       [by.failedAsExpected.length, "failed as expected"],
       [by.skipped.length, "skipped"],
     ]);
+
     headline =
       "Run incomplete (" +
       status +
@@ -148,17 +161,22 @@ export function summarizeRun(tests, status) {
         : "") +
       (by.skipped.length ? ", " + by.skipped.length + " skipped" : "") +
       ".";
+
     if (status === "failed" && !by.failed.length)
       headline +=
         " The run failed outside its tests (configuration, global setup or teardown, or a worker); see the job log.";
   }
+
   const attempts = (test) => {
     const list = attemptsOf(test).map((attempt) => attempt.label);
+
     return list.length ? [list.join("; ")] : ["never started"];
   };
+
   const timed = tests.filter((test) =>
     attemptsOf(test).some((attempt) => attempt.timings.length),
   );
+
   const details = [
     ...section(
       "Flaky — failed, then passed on retry:",
@@ -183,5 +201,6 @@ export function summarizeRun(tests, status) {
         ),
     ),
   ];
+
   return { headline, details };
 }

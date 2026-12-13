@@ -67,6 +67,7 @@ const guardedDatabaseAdapter: typeof postgresDatabaseAdapter = {
   ...postgresDatabaseAdapter,
   init: (args) => {
     assertPayloadDatabaseConfiguration(payloadDatabaseConfig);
+
     return postgresDatabaseAdapter.init(args);
   },
 };

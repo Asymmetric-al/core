@@ -20,6 +20,7 @@ type LoginPageProps = {
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const operations = await readOperationsSignIn();
   const params = await searchParams;
+
   const { nextPath } = await requireAnonymousVisitor({
     appId: "admin",
     searchParams: operations ? { next: OPERATOR_AREA_ROOT } : params,

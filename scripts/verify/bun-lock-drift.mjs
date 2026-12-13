@@ -107,6 +107,7 @@ export function stripTrailingCommas(jsonText) {
       if (character === '"') {
         insideString = false;
       }
+
       continue;
     }
 
@@ -124,6 +125,7 @@ export function stripTrailingCommas(jsonText) {
     }
 
     const closesContainer = character === "}" || character === "]";
+
     if (closesContainer && lastCommaOutputIndex !== -1) {
       output[lastCommaOutputIndex] = "";
       lastCommaOutputIndex = -1;
@@ -132,9 +134,11 @@ export function stripTrailingCommas(jsonText) {
     }
 
     const isWhitespace = /\s/.test(character);
+
     if (!isWhitespace) {
       lastCommaOutputIndex = -1;
     }
+
     output.push(character);
   }
 
@@ -151,6 +155,7 @@ function describeWorkspace(workspaceKey) {
 
 function getDependencyGroup(container, field) {
   const group = container?.[field];
+
   if (!group || typeof group !== "object") {
     return {};
   }
@@ -182,6 +187,7 @@ function collectWorkspaceFieldViolations({
       }
 
       const lockSpecifier = lockGroup[name];
+
       if (lockSpecifier !== manifestSpecifier) {
         violations.push(
           `${manifestPath}: ${field} "${name}" specifier drift: manifest has "${manifestSpecifier}", ${workspaceLabel} has "${lockSpecifier}"`,
@@ -214,6 +220,7 @@ function collectWorkspaceFieldViolations({
  */
 export function collectBunLockDriftViolations({ lockWorkspaces, manifests }) {
   const violations = [];
+
   const workspaceKeys = new Set([
     ...Object.keys(lockWorkspaces),
     ...manifests.keys(),
@@ -260,6 +267,7 @@ async function readJsonFile(filePath) {
  */
 export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
   const rootManifest = await readJsonFile(path.join(repoRoot, "package.json"));
+
   const manifests = new Map([
     [
       ROOT_WORKSPACE_KEY,
@@ -270,6 +278,7 @@ export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
   const workspaceGlobs = Array.isArray(rootManifest.workspaces)
     ? rootManifest.workspaces
     : [];
+
   const manifestPaths = new Set();
 
   for (const workspaceGlob of workspaceGlobs) {
@@ -294,6 +303,7 @@ export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
 export async function findBunLockDrift(repoRoot = defaultRepoRoot) {
   const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf8");
   const lock = parseBunLock(lockText);
+
   const versionViolations = collectUnsupportedLockfileVersion(
     lock.lockfileVersion,
   );
@@ -310,8 +320,10 @@ export async function findBunLockDrift(repoRoot = defaultRepoRoot) {
 
 async function main() {
   const violations = await findBunLockDrift();
+
   if (violations.length === 0) {
     console.log("bun.lock workspace manifests verified.");
+
     return;
   }
 

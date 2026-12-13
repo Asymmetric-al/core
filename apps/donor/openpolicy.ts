@@ -242,4 +242,5 @@ export const OPENPOLICY_OPERATIONAL_NOTES = {
 } as const;
 
 export { openPolicyConfig };
+
 export default openPolicyConfig;

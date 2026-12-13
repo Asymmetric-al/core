@@ -10,6 +10,7 @@ const ATTEMPT_A = "00000000-0000-4000-8000-00000000d0d1";
 function futureIso(daysFromNow: number): string {
   return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
 }
+
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 
 const h = vi.hoisted(() => ({
@@ -62,6 +63,7 @@ function opRequest(
 ) {
   const host = init.host ?? OPS_HOST;
   const method = init.method ?? "GET";
+
   return new NextRequest(`https://${host}${path}`, {
     method,
     headers: {
@@ -117,12 +119,14 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       }) => {
         expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
         const target = "front";
+
         const verified = await verifyDomainProbe({
           host,
           target,
           header: probeHeader,
           keys: { key: probeKey },
         });
+
         return {
           ok: true as const,
           status: verified.ok ? 200 : 404,
@@ -165,11 +169,13 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
 
   it("refuses non-operations host and front-stamped requests with 404 no-store before any session read", async () => {
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const badHost = await handlers.readGET(
       opRequest(`/api/operator/domains?tenantId=${TENANT_A}`, {
         host: "tenant.hope-missions.org",
       }),
     );
+
     expect(badHost.status).toBe(404);
     expect(badHost.headers.get("cache-control")).toBe("no-store");
     expect(h.sessionClient).not.toHaveBeenCalled();
@@ -179,6 +185,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         headers: { "x-asym-front-stamp": "v2.1.abc" },
       }),
     );
+
     expect(stamped.status).toBe(404);
     expect(h.sessionClient).not.toHaveBeenCalled();
   });
@@ -191,8 +198,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: { code: "42501", message: "aal2 required" },
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -201,9 +210,11 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.readGET(
       opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
     );
+
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
@@ -215,6 +226,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "start_first_domain_verification") {
         return {
           data: {
@@ -232,6 +244,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       if (fn === "record_domain_attachment") {
         return {
           data: {
@@ -255,6 +268,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -285,8 +299,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -313,6 +329,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(blankStart.status).toBe(400);
 
     const started = await handlers.startFirstPOST(
@@ -327,6 +344,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(started.status).toBe(201);
     expect(
       operatorFirstChallengeAnswerSchema.safeParse(await started.json())
@@ -343,6 +361,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(attached.status).toBe(200);
     expect(
       operatorAttachmentAnswerSchema.safeParse(await attached.json()).success,
@@ -358,6 +377,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(firstHome.status).toBe(403);
     expect(rpc).not.toHaveBeenCalledWith(
       "designate_first_home",
@@ -373,6 +393,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(checked.status).toBe(200);
     const checkedBody = (await checked.json()) as { ok: boolean };
     expect(checkedBody.ok).toBe(true);
@@ -397,6 +418,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         if (fn === "platform_operator_session") {
           return { data: { operator_id: OP_USER }, error: null };
         }
+
         if (fn === "read_operator_domain_onboarding") {
           return {
             data: {
@@ -428,8 +450,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
             error: null,
           };
         }
+
         return { data: null, error: null };
       });
+
       h.sessionClient.mockResolvedValue({
         auth: {
           getUser: async () => ({
@@ -440,14 +464,17 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         rpc,
       });
       const handlers = createOperatorDomainRouteHandlers({ ports });
+
       const res = await handlers.checkPOST(
         opRequest("/api/operator/domains/check", {
           method: "POST",
           body: { tenantId: TENANT_A, host: "older.hope-missions.org" },
         }),
       );
+
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("PROOF_RECORD_FAILED");
+
       for (const fn of [
         dnsResolveTxt,
         dnsResolveAddress,
@@ -457,16 +484,19 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       ]) {
         expect(fn).not.toHaveBeenCalled();
       }
+
       expect(h.workerRecordCheck).not.toHaveBeenCalled();
     },
   );
 
   it("operator checkPOST with no probe signing key answers PROBE_UNAVAILABLE as before, but before it asks for a start or sends any request", async () => {
     vi.stubEnv("FRONT_STAMP_KEY", "");
+
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -497,8 +527,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({
@@ -509,12 +541,14 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       rpc,
     });
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.checkPOST(
       opRequest("/api/operator/domains/check", {
         method: "POST",
         body: { tenantId: TENANT_A, host: "keyless.hope-missions.org" },
       }),
     );
+
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       ok: false,
@@ -522,6 +556,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       missingProof: "https",
     });
     expect(h.workerIssueStart).not.toHaveBeenCalled();
+
     for (const fn of [
       dnsResolveTxt,
       dnsResolveAddress,
@@ -531,16 +566,19 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     ]) {
       expect(fn).not.toHaveBeenCalled();
     }
+
     expect(h.workerRecordCheck).not.toHaveBeenCalled();
   });
 
   it("R4: operator checkPOST re-validates attempt host against OPERATIONS_NAMES before DNS lookup or claim", async () => {
     const addedOpsHost = "ops-added-later.hope-missions.org";
     vi.stubEnv("OPERATIONS_NAMES", `${OPS_HOST},${addedOpsHost}`);
+
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -577,8 +615,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -587,12 +627,14 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.checkPOST(
       opRequest("/api/operator/domains/check", {
         method: "POST",
         body: { tenantId: TENANT_A, attemptId: ATTEMPT_A },
       }),
     );
+
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("RESERVED_HOST");
     expect(dnsResolveTxt).not.toHaveBeenCalled();
@@ -604,6 +646,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       return {
         data: {
           resumed: false,
@@ -620,6 +663,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         error: null,
       };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -628,6 +672,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.startFirstPOST(
       opRequest("/api/operator/domains", {
         method: "POST",
@@ -640,6 +685,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(res.status).toBe(201);
     expect(rpc).toHaveBeenCalledWith("start_first_domain_verification", {
       p_tenant_id: TENANT_A,
@@ -656,6 +702,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -684,8 +731,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -694,19 +743,23 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.checkPOST(
       opRequest("/api/operator/domains/check", {
         method: "POST",
         body: { tenantId: TENANT_A, attemptId: ATTEMPT_A },
       }),
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       ok: boolean;
       code: string;
       attemptStatus?: string;
       message: string;
     };
+
     expect(body.ok).toBe(false);
     expect(body.attemptStatus).toBe("pending");
     expect(body.code).toBe("CHALLENGE_PENDING_UNAVAILABLE_TO_OPERATOR");
@@ -720,6 +773,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -748,6 +802,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return {
         data: null,
         error: {
@@ -757,6 +812,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -769,6 +825,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     const readRes = await handlers.readGET(
       opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
     );
+
     expect(readRes.status).toBe(200);
     expect((await readRes.json()).onboarding_enabled).toBe(false);
 
@@ -778,6 +835,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         body: { tenantId: TENANT_A, attemptId: ATTEMPT_A },
       }),
     );
+
     expect(checkRes.status).toBe(403);
     expect(checkRes.headers.get("cache-control")).toContain("no-store");
     expect((await checkRes.json()).code).toBe("ONBOARDING_CLOSED");
@@ -796,6 +854,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         },
       }),
     );
+
     expect(startRes.status).toBe(403);
     expect((await startRes.json()).code).toBe("ONBOARDING_CLOSED");
   });
@@ -805,6 +864,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -847,8 +907,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -857,14 +919,18 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.readGET(
       opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       attempts: Array<{ id: string }>;
       omitted_rows?: { domains: number; attempts: number };
     };
+
     expect(body.attempts.map((a) => a.id)).toEqual([ATTEMPT_A]);
     expect(body.omitted_rows).toEqual({ domains: 0, attempts: 1 });
   });
@@ -874,6 +940,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       if (fn === "platform_operator_session") {
         return { data: { operator_id: OP_USER }, error: null };
       }
+
       if (fn === "read_operator_domain_onboarding") {
         return {
           data: {
@@ -936,8 +1003,10 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
           error: null,
         };
       }
+
       return { data: null, error: null };
     });
+
     h.sessionClient.mockResolvedValue({
       auth: {
         getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
@@ -946,14 +1015,18 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     });
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
+
     const res = await handlers.readGET(
       opRequest(`/api/operator/domains?tenantId=${TENANT_A}`),
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       domains: Array<{ host: string; expected_project: string }>;
       omitted_rows: { domains: number; attempts: number };
     };
+
     expect(body.domains.map((d) => [d.host, d.expected_project])).toEqual([
       ["staff.hope-missions.org", "admin"],
       ["field.hope-missions.org", "missionary"],

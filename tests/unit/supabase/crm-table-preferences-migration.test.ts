@@ -11,9 +11,11 @@ function readMigration(filename: string) {
 const crmLinksSql = readMigration(
   "20260611155000_crm_links_parent_child_scope.sql",
 );
+
 const tablePreferencesSql = readMigration(
   "20260611160000_crm_table_preferences.sql",
 );
+
 const namedViewsSql = readMigration("20260611170000_crm_table_named_views.sql");
 
 describe("CRM table preference migrations", () => {

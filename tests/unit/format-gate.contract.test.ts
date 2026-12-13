@@ -18,6 +18,7 @@ function isOxfmtCommand(command: string): boolean {
 const packageJson = JSON.parse(
   readFileSync(PACKAGE_JSON_PATH, "utf8"),
 ) as PackageJson;
+
 const lintStagedConfig = packageJson["lint-staged"];
 const preCommitHook = readFileSync(PRE_COMMIT_HOOK_PATH, "utf8");
 
@@ -39,9 +40,9 @@ describe("format gate contract", () => {
 
     expect(commands).toHaveLength(1);
     expect(commands[0]).toBe(`${FORMAT} --check`);
-    expect(
-      lintStagedConfig["{apps,packages,tooling}/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
-    ).toEqual(["node tooling/eslint-config/lint.mjs"]);
+    expect(lintStagedConfig["*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]).toEqual([
+      "node tooling/quality/lint.mts",
+    ]);
   });
 
   it("uses the root Oxc configuration and classic editor SDK without save fixes", () => {
@@ -89,7 +90,7 @@ describe("format gate contract", () => {
 
   // Both globs match code under apps/, packages/, and tooling/, and lint-staged
   // runs separate globs concurrently by default.
-  it("runs lint-staged tasks sequentially so ESLint and Oxfmt cannot race", () => {
+  it("runs lint-staged tasks sequentially so Oxlint and Oxfmt cannot race", () => {
     expect(preCommitHook).toContain(
       "--concurrent false --no-stash --fail-on-changes --no-hide-partially-staged",
     );

@@ -4,10 +4,12 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ metrics: vi.fn(), retry: vi.fn() }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
   useDonationMetrics: mocks.metrics,
 }));
+
 // The year-over-year chart loads Recharts on demand; these tests never reach it.
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 
@@ -37,6 +39,7 @@ function pressTryAgain() {
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
+
   return button;
 }
 

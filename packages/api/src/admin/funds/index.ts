@@ -17,6 +17,7 @@ export const GET = withOperation(
   async ({ auth, sessionClient, requestId }) => {
     try {
       const client = sessionClient as unknown as OrganizationFundSessionClient;
+
       const { data, error } = await client
         .from("funds")
         .select(ORG_FUND_SELECT)
@@ -54,6 +55,7 @@ export const POST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = createOrganizationFundBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return noStoreJson(
           {
@@ -67,6 +69,7 @@ export const POST = withOperation(
       }
 
       const name = isValidName(parsed.data.name);
+
       if (!name.ok) {
         return noStoreJson(
           {
@@ -78,6 +81,7 @@ export const POST = withOperation(
       }
 
       const note = isValidOptionalNote(parsed.data.publicNote);
+
       if (!note.ok) {
         return noStoreJson(
           {
@@ -90,6 +94,7 @@ export const POST = withOperation(
       }
 
       const client = sessionClient as unknown as OrganizationFundSessionClient;
+
       const { data, error } = await client.rpc("create_organization_fund", {
         p_tenant_id: auth.tenantId,
         p_legal_entity_id: parsed.data.legalEntityId ?? null,

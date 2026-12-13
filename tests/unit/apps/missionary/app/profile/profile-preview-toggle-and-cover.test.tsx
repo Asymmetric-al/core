@@ -13,8 +13,10 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const { initialProfile } =
   await import("../../../../../../apps/missionary/app/profile/profile-model");
+
 const { ProfileFormColumn } =
   await import("../../../../../../apps/missionary/app/profile/profile-form-column");
+
 const { PreviewToggle } =
   await import("../../../../../../apps/missionary/app/profile/profile-primitives");
 
@@ -25,6 +27,7 @@ afterEach(() => {
 
 function Preview({ onChange }: { onChange: (mode: string) => void }) {
   const [mode, setMode] = useState<"mobile" | "desktop">("mobile");
+
   return (
     <PreviewToggle
       value={mode}
@@ -38,6 +41,7 @@ function Preview({ onChange }: { onChange: (mode: string) => void }) {
 
 function previewButtons() {
   const group = screen.getByRole("group", { name: "Live preview" });
+
   return {
     group,
     mobile: within(group).getByRole("button", { name: "Mobile preview" }),
@@ -88,6 +92,7 @@ it("keeps the sliding pill and the quiet icon buttons", () => {
   expect(frame.querySelector(".bg-card.rounded-md.shadow-sm")).not.toBeNull();
   expect(mobile.className).toMatch(/\btext-foreground\b/);
   expect(desktop.className).toMatch(/\btext-muted-foreground\b/);
+
   for (const button of [mobile, desktop]) {
     expect(button.className).not.toMatch(/data-pressed:|hover:bg-muted/);
   }
@@ -97,6 +102,7 @@ it("opens the photo picker and withholds the legacy cover control", () => {
   const pick = vi
     .spyOn(HTMLInputElement.prototype, "click")
     .mockImplementation(() => undefined);
+
   render(
     <ProfileFormColumn
       profile={initialProfile}

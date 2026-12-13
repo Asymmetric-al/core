@@ -26,8 +26,10 @@ forbidNetwork();
 describe("release job: live deployment verification and forced release", () => {
   it("verifyLive retries while an old deployment ID answers (even with a different project ref) and succeeds once the new ID answers", async () => {
     let calls = 0;
+
     const request = vi.fn(async () => {
       calls += 1;
+
       if (calls === 1) {
         return {
           status: 200,
@@ -41,6 +43,7 @@ describe("release job: live deployment verification and forced release", () => {
             }).body,
         } as Response;
       }
+
       if (calls === 2) {
         return {
           status: 200,
@@ -54,6 +57,7 @@ describe("release job: live deployment verification and forced release", () => {
             }).body,
         } as Response;
       }
+
       return {
         status: 200,
         json: async () =>
@@ -73,6 +77,7 @@ describe("release job: live deployment verification and forced release", () => {
       sleep: noSleep,
       attempts: 5,
     });
+
     expect(calls).toBe(3);
     expect(body.release.deploymentId).toBe("dpl_new1");
   });
@@ -141,20 +146,24 @@ describe("release job: live deployment verification and forced release", () => {
 
   it("verifyLive retries status-only ok and behind answers (e.g. rotated bypass secret on old deployment) until the new deployment ID answers", async () => {
     let calls = 0;
+
     const request = vi.fn(async () => {
       calls += 1;
+
       if (calls === 1) {
         return {
           status: 200,
           json: async () => ({ status: "ok" }),
         } as Response;
       }
+
       if (calls === 2) {
         return {
           status: 503,
           json: async () => ({ status: "behind" }),
         } as Response;
       }
+
       return {
         status: 200,
         json: async () =>
@@ -174,6 +183,7 @@ describe("release job: live deployment verification and forced release", () => {
       sleep: noSleep,
       attempts: 5,
     });
+
     expect(calls).toBe(3);
     expect(body.release.deploymentId).toBe("dpl_new1");
   });
@@ -184,6 +194,7 @@ describe("release job: live deployment verification and forced release", () => {
     });
 
     let message = "";
+
     try {
       await verifyLive({
         app: "donor",
@@ -230,6 +241,7 @@ describe("release job: live deployment verification and forced release", () => {
     });
 
     let stagedMessage = "";
+
     try {
       await checkDeploymentHealth({
         url: "https://admin-1.vercel.app",
@@ -244,6 +256,7 @@ describe("release job: live deployment verification and forced release", () => {
     } catch (error) {
       stagedMessage = (error as Error).message;
     }
+
     expect(wrongRef503).toHaveBeenCalledTimes(1);
     expect(stagedMessage).toMatch(
       /reads Supabase project btewedpsxwsjczvmegby.*not promoted/,
@@ -251,6 +264,7 @@ describe("release job: live deployment verification and forced release", () => {
 
     wrongRef503.mockClear();
     let liveMessage = "";
+
     try {
       await verifyLive({
         app: "admin",
@@ -265,6 +279,7 @@ describe("release job: live deployment verification and forced release", () => {
     } catch (error) {
       liveMessage = (error as Error).message;
     }
+
     expect(wrongRef503).toHaveBeenCalledTimes(1);
     expect(liveMessage).toContain(
       "reads Supabase project btewedpsxwsjczvmegby",
@@ -275,8 +290,10 @@ describe("release job: live deployment verification and forced release", () => {
     expect(liveMessage).not.toContain("not promoted");
 
     let calls = 0;
+
     const noRef503ThenOk = vi.fn(async () => {
       calls += 1;
+
       if (calls === 1) {
         return {
           status: 503,
@@ -287,6 +304,7 @@ describe("release job: live deployment verification and forced release", () => {
           }),
         } as Response;
       }
+
       return {
         status: 200,
         json: async () =>
@@ -306,6 +324,7 @@ describe("release job: live deployment verification and forced release", () => {
       sleep: noSleep,
       attempts: 4,
     });
+
     expect(calls).toBe(2);
     expect(body.release.deploymentId).toBe("dpl_new1");
   });
@@ -316,6 +335,7 @@ describe("release job: live deployment verification and forced release", () => {
       listChangedFiles: () => [],
       buildAll: true,
     });
+
     const apps = plan.filter((item) => item.build).map((item) => item.app);
     expect(apps).toEqual(["admin", "donor", "missionary"]);
 
@@ -323,11 +343,13 @@ describe("release job: live deployment verification and forced release", () => {
     // commit until promotion, answer one stale old-ID response during alias
     // propagation, then serve the promoted deployment IDs.
     const { call: baseCall, calls } = fakeVercel();
+
     const liveIdByHost = new Map<string, string>([
       [PRODUCTION_HOSTS.admin, "dpl_oldAdmin"],
       [PRODUCTION_HOSTS.donor, "dpl_oldDonor"],
       [PRODUCTION_HOSTS.missionary, "dpl_oldMissionary"],
     ]);
+
     const promotedIdByHost = new Map<string, string>();
     const staleLeftByHost = new Map<string, number>();
     const stagedIdByHost = new Map<string, string>();
@@ -335,32 +357,39 @@ describe("release job: live deployment verification and forced release", () => {
     const call = vi.fn(
       async (pathname: string, method = "GET", body?: unknown) => {
         const res = await baseCall(pathname, method, body);
+
         if (pathname.startsWith("/v13/deployments?") && method === "POST") {
           if (!isCreateDeploymentBody(body)) {
             throw new Error("expected create deployment body");
           }
+
           const id = (res as { id: string }).id;
           const num = id.slice("dpl_".length);
           stagedIdByHost.set(`${body.name}-${num}.vercel.app`, id);
         }
+
         const promoteMatch =
           /^\/v10\/projects\/(prj_[A-Za-z0-9]+)\/promote\/(dpl_\w+)\?/.exec(
             pathname,
           );
+
         if (promoteMatch && method === "POST") {
           const appKey = EXPECTED_PROJECTS.find(
             (p) => p.projectId === promoteMatch[1],
           )!.key as keyof typeof PRODUCTION_HOSTS;
+
           const host = PRODUCTION_HOSTS[appKey];
           promotedIdByHost.set(host, promoteMatch[2]!);
           staleLeftByHost.set(host, 1);
         }
+
         return res;
       },
     );
 
     const request = vi.fn(async (input: URL | string) => {
       const host = new URL(String(input)).host;
+
       if (stagedIdByHost.has(host)) {
         return {
           status: 200,
@@ -370,9 +399,12 @@ describe("release job: live deployment verification and forced release", () => {
             }).body,
         } as Response;
       }
+
       const staleLeft = staleLeftByHost.get(host) ?? 0;
+
       if (staleLeft > 0) {
         staleLeftByHost.set(host, staleLeft - 1);
+
         return {
           status: 200,
           json: async () =>
@@ -385,7 +417,9 @@ describe("release job: live deployment verification and forced release", () => {
             }).body,
         } as Response;
       }
+
       const activeId = promotedIdByHost.get(host) ?? liveIdByHost.get(host);
+
       return {
         status: 200,
         json: async () =>
@@ -396,6 +430,7 @@ describe("release job: live deployment verification and forced release", () => {
     });
 
     const logs: string[] = [];
+
     const staged = await deployRelease({
       apps,
       sha,
@@ -416,7 +451,9 @@ describe("release job: live deployment verification and forced release", () => {
     const creates = calls.filter(
       (c) => c.method === "POST" && c.path.startsWith("/v13/deployments?"),
     );
+
     expect(creates).toHaveLength(3);
+
     for (const create of creates) {
       expect(create.path).toContain("forceNew=1");
       expect(create.body).toMatchObject({
@@ -434,10 +471,12 @@ describe("release job: live deployment verification and forced release", () => {
       [PRODUCTION_HOSTS.donor]: "bypass-donor",
       [PRODUCTION_HOSTS.missionary]: "bypass-missionary",
     };
+
     for (const [host, secret] of Object.entries(expectedBypassByHost)) {
       const checkCall = request.mock.calls.find(
         ([input]) => new URL(String(input)).host === host,
       );
+
       expect(checkCall, host).toBeDefined();
       expect((checkCall![1] as RequestInit).headers).toEqual({
         "x-vercel-protection-bypass": secret,
@@ -470,6 +509,7 @@ describe("release job: live deployment verification and forced release", () => {
 
   it("fails forced deploy if a production domain stays stuck on the old deployment ID for the same commit and ref", async () => {
     const stuckVercel = fakeVercel();
+
     const stuckRequest = fakeHealth({
       "admin-1.vercel.app": healthy({
         release: { commit: sha, deploymentId: "dpl_1" },
@@ -478,6 +518,7 @@ describe("release job: live deployment verification and forced release", () => {
         release: { commit: sha, deploymentId: "dpl_oldAdmin" },
       }),
     });
+
     await expect(
       deployRelease({
         apps: ["admin"],

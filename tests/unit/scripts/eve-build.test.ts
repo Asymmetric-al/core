@@ -48,6 +48,7 @@ describe("Eve build dispatch", () => {
     (signals) => {
       const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
       const spawn = vi.fn(() => ({ status: 0 }));
+
       const resolveProductionGovernance = vi.fn(() => ({
         allowed: false,
         reason: "release_disabled",
@@ -115,6 +116,7 @@ describe("Eve build dispatch", () => {
   it("fails closed to full prewarming when the production governance lookup throws", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const spawn = vi.fn(() => ({ status: 1 }));
+
     const resolveProductionGovernance = vi.fn(() => {
       throw new Error("database unreachable");
     });
@@ -140,6 +142,7 @@ describe("Eve build dispatch", () => {
 
   it("never skips prewarm via governance on explicit full builds or non-Vercel production environments", () => {
     const spawn = vi.fn(() => ({ status: 1 }));
+
     const resolveProductionGovernance = vi.fn(() => ({
       allowed: false,
       reason: "release_disabled",
@@ -170,6 +173,7 @@ describe("Eve build dispatch", () => {
 
     expect(resolveProductionGovernance).not.toHaveBeenCalled();
     expect(spawn).toHaveBeenCalledTimes(3);
+
     for (const call of spawn.mock.calls) {
       expect(call[1]).toEqual([expect.any(String), "build"]);
     }
@@ -286,7 +290,9 @@ describe("Eve build dispatch", () => {
     const packageJson = JSON.parse(
       readFileSync("packages/eve-runtime/package.json", "utf8"),
     );
+
     const turbo = JSON.parse(readFileSync("turbo.json", "utf8"));
+
     const eveTurbo = JSON.parse(
       readFileSync("packages/eve-runtime/turbo.json", "utf8"),
     );

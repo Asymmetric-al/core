@@ -1,4 +1,5 @@
 import localFont from "next/font/local";
+
 const Inter = localFont({
   src: [
     {
@@ -40,4 +41,5 @@ const Inter = localFont({
     },
   ],
 });
+
 export default Inter;

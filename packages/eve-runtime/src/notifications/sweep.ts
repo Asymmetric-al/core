@@ -23,6 +23,7 @@ const UUID_PATTERN =
 
 function requireSweepSwitch(): void {
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
+
   if (!tenantId || !UUID_PATTERN.test(tenantId)) {
     throw new Error("Eve notification tenant configuration is unavailable.");
   }
@@ -32,7 +33,9 @@ export async function runEveNotificationSweep() {
   requireSweepSwitch();
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
+
   if (!admin.client) throw new Error("Eve notification store is unavailable.");
+
   const {
     failed: claimFailures,
     records,
@@ -41,6 +44,7 @@ export async function runEveNotificationSweep() {
     limit: 50,
     supabaseAdmin: admin.client,
   });
+
   if (claimFailures.length > 0) {
     console.warn(
       `[eve/notifications] ${claimFailures.length} notification claims failed: ${claimFailures
@@ -48,24 +52,29 @@ export async function runEveNotificationSweep() {
         .join(", ")}`,
     );
   }
+
   let delivered = 0;
   let runtimeFailures = 0;
+
   for (const record of records) {
     const tenantId = record.tenantId;
     let config: EveNotificationChannelConfig | undefined;
     const sessionId = `notification:${record.id}:${record.attemptCount + 1}`;
+
     const sessionIdentity = createServiceEveSessionIdentity({
       initiatorId: record.id,
       initiatorType: "schedule",
       serviceId: "eve-notification-delivery",
       tenantId,
     });
+
     try {
       await claimEveSessionOwnership({
         identity: sessionIdentity,
         sessionId,
         supabaseAdmin: admin.client,
       });
+
       const [governance, workerCtx] = await Promise.all([
         loadEveGovernanceSnapshot({
           supabaseAdmin: admin.client,
@@ -76,8 +85,11 @@ export async function runEveNotificationSweep() {
           notificationId: record.id,
         }),
       ]);
+
       config = workerCtx?.channelConfig ?? undefined;
+
       if (!governance) throw new Error("Eve governance state is unavailable.");
+
       if (!config) throw new Error("Eve notification channel is unavailable.");
       await deliverEveNotificationRecord({
         config,
@@ -102,19 +114,23 @@ export async function runEveNotificationSweep() {
       delivered += 1;
     } catch (error) {
       runtimeFailures += 1;
+
       if (
         error instanceof EveNotificationDeliveredUnrecorded ||
         error instanceof EveNotificationDeferralUnrecorded ||
         error instanceof EveNotificationReportRefusal
       )
         continue;
+
       if (!config) {
         const workerCtx = await loadEveNotificationWorkerContext({
           supabaseAdmin: admin.client,
           notificationId: record.id,
         }).catch(() => null);
+
         config = workerCtx?.channelConfig ?? undefined;
       }
+
       const attempt = config
         ? resolveEveNotificationAttemptState({
             attemptCount: record.attemptCount,
@@ -123,6 +139,7 @@ export async function runEveNotificationSweep() {
             retryBaseSeconds: config.retryBaseSeconds,
           })
         : { retryDelaySeconds: undefined, status: "terminal_failed" as const };
+
       await completeEveNotificationAttempt({
         errorCode: "notification_runtime_error",
         providerResponseClass: "runtime_error",
@@ -133,7 +150,9 @@ export async function runEveNotificationSweep() {
       }).catch(() => undefined);
     }
   }
+
   if (refusal) throw new Error(`Eve notification sweep stopped: ${refusal}`);
+
   return {
     claimed: records.length,
     completed: delivered,

@@ -29,7 +29,9 @@ const fundSchema = z.object({
 const listSchema = z.object({ funds: z.array(fundSchema) });
 
 export type OrganizationFund = z.infer<typeof fundSchema>;
+
 export type FundVisibility = z.infer<typeof visibilitySchema>;
+
 export type FundRestrictionClass = z.infer<typeof restrictionClassSchema>;
 
 export const UNAVAILABLE_TEXT =
@@ -73,7 +75,9 @@ async function send(
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init.signal,
   });
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const refusal = z.object({ error: z.string() }).safeParse(payload);
     throw new FundsRequestError(
@@ -83,6 +87,7 @@ async function send(
         : UNAVAILABLE_TEXT,
     );
   }
+
   return payload;
 }
 
@@ -92,7 +97,9 @@ export async function loadOrganizationFunds(
   const parsed = listSchema.safeParse(
     await send(BASE, { method: "GET", signal }),
   );
+
   if (!parsed.success) throw new FundsRequestError(500, UNAVAILABLE_TEXT);
+
   return parsed.data.funds;
 }
 

@@ -8,6 +8,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: null }, error: null }) },
@@ -34,6 +35,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R7", () => {
       }),
       { OPERATIONS_NAMES: "ops.example.test" },
     );
+
     expect(response?.status).toBe(401);
     expect(response?.headers.get("cdn-cache-control")).toBe("no-store");
     expect(response?.headers.get("vercel-cdn-cache-control")).toBe("no-store");

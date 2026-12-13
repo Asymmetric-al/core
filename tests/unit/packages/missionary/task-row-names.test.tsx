@@ -39,6 +39,7 @@ function renderRows(tasks: Task[], onComplete = vi.fn()) {
       ))}
     </>,
   );
+
   return onComplete;
 }
 
@@ -71,6 +72,7 @@ it("names the completion checkbox the same way for open and finished tasks", () 
     name: "Mark Call Anna complete",
     checked: false,
   });
+
   const finished = screen.getByRole("checkbox", {
     name: "Mark Thank Cara complete",
     checked: true,

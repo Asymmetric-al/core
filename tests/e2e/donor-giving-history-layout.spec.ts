@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
 const year = new Date().getFullYear();
+
 const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
   (status, index) => ({
     id: `history-layout-gift-${index}`,
@@ -45,6 +46,7 @@ for (const viewport of [
         width: viewport.width,
         height: viewport.height,
       });
+
       if (!storageState) {
         const { ok, status } = await installDemoSessionInBrowser(page, "donor");
         expect(
@@ -66,18 +68,22 @@ for (const viewport of [
       await page.goto("/donor-dashboard/history", {
         waitUntil: "domcontentloaded",
       });
+
       const search = page.getByRole("textbox", {
         name: "Search giving history",
       });
+
       const yearSelect = page.getByRole("combobox", { name: "Year" });
       const type = page.getByRole("button", { name: /^Type: / });
       const status = page.getByRole("button", { name: /^Status: / });
       const controls = [yearSelect, search, type, status];
+
       const positions = () =>
         Promise.all(
           controls.map((control) =>
             control.evaluate((element) => {
               const { x, y, width, height } = element.getBoundingClientRect();
+
               return {
                 x: x + window.scrollX,
                 y: y + window.scrollY,

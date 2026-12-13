@@ -58,8 +58,10 @@ export function GridGroupByMenu({
             onValueChange={(id: string) => {
               if (id === NO_GROUPING) {
                 onGroupByChange("");
+
                 return;
               }
+
               onGroupByChange(order === ORDER_DESCENDING ? `-${id}` : id);
             }}
           >

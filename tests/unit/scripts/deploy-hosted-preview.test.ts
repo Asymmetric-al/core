@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { deployHostedPreview } from "../../../scripts/qa/deploy-hosted-preview.mjs";
 
 const sha = "a".repeat(40);
+
 const env = {
   GITHUB_ACTIONS: "true",
   GITHUB_REPOSITORY: "Asymmetric-al/core",
@@ -12,6 +13,7 @@ const env = {
   CORE_PREVIEW_GIT_BRANCH: "chore/AL-1965-payload-public-v4",
   CORE_PREVIEW_GIT_SHA: sha,
 };
+
 const deployment = (state = "BUILDING", patch = {}) => ({
   id: "dpl_fixture123",
   projectId: env.VERCEL_PROJECT_ID,
@@ -26,13 +28,16 @@ const deployment = (state = "BUILDING", patch = {}) => ({
   url: "admin-fixture.vercel.app",
   ...patch,
 });
+
 function fixture(responses = [deployment(), deployment("READY")]) {
   const request = vi.fn(async () => ({
     ok: true,
     status: 200,
     json: async () => responses.shift(),
   }));
+
   const sleep = vi.fn(async () => {});
+
   return { request, sleep };
 }
 
@@ -100,6 +105,7 @@ describe("hosted Git-source preview delivery", () => {
         deployment("READY", mismatchedPost ? patch : {}),
         deployment("READY", patch),
       ]);
+
       await expect(
         deployHostedPreview({ app: "admin", env, ...fx }),
       ).rejects.toThrow();
@@ -118,6 +124,7 @@ describe("hosted Git-source preview delivery", () => {
       deployment("BUILDING", { projectId }),
       deployment("READY", { projectId }),
     ]);
+
     await deployHostedPreview({
       app,
       env: { ...env, VERCEL_PROJECT_ID: projectId },
@@ -166,11 +173,14 @@ describe("hosted Git-source preview delivery", () => {
       ...env,
       CORE_PREVIEW_CUSTOM_ENVIRONMENT: "preview-database",
     };
+
     const inCustom = { customEnvironment: { slug: "preview-database" } };
+
     const fx = fixture([
       deployment("BUILDING", inCustom),
       deployment("READY", inCustom),
     ]);
+
     await expect(
       deployHostedPreview({ app: "admin", env: custom, ...fx }),
     ).resolves.toBe("https://admin-fixture.vercel.app");
@@ -183,6 +193,7 @@ describe("hosted Git-source preview delivery", () => {
       ...env,
       CORE_PREVIEW_CUSTOM_ENVIRONMENT: "preview-database",
     };
+
     const fx = fixture([deployment(), deployment("READY")]);
     await expect(
       deployHostedPreview({ app: "admin", env: custom, ...fx }),
@@ -201,12 +212,15 @@ describe("hosted Git-source preview delivery", () => {
       status: 403,
       json: async () => ({ error: "private-provider-text" }),
     }));
+
     await expect(
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("HTTP 403");
+
     const network = vi.fn(async () => {
       throw new Error("private-network-text");
     });
+
     await expect(
       deployHostedPreview({ app: "admin", env, request: network }),
     ).rejects.not.toThrow("private-network-text");
@@ -217,6 +231,7 @@ describe("hosted Git-source preview delivery", () => {
       deployment("BUILDING"),
       deployment("ERROR", { errorMessage: "private-provider-text" }),
     ]);
+
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).rejects.toThrow("ERROR");
@@ -236,10 +251,13 @@ describe("hosted Git-source preview delivery", () => {
   it("cancels only the created owned deployment when its bounded wait expires", async () => {
     const fx = fixture([deployment(), deployment()]);
     let ticks = 0;
+
     const now = () => {
       ticks += 13 * 60 * 1000;
+
       return ticks;
     };
+
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx, now }),
     ).rejects.toThrow("timed out");
@@ -263,6 +281,7 @@ describe("hosted build ownership before first poll", () => {
       })
       .mockRejectedValueOnce(new Error("private-first-poll-error"))
       .mockResolvedValueOnce({ ok: true, status: 200 });
+
     await expect(
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("transport failed");
@@ -284,6 +303,7 @@ describe("hosted build ownership before first poll", () => {
         json: async () => deployment(),
       })
       .mockResolvedValueOnce({ ok: true, status: 200 });
+
     await expect(
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("transport failed");
@@ -299,6 +319,7 @@ describe("hosted build ownership before first poll", () => {
         json: async () => ({ id: "dpl_fixture123" }),
       })
       .mockRejectedValue(new Error("private-network-error"));
+
     await expect(
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("cleanup unconfirmed");

@@ -4,6 +4,7 @@ import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const thisYear = new Date().getFullYear();
+
 const gift = (id: string, recipient: string, month: number) => ({
   id,
   date: `${thisYear}-${String(month).padStart(2, "0")}-10T10:00:00`,
@@ -14,6 +15,7 @@ const gift = (id: string, recipient: string, month: number) => ({
   method: "Card",
   status: "Paid" as const,
 });
+
 const transactions = [
   gift("TX-1", "Jordan Hale", 1),
   gift("TX-2", "Jordan Hale", 2),
@@ -31,15 +33,18 @@ vi.mock("@asym/database/hooks", () => ({
     data: { profile: { displayName: "Avery Donor" } },
   }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MonthlyGivingChartStub() {
       return <svg data-testid="monthly-giving-chart" />;
     },
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -52,7 +57,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor history page at its app boundary.
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 beforeEach(() => {
@@ -96,9 +100,11 @@ it("says how many gifts match while a search narrows the list, from one region p
   const search = screen.getByRole("textbox", { name: "Search giving history" });
   fireEvent.change(search, { target: { value: "jordan" } });
   expect(announced()).toEqual([`2 gifts match in ${thisYear}`]);
+
   const region = screen
     .getAllByRole("status")
     .find((status) => status.textContent === `2 gifts match in ${thisYear}`);
+
   expect(atFirstPaint).toContain(region);
 
   fireEvent.change(search, { target: { value: "nairobi" } });
@@ -150,9 +156,11 @@ it("names the filters, so two choices that leave the same count each get it said
   fireEvent.click(screen.getByRole("button", { name: "Status: All statuses" }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: "Failed" }));
   await screen.findByRole("button", { name: "Status: Failed" });
+
   const region = screen
     .getAllByRole("status")
     .find((status) => status.textContent?.startsWith("No gifts match"))!;
+
   const before = region.textContent;
   expect(before).toBe(`No gifts match in ${thisYear}: Failed`);
 

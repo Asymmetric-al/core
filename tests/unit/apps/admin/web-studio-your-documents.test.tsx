@@ -11,17 +11,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the admin app's React Query instance.
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the dashboard's initial render.
 import { WebStudioDashboardView } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the app's personal documents widget.
 import { YourDocuments } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the widget's fixture type.
 import type { DashboardDocument } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
 
 const fixture = vi.hoisted(() => ({
@@ -37,10 +33,12 @@ vi.mock(
     },
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data",
   () => ({ loadWebStudioDashboardData: async () => ({}) }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/dashboard/web-studio-dashboard",
   () => ({
@@ -80,6 +78,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
@@ -154,7 +153,9 @@ function setup({
   fixture.serverFunction.mockImplementation(
     async ({ name, args }: { name: string; args: { type: string } }) => {
       expect(name).toBe("get-activity-widget-docs");
+
       if (failLoad) throw new Error("offline");
+
       const items =
         args.type === "pinned"
           ? pinned.filter((doc) =>
@@ -165,37 +166,48 @@ function setup({
               ),
             )
           : VIEWED;
+
       return { items, page: 1, totalDocs: items.length };
     },
   );
+
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe("/api/cms/payload-preferences/pinned-documents");
+
     if (init?.method === "POST") {
       await savePin;
       stored = (JSON.parse(String(init.body)) as { value: { items: [] } }).value
         .items;
+
       return Response.json({});
     }
+
     return Response.json({ value: { items: stored } });
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   render(
     <QueryClientProvider client={client}>
       <YourDocuments />
     </QueryClientProvider>,
   );
+
   return { fetchMock, stored: () => stored };
 }
 
 it("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
   setup();
   const region = screen.getByRole("region", { name: "Your documents" });
+
   const list = await within(region).findByRole("list", {
     name: "Pinned documents",
   });
+
   const page = within(list).getByRole("link", { name: "Year-End Giving" });
   expect(page.getAttribute("href")).toBe("/web-studio/collections/pages/7");
   const rows = within(list).getAllByRole("listitem");
@@ -234,9 +246,11 @@ it("unpins through Payload's pinned-documents preference and refreshes", async (
 it("keeps focus on Unpin while it saves, then hands it to the next row", async () => {
   const save = Promise.withResolvers<void>();
   setup({ savePin: save.promise });
+
   const unpin = await screen.findByRole("button", {
     name: "Unpin Year-End Giving",
   });
+
   unpin.focus();
   fireEvent.click(unpin);
   await waitFor(() => expect(unpin.getAttribute("aria-disabled")).toBe("true"));
@@ -244,9 +258,11 @@ it("keeps focus on Unpin while it saves, then hands it to the next row", async (
   expect(document.activeElement).toBe(unpin);
 
   await act(async () => save.resolve());
+
   const next = screen.getByRole("button", {
     name: "Unpin Grace Okafor - Give",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(next));
   expect(unpin.isConnected).toBe(false);
   expect(screen.getByRole("status").textContent).toBe(
@@ -256,14 +272,18 @@ it("keeps focus on Unpin while it saves, then hands it to the next row", async (
 
 it("hands focus to the previous row, then the tab panel when the list empties", async () => {
   setup();
+
   const last = await screen.findByRole("button", {
     name: "Unpin Grace Okafor - Give",
   });
+
   last.focus();
   fireEvent.click(last);
+
   const previous = screen.getByRole("button", {
     name: "Unpin Year-End Giving",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(previous));
 
   fireEvent.click(previous);
@@ -277,9 +297,11 @@ it("switches to the user's recently viewed documents", async () => {
   setup();
   await screen.findByRole("list", { name: "Pinned documents" });
   fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));
+
   const list = await screen.findByRole("list", {
     name: "Recently viewed documents",
   });
+
   expect(
     within(list)
       .getByRole("link", { name: /Clinic photo/ })
@@ -297,13 +319,16 @@ it("shows the two access-checked initial pages while browser reads are pending",
   fixture.serverFunction.mockReturnValue(pendingRead.promise);
   fixture.initialDocuments.mockImplementation(async ({ type }) => {
     const items = type === "pinned" ? PINNED : VIEWED;
+
     return { items, page: 1, totalDocs: items.length };
   });
   const req = { user: { id: 1 } };
+
   const page = await WebStudioDashboardView({
     initPageResult: { req, cookies: new Map(), permissions: {} },
     importMap: {},
   } as never);
+
   const client = new QueryClient();
   render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
 
@@ -312,6 +337,7 @@ it("shows the two access-checked initial pages while browser reads are pending",
       expect.objectContaining({ req, user: req.user, limit: 5, page: 1, type }),
     );
   }
+
   expect(screen.getByRole("link", { name: "Year-End Giving" })).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));
   expect(screen.getByRole("link", { name: /Clinic photo/ })).toBeTruthy();
@@ -386,11 +412,13 @@ async function pressRetryAfterFailedLoad() {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");
   const retry = within(alert).getByRole("button", { name: "Retry" });
+
   const retried = Promise.withResolvers<{
     items: DashboardDocument[];
     page: number;
     totalDocs: number;
   }>();
+
   fixture.serverFunction.mockImplementationOnce(() => retried.promise);
   retry.focus();
   fireEvent.click(retry);
@@ -398,6 +426,7 @@ async function pressRetryAfterFailedLoad() {
   await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
   expect(retry.isConnected).toBe(true);
   expect(document.activeElement).toBe(retry);
+
   return { retry, retried };
 }
 
@@ -429,6 +458,7 @@ it("moves back to the last page when unpinning empties the current one", async (
     title: `Doc ${index + 1}`,
     href: `/web-studio/collections/pages/${index + 1}`,
   }));
+
   let stored = pinned.map((doc) => ({ id: doc.id, collectionSlug: "pages" }));
   fixture.serverFunction.mockImplementation(
     async ({
@@ -439,7 +469,9 @@ it("moves back to the last page when unpinning empties the current one", async (
       if (args.type !== "pinned") {
         return { items: VIEWED, page: 1, totalDocs: VIEWED.length };
       }
+
       const start = (args.page - 1) * args.limit;
+
       return {
         items: pinned.slice(start, start + args.limit),
         page: args.page,
@@ -457,8 +489,10 @@ it("moves back to the last page when unpinning empties the current one", async (
         pinned = pinned.filter((doc) =>
           stored.some((pin) => pin.id === doc.id),
         );
+
         return Response.json({});
       }
+
       return Response.json({ value: { items: stored } });
     }),
   );
@@ -505,12 +539,15 @@ it("keeps Previous on a page another session emptied", async () => {
   fixture.serverFunction.mockImplementation(
     async ({ args }: { args: { type: string; page: number } }) => {
       if (args.type !== "pinned") return { items: [], page: 1, totalDocs: 0 };
+
       const docs = Array.from({ length: total }, (_, index) => ({
         ...PINNED[0]!,
         id: index + 1,
         title: `Doc ${index + 1}`,
       }));
+
       const start = (args.page - 1) * 5;
+
       return {
         items: docs.slice(start, start + 5),
         page: args.page,
@@ -569,14 +606,18 @@ function renderPages({
     title: `Doc ${index + 1}`,
     href: `/web-studio/collections/pages/${index + 1}`,
   }));
+
   fixture.serverFunction.mockImplementation(
     async ({ args }: { args: { type: string; page: number } }) => {
       if (args.type !== "pinned") {
         await loadPage();
+
         return { items: VIEWED, page: 1, totalDocs: VIEWED.length };
       }
+
       if (args.page > 1) await loadPage();
       const start = (args.page - 1) * 5;
+
       return {
         items: docs.slice(start, start + 5),
         page: args.page,

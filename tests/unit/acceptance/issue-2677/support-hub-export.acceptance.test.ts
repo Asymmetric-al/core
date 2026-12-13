@@ -20,15 +20,18 @@ const { auditRpc, policy, data } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({ rpc: auditRpc }),
   getAdminClient: () => {
     throw new Error("getAdminClient must not be called on governed export");
   },
 }));
+
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
 }));
+
 vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
   loadFieldPolicies: policy,
 }));
@@ -38,18 +41,22 @@ function makeSessionClient() {
     const predicates: Array<(row: Record<string, unknown>) => boolean> = [];
     const orders: Array<[string, boolean]> = [];
     let rangeSlice: [number, number] | null = null;
+
     const chain: Record<string, unknown> = {
       select: () => chain,
       eq: (col: string, val: unknown) => {
         predicates.push((row) => (col in row ? row[col] === val : true));
+
         return chain;
       },
       neq: (col: string, val: unknown) => {
         predicates.push((row) => (col in row ? row[col] !== val : true));
+
         return chain;
       },
       in: (col: string, vals: unknown[]) => {
         predicates.push((row) => (col in row ? vals.includes(row[col]) : true));
+
         return chain;
       },
       gte: (col: string, val: unknown) => {
@@ -58,6 +65,7 @@ function makeSessionClient() {
             ? String(row[col]) >= String(val)
             : false,
         );
+
         return chain;
       },
       lt: (col: string, val: unknown) => {
@@ -66,45 +74,59 @@ function makeSessionClient() {
             ? String(row[col]) < String(val)
             : false,
         );
+
         return chain;
       },
       order: (col: string, opts?: { ascending?: boolean }) => {
         orders.push([col, opts?.ascending ?? true]);
+
         return chain;
       },
       limit: () => chain,
       range: (from: number, to: number) => {
         rangeSlice = [from, to];
+
         return chain;
       },
       then(
         resolve: (v: { data: Record<string, unknown>[]; error: null }) => void,
       ) {
         let filtered = rows.filter((row) => predicates.every((fn) => fn(row)));
+
         if (orders.length > 0) {
           filtered = [...filtered].sort((a, b) => {
             for (const [col, asc] of orders) {
               const av = String(a[col] ?? "");
               const bv = String(b[col] ?? "");
+
               if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
             }
+
             return 0;
           });
         }
+
         if (rangeSlice) {
           filtered = filtered.slice(rangeSlice[0], rangeSlice[1] + 1);
         }
+
         resolve({ data: filtered, error: null });
       },
     };
+
     return chain;
   };
+
   return {
     from: vi.fn((table: string) => {
       if (table === "support_conversations") return query(data.conversations);
+
       if (table === "support_messages") return query(data.messages);
+
       if (table === "support_labels") return query(data.labels);
+
       if (table === "support_business_hours") return query(data.businessHours);
+
       return query([]);
     }),
   };
@@ -133,7 +155,9 @@ function loadManifestSupportReportPolicies() {
       >;
     };
   };
+
   const entries = manifest.derived_record_types.support_hub_report_buckets;
+
   return policies(
     "mission_control",
     "support_hub_report_buckets",
@@ -165,10 +189,12 @@ function run(
       isTenantAdmin: false,
     },
   };
+
   const request = new Request(
     `http://localhost/api/admin/support/reports/export?${queryString}`,
     { headers },
   );
+
   return GET({
     auth,
     request,
@@ -306,6 +332,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const response = await run(
       "slice=messages-sent&format=csv&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z&columns=id,tenant_id,unclassified_secret,key,label,value&actorId=forged",
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
@@ -400,6 +427,7 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const csvRes = await run(
       "slice=first-response&format=csv&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z",
     );
+
     expect(csvRes.status).toBe(200);
     const csvLines = (await csvRes.text()).replace(/^\uFEFF/, "").split("\r\n");
     expect(csvLines[0]).toBe('"key","label","value","secondary"');
@@ -408,12 +436,15 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
     const jsonRes = await run(
       "slice=first-response&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-02T00:00:00.000Z",
     );
+
     expect(jsonRes.status).toBe(200);
+
     const parsed = (await jsonRes.json()) as {
       total?: number;
       columns: string[];
       buckets: Array<Record<string, unknown>>;
     };
+
     expect(parsed.columns).toEqual(["key", "label", "value", "secondary"]);
     expect(parsed.total).toBe(15);
     expect(parsed.buckets).toEqual([

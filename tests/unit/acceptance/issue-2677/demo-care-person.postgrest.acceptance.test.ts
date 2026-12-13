@@ -23,10 +23,12 @@ vi.mock("@asym/database/supabase/admin", () => ({
 const url = process.env.DEMO_CARE_IT_SUPABASE_URL;
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SEEDED_PASSWORD = "demo-password";
+
 const OWNER = {
   userId: "11111111-1111-1111-1111-111111111111",
   email: "demo-owner@givehope.test",
 };
+
 const CARE = {
   userId: "55555555-5555-5555-5555-555555555555",
   email: "member-care@givehope.test",
@@ -36,11 +38,14 @@ function grantBlock() {
   const name = readdirSync("supabase/migrations").find(
     (f) => /^\d{14}_/.test(f) && f.endsWith("_demo_member_care_assignment.sql"),
   );
+
   if (!name) throw new Error("no demonstration Member Care grant migration");
   const sql = readFileSync(`supabase/migrations/${name}`, "utf8");
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
+
   if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+
   return sql.slice(start, end);
 }
 
@@ -74,13 +79,16 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       const client = createClient(url!, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       const { data, error } = await client.auth.signInWithPassword({
         email,
         password,
       });
+
       if (error || !data.session) {
         throw new Error(`Sign-in failed for ${email}: ${error?.message}`);
       }
+
       return data.session.access_token;
     }
 
@@ -97,6 +105,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
           order by m.staff_role::text`,
         [userId, DEMO],
       );
+
       return rows;
     }
 
@@ -104,9 +113,11 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       const dashboard = await getDashboard(
         request("/api/admin/member-care/dashboard", token, assignmentId),
       );
+
       const directory = await getDirectory(
         request("/api/admin/member-care/directory", token, assignmentId),
       );
+
       return {
         dashboard: dashboard.status,
         directory: directory.status,
@@ -118,15 +129,18 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       const database = process.env.DEMO_CARE_IT_ADMIN_DATABASE_URL;
       anonKey = process.env.DEMO_CARE_IT_ANON_KEY ?? "";
       serviceRoleKey = process.env.DEMO_CARE_IT_SERVICE_ROLE_KEY ?? "";
+
       const isLocal = (value?: string) =>
         Boolean(
           value && ["127.0.0.1", "localhost"].includes(new URL(value).hostname),
         );
+
       if (!isLocal(url) || !isLocal(database) || !anonKey || !serviceRoleKey) {
         throw new Error(
           "The demonstration care suite requires a local Supabase URL, database URL, anon key and service role key",
         );
       }
+
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url!);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anonKey);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anonKey);
@@ -136,6 +150,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
 
     afterAll(async () => {
       vi.unstubAllEnvs();
+
       if (db) {
         try {
           if (dualUserId) {
@@ -151,6 +166,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
           await db.end();
         }
       }
+
       if (dualUserId) {
         await fetch(`${url}/auth/v1/admin/users/${dualUserId}`, {
           method: "DELETE",
@@ -170,11 +186,13 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
           is_tenant_admin: false,
         },
       ]);
+
       const { rows } = await db.query<{ c: string }>(
         `select count(*)::text as c from authz.memberships
           where user_id = $1 and is_active and revoked_at is null`,
         [CARE.userId],
       );
+
       expect(rows[0]!.c).toBe("1");
     });
 
@@ -208,6 +226,7 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       const runTag = randomUUID().slice(0, 8);
       const email = `wp4b1b-dual-${runTag}@example.test`;
       const password = `Wp4b1b-${runTag}-Pass!`;
+
       const created = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
@@ -222,14 +241,17 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
           user_metadata: { first_name: "Dual", last_name: "Demo" },
         }),
       });
+
       expect(created.status, await created.clone().text()).toBe(200);
       const createdBody: unknown = await created.json();
+
       const createdId =
         typeof createdBody === "object" &&
         createdBody !== null &&
         "id" in createdBody
           ? createdBody.id
           : undefined;
+
       if (
         typeof createdId !== "string" ||
         !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(createdId)

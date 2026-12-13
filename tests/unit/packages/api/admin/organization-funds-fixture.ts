@@ -16,9 +16,12 @@ function splitTopLevel(expression: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
+
   for (const char of expression) {
     if (char === "(") depth += 1;
+
     if (char === ")") depth -= 1;
+
     if (char === "," && depth === 0) {
       parts.push(current);
       current = "";
@@ -26,7 +29,9 @@ function splitTopLevel(expression: string): string[] {
       current += char;
     }
   }
+
   if (current) parts.push(current);
+
   return parts;
 }
 
@@ -36,15 +41,22 @@ function matchesTerm(row: Row, term: string): boolean {
       matchesTerm(row, part),
     );
   }
+
   const [column, op, ...rest] = term.split(".");
   const value = rest.join(".");
   const cell = row[column!];
+
   if (op === "is") return value === "null" ? cell == null : false;
+
   if (cell == null) return false;
   const text = String(cell);
+
   if (op === "eq") return text === value;
+
   if (op === "gte") return text >= value;
+
   if (op === "lte") return text <= value;
+
   if (op === "lt") return text < value;
   throw new Error("Unsupported filter term: " + term);
 }
@@ -67,28 +79,33 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
 
   eq(column: string, value: unknown) {
     this.filters.push((row) => row[column] === value);
+
     return this;
   }
 
   neq(column: string, value: unknown) {
     this.filters.push((row) => row[column] !== value);
+
     return this;
   }
 
   is(column: string, value: null) {
     this.filters.push((row) => (row[column] ?? null) === value);
+
     return this;
   }
 
   in(column: string, values: unknown[]) {
     if (values.length > 150) throw new Error("Lookup exceeded 150 IDs");
     this.filters.push((row) => values.includes(row[column]));
+
     return this;
   }
 
   or(expression: string) {
     const terms = splitTopLevel(expression);
     this.filters.push((row) => terms.some((term) => matchesTerm(row, term)));
+
     return this;
   }
 
@@ -101,16 +118,19 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       ascending: options?.ascending ?? true,
       nullsFirst: options?.nullsFirst ?? false,
     });
+
     return this;
   }
 
   range(from: number, to: number) {
     this.rangeWindow = { from, to };
+
     return this;
   }
 
   limit(count: number) {
     this.limitCount = count;
+
     return this;
   }
 
@@ -133,28 +153,37 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
+
     if (this.orders.length > 0) {
       rows = [...rows].sort((left, right) => {
         for (const { column, ascending, nullsFirst } of this.orders) {
           const a = left[column];
           const b = right[column];
+
           if (a == null || b == null) {
             if (a == null && b == null) continue;
+
             return (a == null) === nullsFirst ? -1 : 1;
           }
+
           const compared =
             typeof a === "number" && typeof b === "number"
               ? a - b
               : String(a).localeCompare(String(b));
+
           if (compared !== 0) return ascending ? compared : -compared;
         }
+
         return 0;
       });
     }
+
     if (this.rangeWindow) {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
+
     if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
+
     return rows.slice(0, 1000);
   }
 }
@@ -165,22 +194,27 @@ export function createCallerClient(
 ) {
   const rpcCalls: string[] = [];
   const fromCalls: string[] = [];
+
   const ownTenant = (rows: Row[]) =>
     rows.filter((row) => row.tenant_id === callerTenant);
+
   return {
     rpcCalls,
     fromCalls,
     rpc(name: string) {
       rpcCalls.push(name);
+
       if (name === "posted_gift_effective_lines_for_staff") {
         return new QueryBuilder(
           ownTenant(tables.posted_gift_effective_lines ?? []),
         );
       }
+
       throw new Error(`Unexpected rpc ${name}`);
     },
     from(table: string) {
       fromCalls.push(table);
+
       return new QueryBuilder(ownTenant(tables[table] ?? []));
     },
   };
@@ -248,8 +282,10 @@ export const FUNDS: Row[] = [
 ];
 
 let donationSeq = 0;
+
 function donation(row: Row): Row {
   donationSeq += 1;
+
   return {
     id: `dddddddd-0000-4000-8000-${String(donationSeq).padStart(12, "0")}`,
     tenant_id: TENANT,
@@ -271,16 +307,20 @@ export const LEGACY_SPLIT = donation({
   fund_id: ORG_GENERAL,
   donor_id: "donor-1",
 });
+
 export const LEGACY_MOVED = donation({
   fund_id: MISSIONARY_FUND,
   donor_id: "donor-2",
 });
+
 export const LEGACY_FEE = donation({ fund_id: FEE_COVER, amount: 500 });
+
 export const LEGACY_CLOSED = donation({
   fund_id: ORG_CLOSED,
   amount: 2000,
   donor_id: "donor-3",
 });
+
 export const OTHER_TENANT_GIFT = donation({
   tenant_id: OTHER_TENANT,
   fund_id: OTHER_ORG_FUND,

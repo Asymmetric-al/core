@@ -19,6 +19,7 @@ export function matchesPathPattern(pattern: string, file: string): boolean {
           : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
     )
     .join("");
+
   return new RegExp(`^${source}$`).test(file);
 }
 
@@ -26,17 +27,22 @@ export function workflowTriggers(workflow: string): Record<string, unknown> {
   const document = loadWorkflowDocument(workflow) as {
     on?: Record<string, unknown>;
   };
+
   return document.on ?? {};
 }
 
 export function pullRequestStarts(workflow: string, file: string): boolean {
   const triggers = workflowTriggers(workflow);
+
   if (!("pull_request" in triggers)) return false;
   const trigger = (triggers.pull_request ?? null) as PullRequestTrigger;
+
   if (trigger?.["paths-ignore"]?.some((p) => matchesPathPattern(p, file)))
     return false;
+
   if (!trigger?.paths) return true;
   let started = false;
+
   for (const pattern of trigger.paths) {
     if (pattern.startsWith("!")) {
       if (matchesPathPattern(pattern.slice(1), file)) started = false;
@@ -44,6 +50,7 @@ export function pullRequestStarts(workflow: string, file: string): boolean {
       started = true;
     }
   }
+
   return started;
 }
 

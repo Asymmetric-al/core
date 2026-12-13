@@ -17,6 +17,7 @@ const sourceNames = {
   import: "Imported",
   previous_system: "Imported · Recorded in previous system",
 };
+
 function field(value: string) {
   return value.replace(/[\t\r\n]+/g, " ");
 }
@@ -27,34 +28,43 @@ export async function GET(
 ) {
   try {
     const auth = await getAuthContext(request);
+
     if (auth.scopeRefused) throw new ScopeRefusedError(auth.assignmentDenial);
+
     if (!auth.userId)
       throw new ApiHttpError(401, "Sign in to download giving activity.");
     const scope = requestScopeOf(auth);
+
     if (!scope || !auth.profileId || !hasContextRoleClass(auth, "donor"))
       throw new ApiHttpError(404, "Giving activity not found.");
     const year = Number((await params).year);
+
     if (
       !Number.isInteger(year) ||
       year < 2000 ||
       year > new Date().getUTCFullYear() + 1
     )
       throw new ApiHttpError(400, "Invalid statement year");
+
     const activity = await loadAnnualActivity(
       await createRequestSessionClient(request, scope),
       year,
     );
+
     const totals = new Map<string, { gross: number; refunded: number }>();
+
     const gifts = activity.gifts.map((row) => {
       const total = totals.get(row.currency) ?? { gross: 0, refunded: 0 };
       total.gross += row.gross;
       total.refunded += row.refunded;
+
       if (
         !Number.isSafeInteger(total.gross) ||
         !Number.isSafeInteger(total.refunded)
       )
         throw incompleteActivity();
       totals.set(row.currency, total);
+
       return [
         row.date,
         row.id,
@@ -65,6 +75,7 @@ export async function GET(
         sourceNames[row.source],
       ].join("\t");
     });
+
     const text = [
       year + " Giving activity",
       "Personal activity export of the settled gifts listed below.",
@@ -89,6 +100,7 @@ export async function GET(
       ...gifts,
       "",
     ].join("\n");
+
     return new NextResponse(text, {
       headers: {
         "content-disposition": `attachment; filename="giving-statement-${year}.txt"`,

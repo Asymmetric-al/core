@@ -154,8 +154,10 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/contributions`                                     | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
 | admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
+| admin      | `/api/admin/contributions/large-gift-threshold`                | Node.js (no `runtime` segment export) | Caller-token large-gift threshold setting (`withOperation`)             |
 | admin      | `/api/admin/contributions/reconcile`                           | Node.js (no `runtime` segment export) | Paid-gift reconciliation, selected staff session (`withOperation`)      |
 | admin      | `/api/admin/contributions/relink`                              | Node.js (no `runtime` segment export) | Caller-token staged gift donor relink (`withOperation`)                 |
+| admin      | `/api/admin/contributions/resolve-hold`                        | Node.js (no `runtime` segment export) | Caller-token staged gift hold resolution (`withOperation`)              |
 | admin      | `/api/admin/contributions/review`                              | Node.js (no `runtime` segment export) | Caller-token staged gift allocation review (`withOperation`)            |
 | admin      | `/api/admin/contributions/summary`                             | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/crm/notes`                                         | Node.js (no `runtime` segment export) | Staff-only native CRM notes                                             |

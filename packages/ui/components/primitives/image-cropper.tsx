@@ -214,6 +214,7 @@ export function ImageCropper({
 
     return () => {
       isActive = false;
+
       if (preloadFailureTimer) {
         clearTimeout(preloadFailureTimer);
       }
@@ -295,6 +296,7 @@ export function ImageCropper({
                 step={0.1}
                 onValueChange={(value) => {
                   const next = firstSliderValue(value);
+
                   if (next !== undefined) {
                     dispatch({ type: "setZoom", zoom: next });
                   }
@@ -317,6 +319,7 @@ export function ImageCropper({
                 step={1}
                 onValueChange={(value) => {
                   const next = firstSliderValue(value);
+
                   if (next !== undefined) {
                     dispatch({ type: "setRotation", rotation: next });
                   }

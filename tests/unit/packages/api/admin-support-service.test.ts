@@ -41,6 +41,7 @@ function createQuery(result: unknown) {
     select: vi.fn(() => query),
     single: vi.fn(() => Promise.resolve(result)),
   };
+
   query.then = (onFulfilled, onRejected) =>
     Promise.resolve(result).then(onFulfilled, onRejected);
 
@@ -53,6 +54,7 @@ describe("admin support service tenant isolation", () => {
       data: null,
       error: { code: "22023", message: "invalid_contact" },
     });
+
     const input = {
       contactName: "Spoofed",
       contactEmail: "spoof@example.test",
@@ -61,6 +63,7 @@ describe("admin support service tenant isolation", () => {
       subject: "Help",
       summary: "Help",
     } as const;
+
     await expect(
       createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
         ...input,
@@ -91,6 +94,7 @@ describe("admin support service tenant isolation", () => {
         details: "private row",
       },
     });
+
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
       createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
@@ -107,10 +111,12 @@ describe("admin support service tenant isolation", () => {
   });
   it("does not return a sample macro or knowledge library", async () => {
     const query = createQuery({ data: [], error: null });
+
     const model = await getSupportSummary(
       { from: () => query } as never,
       TENANT_A,
     );
+
     expect(model.macros).toEqual([]);
     expect(model.knowledge).toEqual([]);
   });
@@ -150,6 +156,7 @@ describe("admin support service tenant isolation", () => {
         data: null,
         error,
       });
+
       const from = vi.fn(() => query);
 
       await expect(
@@ -175,6 +182,7 @@ describe("admin support service tenant isolation", () => {
         message: "permission denied for table support_tickets",
       },
     });
+
     const from = vi.fn(() => query);
 
     await expect(
@@ -267,12 +275,14 @@ describe("admin support service tenant isolation", () => {
     ];
 
     const filters: Array<(row: (typeof rows)[number]) => boolean> = [];
+
     const builder = {
       select: () => builder,
       eq: (column: string, value: unknown) => {
         filters.push(
           (row) => (row as Record<string, unknown>)[column] === value,
         );
+
         return builder;
       },
       or: (expression: string) => {
@@ -280,19 +290,25 @@ describe("admin support service tenant isolation", () => {
         filters.push((row) =>
           terms.some((term) => {
             const ilikeMatch = /^([a-z_]+)\.ilike\.%(.*)%$/.exec(term);
+
             if (ilikeMatch) {
               const value = String(
                 (row as Record<string, unknown>)[ilikeMatch[1]!] ?? "",
               );
+
               return value.toLowerCase().includes(ilikeMatch[2]!.toLowerCase());
             }
+
             const csMatch = /^tags\.cs\.\{([^}]+)\}$/.exec(term);
+
             if (csMatch) {
               return row.tags.includes(csMatch[1]!);
             }
+
             return false;
           }),
         );
+
         return builder;
       },
       order: () =>
@@ -337,18 +353,22 @@ describe("admin support service tenant isolation", () => {
       },
       error: null,
     });
+
     const from = vi.fn(() => ticketQuery);
+
     const rpc = vi.fn().mockResolvedValue({
       data: [
         { profile_id: "profile-1", first_name: "Mina", last_name: "Chen" },
       ],
       error: null,
     });
+
     const ticket = await getSupportTicket(
       { from, rpc } as never,
       TENANT_A,
       "SUP-1",
     );
+
     expect(ticket?.assignedToName).toBe("Mina Chen");
     expect(rpc).toHaveBeenCalledWith("support_member_names", {
       p_tenant_id: TENANT_A,
@@ -357,11 +377,13 @@ describe("admin support service tenant isolation", () => {
     expect(from).not.toHaveBeenCalledWith("profiles");
 
     rpc.mockResolvedValue({ data: [], error: null });
+
     const outsider = await getSupportTicket(
       { from, rpc } as never,
       TENANT_A,
       "SUP-1",
     );
+
     expect(outsider?.assignedToName).toBeUndefined();
   });
   it("returns null when a ticket id belongs to another tenant", async () => {
@@ -438,6 +460,7 @@ describe("admin support service tenant isolation", () => {
     randomUUIDMock
       .mockReturnValueOnce("11111111-aaaa-4aaa-8aaa-111111111111")
       .mockReturnValueOnce("22222222-bbbb-4bbb-8bbb-222222222222");
+
     const rpc = vi.fn().mockResolvedValue({
       data: {
         id: "ticket-db-id",
@@ -461,6 +484,7 @@ describe("admin support service tenant isolation", () => {
       },
       error: null,
     });
+
     const input = {
       contactEmail: "maria@example.org",
       contactName: "Maria Chen",

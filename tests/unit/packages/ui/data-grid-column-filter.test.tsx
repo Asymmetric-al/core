@@ -62,6 +62,7 @@ const columns: DataGridColumnDef<Person>[] = [
 
 function Grid() {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+
   const table = useTable({
     features: dataGridFeatures,
     data: PEOPLE,
@@ -70,6 +71,7 @@ function Grid() {
     state: { columnFilters },
     onColumnFiltersChange: setColumnFilters,
   });
+
   return (
     <DataGridPanel
       table={table}
@@ -88,6 +90,7 @@ function Grid() {
 
 async function openFilter() {
   fireEvent.click(screen.getByRole("button", { name: "City" }));
+
   return screen.findByRole("dialog", { name: "Filter by City" });
 }
 
@@ -128,6 +131,7 @@ describe("DataGridColumnFilter", () => {
       expect(control.getAttribute("type")).toBe("button");
       expect(control.getAttribute("aria-pressed")).toBe("false");
     }
+
     expect(popup.querySelector('div[role="button"]')).toBeNull();
   });
 

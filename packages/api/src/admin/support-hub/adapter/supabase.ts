@@ -55,7 +55,9 @@ import type {
 } from "@asym/database/collections/support-hub.schema";
 
 type JsonRecord = Record<string, unknown>;
+
 type SupabaseRow = JsonRecord;
+
 type SessionSupabaseClient = RequestSessionClient;
 
 const supportMacroRunResultSchema = z.object({
@@ -90,17 +92,21 @@ class SupportHubDbError extends Error {
 
 function client(): SessionSupabaseClient {
   const supabase = getSupportHubRequestSessionClient();
+
   if (!supabase) {
     throw new Error("SUPPORT_HUB_SESSION_REQUIRED");
   }
+
   return supabase;
 }
 
 function tenantId(): string {
   const scopedTenantId = getSupportHubRequestTenantId();
+
   if (!scopedTenantId) {
     throw new Error("SUPPORT_HUB_TENANT_REQUIRED");
   }
+
   return scopedTenantId;
 }
 
@@ -112,6 +118,7 @@ function genId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
   }
+
   return `${prefix}-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 }
 
@@ -141,6 +148,7 @@ function iso(value: unknown): string {
   if (typeof value === "string" && value.length > 0) {
     return new Date(value).toISOString();
   }
+
   return nowIso();
 }
 
@@ -155,6 +163,7 @@ function assertDb(
   operation: string,
 ): void {
   if (!error) return;
+
   if (
     error.code === "23505" &&
     error.message?.includes(
@@ -166,6 +175,7 @@ function assertDb(
       409,
     );
   }
+
   throw new SupportHubDbError(
     `${operation}: ${error.message ?? error.code ?? "failed"}`,
     error.code,
@@ -179,11 +189,14 @@ async function allRows(
 ): Promise<SupabaseRow[]> {
   const scope = tenantId();
   let query = client().from(table).select(columns).eq("tenant_id", scope);
+
   if (order) {
     query = query.order(order.column, { ascending: order.ascending ?? true });
   }
+
   const { data, error } = await query;
   assertDb(error, `${table}.select`);
+
   return (data ?? []) as unknown as SupabaseRow[];
 }
 
@@ -198,7 +211,9 @@ async function oneRow(
     .eq("tenant_id", tenantId())
     .eq("id", id)
     .maybeSingle();
+
   assertDb(error, `${table}.select`);
+
   return (data as SupabaseRow | null) ?? null;
 }
 
@@ -211,7 +226,9 @@ async function upsertRow(
     .upsert(payload, { onConflict: "tenant_id,id" })
     .select()
     .single();
+
   assertDb(error, `${table}.upsert`);
+
   return data as SupabaseRow;
 }
 
@@ -227,7 +244,9 @@ async function updateById(
     .eq("id", id)
     .select()
     .single();
+
   assertDb(error, `${table}.update`);
+
   return data as SupabaseRow;
 }
 
@@ -237,6 +256,7 @@ async function deleteById(table: string, id: string): Promise<void> {
     .delete()
     .eq("tenant_id", tenantId())
     .eq("id", id);
+
   assertDb(error, `${table}.delete`);
 }
 
@@ -437,6 +457,7 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
     allRows("support_agents"),
     allRows("support_teams"),
   ]);
+
   return {
     labels: new Map(labelRows.map((row) => [String(row.id), toLabel(row)])),
     agents: new Map(agentRows.map((row) => [String(row.id), toAgent(row)])),
@@ -449,27 +470,33 @@ async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
     allRows("support_conversation_labels"),
     allRows("support_labels"),
   ]);
+
   const labelMap = new Map(labels.map((row) => [String(row.id), toLabel(row)]));
   const byConversation = new Map<string, SupportLabel[]>();
+
   for (const join of joins) {
     const conversationId = String(join.conversation_id);
     const label = labelMap.get(String(join.label_id));
+
     if (!label) continue;
     const current = byConversation.get(conversationId) ?? [];
     current.push(label);
     byConversation.set(conversationId, current);
   }
+
   return byConversation;
 }
 
 function normalizeConversationSubject(value: unknown): string {
   const subject =
     typeof value === "string" ? value.trim() : String(value ?? "").trim();
+
   return subject.length > 0 ? subject : "(no subject)";
 }
 
 function toContactRef(value: unknown): SupportConversation["contact"] {
   if (value === null || value === undefined) return null;
+
   return {
     ...EMPTY_SUPPORT_CONTACT_REF,
     ...asJsonRecord(value),
@@ -524,10 +551,12 @@ async function hydrateConversation(
   row: SupabaseRow | null,
 ): Promise<SupportConversation | null> {
   if (!row) return null;
+
   const [snapshot, labelsById] = await Promise.all([
     tenantSnapshot(),
     conversationLabelsById(),
   ]);
+
   return toConversation(row, snapshot, labelsById.get(String(row.id)) ?? []);
 }
 
@@ -535,7 +564,9 @@ async function getConversationOrThrow(
   id: string,
 ): Promise<SupportConversation> {
   const conversation = await supabaseSupportHubAdapter.conversations.get(id);
+
   if (!conversation) throw new Error(`Unknown conversation: ${id}`);
+
   return conversation;
 }
 
@@ -583,9 +614,11 @@ function toAttachment(row: SupabaseRow): SupportMessageAttachment {
 function toCommandMessage(payload: unknown): SupportMessage {
   const record = asJsonRecord(payload);
   const messageRow = asJsonRecord(record.message);
+
   const attachments = asJsonArray<SupabaseRow>(record.attachments).map(
     toAttachment,
   );
+
   return toMessage(messageRow, attachments);
 }
 
@@ -597,22 +630,27 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         .select("*")
         .eq("tenant_id", tenantId())
         .order("updated_at", { ascending: false });
+
       if (filter.inboxId) {
         query = query.eq("inbox_id", filter.inboxId);
       }
+
       if (filter.status && filter.status !== "all") {
         query = query.eq("status", filter.status);
       }
+
       if (filter.assigneeAgentId !== undefined) {
         query =
           filter.assigneeAgentId === null
             ? query.is("assignee_agent_id", null)
             : query.eq("assignee_agent_id", filter.assigneeAgentId);
       }
+
       const SUPPORT_CONVERSATIONS_LIST_CAP = 2000;
       const { data, error } = await query.limit(SUPPORT_CONVERSATIONS_LIST_CAP);
       assertDb(error, "support_conversations.select");
       const rows = (data ?? []) as unknown as SupabaseRow[];
+
       if (rows.length === SUPPORT_CONVERSATIONS_LIST_CAP) {
         console.warn(
           "support-hub: support_conversations list hit row cap; results may be truncated before in-memory filters.",
@@ -623,6 +661,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         tenantSnapshot(),
         conversationLabelsById(),
       ]);
+
       const conversations = rows.map((row) =>
         toConversation(row, snapshot, labelsById.get(String(row.id)) ?? []),
       );
@@ -630,6 +669,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       return conversations.filter((conversation) => {
         if (filter.q && filter.q.trim().length > 0) {
           const needle = filter.q.toLowerCase();
+
           const haystack = [
             conversation.subject,
             conversation.externalContactName ?? "",
@@ -637,12 +677,16 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           ]
             .join(" ")
             .toLowerCase();
+
           if (!haystack.includes(needle)) return false;
         }
+
         if (filter.labelSlugs && filter.labelSlugs.length > 0) {
           const slugs = new Set(conversation.labels.map((label) => label.slug));
+
           return filter.labelSlugs.every((slug) => slugs.has(slug));
         }
+
         return true;
       });
     },
@@ -652,6 +696,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async listMessages(conversationId) {
       const pageSize = 1000;
       const messagesDesc: SupabaseRow[] = [];
+
       for (let offset = 0; ; offset += pageSize) {
         const { data, error } = await client()
           .from("support_messages")
@@ -660,26 +705,32 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .eq("conversation_id", conversationId)
           .order("posted_at", { ascending: false })
           .range(offset, offset + pageSize - 1);
+
         assertDb(error, "support_messages.select");
         const page = (data ?? []) as unknown as SupabaseRow[];
         messagesDesc.push(...page);
+
         if (page.length < pageSize) {
           break;
         }
       }
+
       const messages = messagesDesc.reverse();
 
       if (messages.length === 0) return [];
 
       const messageIds = messages.map((row) => String(row.id));
       const attachmentRows: SupabaseRow[] = [];
+
       for (let i = 0; i < messageIds.length; i += 100) {
         const chunk = messageIds.slice(i, i + 100);
+
         const { data: chunkData, error: chunkError } = await client()
           .from("support_message_attachments")
           .select("*")
           .eq("tenant_id", tenantId())
           .in("message_id", chunk);
+
         assertDb(chunkError, "support_message_attachments.select");
         attachmentRows.push(...((chunkData ?? []) as unknown as SupabaseRow[]));
       }
@@ -688,6 +739,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         string,
         SupportMessageAttachment[]
       >();
+
       for (const attachmentRow of attachmentRows) {
         const messageId = String(attachmentRow.message_id);
         const current = attachmentsByMessage.get(messageId) ?? [];
@@ -704,17 +756,21 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             .filter((value): value is string => Boolean(value)),
         ),
       ];
+
       const attachmentStatusByInboundId = new Map<
         string,
         SupportMessage["inboundAttachmentStatus"]
       >();
+
       if (inboundEmailIds.length > 0) {
         const { data: inboundRows, error: inboundError } = await client()
           .from("email_inbound_messages")
           .select("id, attachment_retrieval_status")
           .eq("tenant_id", tenantId())
           .in("id", inboundEmailIds);
+
         assertDb(inboundError, "email_inbound_messages.attachment_status");
+
         for (const inboundRow of inboundRows ?? []) {
           attachmentStatusByInboundId.set(
             String(inboundRow.id),
@@ -726,6 +782,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
 
       return messages.map((row) => {
         const inboundEmailId = asString(row.inbound_email_id);
+
         return toMessage(
           row,
           attachmentsByMessage.get(String(row.id)) ?? [],
@@ -739,9 +796,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       const patch: JsonRecord = {
         assignee_agent_id: input.assigneeAgentId,
       };
+
       if (input.teamId !== undefined) {
         patch.team_id = input.teamId;
       }
+
       await updateById("support_conversations", input.conversationId, patch);
 
       const { error } = await client()
@@ -753,25 +812,30 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           team_id: input.teamId ?? null,
           reason: input.reason ?? "manual",
         });
+
       assertDb(error, "support_assignments.insert");
 
       return getConversationOrThrow(input.conversationId);
     },
     async setStatus(input: SetConversationStatusInput) {
       const stamp = nowIso();
+
       const patch: JsonRecord = {
         status: input.status,
         snoozed_until:
           input.status === "snoozed" ? (input.snoozedUntil ?? null) : null,
         resolved_at: input.status === "resolved" ? stamp : null,
       };
+
       await updateById("support_conversations", input.conversationId, patch);
+
       return getConversationOrThrow(input.conversationId);
     },
     async setPriority(input: SetConversationPriorityInput) {
       await updateById("support_conversations", input.conversationId, {
         priority: input.priority,
       });
+
       return getConversationOrThrow(input.conversationId);
     },
     async snooze(input: SnoozeConversationInput) {
@@ -779,6 +843,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         status: "snoozed",
         snoozed_until: input.snoozedUntil,
       });
+
       return getConversationOrThrow(input.conversationId);
     },
     async unsnooze(input: UnsnoozeConversationInput) {
@@ -788,13 +853,16 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           conversation.status === "snoozed" ? "open" : conversation.status,
         snoozed_until: null,
       });
+
       return getConversationOrThrow(input.conversationId);
     },
     async toggleLabel(input: ToggleConversationLabelInput) {
       const conversation = await getConversationOrThrow(input.conversationId);
+
       const has = conversation.labels.some(
         (label) => label.id === input.labelId,
       );
+
       const shouldHave =
         input.mode === "add" ? true : input.mode === "remove" ? false : !has;
 
@@ -806,6 +874,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             conversation_id: input.conversationId,
             label_id: input.labelId,
           });
+
         assertDb(error, "support_conversation_labels.insert");
       }
 
@@ -816,10 +885,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .eq("tenant_id", tenantId())
           .eq("conversation_id", input.conversationId)
           .eq("label_id", input.labelId);
+
         assertDb(error, "support_conversation_labels.delete");
       }
 
       await updateById("support_conversations", input.conversationId, {});
+
       return getConversationOrThrow(input.conversationId);
     },
   },
@@ -834,7 +905,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         p_body_text: input.payload.text,
         p_attachments: input.payload.attachments ?? [],
       });
+
       assertDb(error, "support_send_reply");
+
       return toCommandMessage(data);
     },
     async addPrivateNote(input: AddPrivateNoteInput) {
@@ -844,7 +917,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         p_body_text: input.bodyText,
         p_body_html: input.bodyHtml ?? null,
       });
+
       assertDb(error, "support_add_private_note");
+
       return toCommandMessage(data);
     },
   },
@@ -895,11 +970,14 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         p_conversation_id: input.conversationId,
         p_macro_id: input.macroId,
       });
+
       assertDb(error, "support_run_macro");
       const parsed = supportMacroRunResultSchema.safeParse(data);
+
       if (!parsed.success) {
         throw new Error("support_run_macro returned an unexpected payload.");
       }
+
       return parsed.data;
     },
   },
@@ -962,8 +1040,10 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         .eq("owner_agent_id", ownerAgentId)
         .eq("scope", "personal")
         .select();
+
       assertDb(error, "support_saved_views.update");
       const row = ((data ?? []) as unknown as SupabaseRow[])[0];
+
       return row ? toSavedView(row) : null;
     },
     async deleteIfOwned(id, ownerAgentId) {
@@ -975,7 +1055,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         .eq("owner_agent_id", ownerAgentId)
         .eq("scope", "personal")
         .select("id");
+
       assertDb(error, "support_saved_views.delete");
+
       return ((data ?? []) as unknown[]).length > 0;
     },
   },
@@ -992,9 +1074,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       const rows = (await allRows("support_inbox_settings")).map(
         toInboxSettings,
       );
+
       if (inboxId) {
         return rows.find((row) => row.inboxId === inboxId) ?? null;
       }
+
       return rows[0] ?? null;
     },
     async save(input: SaveInboxSettingsInput) {
@@ -1054,6 +1138,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .update({ is_default: false })
           .eq("tenant_id", tenantId());
       }
+
       return toBusinessHours(
         await upsertRow("support_business_hours", {
           tenant_id: tenantId(),
@@ -1082,6 +1167,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .update({ is_default: false })
           .eq("tenant_id", tenantId());
       }
+
       return toSlaPolicy(
         await upsertRow("support_sla_policies", {
           tenant_id: tenantId(),
@@ -1118,11 +1204,13 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           .from("support_signatures")
           .update({ is_default: false })
           .eq("tenant_id", tenantId());
+
         query = input.ownerAgentId
           ? query.eq("owner_agent_id", input.ownerAgentId)
           : query.is("owner_agent_id", null);
         await query;
       }
+
       return toSignature(
         await upsertRow("support_signatures", {
           tenant_id: tenantId(),
@@ -1143,10 +1231,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             throw new Error(`Unknown signature: ${id}`);
           })(),
       );
+
       let query = client()
         .from("support_signatures")
         .update({ is_default: false })
         .eq("tenant_id", tenantId());
+
       query = target.ownerAgentId
         ? query.eq("owner_agent_id", target.ownerAgentId)
         : query.is("owner_agent_id", null);
@@ -1205,6 +1295,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         await supabaseSupportHubAdapter.notificationPreferences.get(
           input.agentId,
         );
+
       return toNotificationPreferences(
         await upsertRow("support_notification_preferences", {
           tenant_id: tenantId(),

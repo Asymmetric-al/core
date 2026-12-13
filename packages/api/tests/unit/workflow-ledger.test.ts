@@ -118,16 +118,19 @@ function createLedgerClientFake(options: LedgerFakeOptions = {}) {
   const upsertMaybeSingle = vi
     .fn()
     .mockResolvedValue(options.upsertResult ?? queryResult());
+
   const upsert = vi.fn().mockReturnValue({
     select: vi.fn().mockReturnValue({ maybeSingle: upsertMaybeSingle }),
   });
 
   const singleQueue = [...(options.singleResults ?? [])];
+
   const single = vi
     .fn()
     .mockImplementation(() =>
       Promise.resolve(singleQueue.shift() ?? queryResult()),
     );
+
   const selectEq = vi.fn();
   selectEq.mockReturnValue({ eq: selectEq, single });
   const select = vi.fn().mockReturnValue({ eq: selectEq });
@@ -135,6 +138,7 @@ function createLedgerClientFake(options: LedgerFakeOptions = {}) {
   const from = vi.fn().mockReturnValue({ upsert, select });
 
   const outcomeQueue = [...(options.outcomeAnswers ?? [])];
+
   const rpc = vi
     .fn()
     .mockImplementation(() =>
@@ -154,6 +158,7 @@ function createLedgerClientFake(options: LedgerFakeOptions = {}) {
 
 const OUTCOME_COMMAND = "record_workflow_dispatch_outcome";
 const ACCEPTED = { dispatched: true, eventIds: ["evt-9"], error: null };
+
 const REFUSED = {
   dispatched: false,
   eventIds: [],
@@ -301,6 +306,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ),
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
 
     const result = await dispatchLedgerRequest(
@@ -348,6 +354,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ),
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(REFUSED);
 
     const result = await dispatchLedgerRequest(
@@ -384,6 +391,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ),
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: base.dispatched,
       eventIds: ["evt-stray"],
@@ -424,6 +432,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ),
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(REFUSED);
 
     const result = await dispatchLedgerRequest(
@@ -448,6 +457,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         ),
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(REFUSED);
 
     const result = await dispatchLedgerRequest(
@@ -466,6 +476,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     const fake = createLedgerClientFake({
       outcomeAnswers: [answered("recorded", ledgerRow({ status: "failed" }))],
     });
+
     const dispatcher = vi.fn();
 
     const result = await dispatchLedgerRequest(
@@ -499,6 +510,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
           { data: null, error: { message: "deadlock detected" } },
         ],
       });
+
       const dispatcher = vi.fn().mockResolvedValue(sent);
 
       await expect(
@@ -522,6 +534,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         },
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
 
     await expect(
@@ -554,6 +567,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
         },
       ],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
 
     await expect(
@@ -589,6 +603,7 @@ describe("Workflow Dispatch Ledger dispatch outcome recording", () => {
     const fake = createLedgerClientFake({
       outcomeAnswers: [{ data, error: null }],
     });
+
     const dispatcher = vi.fn().mockResolvedValue(ACCEPTED);
 
     await expect(
@@ -608,6 +623,7 @@ describe("Workflow Dispatch Ledger full handoff", () => {
       upsertResult: queryResult(null),
       singleResults: [queryResult(ledgerRow({ status: "dispatched" }))],
     });
+
     const dispatcher = vi.fn();
 
     const result = await requestWorkflowDispatch(
@@ -627,6 +643,7 @@ describe("Workflow Dispatch Ledger full handoff", () => {
       upsertResult: queryResult(ledgerRow()),
       outcomeAnswers: [answered("recorded", ledgerRow({ status: "failed" }))],
     });
+
     const dispatcher = vi.fn();
 
     const result = await requestWorkflowDispatch(
@@ -659,6 +676,7 @@ describe("Workflow Dispatch Ledger full handoff", () => {
       upsertResult: queryResult(null),
       singleResults: [queryResult(ledgerRow({ status: "dispatched" }))],
     });
+
     const dispatcher = vi.fn();
 
     const result = await requestWorkflowDispatch(

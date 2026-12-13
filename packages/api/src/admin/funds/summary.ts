@@ -49,7 +49,9 @@ async function readActiveOrganizationFunds(
     .eq("is_active", true)
     .order("shortcut_rank", { ascending: true, nullsFirst: false })
     .order("name", { ascending: true });
+
   assertRead(error, "Failed to load organization funds.");
+
   return (data ?? []) as ActiveFundRow[];
 }
 
@@ -59,6 +61,7 @@ async function readAwaitingReview(
   fundIds: ReadonlySet<string>,
 ): Promise<Map<string, AwaitingTotals>> {
   const currencyByGift = new Map<string, string | null>();
+
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await sessionClient
       .from("staged_gifts")
@@ -68,18 +71,23 @@ async function readAwaitingReview(
       .in("status", AWAITING_REVIEW_STATUSES)
       .order("id", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
+
     assertRead(error, "Failed to load gifts awaiting review.");
     const page = (data ?? []) as Array<{ id: string; currency: string | null }>;
+
     for (const gift of page) {
       currencyByGift.set(gift.id, gift.currency?.toLowerCase() ?? null);
     }
+
     if (page.length === 0) break;
   }
 
   const byFund = new Map<string, AwaitingTotals>();
   const giftIds = [...currencyByGift.keys()];
+
   for (let start = 0; start < giftIds.length; start += CRM_LOOKUP_CHUNK_SIZE) {
     const chunk = giftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE);
+
     for (let from = 0; ; from += PAGE_SIZE) {
       const { data, error } = await sessionClient
         .from("staged_gift_allocations")
@@ -88,35 +96,46 @@ async function readAwaitingReview(
         .in("staged_gift_id", chunk)
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1);
+
       assertRead(error, "Failed to load allocations awaiting review.");
+
       const page = (data ?? []) as Array<{
         staged_gift_id: string;
         fund_id: string | null;
         amount: number | string | null;
       }>;
+
       for (const allocation of page) {
         const cents = Number(allocation.amount ?? 0);
+
         if (!allocation.fund_id || !fundIds.has(allocation.fund_id)) continue;
+
         if (!(cents > 0)) continue;
+
         const totals = byFund.get(allocation.fund_id) ?? {
           amountCents: 0,
           currencies: new Set<string>(),
           giftIds: new Set<string>(),
         };
+
         totals.amountCents += cents;
         totals.giftIds.add(allocation.staged_gift_id);
         const currency = currencyByGift.get(allocation.staged_gift_id);
+
         if (currency) totals.currencies.add(currency);
         byFund.set(allocation.fund_id, totals);
       }
+
       if (page.length === 0) break;
     }
   }
+
   return byFund;
 }
 
 export function currenciesOf(metadata: Record<string, unknown> | undefined) {
   const value = metadata?.currencies;
+
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
@@ -144,11 +163,13 @@ export async function buildOrganizationFundsSummary(input: {
       tenantId: input.tenantId,
     }),
   ]);
+
   const awaiting = await readAwaitingReview(
     input.sessionClient,
     input.tenantId,
     new Set(funds.map((fund) => fund.id)),
   );
+
   const rows = new Map(report.rows.map((row) => [row.id, row]));
 
   return {
@@ -159,6 +180,7 @@ export async function buildOrganizationFundsSummary(input: {
       const currencies = currenciesOf(row?.metadata);
       const review = awaiting.get(fund.id);
       const reviewCurrencies = [...(review?.currencies ?? [])].sort();
+
       return {
         awaitingReview: {
           amountCents:
@@ -186,16 +208,19 @@ export const GET = withOperation(
       action: "crm.report.read",
       resourceType: "report",
     });
+
     try {
       const { filters } = parseAdminCrmReportParams(
         new URL(request.url).searchParams,
       );
+
       const summary = await buildOrganizationFundsSummary({
         dateFrom: filters.dateFrom,
         dateTo: filters.dateTo,
         sessionClient,
         tenantId: actor.tenantId,
       });
+
       return noStoreJson({ ...summary, requestId });
     } catch (error) {
       return toErrorResponse(

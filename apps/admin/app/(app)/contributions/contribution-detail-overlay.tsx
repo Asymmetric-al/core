@@ -91,13 +91,19 @@ function paymentMethodFromDetail(
   detail: ContributionDetail,
 ): Contribution["paymentMethod"] {
   const method = detail.payment.method.toLowerCase();
+
   if (method.includes("card")) return "Credit Card";
+
   if (method.includes("bank") || method.includes("ach")) {
     return "Bank Transfer";
   }
+
   if (method.includes("check")) return "Check";
+
   if (method.includes("cash")) return "Cash";
+
   if (method.includes("paypal")) return "PayPal";
+
   return "Other";
 }
 
@@ -141,7 +147,9 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     donorLocation: detail.donor?.location ?? null,
     organizationName: detail.donor?.organization ?? null,
     amount: shared.amountCents,
-    amountGross: shared.amountCents,
+    amountGross: shared.amountNetOfRefunds
+      ? detail.original.amountCents
+      : shared.amountCents,
     amountNet: detail.amount.net,
     amountFee: detail.amount.fee,
     amountTaxDeductible: detail.amount.taxDeductible,
@@ -247,8 +255,10 @@ function useContributionDetailOverlayActions({
       });
       afterWriteError(error, actionType, sent.contributionId);
       void invalidateContributionOperationQueries(queryClient);
+
       return;
     }
+
     toast.error(error.message || fallback);
     recoverFromStaleSave(error);
   };
@@ -278,6 +288,7 @@ function useContributionDetailOverlayActions({
       onActionSuccess?.();
     },
   });
+
   const receiptMutation = useMutation({
     mutationFn: (input: {
       contributionId: string;
@@ -301,6 +312,7 @@ function useContributionDetailOverlayActions({
     },
     async onSuccess(answer) {
       const result = answer.result.receiptOutcome;
+
       if (result?.reason) toast.info(result.reason);
       else toast.success("Receipt send recorded.");
       await invalidateContributionOperationQueries(queryClient);
@@ -334,11 +346,14 @@ export function ContributionDetailOverlay({
   const validDonationId = isContributionGiftParam(donationId)
     ? donationId
     : null;
+
   const detailQuery = useContributionDetail(validDonationId);
+
   const detailReread = useRereadAfterUnknown(
     contributionDetailQueryKey(validDonationId ?? "none"),
     detailQuery,
   );
+
   const { approveMutation, receiptMutation } =
     useContributionDetailOverlayActions({
       sourceSurface,
@@ -362,12 +377,14 @@ export function ContributionDetailOverlay({
   // open state by donation id means switching or closing the gift can never
   // leave a stale refund dialog pointed at another contribution.
   const [refundDonationId, setRefundDonationId] = useState<string | null>(null);
+
   const refundShellOpen =
     refundDonationId !== null && refundDonationId === validDonationId;
 
   const contribution = detailQuery.data
     ? contributionFromDetail(detailQuery.data)
     : null;
+
   const hasLegacyCorrectionReceipt = Boolean(
     detailQuery.data &&
     !detailQuery.data.isLineBasedGift &&
@@ -380,10 +397,12 @@ export function ContributionDetailOverlay({
           row.effectiveValues.designationLines !== undefined),
     ),
   );
+
   const pendingAction = resolveOverlayPendingAction({
     approveMutation,
     receiptMutation,
   });
+
   const detailErrorMessage = resolveOverlayDetailError(
     donationId,
     validDonationId,
@@ -416,6 +435,8 @@ export function ContributionDetailOverlay({
         }
         writeHold={detailReread}
         onDecided={onActionSuccess}
+        giftHolds={detailQuery.data?.stagedGift?.holds}
+        canResolveGiftHolds={detailQuery.data?.canResolveHolds === true}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}
         onClose={onClose}

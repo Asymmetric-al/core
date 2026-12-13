@@ -15,6 +15,7 @@ export const statuses = [
   "failed",
   "cancelled",
 ] as const;
+
 export const nodeStates = [
   "pending",
   "running",
@@ -94,11 +95,13 @@ export const healthSchema = z.object({
 });
 
 export type RunRow = z.infer<typeof runSchema>;
+
 /** A run as sent to the browser: no request text beyond a bounded preview. */
 export type Run = Omit<RunRow, "attention" | "user_message" | "nodes"> & {
   user_message: string;
   needs_attention: boolean;
 };
+
 export type Health = z.infer<typeof healthSchema>;
 
 export type NodeTiming = {
@@ -162,6 +165,7 @@ export function elapsed(
   if (!start) return null;
   const startMs = Date.parse(start);
   const endMs = end ? Date.parse(end) : now;
+
   return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
     ? endMs - startMs
     : null;
@@ -172,8 +176,11 @@ export function duration(milliseconds: number | null) {
   const seconds = Math.floor(milliseconds / 1000);
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
+
   if (hours) return `${hours}h ${minutes}m`;
+
   if (minutes) return `${minutes}m ${seconds % 60}s`;
+
   return `${seconds}s`;
 }
 
@@ -197,12 +204,15 @@ export function scrub(text: string): string {
 /** Recursively scrub every string in a JSON-compatible value. */
 export function scrubDeep<Value>(value: Value): Value {
   if (typeof value === "string") return scrub(value) as Value;
+
   if (Array.isArray(value))
     return value.map((item) => scrubDeep(item)) as Value;
+
   if (value && typeof value === "object")
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, scrubDeep(item)]),
     ) as Value;
+
   return value;
 }
 
@@ -212,10 +222,14 @@ export function safeHref(
   hosts: readonly string[] = ["github.com"],
 ) {
   if (!value) return null;
+
   try {
     const url = new URL(value);
+
     if (url.protocol !== "https:" || url.username || url.password) return null;
+
     if (!hosts.includes(url.hostname)) return null;
+
     return url.href;
   } catch {
     return null;

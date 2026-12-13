@@ -5,8 +5,10 @@ import { defineConfig } from "@playwright/test";
 import release from "../../playwright.public-release.config";
 
 const server = release.webServer;
+
 if (!server || Array.isArray(server))
   throw new Error("Expected one public release donor server.");
+
 export default defineConfig({
   ...release,
   testDir: ".",

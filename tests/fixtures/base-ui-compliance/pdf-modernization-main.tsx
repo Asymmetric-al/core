@@ -20,6 +20,7 @@ import "virtual:base-ui-styles";
 const parameters = new URLSearchParams(location.search);
 const readOnly = parameters.get("readonly") === "1";
 const customDocument = parameters.get("document") === "custom";
+
 const content = {
   type: "doc",
   content: [
@@ -88,10 +89,12 @@ const content = {
     },
   ],
 };
+
 const baseExtensions = [
   ReactEmailStarterKitReference,
   EditorAccessibility.configure({ label: "PDF document" }),
 ];
+
 const extensions = [
   ...baseExtensions,
   VariableChip,
@@ -106,12 +109,15 @@ function App() {
   const [ready, setReady] = useState(false);
   const [snapshot, setSnapshot] = useState("");
   const [html, setHtml] = useState("");
+
   function inspect() {
     const editor = reference.current?.editor;
+
     if (!editor) throw new Error("Public PDF editor is not ready");
     setSnapshot(JSON.stringify(editor.getJSON()));
     setHtml(editor.getHTML());
   }
+
   return (
     <main className="flex flex-col gap-4 p-4">
       <h1>PDF editor contracts</h1>
@@ -141,6 +147,7 @@ function App() {
           disabled={!ready || readOnly}
           onClick={() => {
             const editor = reference.current?.editor;
+
             if (!editor) throw new Error("Public PDF editor is not ready");
             editor.commands.setContent(editor.getHTML());
             inspect();
@@ -170,5 +177,7 @@ function App() {
 }
 
 const root = document.getElementById("root");
+
 if (!root) throw new Error("PDF fixture root is missing");
+
 createRoot(root).render(<App />);

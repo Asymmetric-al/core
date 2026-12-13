@@ -100,9 +100,11 @@ test("history categories keep their position while a filtered page arrives", asy
   try {
     await ready(page, "/#history");
     const view = panel(page);
+
     const categories = view.getByRole("list", {
       name: "Recorded history by kind",
     });
+
     const categoryTop = () =>
       categories.evaluate(
         (element) => element.getBoundingClientRect().top + window.scrollY,
@@ -142,11 +144,13 @@ test("history paging controls stay in place during and after the next read", asy
   const nav = page.getByRole("navigation", { name: "History pages" });
   const older = nav.getByRole("button", { name: "Older" });
   const newer = nav.getByRole("button", { name: "Newer" });
+
   const positions = () =>
     Promise.all(
       [older, newer].map((button) =>
         button.evaluate((element) => {
           const rect = element.getBoundingClientRect();
+
           return [
             rect.left + window.scrollX,
             rect.top + window.scrollY,
@@ -156,6 +160,7 @@ test("history paging controls stay in place during and after the next read", asy
         }),
       ),
     );
+
   const nextPage = Promise.withResolvers<void>();
   await page.route(
     (url) =>
@@ -249,14 +254,18 @@ test("an issue's elapsed time comes from durable records and survives a reload",
   ).toBeVisible();
   const role = sheet.getByRole("row", { name: /Bezalel/ });
   await expect(role).toBeVisible();
+
   const wall = async () => {
     const text = await sheet
       .getByText(/since admission/)
       .first()
       .evaluate((node) => node.parentElement?.textContent ?? "");
+
     const match = /(\d+)h (\d+)m/.exec(text);
+
     return match ? Number(match[1]) * 60 + Number(match[2]) : -1;
   };
+
   const before = await wall();
   expect(before).toBeGreaterThanOrEqual(120);
   await page.reload();

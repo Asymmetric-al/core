@@ -61,6 +61,7 @@ function toastBulkReport(
   failureMessage: string,
 ) {
   const said = describeBulkReport(report, successMessage, failureMessage);
+
   if (said) toast[said.tone](said.message);
 }
 
@@ -84,6 +85,7 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
   const [pendingLabelRows, setPendingLabelRows] = React.useState<
     SupportConversation[]
   >([]);
+
   const isLabelDialogOpen = pendingLabelRows.length > 0;
 
   const closeLabelDialog = () => setPendingLabelRows([]);
@@ -91,7 +93,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
   const applyLabel = async (label: SupportLabel) => {
     const rows = pendingLabelRows;
     closeLabelDialog();
+
     if (rows.length === 0) return;
+
     const report = await runBulkMutations(rows, (row) =>
       toggleLabel.mutateAsync({
         conversationId: row.id,
@@ -99,6 +103,7 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
         mode: "add",
       }),
     );
+
     toastBulkReport(
       report,
       rows.length === 1
@@ -176,8 +181,10 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
       onClick: (rows) => {
         if (!currentAgentId) {
           toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
           return;
         }
+
         void runBulkMutations(rows, (row) =>
           assign.mutateAsync({
             conversationId: row.id,

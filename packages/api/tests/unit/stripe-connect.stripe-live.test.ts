@@ -29,6 +29,7 @@ describe.skipIf(!secret || !optedIn)(
       const stripe = createStripeClient(assertStripeTestModeKey(secret));
       const connect = stripe as unknown as StripeConnectClient;
       const intentId = randomUUID();
+
       const intent = {
         intentId,
         livemode: false,
@@ -36,6 +37,7 @@ describe.skipIf(!secret || !optedIn)(
         currency: "usd",
         legalName: "GiveHope Test Entity",
       };
+
       const first = await ensureConnectedAccountForIntent(connect, intent);
       onTestFinished(() =>
         closeStripeTestAccount(stripe, first.id, (line) => {
@@ -45,25 +47,31 @@ describe.skipIf(!secret || !optedIn)(
       expect(first.livemode).toBe(false);
       const replay = await ensureConnectedAccountForIntent(connect, intent);
       expect(replay.id).toBe(first.id);
+
       const verified = await verifyConnectedAccountForIntent(
         connect,
         first.id,
         { intentId, livemode: false },
       );
+
       expect(verified.dashboard).toBe(
         STRIPE_CONNECT_ACCOUNT_CONFIGURATION.dashboard,
       );
+
       const raw = await stripe.v2.core.accounts.retrieve(first.id, {
         include: ["defaults"],
       });
+
       expect(raw.defaults?.responsibilities).toEqual(
         STRIPE_CONNECT_ACCOUNT_CONFIGURATION.defaults.responsibilities,
       );
+
       const link = await issueConnectedAccountLink(connect, {
         accountId: first.id,
         origin,
         useCase: "account_onboarding",
       });
+
       expect(link.url).toMatch(/^https:\/\//);
     });
   },

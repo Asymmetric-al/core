@@ -42,8 +42,11 @@ function snapshotEvent(
       },
     },
   };
+
   const account = over.account === undefined ? "acct_alpha1" : over.account;
+
   if (account !== null) event.account = account;
+
   return event;
 }
 
@@ -58,7 +61,9 @@ function request(rawBody: string, signature?: string) {
   const headers: Record<string, string> = {
     "content-type": "application/json",
   };
+
   if (signature !== undefined) headers["stripe-signature"] = signature;
+
   return new NextRequest(
     "https://admin.asymmetric.al/api/webhooks/stripe-payment-events",
     {
@@ -84,17 +89,21 @@ function fakeDatabase(
       livemode: false,
     },
   ];
+
   const stored: Array<Record<string, unknown>> = [];
   const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const lookups: Array<Record<string, unknown>> = [];
   const touched: string[] = [];
   let seq = 0;
+
   const client = {
     from: (table: string) => {
       touched.push(table);
+
       if (table === "payment_provider_accounts") {
         let rows = [...mappings];
         const filter: Record<string, unknown> = {};
+
         const q = {
           select: () => q,
           eq: (column: string, value: unknown) => {
@@ -102,15 +111,19 @@ function fakeDatabase(
             rows = rows.filter(
               (row) => (row as Record<string, unknown>)[column] === value,
             );
+
             return q;
           },
           maybeSingle: async () => {
             lookups.push({ ...filter });
+
             return { data: rows[0] ?? null, error: null };
           },
         };
+
         return q;
       }
+
       if (table === "stripe_connect_events") {
         return {
           insert: (row: Record<string, unknown>) => ({
@@ -124,32 +137,40 @@ function fakeDatabase(
                     error: { code: "23505", message: "duplicate" },
                   };
                 seq += 1;
+
                 const saved = {
                   id: `00000000-0000-0000-0000-0000000002${String(seq).padStart(2, "0")}`,
                   ...row,
                 };
+
                 stored.push(saved);
+
                 return { data: saved, error: null };
               },
             }),
           }),
           select: () => {
             let rows = [...stored];
+
             const q = {
               eq: (column: string, value: unknown) => {
                 rows = rows.filter((row) => row[column] === value);
+
                 return q;
               },
               maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
             };
+
             return q;
           },
         };
       }
+
       throw new Error(`The payment-event destination must not touch ${table}`);
     },
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
+
       if (fn === "claim_provider_event")
         return {
           data: options.claim ?? {
@@ -160,9 +181,11 @@ function fakeDatabase(
           },
           error: null,
         };
+
       if (fn === "apply_payment_outcome") {
         if (options.applyError)
           return { data: null, error: options.applyError };
+
         return {
           data: options.applyData ?? {
             outcome: options.applyOutcome ?? "staged",
@@ -170,13 +193,17 @@ function fakeDatabase(
           error: null,
         };
       }
+
       if (fn === "defer_payment_event")
         return { data: { outcome: "deferred" }, error: null };
+
       if (fn === "record_provider_event_failure")
         return { data: { outcome: "failed" }, error: null };
+
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
   };
+
   return { client, stored, rpcCalls, lookups, touched };
 }
 
@@ -210,21 +237,45 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     expect(db.rpcCalls).toEqual([]);
   });
 
-  it("refuses a live-mode event before it is stored", async () => {
+  it("stores verified mismatched evidence once, without attributing live money to a test binding or dispatching it", async () => {
     const db = fakeDatabase();
     const raw = JSON.stringify(snapshotEvent({ livemode: true }));
-    const res = await handlerWith(db)(request(raw, signed(raw)));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: "live_mode_refused" });
+    expect((await handlerWith(db)(request(raw))).status).toBe(400);
+    expect(
+      (await handlerWith(db)(request(raw, signed(raw, "whsec_other")))).status,
+    ).toBe(400);
     expect(db.stored).toEqual([]);
+
+    for (let i = 0; i < 2; i++) {
+      const res = await handlerWith(db)(request(raw, signed(raw)));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        received: true,
+        outcome: "ignored_mode_mismatch",
+      });
+    }
+
+    expect(db.stored).toHaveLength(1);
+    expect(db.stored[0]).toMatchObject({
+      tenant_id: null,
+      provider_account_id: "acct_alpha1",
+      livemode: true,
+      processing_status: "ignored",
+      processing_outcome: { outcome: "mode_mismatch" },
+      raw_payload: JSON.parse(raw),
+    });
+    expect(db.lookups).toEqual([]);
+    expect(db.rpcCalls).toEqual([]);
   });
 
   it("refuses an amount written as an exponent, which jsonb would read as an integer (ADR 0009 decision 17)", async () => {
     const db = fakeDatabase();
+
     const raw = JSON.stringify(snapshotEvent()).replace(
       '"amount":10330',
       '"amount":1.033e4',
     );
+
     expect(raw).toContain("1.033e4");
     const res = await handlerWith(db)(request(raw, signed(raw)));
     expect(res.status).toBe(400);
@@ -232,10 +283,12 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       error: "payment_event_malformed",
     });
     expect(db.stored).toEqual([]);
+
     const fractional = JSON.stringify(snapshotEvent()).replace(
       '"amount_received":10330',
       '"amount_received":10330.0',
     );
+
     const res2 = await handlerWith(db)(request(fractional, signed(fractional)));
     expect(res2.status).toBe(400);
   });
@@ -302,8 +355,10 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
         "refund.updated",
       ].sort(),
     );
+
     for (const type of ["charge.refunded", "charge.dispute.created"]) {
       const db = fakeDatabase();
+
       const raw = JSON.stringify(
         snapshotEvent({
           type,
@@ -315,6 +370,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
           },
         }),
       );
+
       const res = await handlerWith(db)(request(raw, signed(raw)));
       expect(res.status).toBe(200);
       expect(db.rpcCalls.map((c) => c.fn)).toEqual([
@@ -328,6 +384,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
     const db = fakeDatabase({
       claim: { claimed: false, terminal: true, outcome: "processed" },
     });
+
     const raw = JSON.stringify(snapshotEvent());
     await handlerWith(db)(request(raw, signed(raw)));
     const res = await handlerWith(db)(request(raw, signed(raw)));
@@ -391,19 +448,25 @@ const repoRoot = process.cwd();
 function latestApplyFunction() {
   const head =
     "CREATE OR REPLACE FUNCTION tenant_guard.money_apply_payment_event(";
+
   const dir = join(repoRoot, "supabase/migrations");
+
   const migrations = readdirSync(dir)
     .filter((name) => /^\d{14}_.*\.sql$/.test(name))
     .sort()
     .reverse();
+
   for (const name of migrations) {
     const sql = readFileSync(join(dir, name), "utf8").replace(
       /^[ \t]*--.*$/gm,
       "",
     );
+
     const start = sql.indexOf(head);
+
     if (start >= 0) return sql.slice(start, sql.indexOf("$$;", start));
   }
+
   throw new Error(
     "No migration defines tenant_guard.money_apply_payment_event",
   );
@@ -411,11 +474,14 @@ function latestApplyFunction() {
 
 function appRouteFiles() {
   const files: string[] = [];
+
   for (const app of ["admin", "donor", "missionary"]) {
     const dir = join(repoRoot, "apps", app, "app");
+
     for (const entry of readdirSync(dir, { recursive: true }) as string[])
       if (/(^|[\\/])route\.tsx?$/.test(entry)) files.push(join(dir, entry));
   }
+
   return files;
 }
 
@@ -430,6 +496,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
     "%s is refused at the payment-event destination: answered ignored_type, and no pledge table is touched",
     async (type, object) => {
       const db = fakeDatabase({ applyOutcome: "ignored_type" });
+
       const raw = JSON.stringify(
         snapshotEvent({
           id: `evt_${object}_1`,
@@ -444,6 +511,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
           },
         }),
       );
+
       const res = await handlerWith(db)(request(raw, signed(raw)));
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({
@@ -464,9 +532,11 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
 
   it("the stored-event apply answers ignored_type for every type but the four payment-intent outcomes, and names no pledge", () => {
     const body = latestApplyFunction();
+
     const effect = /v_effect := CASE v_event\.event_type([\s\S]*?)END;/.exec(
       body,
     );
+
     expect(
       [...(effect?.[1] ?? "").matchAll(/WHEN '([a-z_.]+)'/g)].map((m) => m[1]),
     ).toEqual([
@@ -485,11 +555,13 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
     expect(
       existsSync(join(repoRoot, "packages/api/src/stripe/recurring.ts")),
     ).toBe(false);
+
     const mounts = appRouteFiles().filter((file) =>
       /@asym\/api\/stripe\/(webhooks|recurring)["']/.test(
         readFileSync(file, "utf8"),
       ),
     );
+
     expect(mounts).toEqual([]);
   });
 });
@@ -505,19 +577,25 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
         cancel_operation_id: OPERATION,
       },
     });
+
     const order: string[] = [];
+
     const sendCancel = vi.fn(async (id: string) => {
       order.push(`send:${id}:after:${db.rpcCalls.map((c) => c.fn).join(",")}`);
+
       return null;
     });
+
     const raw = JSON.stringify(
       snapshotEvent({ type: "payment_intent.payment_failed" }),
     );
+
     const res = await handlerWith(
       db,
       SECRET,
       sendCancel,
     )(request(raw, signed(raw)));
+
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ outcome: "abandoned" });
     expect(sendCancel).toHaveBeenCalledTimes(1);
@@ -530,17 +608,21 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
     const db = fakeDatabase({
       applyData: { outcome: "abandoned", cancel_operation_id: OPERATION },
     });
+
     const sendCancel = vi.fn(async () => {
       throw new Error("Stripe unavailable");
     });
+
     const raw = JSON.stringify(
       snapshotEvent({ type: "payment_intent.payment_failed" }),
     );
+
     const res = await handlerWith(
       db,
       SECRET,
       sendCancel,
     )(request(raw, signed(raw)));
+
     expect(res.status).toBe(200);
     expect(sendCancel).toHaveBeenCalledTimes(1);
   });
@@ -548,9 +630,11 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 1: a fourth decli
   it("an apply with no cancel request sends nothing", async () => {
     const db = fakeDatabase({ applyOutcome: "applied" });
     const sendCancel = vi.fn(async () => null);
+
     const raw = JSON.stringify(
       snapshotEvent({ type: "payment_intent.payment_failed" }),
     );
+
     await handlerWith(db, SECRET, sendCancel)(request(raw, signed(raw)));
     expect(sendCancel).not.toHaveBeenCalled();
   });

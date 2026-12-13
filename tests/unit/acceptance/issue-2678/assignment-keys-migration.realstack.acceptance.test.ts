@@ -30,8 +30,10 @@ describe.skipIf(!ADMIN_URL)(
     let created = false;
     let file = "";
     let through = "";
+
     const psql = (target: string) => {
       const { connection, env } = psqlConnection(url);
+
       return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [
@@ -49,6 +51,7 @@ describe.skipIf(!ADMIN_URL)(
         { encoding: "utf8", env, timeout: 120_000 },
       );
     };
+
     const definitions = async () =>
       (
         await db.query(
@@ -59,8 +62,10 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
         )
       ).rows;
+
     const committed = async () =>
       (await db.query(COMMITTED)).rows[0].committed as boolean;
+
     const policies = async () =>
       (
         await db.query(
@@ -80,10 +85,13 @@ describe.skipIf(!ADMIN_URL)(
       await admin.connect();
       await admin.query(`create database ${name} template template0`);
       created = true;
+
       const replayed = readdirSync(MIG)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f.slice(0, 14) < version)
         .sort();
+
       through = replayed.at(-1)!.slice(0, 14);
+
       for (const step of [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...replayed.map((f) => `${MIG}/${f}`),
@@ -91,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
         const run = psql(step);
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
+
       db = new pg.Client({ connectionString: url });
       await db.connect();
     }, 900_000);
@@ -127,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
         () => null,
         (e: { code?: string; message?: string }) => e,
       );
+
       await db.query("rollback");
       expect(again).toMatchObject({
         code: "42701",
@@ -151,6 +161,7 @@ describe.skipIf(!ADMIN_URL)(
         unexpected: [],
         changed: [],
       });
+
       const gate = spawnSync(
         process.execPath,
         [
@@ -165,6 +176,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           timeout: 120_000,
         },
       );
+
       const verdict = JSON.parse(
         gate.stdout.trim().split("\n").pop() || "{}",
       ) as {
@@ -176,7 +188,9 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           function?: string;
         }[];
       };
+
       expect(verdict.failures, gate.stderr).toBeInstanceOf(Array);
+
       const noSuperAdminBody = readFileSync(
         migration("_wp2c_rest_no_super_admin"),
         "utf8",
@@ -184,6 +198,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))
         .join("\n");
+
       const alteredByWp2cB = new Set(
         [
           ...noSuperAdminBody.matchAll(
@@ -191,20 +206,26 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           ),
         ].map((m) => `${m[2]}|${m[1]}`),
       );
+
       expect(alteredByWp2cB.size).toBe(62);
+
       const isAltered = (f: { table?: string; detail?: string }) => {
         const policy = /^policy "([^"]+)"/.exec(f.detail ?? "")?.[1];
+
         return (
           policy !== undefined && alteredByWp2cB.has(`${f.table}|${policy}`)
         );
       };
+
       const sessionReaderAddedLater = (f: {
         code: string;
         function?: string;
       }) =>
         f.code === "SESSION_CLAIM_READER_STALE" &&
         f.function === "private.staff_request_session_id()";
+
       expect(verdict.failures!.filter(sessionReaderAddedLater)).toHaveLength(1);
+
       const staffSessionLeafAddedLater = (f: {
         code: string;
         function?: string;
@@ -212,9 +233,11 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
         f.code === "STAFF_SESSION_LEAF_MISSING" &&
         f.function ===
           "private.staff_session_is_current(p_user_id uuid, p_session_id uuid)";
+
       expect(verdict.failures!.filter(staffSessionLeafAddedLater)).toHaveLength(
         1,
       );
+
       const launchPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         [
@@ -223,13 +246,17 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           "eve_launch_records",
           "eve_policy_decisions",
         ].includes(f.table ?? "");
+
       expect(verdict.failures!.filter(launchPolicyAddedLater)).toHaveLength(4);
+
       const attentionPolicyAddedLater = (f: { code: string; table?: string }) =>
         f.code === "NO_POLICY_UNLISTED" &&
         f.table === "mission_control_attention_items";
+
       expect(verdict.failures!.filter(attentionPolicyAddedLater)).toHaveLength(
         1,
       );
+
       const supportHubPolicyAddedLater = (f: {
         code: string;
         table?: string;
@@ -241,9 +268,11 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
           "support_inbound_routes",
           "support_inbound_routing_reviews",
         ].includes(f.table ?? "");
+
       expect(verdict.failures!.filter(supportHubPolicyAddedLater)).toHaveLength(
         4,
       );
+
       const later = (f: {
         code: string;
         table?: string;
@@ -298,6 +327,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
             "COMMAND_EXCEPTION_UNREVIEWED",
             "COMMAND_HUMAN_NO_PREAMBLE",
           ].includes(f.code));
+
       expect(
         verdict
           .failures!.filter((f) => f.code === "NO_POLICY_UNLISTED")

@@ -80,18 +80,23 @@ function settingsPatchFromBody(body: {
   activeViewId?: string | null;
 }): CrmViewSettingsPatch {
   const patch: CrmViewSettingsPatch = {};
+
   if (body.columns !== undefined) {
     patch.columns = body.columns;
   }
+
   if (body.filtersSort !== undefined) {
     patch.filtersSort = body.filtersSort;
   }
+
   if (body.delegatedManagerProfileIds !== undefined) {
     patch.delegatedManagerProfileIds = body.delegatedManagerProfileIds;
   }
+
   if (body.activeViewId !== undefined) {
     patch.activeViewId = body.activeViewId;
   }
+
   return patch;
 }
 
@@ -121,6 +126,7 @@ async function getViewIdFromRouteContext(
   const params = await routeContext?.params;
   const viewId = params?.viewId;
   const resolved = Array.isArray(viewId) ? viewId[0] : viewId;
+
   if (!resolved) {
     throw new ApiHttpError(400, "Missing named view id.");
   }
@@ -133,9 +139,11 @@ function namedViewSettingsFromBody(body: {
   filtersSort?: CrmViewSettingsPatch["filtersSort"];
 }): CrmViewSettingsPatch {
   const patch: CrmViewSettingsPatch = {};
+
   if (body.columns !== undefined) {
     patch.columns = body.columns;
   }
+
   if (body.filtersSort !== undefined) {
     patch.filtersSort = body.filtersSort;
   }
@@ -158,7 +166,9 @@ function resolveTableId(request: Request): string {
   const raw =
     new URL(request.url).searchParams.get("tableId") ??
     CRM_GIFT_HISTORY_TABLE_ID;
+
   const parsed = tableIdSchema.safeParse(raw);
+
   if (!parsed.success) {
     throw new ApiHttpError(400, `Unknown table id "${raw}".`);
   }
@@ -175,6 +185,7 @@ export const GET = withOperation(
 
     try {
       const profileId = requireProfileId(actor.profileId);
+
       const preferences = await getCrmTablePreferences({
         sessionClient,
         tenantId: actor.tenantId,
@@ -218,6 +229,7 @@ export const PUT = withOperation(
     try {
       const body = savePreferenceSchema.parse(await ensureJsonBody(request));
       requireProfileId(actor.profileId);
+
       const user = await saveCrmUserTablePreference({
         sessionClient,
         tenantId: actor.tenantId,
@@ -256,15 +268,18 @@ export const PUT_TENANT_DEFAULT = withOperation(
       // delegated default managers are listed on the tenant default record.
       // Neither grants contribution operation permissions.
       const capabilities = resolveContributionCapabilities(auth);
+
       const actorCanManageDefaults = capabilities.includes(
         "crm.gift_history.manage_view_defaults",
       );
+
       const current = await getCrmTablePreferences({
         sessionClient,
         tenantId: actor.tenantId,
         profileId,
         tableId: body.tableId,
       });
+
       if (
         !resolveCanManageCrmTenantDefaults({
           capabilities,
@@ -322,6 +337,7 @@ export const GET_NAMED_VIEWS = withOperation(
 
     try {
       const tableId = resolveTableId(request);
+
       const views = await listCrmNamedViews({
         sessionClient,
         tenantId: actor.tenantId,
@@ -349,6 +365,7 @@ export const POST_NAMED_VIEW = withOperation(
     try {
       const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
       requireProfileId(actor.profileId);
+
       const view = await createCrmNamedView({
         sessionClient,
         tenantId: actor.tenantId,
@@ -384,6 +401,7 @@ export const PUT_NAMED_VIEW = withOperation(
       const viewId = await getViewIdFromRouteContext(routeContext);
       const body = namedViewUpdateSchema.parse(await ensureJsonBody(request));
       requireProfileId(actor.profileId);
+
       const view = await updateCrmNamedView({
         sessionClient,
         tenantId: actor.tenantId,
@@ -422,9 +440,11 @@ export const DELETE_NAMED_VIEW = withOperation(
     try {
       const viewId = await getViewIdFromRouteContext(routeContext);
       const url = new URL(request.url);
+
       const nextDefaultViewId = optionalViewIdSchema.parse(
         url.searchParams.get("nextDefaultViewId"),
       );
+
       requireProfileId(actor.profileId);
       const tableId = resolveTableId(request);
       await deleteCrmNamedView({

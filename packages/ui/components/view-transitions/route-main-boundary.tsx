@@ -36,6 +36,7 @@ export function RouteMainViewTransitionBoundary({
   const pathname = useRoutePathname();
   const reduceMotion = useReducedMotion();
   const supportsViewTransitions = useSupportsViewTransitions();
+
   const enabled =
     isViewTransitionsFeatureEnabled() &&
     supportsViewTransitions &&

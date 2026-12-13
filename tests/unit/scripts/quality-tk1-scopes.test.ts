@@ -10,13 +10,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ESLint } from "eslint";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import policy from "../../../oxlint.config.mts";
 import {
   invoke,
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -42,7 +42,7 @@ const cases = [
     "apps/admin/features/destructure.ts",
     "eslint(prefer-const)",
     "export function first(pair: [number,number]) { let [left,right] = pair; right += 1; return left + right; }",
-    "export function first(pair: [number,number]) { const [left,right] = pair; return left + right + 1; }",
+    "export function first(pair: [number,number]) {\n  const [left,right] = pair;\n\n  return left + right + 1;\n}",
   ],
   [
     "apps/admin/features/expression.ts",
@@ -149,12 +149,15 @@ function lint(mode: "fail" | "clean") {
       `${mode === "fail" ? fail : clean}\n`,
     );
   }
+
   const result = invoke(
     ["--typed", "--format", "json", ...targets],
     directory,
     path.join(directory, "tooling/quality/lint.mts"),
   );
+
   expect(result.status).toBe(mode === "fail" ? 1 : 0);
+
   return z
     .object({
       number_of_files: z.int().nonnegative(),
@@ -167,19 +170,19 @@ function lint(mode: "fail" | "clean") {
 
 let fail: ReturnType<typeof lint>;
 let clean: ReturnType<typeof lint>;
+
 beforeAll(() => {
   vi.stubEnv("CORE_LINT_AUDIT_PENDING", "0");
+
   for (const file of [
-    "oxlint.config.mts",
+    ...policyFiles,
     "tooling/quality/lint.mts",
-    "scripts/verify/lint-pending.mts",
-    "tooling/quality/eslint-parity.json",
     "tooling/quality/pending.json",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }
+
   symlinkSync(
     path.join(root, "node_modules"),
     path.join(directory, "node_modules"),
@@ -200,6 +203,7 @@ beforeAll(() => {
   fail = lint("fail");
   clean = lint("clean");
 }, 2 * timeout);
+
 afterAll(() => {
   vi.unstubAllEnvs();
   removeFixture(tmpdir(), directory);
@@ -209,6 +213,7 @@ test("lints every named file with the pending policy applied", () => {
   expect(fail.number_of_files).toBe(targets.length);
   expect(clean.number_of_files).toBe(targets.length);
 });
+
 test.each(cases)("%s reports %s only on the violation", (file, rule) => {
   const inFile = (report: ReturnType<typeof lint>) =>
     report.diagnostics
@@ -216,63 +221,26 @@ test.each(cases)("%s reports %s only on the violation", (file, rule) => {
         (diagnostic) => diagnostic.filename.replaceAll("\\", "/") === file,
       )
       .map((diagnostic) => diagnostic.code);
+
   expect(inFile(fail)).toContain(rule);
   expect(inFile(clean)).toEqual([]);
 });
-
-const incumbents = new Map([
-  ["eslint(no-unused-vars)", "@typescript-eslint/no-unused-vars"],
-  ["eslint(prefer-const)", "prefer-const"],
-  ["eslint(no-unused-expressions)", "@typescript-eslint/no-unused-expressions"],
-  ["typescript(ban-ts-comment)", "@typescript-eslint/ban-ts-comment"],
-]);
-
-test(
-  "matches the incumbent error options on the same Admin sources",
-  { timeout },
-  async () => {
-    const ids = new Set(incumbents.values());
-    const eslint = new ESLint({
-      cwd: path.join(root, "apps/admin"),
-      ruleFilter: ({ ruleId }) => ids.has(ruleId),
-      overrideConfig: {
-        files: ["**/*.ts"],
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    for (const [file, rule, violation, cleanSource] of cases) {
-      const incumbent = incumbents.get(rule);
-      if (!incumbent) continue;
-      for (const [source, expected] of [
-        [violation, 1],
-        [cleanSource, 0],
-      ] as const) {
-        const [result] = await eslint.lintText(source, {
-          filePath: path.join(root, file),
-        });
-        expect(result?.fatalErrorCount).toBe(0);
-        expect(
-          result?.messages.filter(
-            (message) => message.ruleId === incumbent && message.severity === 2,
-          ),
-        ).toHaveLength(expected);
-      }
-    }
-  },
-);
 
 const unitTests = "tests/unit/**/*.test.{ts,tsx}";
 const apiTests = "packages/api/tests/unit/**/*.test.{ts,tsx}";
 const workspaceTests = "apps/factory-console/tests/**/*.test.ts";
 const oracles = "packages/{api,auth}/tests/oracles/**/*.oracle.ts";
+
 const rootGlobs = [
   unitTests,
   apiTests,
   "packages/auth/**/*.test.ts",
   workspaceTests,
 ];
+
 const contract = "tests/integration/api-contract/**/*.test.ts";
 const locale = "tests/unit/acceptance/issue-2206/probe/*.probe.ts";
+
 const liveConfigs = new Map([
   ["vitest.config.mts", rootGlobs],
   ["tests/integration/api-contract/vitest.config.mts", [contract, unitTests]],
@@ -393,6 +361,7 @@ test("maps every tracked Vitest config to its lint scope", () => {
     .split("\0")
     .filter(Boolean)
     .sort();
+
   expect(tracked).toEqual(
     [...liveConfigs.keys(), ...archivedConfigs.keys()].sort(),
   );
@@ -401,6 +370,7 @@ test("maps every tracked Vitest config to its lint scope", () => {
 const vitestScope = policy.overrides?.find(
   (override) => override.rules?.["vitest/no-focused-tests"] === "error",
 );
+
 const sourceConfig = z.object({
   default: z.object({
     root: z.string().optional(),
@@ -414,33 +384,41 @@ test.each([...liveConfigs])(
     const config = sourceConfig.parse(
       await import(pathToFileURL(path.join(root, file)).href),
     ).default;
+
     const from =
       config.root ??
       (file === "apps/factory-console/vitest.config.ts"
         ? path.join(root, "apps/factory-console")
         : root);
+
     const includes = config.test.include.map((pattern) =>
       path.posix.join(
         path.relative(root, from).split(path.sep).join("/"),
         pattern,
       ),
     );
+
     const covers = (pattern: string, include: string) => {
       const group = /\{([^}]+)\}/.exec(pattern);
+
       const expanded = group?.[1]
         ? group[1]
             .split(",")
             .map((alternative) => pattern.replace(group[0], alternative))
         : [pattern];
+
       return (
         expanded.includes(include) ||
         (pattern === unitTests &&
           include === "tests/unit/api-contract/**/*.test.ts")
       );
     };
+
     expect(vitestScope?.files).toEqual(expect.arrayContaining(globs));
+
     for (const include of includes)
       expect(globs.some((glob) => covers(glob, include))).toBe(true);
+
     for (const glob of globs)
       expect(includes.some((include) => covers(glob, include))).toBe(true);
   },

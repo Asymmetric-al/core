@@ -112,6 +112,7 @@ function contractShapeIssues(
 ): DocumentPurposeValidationIssue[] {
   const issues: DocumentPurposeValidationIssue[] = [];
   const record = contract as unknown as Record<string, unknown>;
+
   const shapeIssue = (field: string, expected: string) =>
     issue(
       `${entryId}.${field}`,
@@ -124,33 +125,42 @@ function contractShapeIssues(
       issues.push(shapeIssue(field, "a string"));
     }
   }
+
   if (typeof record.purpose_version !== "number") {
     issues.push(shapeIssue("purpose_version", "a number"));
   }
+
   for (const field of OBJECT_FIELDS) {
     if (!isPlainObject(record[field])) {
       issues.push(shapeIssue(field, "an object"));
     }
   }
+
   for (const field of ARRAY_FIELDS) {
     if (!Array.isArray(record[field])) {
       issues.push(shapeIssue(field, "an array"));
     }
   }
+
   for (const [holder, nested] of NESTED_ARRAY_FIELDS) {
     const parent = record[holder];
+
     if (isPlainObject(parent) && !Array.isArray(parent[nested])) {
       issues.push(shapeIssue(`${holder}.${nested}`, "an array"));
     }
   }
+
   const identityPolicy = record.identity_policy;
+
   if (
     isPlainObject(identityPolicy) &&
     typeof identityPolicy.public_reference !== "string"
   ) {
     issues.push(shapeIssue("identity_policy.public_reference", "a string"));
   }
+
   const launch = record.launch;
+
   if (isPlainObject(launch) && typeof launch.state !== "string") {
     issues.push(shapeIssue("launch.state", "a string"));
   }
@@ -166,6 +176,7 @@ export function validateDocumentPurposeContractShape(
   const path = (field: string) => `${entryId}.${field}`;
 
   const knownFields = new Set<string>(CONTRACT_FIELDS);
+
   for (const field of Object.keys(contract)) {
     if (!knownFields.has(field)) {
       issues.push(
@@ -177,6 +188,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   for (const field of CONTRACT_FIELDS) {
     if (
       !(field in contract) ||
@@ -192,6 +204,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   if (issues.some((item) => item.code === "missing_field")) {
     return issues;
   }
@@ -200,11 +213,13 @@ export function validateDocumentPurposeContractShape(
   // wrong shapes must produce stable issues, never a raw TypeError from a
   // deeper dereference. Any shape defect stops validation here.
   issues.push(...contractShapeIssues(entryId, contract));
+
   if (issues.some((item) => item.code === "invalid_field_shape")) {
     return issues;
   }
 
   const expectedId = `${contract.purpose_key}@${contract.purpose_version}`;
+
   if (expectedId !== entryId) {
     issues.push(
       issue(
@@ -214,11 +229,13 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   if (!includes(DOCUMENT_PURPOSE_KEYS, contract.purpose_key)) {
     issues.push(
       issue(path("purpose_key"), "unknown_purpose_key", "Unknown purpose key."),
     );
   }
+
   if (contract.purpose_version !== 1) {
     issues.push(
       issue(
@@ -232,6 +249,7 @@ export function validateDocumentPurposeContractShape(
   if (!includes(DOCUMENT_PURPOSE_LANES, contract.lane)) {
     issues.push(issue(path("lane"), "invalid_lane", "Unknown lane value."));
   }
+
   if (!includes(LEGAL_ISSUER_REQUIREMENTS, contract.legal_issuer_requirement)) {
     issues.push(
       issue(
@@ -241,6 +259,7 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   if (!includes(OUTPUT_POLICIES, contract.output_policy)) {
     issues.push(
       issue(
@@ -250,6 +269,7 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   if (!includes(REVIEW_FLOORS, contract.review_floor)) {
     issues.push(
       issue(
@@ -270,6 +290,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.output_policy !== "accessible-archive-v1") {
       issues.push(
         issue(
@@ -279,6 +300,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.review_floor !== "protected") {
       issues.push(
         issue(
@@ -288,6 +310,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.identity_policy.public_reference === "none") {
       issues.push(
         issue(
@@ -297,6 +320,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.case_registry.length === 0) {
       issues.push(
         issue(
@@ -306,6 +330,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.launch.state === "supported_after_gates") {
       issues.push(
         issue(
@@ -325,6 +350,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.identity_policy.public_reference !== "none") {
       issues.push(
         issue(
@@ -335,6 +361,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   if (
     contract.legal_issuer_requirement ===
       "active_ca_registered_charity_issuer" &&
@@ -361,10 +388,13 @@ export function validateDocumentPurposeContractShape(
       );
       continue;
     }
+
     const isCaCase = includes(CA_CASE_IDS, caseId);
+
     const isCaPurpose =
       contract.legal_issuer_requirement ===
       "active_ca_registered_charity_issuer";
+
     if (isCaCase !== isCaPurpose) {
       issues.push(
         issue(
@@ -377,6 +407,7 @@ export function validateDocumentPurposeContractShape(
   }
 
   const requiredSet = new Set(contract.required_blocks);
+
   for (const block of [
     ...contract.required_blocks,
     ...contract.optional_blocks,
@@ -391,6 +422,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   for (const block of contract.optional_blocks) {
     if (requiredSet.has(block)) {
       issues.push(
@@ -402,6 +434,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   for (const block of PROTECTED_BLOCK_IDS) {
     if (contract.optional_blocks.includes(block)) {
       issues.push(
@@ -412,6 +445,7 @@ export function validateDocumentPurposeContractShape(
         ),
       );
     }
+
     if (contract.lane !== "official_tax" && requiredSet.has(block)) {
       issues.push(
         issue(
@@ -432,7 +466,9 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   const forbidden = new Set(contract.forbidden_facts.facts);
+
   for (const field of contract.approved_data_view.fields) {
     if (forbidden.has(field)) {
       issues.push(
@@ -454,6 +490,7 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   if (contract.locale_policy.activated_locales.length === 0) {
     issues.push(
       issue(
@@ -463,6 +500,7 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   for (const variant of contract.locale_policy.required_legal_variants) {
     if (!contract.locale_policy.activated_locales.includes(variant)) {
       issues.push(
@@ -476,6 +514,7 @@ export function validateDocumentPurposeContractShape(
   }
 
   const fixtureSet = new Set(contract.fixture_pack.required_fixtures);
+
   for (const fixtureClass of FIXTURE_CLASSES) {
     if (!fixtureSet.has(fixtureClass)) {
       issues.push(
@@ -487,6 +526,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   for (const fixtureClass of contract.fixture_pack.required_fixtures) {
     if (!includes(FIXTURE_CLASSES, fixtureClass)) {
       issues.push(
@@ -508,6 +548,7 @@ export function validateDocumentPurposeContractShape(
       ),
     );
   }
+
   for (const evidence of contract.release_evidence) {
     if (!includes(RELEASE_EVIDENCE_CLASSES, evidence)) {
       issues.push(
@@ -519,6 +560,7 @@ export function validateDocumentPurposeContractShape(
       );
     }
   }
+
   if (
     contract.lane === "official_tax" &&
     !contract.release_evidence.includes("legal_finance")
@@ -566,6 +608,7 @@ export function validateDocumentPurposeCatalog(
   }
 
   const seenIdentities = new Map<string, string>();
+
   for (const [entryId, contract] of Object.entries(catalog)) {
     if (!expected.has(entryId)) {
       issues.push(
@@ -579,6 +622,7 @@ export function validateDocumentPurposeCatalog(
 
     const identity = `${contract.purpose_key}@${contract.purpose_version}`;
     const existing = seenIdentities.get(identity);
+
     if (existing) {
       issues.push(
         issue(
@@ -588,6 +632,7 @@ export function validateDocumentPurposeCatalog(
         ),
       );
     }
+
     seenIdentities.set(identity, entryId);
 
     issues.push(...validateDocumentPurposeContractShape(entryId, contract));

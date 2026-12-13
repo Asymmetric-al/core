@@ -19,6 +19,7 @@ const {
 }));
 
 vi.mock("@asym/env", () => ({ clientEnv, runtimeEnvFlags }));
+
 vi.mock("@sentry/nextjs", () => ({
   init,
   replayIntegration,
@@ -84,6 +85,7 @@ const appInitializers = [
     load: async () => {
       const { initSentry } =
         await import("../../../../packages/lib/monitoring/sentry");
+
       initSentry();
     },
   },
@@ -120,11 +122,13 @@ describe("Sentry collection and compatibility policy", () => {
       expect(options?.profileSessionSampleRate).toBe(0);
       expect(options).not.toHaveProperty("sendDefaultPii");
       expect(options).not.toHaveProperty("profilesSampleRate");
+
       if (name.endsWith("browser")) {
         expect(browserSessionIntegration).toHaveBeenCalledWith({
           lifecycle: "route",
         });
       }
+
       if (name === "donor browser") {
         expect(replayIntegration).not.toHaveBeenCalled();
         expect(options).not.toHaveProperty("replaysOnErrorSampleRate");
@@ -134,6 +138,7 @@ describe("Sentry collection and compatibility policy", () => {
         expect(options?.replaysOnErrorSampleRate).toBe(1);
         expect(options?.replaysSessionSampleRate).toBe(0.1);
       }
+
       expect(options?.tracesSampleRate).toBe(0.1);
     },
   );
@@ -141,15 +146,18 @@ describe("Sentry collection and compatibility policy", () => {
   it("does not initialize application telemetry when DSNs are absent", async () => {
     vi.stubEnv("SENTRY_DSN", "");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
     for (const { name, load } of appInitializers) {
       if (name !== "shared monitoring") await load();
     }
+
     expect(init).not.toHaveBeenCalled();
     expect(replayIntegration).not.toHaveBeenCalled();
   });
 
   it("without a DSN the missionary browser still hands each navigation to Sentry and installs nothing", async () => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
+
     const client =
       await import("../../../../apps/missionary/instrumentation-client");
 

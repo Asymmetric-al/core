@@ -18,6 +18,7 @@ vi.mock(
   "../../../../packages/ui/components/public/blocks",
   async (importOriginal) => {
     const actual = await importOriginal<typeof BlocksModule>();
+
     return { ...actual, renderPublicBlocks: vi.fn(actual.renderPublicBlocks) };
   },
 );
@@ -29,7 +30,9 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("not-found");
@@ -38,16 +41,19 @@ vi.mock("next/navigation", () => ({
     throw new Error(`redirect:${url}`);
   },
 }));
+
 vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
   createPayloadRequest: async (input: unknown) => input,
   executeAuthStrategies: (args: unknown) => fixture.auth(args),
 }));
+
 vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
   getPayloadClient: async () => ({
     auth: fixture.auth,
     findByID: fixture.findByID,
   }),
 }));
+
 // The page asks Web Studio's gate on every render (AL-2675, council C1;
 // web-studio-page-scope.test.tsx); here it admits the editor.
 vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
@@ -172,6 +178,7 @@ beforeEach(() => {
     ],
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -244,9 +251,11 @@ describe("Web Studio private preview page", () => {
     const editorBlockTypes = (
       createPageLayoutField() as { blocks: Array<{ slug: string }> }
     ).blocks.map((block) => block.slug);
+
     const missingFixtures = editorBlockTypes.filter(
       (type) => !FILLED_BLOCKS[type],
     );
+
     expect(missingFixtures).toEqual([]);
     // Every editor block type has a registry entry, and the registry declares
     // nothing the editor cannot author.
@@ -267,6 +276,7 @@ describe("Web Studio private preview page", () => {
         expect(screen.getByText(text), `${type}: ${text}`).toBeTruthy();
       }
     }
+
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.queryByText("Feature caption")).toBeNull();
     expect(screen.queryByText(/no previewable rich-text or layout/)).toBeNull();
@@ -277,6 +287,7 @@ describe("Web Studio private preview page", () => {
       ...Object.values(FILLED_BLOCKS).map(({ block }) => block),
       { blockType: "carousel", headline: "Unknown type" },
     ];
+
     fixture.findByID.mockResolvedValue({
       id: "page-1",
       title: "Every block",
@@ -299,11 +310,13 @@ describe("Web Studio private preview page", () => {
     // no block type has a second renderer in the page.
     registry.mockReturnValueOnce([]);
     await renderPreview();
+
     for (const { expectText } of Object.values(FILLED_BLOCKS)) {
       for (const text of expectText) {
         expect(screen.queryByText(text), text).toBeNull();
       }
     }
+
     expect(
       screen.getByText(
         "This draft has no previewable rich-text or layout content yet.",

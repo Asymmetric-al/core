@@ -115,6 +115,7 @@ function operationCopy(
   if (operation.actionType !== "resend_receipt") {
     return { title: operation.title, description: operation.description };
   }
+
   return receiptStatus === "sent"
     ? {
         title: "Resend receipt",
@@ -137,7 +138,10 @@ function operationCopy(
  * contribution operation contract as contribution detail.
  */
 
-export type { OperationDefinition, OperationFieldValues };
+export type {
+  OperationDefinition,
+  OperationFieldValues,
+} from "@asym/api/admin/contribution-operations/catalog";
 
 type OperationDetail = ReturnType<typeof useContributionDetail>["data"];
 
@@ -189,6 +193,7 @@ async function submitOperation(input: {
     contributionOperatorRefusalSchema,
     { refused: "The operation failed." },
   );
+
   return answer.result;
 }
 
@@ -211,6 +216,7 @@ export function ContributionOperationShell(
   props: Parameters<typeof useContributionOperationSession>[0],
 ) {
   const session = useContributionOperationSession(props);
+
   return session ? <ContributionOperationDialog session={session} /> : null;
 }
 
@@ -316,6 +322,7 @@ function OperationResultPanel({
 }) {
   const providerOutcome = result.providerOutcome ?? null;
   const { headline, tone } = resolveResultPresentation(result, operation);
+
   const headlineClassName =
     tone === "failure"
       ? "flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm font-medium text-foreground"
@@ -536,6 +543,7 @@ const OPERATION_FUNDS_QUERY_KEY = [
 
 /** The directory's page size cap; a full page means there may be more. */
 const FUND_PAGE_SIZE = 200;
+
 /** Stops a directory that keeps returning full pages from looping forever. */
 const MAX_FUND_PAGES = 50;
 
@@ -548,13 +556,16 @@ async function fetchOperationFunds(
   tenantId: string,
 ): Promise<{ funds: FundDirectoryRow[]; complete: boolean }> {
   const funds: FundDirectoryRow[] = [];
+
   for (let pageIndex = 0; pageIndex < MAX_FUND_PAGES; pageIndex += 1) {
     const offset = pageIndex * FUND_PAGE_SIZE;
+
     const params = new URLSearchParams({
       limit: String(FUND_PAGE_SIZE),
       offset: String(offset),
       tenantId,
     });
+
     const { funds: page } = await readRoute(
       () =>
         ownApiFetch(`/api/admin/funds?${params.toString()}`, {
@@ -566,11 +577,14 @@ async function fetchOperationFunds(
         unread: "Couldn’t load funds.",
       },
     );
+
     funds.push(...page);
+
     if (page.length < FUND_PAGE_SIZE) {
       return { funds, complete: true };
     }
   }
+
   return { funds, complete: false };
 }
 
@@ -628,6 +642,7 @@ function OperationFundPicker({
   // Without the gift's organization there is no safe list to offer.
   const tenantId = detail?.tenantId ?? null;
   const currentFundId = detail?.shared.designationSummary.fundId ?? null;
+
   const fundsQuery = useQuery({
     enabled: Boolean(tenantId),
     queryKey: [...OPERATION_FUNDS_QUERY_KEY, tenantId],
@@ -635,6 +650,7 @@ function OperationFundPicker({
     retry: 1,
     staleTime: 60_000,
   });
+
   const fundOptions = useMemo(
     () =>
       (fundsQuery.data?.funds ?? [])
@@ -649,8 +665,10 @@ function OperationFundPicker({
         })),
     [currentFundId, fundsQuery.data, tenantId],
   );
+
   const loadFailed = !tenantId || fundsQuery.isError;
   const loadErrorId = `${fundId}-load-error`;
+
   const describedBy =
     [fundError ? `${fundId}-error` : null, loadFailed ? loadErrorId : null]
       .filter(Boolean)
@@ -918,6 +936,7 @@ function OperationFormActions({
   operation: OperationDefinition;
 }) {
   const submitting = phase.name === "submitting";
+
   return (
     <div
       data-slot="operation-form-actions"
@@ -1179,14 +1198,17 @@ function resolveOperationAvailability({
     !detail ||
     Boolean(detailLoadBlock) ||
     (availability ? !availability.available : true);
+
   const blockedReason =
     detailLoadBlock?.reason ??
     availability?.blockedReason ??
     "This operation is not available for the current gift.";
+
   const blockedNextStep =
     detailLoadBlock?.nextStep ??
     availability?.nextStep ??
     "Refresh the gift detail or choose another action.";
+
   return {
     operationBlock: detailLoadBlock,
     blocked,
@@ -1209,25 +1231,32 @@ function resolveOperationValidation({
   remainingRefundableCents: number | null;
 }) {
   const amountCurrencyCode = detail?.shared.currencyCode ?? "USD";
+
   const amountError = (() => {
     if (!operation.fields.includes("amount")) {
       return null;
     }
+
     const cents = parseAmountToCents(values.amountDollars);
+
     if (cents === null || cents <= 0) {
       return "Enter a valid amount.";
     }
+
     if (!isRefundOperation) {
       return null;
     }
+
     if (remainingRefundableCents !== null && cents > remainingRefundableCents) {
       return `Enter an amount up to ${formatSharedContributionAmount(
         remainingRefundableCents,
         amountCurrencyCode,
       )}.`;
     }
+
     return null;
   })();
+
   const fundError =
     operation.fields.includes("fundId") && !values.fundId?.trim()
       ? "Choose the destination fund."
@@ -1244,10 +1273,12 @@ function resolveOperationValidation({
     operation.requiresReason && !values.reason.trim()
       ? "A reason is required for this operation."
       : null;
+
   const confirmError =
     operation.requiresConfirmation && !values.confirmed
       ? "Confirm the change to continue."
       : null;
+
   const validationMessage =
     amountError ?? fundError ?? reasonError ?? confirmError;
 
@@ -1276,6 +1307,7 @@ function resolveOperationRefund({
           detail.original.amountCents - detail.shared.refundedAmountCents,
         )
       : null;
+
   // A refund correction that is still pending provider confirmation means
   // money may already be moving; block a second submission client-side. The
   // server live-charge check remains the authority.
@@ -1287,6 +1319,7 @@ function resolveOperationRefund({
             correction.status === "pending",
         )
       : false;
+
   const pendingRefundMessage = hasPendingRefundCorrection
     ? "A refund is pending provider confirmation."
     : null;
@@ -1311,6 +1344,7 @@ function resolveOperationLoadState(
   const detail = detailQuery.data;
   const detailQueryEnabled = isContributionGiftParam(donationId);
   const detailLoading = detailQueryEnabled && detailQuery.isPending;
+
   const detailLoadBlock =
     !detail && !detailLoading
       ? {
@@ -1321,15 +1355,20 @@ function resolveOperationLoadState(
           nextStep: "Close this action, refresh the CRM row, and try again.",
         }
       : null;
+
   const latestRevision = detail?.revision ?? null;
+
   const hasBackgroundConflict =
     draftRevision !== null &&
     latestRevision !== null &&
     draftRevision !== latestRevision;
+
   const detailStale = detail !== undefined && detailQuery.isError;
   const staleSave = phase.name === "failure" && phase.staleSave;
+
   const needsStaleDraftRecovery =
     hasBackgroundConflict || staleSave || detailStale;
+
   return {
     detailLoading,
     detailLoadBlock,
@@ -1357,7 +1396,9 @@ function classifyOperationRequestError(
 ): Extract<ShellPhase, { name: "failure" }> {
   const message =
     error instanceof Error ? error.message : "The operation failed.";
+
   const staleSave = error instanceof RefusedWrite && error.status === 409;
+
   return {
     name: "failure",
     message,
@@ -1380,11 +1421,15 @@ function resolveRequirementHint({
   otherError: boolean;
 }): string | null {
   if (otherError) return null;
+
   if (reasonOutstanding && confirmOutstanding) {
     return "Add a reason and confirm the change to submit.";
   }
+
   if (reasonOutstanding) return "Add a reason to submit.";
+
   if (confirmOutstanding) return "Confirm the change to submit.";
+
   return null;
 }
 
@@ -1418,6 +1463,7 @@ const REVEAL_TOP_GAP_PX = 8;
  */
 function revealFocusedOperationField(dialog: HTMLElement) {
   const active = dialog.ownerDocument.activeElement;
+
   if (
     !(active instanceof HTMLElement) ||
     active === dialog ||
@@ -1425,21 +1471,29 @@ function revealFocusedOperationField(dialog: HTMLElement) {
   ) {
     return;
   }
+
   const actions = dialog.querySelector(OPERATION_FORM_ACTIONS_SELECTOR);
+
   const header = dialog.querySelector(
     `[data-slot="${OPERATION_DIALOG_HEADER_SLOT}"]`,
   );
+
   if (actions?.contains(active) || header?.contains(active)) {
     return;
   }
+
   const bounds = dialog.getBoundingClientRect();
+
   const visibleTop = header
     ? header.getBoundingClientRect().bottom
     : bounds.top;
+
   const visibleBottom = actions
     ? actions.getBoundingClientRect().top
     : bounds.bottom;
+
   const field = active.getBoundingClientRect();
+
   if (field.bottom > visibleBottom) {
     active.scrollIntoView({ block: "nearest" });
   } else if (field.top < visibleTop) {
@@ -1454,34 +1508,43 @@ function useKeepFocusedFieldInView(dialog: HTMLElement | null) {
     if (!dialog) {
       return;
     }
+
     // Once the staffer scrolls the form themselves (to re-read the summary,
     // say), a resize must not snap them back to the focused field. The next
     // focus move is a fresh request to see a field.
     let scrolledByUser = false;
+
     const reveal = () => {
       if (!scrolledByUser) {
         revealFocusedOperationField(dialog);
       }
     };
+
     // Runs after the browser's own focus scroll, which can leave the field
     // under the row.
     let frame = 0;
+
     const onFocusIn = () => {
       scrolledByUser = false;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(reveal);
     };
+
     const onUserScroll = () => {
       scrolledByUser = true;
     };
+
     dialog.addEventListener("focusin", onFocusIn);
     dialog.addEventListener("wheel", onUserScroll, { passive: true });
     dialog.addEventListener("touchmove", onUserScroll, { passive: true });
+
     // The dialog resizes with the viewport (rotation, window, keyboard) and
     // as its content loads.
     const observer =
       typeof ResizeObserver === "undefined" ? null : new ResizeObserver(reveal);
+
     observer?.observe(dialog);
+
     return () => {
       cancelAnimationFrame(frame);
       dialog.removeEventListener("focusin", onFocusIn);
@@ -1541,17 +1604,23 @@ function ContributionOperationDialog({
     writeHeld,
     unconfirmed,
   } = session;
+
   const { formatDate } = useLocaleFormat();
+
   const [dialogElement, setDialogElementState] =
     useState<HTMLDivElement | null>(null);
+
   // Base UI asks for the initial focus target after mount, before a state
   // update from this render lands, so it reads the element from a ref.
   const dialogRef = useRef<HTMLDivElement | null>(null);
+
   const setDialogElement = useCallback((element: HTMLDivElement | null) => {
     dialogRef.current = element;
     setDialogElementState(element);
   }, []);
+
   useKeepFocusedFieldInView(dialogElement);
+
   const draftVisible = operationDraftVisible(
     blocked,
     detailQuery.isPending,
@@ -1654,6 +1723,7 @@ function ContributionOperationDialog({
               className="flex min-w-0 flex-col gap-5 [&>:not([data-slot=operation-form-actions])_*]:scroll-mb-48 sm:[&>:not([data-slot=operation-form-actions])_*]:scroll-mb-28"
               onSubmit={(event) => {
                 event.preventDefault();
+
                 // Enter in the amount field submits even while Reload
                 // replaces the submit; a stale draft is never resent.
                 if (needsStaleDraftRecovery || detailQuery.isPending) return;
@@ -1789,31 +1859,41 @@ function useContributionOperationSession({
 }) {
   const queryClient = useQueryClient();
   const detailQuery = useContributionDetail(open ? donationId : null);
+
   const detailReread = useRereadAfterUnknown(
     contributionDetailQueryKey(
       open && isContributionGiftParam(donationId) ? donationId : "none",
     ),
     detailQuery,
   );
+
   const heldThing =
     operation && detailReread.held(operation.actionType)
       ? operation.actionType
       : null;
+
   const writeHeld = heldThing !== null;
+
   const ownHold =
     heldThing === null ? undefined : detailReread.holds[heldThing];
+
   const [phase, setPhase] = useState<ShellPhase>({ name: "form" });
+
   const [values, setValues] = useState<OperationFieldValues>({
     reason: "",
     confirmed: false,
   });
+
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
+
   const [draftStagedGiftUpdatedAt, setDraftStagedGiftUpdatedAt] = useState<
     string | null
   >(null);
+
   const [amountPrefillKey, setAmountPrefillKey] = useState<string | null>(null);
+
   // Reason and confirmation errors wait until the staffer has visited the
   // field: a fresh form is not a mistake. The submit stays disabled either
   // way and a hint explains what is still needed.
@@ -1821,6 +1901,7 @@ function useContributionOperationSession({
     reason: false,
     confirmed: false,
   });
+
   const reasonId = useId();
   const amountId = useId();
   const fundId = useId();
@@ -1842,15 +1923,18 @@ function useContributionOperationSession({
   // adjusted during render (React's documented pattern) so no effect-driven
   // cascading renders are needed.
   const nextOpenKey = operationDraftKey(open, donationId, operation);
+
   if (nextOpenKey !== openKey) {
     setOpenKey(nextOpenKey);
     setAmountPrefillKey(null);
+
     if (nextOpenKey) {
       resetDraftState();
     }
   }
 
   const detail = detailQuery.data;
+
   const {
     detailLoading,
     detailLoadBlock,
@@ -1860,12 +1944,14 @@ function useContributionOperationSession({
     draftStillValid,
     needsStaleDraftRecovery,
   } = resolveOperationLoadState(detailQuery, donationId, draftRevision, phase);
+
   const captureDraftRevision = () => {
     setDraftRevision((current) => current ?? detail?.revision ?? null);
     setDraftStagedGiftUpdatedAt(
       (current) => current ?? detail?.stagedGift?.updatedAt ?? null,
     );
   };
+
   // Pin the revision the staffer is acting on as soon as detail is ready.
   // Input-free operations like sending a receipt never touch a field, so
   // waiting for the first edit would let a background refetch silently
@@ -1876,7 +1962,9 @@ function useContributionOperationSession({
     setDraftRevision(latestRevision);
     setDraftStagedGiftUpdatedAt(detail?.stagedGift?.updatedAt ?? null);
   }
+
   const isRefundOperation = operation?.actionType === "refund";
+
   // The refundable basis is the ORIGINAL charged amount (what the provider
   // charged), matching the server availability payload and the refund
   // adapter (#265). The adjusted effective amount (shared.amountCents) can
@@ -1904,6 +1992,7 @@ function useContributionOperationSession({
     if (!detail || !operation) {
       return null;
     }
+
     return (
       detail.actionAvailability.find(
         (entry) => entry.actionType === operation.actionType,
@@ -1921,6 +2010,7 @@ function useContributionOperationSession({
       detailLoadBlock,
       availability,
     });
+
   const {
     amountCurrencyCode,
     amountError,
@@ -1936,6 +2026,7 @@ function useContributionOperationSession({
     isRefundOperation,
     remainingRefundableCents,
   });
+
   const refreshAfterOperation = async (
     completedResult: ContributionActionResult,
   ) => {
@@ -1950,9 +2041,11 @@ function useContributionOperationSession({
       ),
       Promise.resolve().then(() => onRowRefresh?.()),
     ]);
+
     const refreshErrors = refreshResults.flatMap((refreshResult) =>
       refreshResult.status === "rejected" ? [refreshResult.reason] : [],
     );
+
     if (refreshErrors.length === 0) {
       return;
     }
@@ -1983,13 +2076,16 @@ function useContributionOperationSession({
     ) {
       return;
     }
+
     const payload = operationSubmitPayload(
       operation,
       values,
       detail.stagedGift?.id ?? null,
     );
+
     setPhase({ name: "submitting" });
     let result: ContributionActionResult;
+
     try {
       result = await submitOperation({
         actionType: operation.actionType,
@@ -2016,6 +2112,7 @@ function useContributionOperationSession({
       // Failure preserves the entered form state for recovery (ADR-CD-033).
       const failure = classifyOperationRequestError(error);
       setPhase(failure);
+
       if (isUnknownOutcome(error)) {
         detailReread.afterWriteError(
           error,
@@ -2023,8 +2120,10 @@ function useContributionOperationSession({
           (read) => read?.id === donationId,
         );
         void invalidateContributionOperationQueries(queryClient);
+
         return;
       }
+
       if (failure.staleSave) {
         // The server saw a newer revision than this client. Refresh the
         // cached detail in the background so the "current values" summary
@@ -2032,6 +2131,7 @@ function useContributionOperationSession({
         // from the same stale snapshot and hit the same 409 again.
         void detailQuery.refetch();
       }
+
       return;
     }
 
@@ -2046,19 +2146,23 @@ function useContributionOperationSession({
   const handleReloadLatestDetail = async () => {
     const keepDraft = draftStillValid;
     const refreshed = await detailQuery.refetch();
+
     if (refreshed.isError) {
       const reason =
         refreshed.error instanceof Error
           ? refreshed.error.message
           : "Could not reload the latest gift detail.";
+
       setPhase({
         name: "failure",
         message: reason,
         staleSave: true,
         unknown: false,
       });
+
       return;
     }
+
     if (!keepDraft) resetDraftState();
   };
 

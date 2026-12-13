@@ -53,6 +53,7 @@ export function EmailStudioTestSendDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
+
             if (!outcomeUnknown) onSend();
           }}
         >

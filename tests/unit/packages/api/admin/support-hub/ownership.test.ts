@@ -28,10 +28,12 @@ function staff(email: string): SupportHubContext {
 }
 
 const david = staff("care@givehope.org");
+
 const manager: SupportHubContext = {
   ...staff("someone-else@givehope.org"),
   canManageAll: true,
 };
+
 const notAnAgent = staff("nobody@givehope.org");
 
 const prefs = (agentId: string) => ({
@@ -60,6 +62,7 @@ const personalView = (ownerAgentId: string | null, name = "My open") => ({
 });
 
 beforeEach(() => __resetInMemorySupportHubStore());
+
 afterEach(() => __resetInMemorySupportHubStore());
 
 describe("support agent identity", () => {
@@ -86,6 +89,7 @@ describe("support agent identity", () => {
       const linked = withAgents([
         { id: DAVID, email: "care@givehope.org", userId: david.userId },
       ]);
+
       const context = { ...david, userEmail };
 
       expect(await linked.describeAccess(context)).toEqual({
@@ -125,6 +129,7 @@ describe("support agent identity", () => {
     const stale = withAgents([
       { id: DAVID, email: "care@givehope.org", userId: "another-user" },
     ]);
+
     const existing = await service.saveSavedView(manager, personalView(DAVID));
 
     expect(await stale.describeAccess(david)).toEqual({
@@ -195,6 +200,7 @@ describe("notification preferences ownership", () => {
       david,
       prefs(DAVID),
     );
+
     expect(saved.agentId).toBe(DAVID);
   });
 
@@ -202,8 +208,10 @@ describe("notification preferences ownership", () => {
     await expect(
       service.saveNotificationPreferences(david, prefs(EMILY)),
     ).rejects.toBeInstanceOf(SupportHubForbiddenError);
+
     const emily =
       await inMemorySupportHubAdapter.notificationPreferences.get(EMILY);
+
     expect(emily?.emailAssignments).not.toBe(false);
   });
 
@@ -212,6 +220,7 @@ describe("notification preferences ownership", () => {
       manager,
       prefs(EMILY),
     );
+
     expect(saved.agentId).toBe(EMILY);
   });
 
@@ -241,6 +250,7 @@ describe("saved view ownership", () => {
       ...personalView(null, "Team queue"),
       scope: "workspace" as const,
     };
+
     await expect(
       service.saveSavedView(david, workspace),
     ).rejects.toBeInstanceOf(SupportHubForbiddenError);
@@ -253,10 +263,12 @@ describe("saved view ownership", () => {
       manager,
       personalView(EMILY, "Emily only"),
     );
+
     const workspace = await service.saveSavedView(manager, {
       ...personalView(null, "Everyone"),
       scope: "workspace",
     });
+
     const mine = await service.saveSavedView(
       david,
       personalView(null, "David only"),
@@ -278,6 +290,7 @@ describe("saved view ownership", () => {
       manager,
       personalView(EMILY, "Emily only"),
     );
+
     const mine = await service.saveSavedView(
       david,
       personalView(null, "David only"),
@@ -297,6 +310,7 @@ describe("saved view ownership", () => {
       ...personalView(DAVID, "Renamed"),
       id: mine.id,
     });
+
     expect(renamed.name).toBe("Renamed");
     await service.deleteSavedView(david, mine.id);
     expect(
@@ -309,6 +323,7 @@ describe("saved view ownership", () => {
       david,
       personalView(null, "David only"),
     );
+
     await expect(
       service.saveSavedView(david, {
         ...personalView(DAVID, "David only"),
@@ -323,6 +338,7 @@ describe("saved view ownership", () => {
       new SupportHubForbiddenError("You can only change your own saved views."),
       "Failed to update saved view.",
     );
+
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
       error: "You can only change your own saved views.",

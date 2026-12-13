@@ -64,16 +64,22 @@ function DataTableFloatingBarImpl<TData extends RowData>({
   // Focused subscriptions: the memo comparator below keeps parent broadcasts out,
   // so every state slice this chrome reads needs its own subscription.
   const atoms = getTableSliceAtoms(table);
+
   const rowSelectionSource: TableSelectionSource<
     RowSelectionState | undefined
   > = atoms?.rowSelection ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(rowSelectionSource);
+
   const columnFiltersSource: TableSelectionSource<
     ColumnFiltersState | undefined
   > = atoms?.columnFilters ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(columnFiltersSource);
+
   const globalFilterSource: TableSelectionSource<unknown> =
     atoms?.globalFilter ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(globalFilterSource);
 
   const selectedRows = table.getFilteredSelectedRowModel().rows;
@@ -83,12 +89,15 @@ function DataTableFloatingBarImpl<TData extends RowData>({
 
   const selectedOriginalRows = selectedRows.map((row) => row.original);
   const allActions = actions ?? [];
+
   const visibleActions = allActions
     .filter((action) => !isMobile || !action.hideOnMobile)
     .slice(0, isMobile ? 1 : 2);
+
   const overflowActions = allActions.filter(
     (action) => !visibleActions.includes(action),
   );
+
   const hasActions = allActions.length > 0;
 
   return (

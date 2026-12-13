@@ -23,6 +23,7 @@ const begin = "<!-- BEGIN:core-reui-overlay -->";
 const end = "<!-- END:core-reui-overlay -->";
 const provenancePath = "references/upstream.md";
 const manifestPath = "references/upstream-manifest.json";
+
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -30,15 +31,19 @@ const repoRoot = path.resolve(
 
 function options(args) {
   const result = {};
+
   for (const arg of args) {
     const match = /^--(bundle|output)=(.+)$/.exec(arg);
+
     if (!match || result[match[1]]) {
       throw new Error(
         "Usage: skills:refresh-reui [--bundle=<local-json>] [--output=<new-directory>]",
       );
     }
+
     result[match[1]] = path.resolve(match[2]);
   }
+
   return result;
 }
 
@@ -58,20 +63,25 @@ function validatePath(value) {
   ) {
     throw new Error("Bundle contains an unsafe file path");
   }
+
   return value;
 }
 
 function assertDirectorySpellings(filePaths) {
   const directorySpellings = new Map();
+
   for (const filePath of filePaths) {
     const segments = filePath.split("/");
+
     for (let index = 1; index < segments.length; index++) {
       const directory = segments.slice(0, index).join("/");
       const portableDirectory = directory.toLowerCase();
       const spelling = directorySpellings.get(portableDirectory);
+
       if (spelling && spelling !== directory) {
         throw new Error("ReUI inventory contains directory case aliases");
       }
+
       directorySpellings.set(portableDirectory, directory);
     }
   }
@@ -79,29 +89,35 @@ function assertDirectorySpellings(filePaths) {
 
 function validateDisplayMetadata(content) {
   const lines = content.trimEnd().split("\n");
+
   if (lines.shift() !== "interface:") {
     throw new Error("ReUI OpenAI metadata must contain only display fields");
   }
+
   const allowed = new Set([
     "display_name",
     "short_description",
     "default_prompt",
   ]);
+
   for (const line of lines) {
     const match =
       /^  ([a-z_]+): ("(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
         line,
       );
+
     if (!match || !allowed.delete(match[1])) {
       throw new Error(
         "ReUI OpenAI metadata contains unsupported or duplicate fields",
       );
     }
+
     const value = JSON.parse(match[2]);
     // Validate decoded Unicode, including escaped controls and lone surrogates.
     // ZWNJ/ZWJ remain valid for Persian/Indic spelling and joined emoji; other
     // format controls can hide or reorder display text and are not metadata.
     const visibleValue = value.replace(/[\u200c\u200d]/gu, "");
+
     if (
       !visibleValue.trim() ||
       value.length > 1000 ||
@@ -111,6 +127,7 @@ function validateDisplayMetadata(content) {
       throw new Error("ReUI OpenAI metadata has an invalid display value");
     }
   }
+
   if (allowed.size) {
     throw new Error("ReUI OpenAI metadata is missing required display fields");
   }
@@ -120,6 +137,7 @@ function validateBundle(bytes) {
   if (bytes.length > maxBundleBytes)
     throw new Error("ReUI bundle exceeds the size limit");
   const bundle = JSON.parse(bytes.toString("utf8"));
+
   if (
     !bundle ||
     typeof bundle.version !== "string" ||
@@ -130,8 +148,10 @@ function validateBundle(bytes) {
   ) {
     throw new Error("ReUI bundle must contain a version and file inventory");
   }
+
   const files = new Map();
   const portablePaths = new Set();
+
   for (const file of bundle.files) {
     if (
       !file ||
@@ -140,7 +160,9 @@ function validateBundle(bytes) {
     ) {
       throw new Error("ReUI bundle entries must be regular text files");
     }
+
     const filePath = validatePath(file.path);
+
     if (
       (!filePath.endsWith(".md") && filePath !== "agents/openai.yaml") ||
       [provenancePath, manifestPath].includes(filePath.toLowerCase())
@@ -149,20 +171,27 @@ function validateBundle(bytes) {
         "ReUI bundle contains an unsupported or reserved file path",
       );
     }
+
     if (filePath === "agents/openai.yaml")
       validateDisplayMetadata(file.content);
     const portablePath = filePath.toLowerCase();
+
     if (portablePaths.has(portablePath))
       throw new Error("ReUI bundle contains duplicate file paths");
     portablePaths.add(portablePath);
+
     if (file.content.includes(begin) || file.content.includes(end)) {
       throw new Error("Upstream bundle must not contain Core overlay markers");
     }
+
     files.set(filePath, file.content);
   }
+
   assertDirectorySpellings(files.keys());
+
   for (const filePath of portablePaths) {
     const segments = filePath.split("/");
+
     for (let index = 1; index < segments.length; index++) {
       if (portablePaths.has(segments.slice(0, index).join("/"))) {
         throw new Error(
@@ -171,19 +200,23 @@ function validateBundle(bytes) {
       }
     }
   }
+
   if (
     !files.has("SKILL.md") ||
     !/^name: reui\s*$/m.test(frontmatter(files.get("SKILL.md")))
   ) {
     throw new Error("ReUI bundle is missing the reui skill entrypoint");
   }
+
   return { version: bundle.version, files };
 }
 
 function frontmatter(content) {
   const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(content);
+
   if (!match)
     throw new Error("ReUI skill or provenance frontmatter is missing");
+
   return match[0];
 }
 
@@ -191,12 +224,14 @@ async function assertRealDirectories(directory) {
   const absolute = path.resolve(directory);
   const root = path.parse(absolute).root;
   let current = root;
+
   for (const segment of [
     "",
     ...absolute.slice(root.length).split(path.sep),
   ].filter((part, index) => part || index === 0)) {
     current = path.join(current, segment);
     const stat = await lstat(current);
+
     if (!stat.isDirectory() || stat.isSymbolicLink()) {
       throw new Error(
         "Refusing a symlink or non-directory in the canonical or staging path",
@@ -207,15 +242,18 @@ async function assertRealDirectories(directory) {
 
 async function readCanonical(directory, prefix = "") {
   const files = new Map();
+
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const relative = validatePath(prefix + entry.name);
     const absolute = path.join(directory, entry.name);
     const stat = await lstat(absolute);
+
     if (stat.isSymbolicLink() || (!stat.isFile() && !stat.isDirectory())) {
       throw new Error(
         "Refusing a symlink or special file in the canonical ReUI skill",
       );
     }
+
     if (stat.isDirectory()) {
       for (const [name, bytes] of await readCanonical(absolute, `${relative}/`))
         files.set(name, bytes);
@@ -223,13 +261,16 @@ async function readCanonical(directory, prefix = "") {
       files.set(relative, await readFile(absolute));
     }
   }
+
   return files;
 }
 
 function overlay(content) {
   const starts = content.split(begin).length - 1;
   const ends = content.split(end).length - 1;
+
   if (!starts && !ends) return null;
+
   if (
     starts !== 1 ||
     ends !== 1 ||
@@ -237,6 +278,7 @@ function overlay(content) {
   ) {
     throw new Error("Core overlay markers are malformed or duplicated");
   }
+
   return content.slice(
     content.indexOf(begin),
     content.indexOf(end) + end.length,
@@ -245,32 +287,41 @@ function overlay(content) {
 
 function preserveOverlay(filePath, fresh, current) {
   const preserved = overlay(current);
+
   if (filePath === "SKILL.md") {
     if (!preserved)
       throw new Error("Canonical ReUI skill is missing its Core overlay");
+
     return `${frontmatter(current).trimEnd()}\n\n${preserved}\n\n${fresh.slice(frontmatter(fresh).length).trimStart()}`;
   }
+
   if (!preserved) return fresh;
   const title = /^# [^\r\n]+(?:\r?\n|$)/.exec(fresh);
+
   if (!title)
     throw new Error(
       "Updated ReUI file has no heading for its preserved Core overlay",
     );
+
   return `${title[0].trimEnd()}\n\n${preserved}\n\n${fresh.slice(title[0].length).trimStart()}`;
 }
 
 function updateProvenance(content, fields) {
   let header = frontmatter(content);
   const body = content.slice(header.length);
+
   for (const [key, value] of Object.entries(fields)) {
     const pattern = new RegExp(`^${key}: .*$`, "gm");
+
     if ((header.match(pattern) ?? []).length !== 1) {
       throw new Error(
         `Canonical ReUI provenance must contain exactly one ${key} field`,
       );
     }
+
     header = header.replace(pattern, `${key}: ${value}`);
   }
+
   return header + body;
 }
 
@@ -285,12 +336,14 @@ async function assertScratchDestination(destination) {
     ".claude/skills",
     ".cursor/skills",
   ];
+
   const assertOutside = (protectedTree, candidate) => {
     // Case aliases must stay protected on case-insensitive filesystems too.
     const fromProtected = path.relative(
       protectedTree.toLowerCase(),
       candidate.toLowerCase(),
     );
+
     if (
       !fromProtected ||
       (!fromProtected.startsWith(`..${path.sep}`) &&
@@ -300,21 +353,27 @@ async function assertScratchDestination(destination) {
       throw new Error("Refusing to stage inside a protected skill tree");
     }
   };
+
   for (const relative of protectedTrees) {
     assertOutside(path.join(repoRoot, relative), destination);
   }
+
   const physicalRoot = await realpath(repoRoot);
+
   const physicalDestination = path.join(
     await realpath(path.dirname(destination)),
     path.basename(destination),
   );
+
   for (const relative of protectedTrees) {
     const protectedTree = await realpath(path.join(repoRoot, relative)).catch(
       (error) => {
         if (error.code !== "ENOENT") throw error;
+
         return path.join(physicalRoot, relative);
       },
     );
+
     assertOutside(protectedTree, physicalDestination);
   }
 }
@@ -347,6 +406,7 @@ async function downloadBundle() {
         encoding: "buffer",
       },
     );
+
     return stdout;
   } catch {
     throw new Error(
@@ -357,16 +417,20 @@ async function downloadBundle() {
 
 async function main() {
   const args = options(process.argv.slice(2));
+
   const bytes = args.bundle
     ? await readFile(args.bundle)
     : await downloadBundle();
+
   const bundle = validateBundle(bytes);
   const canonicalPath = path.join(repoRoot, "docs/ai/skills/reui");
   await assertRealDirectories(canonicalPath);
   const currentFiles = await readCanonical(canonicalPath);
+
   const previous = JSON.parse(
     currentFiles.get(manifestPath)?.toString("utf8") ?? "null",
   );
+
   if (
     !previous ||
     !previous.files ||
@@ -377,20 +441,24 @@ async function main() {
       "Canonical ReUI upstream manifest is missing its file inventory",
     );
   }
+
   const previousPaths = new Set(Object.keys(previous.files).map(validatePath));
   const staged = new Map();
+
   for (const [filePath, fresh] of bundle.files) {
     if (currentFiles.has(filePath) && !previousPaths.has(filePath)) {
       throw new Error(
         "Updated ReUI bundle collides with a Core-owned local reference",
       );
     }
+
     const current = currentFiles.get(filePath)?.toString("utf8");
     staged.set(
       filePath,
       current ? preserveOverlay(filePath, fresh, current) : fresh,
     );
   }
+
   for (const [filePath, content] of currentFiles) {
     if (previousPaths.has(filePath)) {
       if (!bundle.files.has(filePath) && overlay(content.toString("utf8"))) {
@@ -404,13 +472,16 @@ async function main() {
           "Untracked canonical ReUI file requires manual reconciliation",
         );
       }
+
       staged.set(filePath, content);
     }
   }
+
   if (!currentFiles.has("SKILL.md"))
     throw new Error("Canonical ReUI entrypoint is missing");
   const stagedAt = new Date().toISOString();
   const bundleSha256 = sha256(bytes);
+
   const manifest = {
     ...previous,
     source: bundleUrl,
@@ -429,8 +500,10 @@ async function main() {
       ]),
     ),
   };
+
   delete manifest.reviewedAt;
   staged.set(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+
   if (!currentFiles.has(provenancePath))
     throw new Error("Canonical ReUI provenance is missing");
   staged.set(
@@ -445,12 +518,15 @@ async function main() {
   const portableStagedPaths = new Set(
     [...staged.keys()].map((filePath) => filePath.toLowerCase()),
   );
+
   if (portableStagedPaths.size !== staged.size) {
     throw new Error("ReUI stage contains duplicate file paths");
   }
+
   assertDirectorySpellings(staged.keys());
 
   let destination;
+
   if (args.output) {
     await assertScratchDestination(args.output);
     await assertRealDirectories(path.dirname(args.output));
@@ -462,6 +538,7 @@ async function main() {
     await assertRealDirectories(temporaryRoot);
     destination = await mkdtemp(path.join(temporaryRoot, "core-reui-skills-"));
   }
+
   try {
     for (const [filePath, content] of staged) {
       const absolute = path.join(destination, filePath);
@@ -478,8 +555,10 @@ async function main() {
         { cause: error },
       );
     }
+
     throw error;
   }
+
   console.log(
     `Staged ReUI ${bundle.version} (${bundle.files.size} upstream files).`,
   );

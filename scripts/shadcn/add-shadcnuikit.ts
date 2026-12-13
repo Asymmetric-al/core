@@ -17,6 +17,7 @@ const REGISTRY_NAMESPACE = "@shadcnuikit";
 const REGISTRY_BASE_URL = "https://shadcnuikit.com/r";
 const SHADCN_CWD = "packages/ui";
 const SHADCN_COMPONENT_PATH = "components/shadcn";
+
 const SAFE_TARGET_PREFIXES = [
   "@ui/",
   "@components/",
@@ -119,6 +120,7 @@ async function readTokenFromEnvLocal(): Promise<string | undefined> {
 
   try {
     const contents = await readFile(envLocalPath, "utf8");
+
     const line = contents
       .split(/\r?\n/)
       .find((entry) => entry.trim().startsWith("REGISTRY_TOKEN="));
@@ -129,6 +131,7 @@ async function readTokenFromEnvLocal(): Promise<string | undefined> {
 
     const [, rawValue = ""] = line.split("=", 2);
     const value = rawValue.trim().replace(/^['"]|['"]$/g, "");
+
     return value || undefined;
   } catch {
     return undefined;
@@ -147,6 +150,7 @@ export function isSafeRegistryTarget(target: string): boolean {
   }
 
   const lower = trimmed.toLowerCase();
+
   if (lower.startsWith("file:")) {
     return false;
   }
@@ -164,6 +168,7 @@ export function isSafeRegistryTarget(target: string): boolean {
   }
 
   const normalized = trimmed.replaceAll("\\", "/");
+
   return (
     normalized !== ".." &&
     !normalized.startsWith("../") &&
@@ -174,8 +179,10 @@ export function isSafeRegistryTarget(target: string): boolean {
 
 export function sanitizeRegistryPayload(payload: RegistryItem): RegistryItem {
   const files = payload.files ?? [];
+
   const sanitizedFiles = files.map((file) => {
     const sanitized: RegistryFile = { ...file };
+
     const hasTarget =
       typeof sanitized.target === "string" &&
       sanitized.target.trim().length > 0;
@@ -185,6 +192,7 @@ export function sanitizeRegistryPayload(payload: RegistryItem): RegistryItem {
     // local filesystem. Keep only repo aliases and let the CLI validate last.
     if (hasTarget && typeof sanitized.target === "string") {
       const target = sanitized.target.trim();
+
       if (isSafeRegistryTarget(target)) {
         sanitized.target = target;
       } else {
@@ -219,8 +227,10 @@ async function fetchRegistryItem(
 
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
+
     try {
       const body: unknown = await response.json();
+
       if (
         typeof body === "object" &&
         body !== null &&
@@ -233,15 +243,18 @@ async function fetchRegistryItem(
     } catch {
       // Ignore parse errors and keep HTTP status.
     }
+
     throw new Error(`Failed to fetch "${name}" from shadcnuikit: ${message}`);
   }
 
   const payload = (await response.json()) as RegistryItem;
+
   return sanitizeRegistryPayload(payload);
 }
 
 async function main(): Promise<void> {
   const parsedArgs = parseArgs(process.argv.slice(2));
+
   if (parsedArgs.itemInputs.length === 0) {
     printUsage();
     process.exit(1);
@@ -260,6 +273,7 @@ async function main(): Promise<void> {
 
   try {
     const tempRegistryFiles: string[] = [];
+
     for (const name of itemNames) {
       const payload = await fetchRegistryItem(name, token);
       const filename = `${basename(name)}.json`;
@@ -286,10 +300,13 @@ async function main(): Promise<void> {
 
     if (parsedArgs.dryRun) {
       console.log("Dry run: sanitized registry payloads prepared.");
+
       for (const tempFile of tempRegistryFiles) {
         console.log(`  - ${tempFile}`);
       }
+
       console.log(`Dry run: would execute: ${cmd.join(" ")}`);
+
       return;
     }
 

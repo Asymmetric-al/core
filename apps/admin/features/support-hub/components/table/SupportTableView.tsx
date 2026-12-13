@@ -55,14 +55,18 @@ export function SupportTableView({
   onSelectConversation,
 }: SupportTableViewProps) {
   const { actions, overlays } = useSupportBulkActions();
+
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "lastMessageAt", desc: true },
   ]);
+
   const [pagination, setPagination] = React.useState<PaginationState>({
     pageIndex: 0,
     pageSize: 25,
   });
+
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+
   const [columnVisibility, setColumnVisibility] =
     // Waiting time and inbox are one click away in View; labels drive
     // triage, so they show as they do on the board.
@@ -80,6 +84,7 @@ export function SupportTableView({
     () => createSupportConversationColumns(onSelectConversation),
     [onSelectConversation],
   );
+
   const table = useTable({
     features: dataGridFeatures,
     data: rows,
@@ -114,6 +119,7 @@ export function SupportTableView({
           >
             {actions.map((action) => {
               const Icon = action.icon;
+
               return (
                 <Button
                   key={action.label}
@@ -177,8 +183,10 @@ function SupportConversationMobileRow({
   onOpen: (id: string) => void;
 }) {
   const conversation = row.original;
+
   const donor =
     conversation.externalContactName ?? conversation.externalContactEmail;
+
   return (
     // The subject control stretches over the card, so the whole card opens it.
     <div

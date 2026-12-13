@@ -25,6 +25,7 @@ async function runAs(
   },
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -32,22 +33,26 @@ async function runAs(
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
+
     const claims: Record<string, unknown> = {
       session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
       ...(opts?.headers ?? {}),
     };
+
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
     ]);
@@ -55,6 +60,7 @@ async function runAs(
     const res = await client.query(sql, opts?.params ?? []);
     await client.query("reset role");
     await client.query("release savepoint sp_run_as");
+
     return {
       code: null,
       message: null,
@@ -64,6 +70,7 @@ async function runAs(
     const err = error as { code?: string; message?: string };
     await client.query("rollback to savepoint sp_run_as");
     await client.query("release savepoint sp_run_as");
+
     return {
       code: err.code ?? "UNKNOWN",
       message: err.message ?? String(error),
@@ -85,6 +92,7 @@ async function runCommittedAs(
   },
 ): Promise<RawOutcome> {
   await client.query("begin");
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -92,22 +100,26 @@ async function runCommittedAs(
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
+
     const claims: Record<string, unknown> = {
       session_id: sessionId,
       role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
       ...(opts?.headers ?? {}),
     };
+
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
     ]);
@@ -115,6 +127,7 @@ async function runCommittedAs(
     const res = await client.query(sql, opts?.params ?? []);
     await client.query("reset role");
     await client.query("commit");
+
     return {
       code: null,
       message: null,
@@ -123,6 +136,7 @@ async function runCommittedAs(
   } catch (error) {
     const err = error as { code?: string; message?: string };
     await client.query("rollback");
+
     return {
       code: err.code ?? "UNKNOWN",
       message: err.message ?? String(error),
@@ -149,6 +163,7 @@ function makeIds() {
 
 function seedFixtureSql(i: ReturnType<typeof makeIds>) {
   const tag = i.tenant.slice(0, 8);
+
   return `
     insert into public.tenants (id, name, slug, status) values
       ('${i.tenant}', 'WP3c Role Org', 'wp3c-role-${tag}', 'active');
@@ -220,6 +235,7 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<void> {
       const i = makeIds();
       await db.query("begin");
+
       try {
         await db.query(seedFixtureSql(i));
         await fn(i);
@@ -239,6 +255,7 @@ describe.skipIf(!ADMIN_URL)(
              (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'change_membership_role') as pub_count,
              (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'tenant_guard' and p.proname = 'change_membership_role') as tg_count`,
         );
+
         expect(sigs.rows[0]).toEqual({
           old_pub: null,
           old_tg: null,
@@ -261,6 +278,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant],
           },
         );
+
         expect(dirOldConsumer.code, dirOldConsumer.message ?? "").toBeNull();
         expect(dirOldConsumer.rows.length).toBeGreaterThanOrEqual(4);
 
@@ -275,6 +293,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev],
           },
         );
+
         expect(dirWithUpdated.code, dirWithUpdated.message ?? "").toBeNull();
         const initialUpdatedAt = String(dirWithUpdated.rows[0]!.updated_at);
         expect(initialUpdatedAt).toBeTruthy();
@@ -290,6 +309,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev],
           },
         );
+
         expect(sixArgCall.code).toBe("22004");
 
         const firstChange = await runAs(
@@ -303,6 +323,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, initialUpdatedAt],
           },
         );
+
         expect(firstChange.code, firstChange.message ?? "").toBeNull();
 
         const afterFirst = String(
@@ -313,6 +334,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.updated_at,
         );
+
         expect(afterFirst).not.toBe(initialUpdatedAt);
 
         const stale = await runAs(
@@ -326,6 +348,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, initialUpdatedAt],
           },
         );
+
         expect(stale.code).toBe("40001");
 
         const fresh = await runAs(
@@ -339,6 +362,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, afterFirst],
           },
         );
+
         expect(fresh.code, fresh.message ?? "").toBeNull();
 
         const afterSecond = (
@@ -347,6 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             [i.mTargetDev],
           )
         ).rows[0]!;
+
         expect(String(afterSecond.updated_at)).not.toBe(afterFirst);
 
         const noop = await runAs(
@@ -360,14 +385,17 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, afterSecond.updated_at],
           },
         );
+
         expect(noop.code, noop.message ?? "").toBeNull();
         expect(noop.rows[0]!.r).toMatchObject({ changed: false });
+
         const afterNoop = (
           await db.query(
             "select updated_at::text as updated_at, xmin::text as xmin, ctid::text as ctid from authz.memberships where id = $1",
             [i.mTargetDev],
           )
         ).rows[0]!;
+
         expect(afterNoop).toEqual(afterSecond);
       }));
 
@@ -381,6 +409,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.updated_at,
         );
+
         const ts1Second = String(
           (
             await db.query(
@@ -401,6 +430,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1, ts1],
           },
         );
+
         expect(ownSubrole.code).toBe("42501");
 
         const selfPromote = await runAs(
@@ -414,6 +444,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1Second, ts1Second],
           },
         );
+
         expect(selfPromote.code).toBe("42501");
 
         const selfRevoke = await runAs(
@@ -427,6 +458,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1],
           },
         );
+
         expect(selfRevoke.code).toBe("42501");
 
         const selfDemote = await runAs(
@@ -440,6 +472,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1, ts1],
           },
         );
+
         expect(selfDemote.code, selfDemote.message ?? "").toBeNull();
         expect(selfDemote.rows[0]!.r).toMatchObject({
           changed: true,
@@ -455,6 +488,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.updated_at,
         );
+
         const lastAdminSelfDemote = await runAs(
           db,
           "authenticated",
@@ -466,6 +500,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin2, ts2],
           },
         );
+
         expect(lastAdminSelfDemote.code).toBe("42501");
         expect(lastAdminSelfDemote.message).toMatch(/last administrator/i);
       }));
@@ -497,9 +532,11 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
+
       try {
         for (const combo of combos) {
           const i = makeIds();
+
           try {
             await barrier.query("begin");
             await barrier.query(seedFixtureSql(i));
@@ -537,6 +574,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               },
             );
+
             const pB = runCommittedAs(
               c2,
               "authenticated",
@@ -554,6 +592,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               },
             );
+
             await new Promise((r) => setTimeout(r, 120));
             await barrier.query("rollback");
             const [resA, resB] = await Promise.all([pA, pB]);
@@ -562,6 +601,7 @@ describe.skipIf(!ADMIN_URL)(
               { out: resA, req: combo.reqA },
               { out: resB, req: combo.reqB },
             ].filter((x) => x.out.code === null);
+
             const losses = [resA, resB].filter((x) => x.code !== null);
 
             expect(wins, combo.name).toHaveLength(1);
@@ -572,12 +612,14 @@ describe.skipIf(!ADMIN_URL)(
               (wins[0]!.out.rows[0]!.r as Record<string, unknown>)
                 .membership_id,
             );
+
             const finalRow = (
               await barrier.query(
                 "select staff_role::text as staff_role, is_tenant_admin, is_active from authz.memberships where id = $1",
                 [winnerId],
               )
             ).rows[0]!;
+
             expect(finalRow, combo.name).toEqual({
               staff_role: wins[0]!.req.staff,
               is_tenant_admin: wins[0]!.req.admin,
@@ -590,6 +632,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const iOld = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(iOld));
@@ -621,6 +664,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [iOld.tenant, iOld.mTargetDev, initialTs],
             },
           );
+
           const pOldBuildWindow = runCommittedAs(
             c2,
             "authenticated",
@@ -632,12 +676,15 @@ describe.skipIf(!ADMIN_URL)(
               params: [iOld.tenant, iOld.mTargetDev],
             },
           );
+
           await new Promise((r) => setTimeout(r, 120));
           await barrier.query("rollback");
+
           const [outNew, outOld] = await Promise.all([
             pNewBuild,
             pOldBuildWindow,
           ]);
+
           expect(outOld.code, outOld.message ?? "").toBe("22004");
           expect(outNew.code, outNew.message ?? "").toBeNull();
         } finally {
@@ -654,8 +701,10 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([barrier.connect(), c1.connect(), c2.connect()]);
+
       try {
         const i640 = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(i640));
@@ -669,6 +718,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0]!.updated_at,
           );
+
           const tsFin = String(
             (
               await barrier.query(
@@ -683,6 +733,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.tenants where id = $1 for update",
             [i640.tenant],
           );
+
           const pMove1 = runCommittedAs(
             c1,
             "authenticated",
@@ -694,6 +745,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [i640.tenant, i640.mTargetDev, tsDev],
             },
           );
+
           const pMove2 = runCommittedAs(
             c2,
             "authenticated",
@@ -705,6 +757,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [i640.tenant, i640.mTargetFin, tsFin],
             },
           );
+
           await new Promise((r) => setTimeout(r, 120));
           await barrier.query("rollback");
           const [m1, m2] = await Promise.all([pMove1, pMove2]);
@@ -719,6 +772,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const iSelf = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(iSelf));
@@ -732,6 +786,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0]!.updated_at,
           );
+
           const ts2 = String(
             (
               await barrier.query(
@@ -746,6 +801,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.tenants where id = $1 for update",
             [iSelf.tenant],
           );
+
           const pSelf1 = runCommittedAs(
             c1,
             "authenticated",
@@ -757,6 +813,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [iSelf.tenant, iSelf.mAdmin1, ts1],
             },
           );
+
           const pSelf2 = runCommittedAs(
             c2,
             "authenticated",
@@ -768,17 +825,20 @@ describe.skipIf(!ADMIN_URL)(
               params: [iSelf.tenant, iSelf.mAdmin2, ts2],
             },
           );
+
           await new Promise((r) => setTimeout(r, 120));
           await barrier.query("rollback");
           const [s1, s2] = await Promise.all([pSelf1, pSelf2]);
           expect([s1, s2].filter((r) => r.code === null)).toHaveLength(1);
           expect([s1, s2].filter((r) => r.code === "42501")).toHaveLength(1);
+
           const adminsLeft = (
             await barrier.query(
               "select count(*)::int as c from authz.memberships where tenant_id = $1 and is_active and revoked_at is null and is_tenant_admin",
               [iSelf.tenant],
             )
           ).rows[0]!.c;
+
           expect(adminsLeft).toBe(1);
         } finally {
           await barrier.query("rollback").catch(() => undefined);
@@ -786,9 +846,11 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const iF1 = makeIds();
+
         try {
           await barrier.query("begin");
           await barrier.query(seedFixtureSql(iF1));
+
           const opInv = await barrier.query(
             `select invitation_id
                from tenant_guard.issue_membership_invitation(
@@ -801,6 +863,7 @@ describe.skipIf(!ADMIN_URL)(
               iF1.operatorUser,
             ],
           );
+
           const opInvId = String(opInv.rows[0]!.invitation_id);
           await barrier.query("commit");
 
@@ -818,6 +881,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.tenants where id = $1 for update",
             [iF1.tenant],
           );
+
           const pPromote = runCommittedAs(
             c1,
             "authenticated",
@@ -829,6 +893,7 @@ describe.skipIf(!ADMIN_URL)(
               params: [iF1.tenant, iF1.mTargetDev, tsTarget],
             },
           );
+
           const pOpIssue = runCommittedAs(
             c2,
             "authenticated",
@@ -842,6 +907,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             },
           );
+
           await new Promise((r) => setTimeout(r, 120));
           await barrier.query("rollback");
           const [promOut, opOut] = await Promise.all([pPromote, pOpIssue]);
@@ -852,6 +918,7 @@ describe.skipIf(!ADMIN_URL)(
             "select status from public.membership_invitations where id = $1",
             [opInvId],
           );
+
           expect(invState.rows[0]!.status).toBe("revoked");
 
           const invariant = (
@@ -862,6 +929,7 @@ describe.skipIf(!ADMIN_URL)(
               [iF1.tenant],
             )
           ).rows[0] as { has_admin: boolean; has_live_op_invite: boolean };
+
           expect(invariant.has_admin && invariant.has_live_op_invite).toBe(
             false,
           );
@@ -880,17 +948,21 @@ describe.skipIf(!ADMIN_URL)(
       const c1 = new pg.Client({ connectionString: ADMIN_URL });
       const c2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([observer.connect(), c1.connect(), c2.connect()]);
+
       const waitForLock = async (pid: number) => {
         for (let attempt = 0; attempt < 150; attempt += 1) {
           const res = await observer.query<{ wait_event_type: string | null }>(
             "select wait_event_type from pg_stat_activity where pid = $1",
             [pid],
           );
+
           if (res.rows[0]?.wait_event_type === "Lock") return;
           await new Promise((r) => setTimeout(r, 20));
         }
+
         throw new Error("Timed out waiting for concurrent session lock wait");
       };
+
       try {
         await observer.query("begin");
         await observer.query(seedFixtureSql(i));
@@ -904,6 +976,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.updated_at,
         );
+
         const c2Pid = Number(
           (await c2.query<{ pid: number }>("select pg_backend_pid() as pid"))
             .rows[0]!.pid,
@@ -918,6 +991,7 @@ describe.skipIf(!ADMIN_URL)(
               for update`,
           [i.tenant, i.mAdmin2, i.mTargetFin],
         );
+
         const order1Role = runCommittedAs(
           c2,
           "authenticated",
@@ -929,7 +1003,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetDev, tsTargetDev],
           },
         );
+
         await waitForLock(c2Pid);
+
         const order1Revoke = await runAs(
           c1,
           "authenticated",
@@ -941,6 +1017,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mTargetFin],
           },
         );
+
         await c1.query("commit");
         const order1RoleOut = await order1Role;
         expect(order1Revoke.code, order1Revoke.message ?? "").toBeNull();
@@ -948,6 +1025,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const updatedDev = order1RoleOut.rows[0]!.r as Record<string, string>;
         await c1.query("begin");
+
         const order2Role = await runAs(
           c1,
           "authenticated",
@@ -959,7 +1037,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, updatedDev.membership_id, updatedDev.updated_at],
           },
         );
+
         expect(order2Role.code, order2Role.message ?? "").toBeNull();
+
         const order2Revoke = runCommittedAs(
           c2,
           "authenticated",
@@ -971,6 +1051,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenant, i.mAdmin1Second],
           },
         );
+
         await waitForLock(c2Pid);
         await c1.query("commit");
         const order2RevokeOut = await order2Revoke;

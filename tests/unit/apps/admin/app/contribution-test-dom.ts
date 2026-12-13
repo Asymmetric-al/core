@@ -41,6 +41,7 @@ function setGlobal(key: GlobalKey, value: unknown) {
 
 export function installContributionTestDom(): ContributionTestDom {
   const descriptors = new Map<GlobalKey, PropertyDescriptor | undefined>();
+
   for (const key of GLOBAL_KEYS) {
     descriptors.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
   }
@@ -120,6 +121,7 @@ export function restoreContributionTestDom(
 
   for (const key of GLOBAL_KEYS) {
     const descriptor = testDom.descriptors.get(key);
+
     if (descriptor) {
       Object.defineProperty(globalThis, key, descriptor);
     } else {

@@ -10,6 +10,7 @@ import {
 import { listE2EAuthAssignments } from "../../../packages/auth/principal/e2e-assignments";
 
 const SECOND_TENANT = "00000000-0000-0000-0000-000000000002";
+
 const FINANCE: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e01",
   tenantId: DEMO_TENANT_ID,
@@ -17,6 +18,7 @@ const FINANCE: E2EAuthMembership = {
   staffRole: "finance",
   isTenantAdmin: false,
 };
+
 const CARE: E2EAuthMembership = {
   ...FINANCE,
   id: "00000000-0000-4000-8000-0000000e2e02",
@@ -34,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
+
   if (originalSecret === undefined) delete process.env.E2E_AUTH_SECRET;
   else process.env.E2E_AUTH_SECRET = originalSecret;
 });
@@ -46,6 +49,7 @@ describe("E2E bypass sessions with several memberships (AL-2675)", () => {
       tenantId: DEMO_TENANT_ID,
       memberships: [FINANCE, CARE],
     });
+
     const session = await parseE2EAuthCookieValue(value);
     expect(session?.memberships).toEqual([FINANCE, CARE]);
     expect(listE2EAuthAssignments(session!)).toEqual([
@@ -87,6 +91,7 @@ describe("E2E bypass sessions with several memberships (AL-2675)", () => {
       tenantId: DEMO_TENANT_ID,
       memberships: [membership as E2EAuthMembership],
     });
+
     await expect(parseE2EAuthCookieValue(value)).resolves.toBeNull();
   });
 

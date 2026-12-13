@@ -14,6 +14,7 @@ import type {
 } from "./moderation-answers";
 
 const pageSize = 20;
+
 const decisionSchema = z
   .object({
     revisionId: z.guid(),
@@ -30,8 +31,10 @@ export const GET = withOperation(
       .min(0)
       .max(2_000_000_000)
       .safeParse(new URL(request.url).searchParams.get("offset") ?? 0);
+
     if (!offset.success)
       return NextResponse.json({ error: "Invalid page." }, { status: 400 });
+
     const { data, error } = await sessionClient
       .from("ministry_profile_revisions")
       .select(
@@ -41,21 +44,26 @@ export const GET = withOperation(
       .order("submitted_at", { ascending: false })
       .order("id", { ascending: false })
       .range(offset.data, offset.data + pageSize);
+
     if (error) throw error;
     const rows = data ?? [];
     const page = rows.slice(0, pageSize);
+
     if (page.length === 0) {
       return NextResponse.json(
         { revisions: [], hasMore: false } satisfies ProfileRevisionsAnswer,
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
+
     const workersResult = await readWorkerRows(rpcClient(sessionClient), null);
+
     if (!workersResult.ok) {
       throw (
         workersResult.error ?? new Error("Could not load worker identities.")
       );
     }
+
     const workersByAssignment = new Map(
       workersResult.rows.map((row) => [
         row.assignment_id.toLowerCase(),
@@ -68,6 +76,7 @@ export const GET = withOperation(
         },
       ]),
     );
+
     const revisions = page.map((revision) => ({
       ...revision,
       worker:
@@ -75,6 +84,7 @@ export const GET = withOperation(
           revision.ministry_assignment_id.toLowerCase(),
         ) ?? null,
     }));
+
     return NextResponse.json(
       {
         revisions,
@@ -89,14 +99,17 @@ export const GET = withOperation(
 export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const parsed = decisionSchema.safeParse(await readJsonBodyOrNull(request));
+
     if (!parsed.success)
       return NextResponse.json(
         { error: "Invalid profile decision." },
         { status: 400 },
       );
     const { revisionId, decision, reason } = parsed.data;
+
     if (decision !== "approve" && (!reason || normalizesToNothing(reason)))
       return NextResponse.json({ error: "Give a reason." }, { status: 400 });
+
     const { error } = await commandClient(sessionClient).rpc(
       "review_profile_revision",
       {
@@ -106,16 +119,19 @@ export const POST = withOperation(
         p_reason: reason ?? null,
       },
     );
+
     if (error?.code === "42501")
       return NextResponse.json(
         { error: "You can’t review this profile." },
         { status: 403 },
       );
+
     if (error?.code === "22023")
       return NextResponse.json(
         { error: "This revision can’t be reviewed now. Reload the list." },
         { status: 409 },
       );
+
     if (error && !provesRollback(error.code))
       return NextResponse.json(
         {
@@ -124,11 +140,13 @@ export const POST = withOperation(
         },
         { status: 503 },
       );
+
     if (error)
       return NextResponse.json(
         { error: "The profile decision failed." },
         { status: 500 },
       );
+
     return NextResponse.json({ success: true } satisfies ModerationReceipt);
   },
   { capability: "updates.review" },

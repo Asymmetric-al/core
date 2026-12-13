@@ -23,6 +23,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     for (const key of [
       "UBADM",
       "mBAdm",
@@ -45,10 +46,12 @@ describe.skipIf(!ADMIN_URL)(
     ])
       id[key] = randomUUID();
     const run = caller(db, id);
+
     const ADM: Caller = {
       sub: "UADM",
       headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
     };
+
     const BADM: Caller = {
       sub: "UBADM",
       headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
@@ -63,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function fixture(test: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query("insert into auth.users(id) select unnest($1::uuid[])", [
@@ -130,6 +134,7 @@ describe.skipIf(!ADMIN_URL)(
     async function settings(who: Caller, tenant: string) {
       const outcome = await run("authenticated", who, read(tenant));
       expect(outcome.code, outcome.message).toBeNull();
+
       return outcome.rows[0]!.result as {
         sites: Record<string, unknown>[];
         brand: { display_name: string } | null;
@@ -163,6 +168,7 @@ describe.skipIf(!ADMIN_URL)(
           "Alpha A",
           "Zeta A",
         ]);
+
         for (const site of answer.sites)
           expect(Object.keys(site).sort()).toEqual(SITE_KEYS);
         expect(
@@ -174,6 +180,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(answer.brand).toEqual({ display_name: "Brand A" });
         const text = JSON.stringify(answer);
+
         for (const absent of [id.TB!, id.siteB!, id.siteB2!, "secret", id.TA!])
           expect(text).not.toContain(absent);
       }));
@@ -225,6 +232,7 @@ describe.skipIf(!ADMIN_URL)(
           id.TA!,
           "42501",
         );
+
         for (const change of [
           "update authz.memberships set is_tenant_admin=false where id=$1",
           "update authz.memberships set is_active=false, revoked_at=now() where id=$1",
@@ -234,6 +242,7 @@ describe.skipIf(!ADMIN_URL)(
           await refused(ADM, id.TA!, "42501");
           await db.query("rollback to savepoint lost_authority");
         }
+
         for (const status of ["suspended", "closed"]) {
           await db.query("savepoint inactive_tenant");
           await db.query("update public.tenants set status=$1 where id=$2", [
@@ -243,6 +252,7 @@ describe.skipIf(!ADMIN_URL)(
           await refused(ADM, id.TA!, "42501");
           await db.query("rollback to savepoint inactive_tenant");
         }
+
         await refused(ADM, null, "22004");
         expect((await settings(ADM, id.TA!)).brand).toEqual({
           display_name: "Brand A",
@@ -255,10 +265,12 @@ describe.skipIf(!ADMIN_URL)(
           sub: "UDUAL",
           headers: { "x-asym-tenant": id.TA! },
         };
+
         const fromB: Caller = {
           sub: "UDUAL",
           headers: { "x-asym-tenant": id.TB! },
         };
+
         const inA = await settings(fromA, id.TA!);
         expect(inA.brand).toEqual({ display_name: "Brand A" });
         expect(JSON.stringify(inA)).not.toContain("secret");
@@ -310,6 +322,7 @@ describe.skipIf(!ADMIN_URL)(
               [id.TA],
             )
           ).rows[0];
+
         const before = await state();
         const outcome = await run("authenticated", ADM, read(id.TA!), true);
         expect(outcome.code, outcome.message).toBeNull();
@@ -324,6 +337,7 @@ describe.skipIf(!ADMIN_URL)(
             cross join unnest(array['anon','service_role','authenticated']) r(role_name)
             order by 1, 2`,
         );
+
         expect(
           grants.rows.map((row) => [row.name, row.role_name, row.granted]),
         ).toEqual([
@@ -334,6 +348,7 @@ describe.skipIf(!ADMIN_URL)(
           ["tenant_guard.tenant_site_settings(uuid)", "authenticated", true],
           ["tenant_guard.tenant_site_settings(uuid)", "service_role", false],
         ]);
+
         for (const role of ["anon", "service_role"]) {
           const outcome = await run(role, ADM, read(id.TA!));
           expect(outcome.code, `${role}: ${outcome.message}`).toBe("42501");
@@ -343,6 +358,7 @@ describe.skipIf(!ADMIN_URL)(
     it("has the owners, security, volatility and grants the migration's check after the release names", async () => {
       await db.query("begin");
       await db.query("set local search_path = ''");
+
       const { rows } = await db
         .query(
           `select p.oid::regprocedure::text as fn, p.prosecdef, p.provolatile, p.proisstrict,
@@ -357,6 +373,7 @@ describe.skipIf(!ADMIN_URL)(
           order by fn`,
         )
         .finally(() => db.query("rollback"));
+
       expect(rows).toEqual([
         {
           fn: "public.tenant_site_settings(uuid)",

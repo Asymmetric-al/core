@@ -28,10 +28,13 @@ class NoopObserver {
     return [];
   }
 }
+
 vi.stubGlobal("IntersectionObserver", NoopObserver);
+
 if (!("ResizeObserver" in globalThis)) {
   vi.stubGlobal("ResizeObserver", NoopObserver);
 }
+
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: false,
   media: query,
@@ -42,6 +45,7 @@ vi.stubGlobal("matchMedia", (query: string) => ({
   removeListener() {},
   dispatchEvent: () => false,
 }));
+
 Object.defineProperty(document, "getAnimations", {
   configurable: true,
   value: () => [],
@@ -53,31 +57,45 @@ function layout(element: Element): [number, number, number, number] {
   const overlay =
     element.closest('[data-drag-overlay="true"]') ??
     element.querySelector('[data-drag-overlay="true"]');
+
   if (overlay) {
     const title = overlay.querySelector("h4")?.textContent;
+
     const source = Array.from(
       document.querySelectorAll("section[aria-label] h4"),
     ).find((heading) => heading.textContent === title);
+
     const card = source?.closest("section > div:last-child > div");
+
     return card ? layout(card) : [0, 0, 0, 0];
   }
+
   const section = element.closest("section[aria-label]");
+
   if (!section) return [0, 0, 1200, 1000];
+
   const column = Array.from(
     document.querySelectorAll("section[aria-label]"),
   ).indexOf(section);
+
   const list = section.querySelector(":scope > div:last-child");
+
   if (element === list) return [column * 250, 60, 230, 900];
+
   const card = Array.from(list?.children ?? []).find((child) =>
     child.contains(element),
   );
+
   if (!card) return [0, 0, 0, 0];
   const index = Array.from(list!.children).indexOf(card);
+
   return [column * 250 + 10, 70 + index * 110, 210, 100];
 }
+
 vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
   function (this: Element) {
     const [x, y, width, height] = layout(this);
+
     return {
       x,
       y,
@@ -151,8 +169,10 @@ function Board({
       // Like the page: the status flips after the request, then it resolves.
       onCompleteTask={async (task) => {
         await Promise.resolve();
+
         if (!saves) return false;
         setStatus(task.id, toggled(task));
+
         return true;
       }}
       onDeleteTask={vi.fn()}
@@ -165,6 +185,7 @@ function announcement() {
   const regions = document.querySelectorAll(
     'body > [role="status"][aria-live="polite"]',
   );
+
   return regions[regions.length - 1]?.textContent ?? "";
 }
 
@@ -196,6 +217,7 @@ async function pickUp(name: string) {
   );
   handle.focus();
   press(" ");
+
   return handle;
 }
 
@@ -205,9 +227,11 @@ it("tells keyboard users that the left and right arrows change column", async ()
   await waitFor(() =>
     expect(handle.getAttribute("aria-describedby")).toBeTruthy(),
   );
+
   const instructions = document.getElementById(
     handle.getAttribute("aria-describedby")!,
   )?.textContent;
+
   expect(instructions).toMatch(/left and right arrow keys/i);
   expect(instructions).toMatch(/column/i);
   expect(instructions).toMatch(/escape/i);
@@ -272,9 +296,11 @@ it.each([
   async (action, after) => {
     const controls = React.createRef<Controls>();
     render(<Board controls={controls} />);
+
     if (action.startsWith("Reopen")) {
       act(() => controls.current?.setStatus("task-anna", "completed"));
     }
+
     const button = await screen.findByRole("button", { name: action });
     button.focus();
     fireEvent.click(button);
@@ -325,19 +351,24 @@ it.each([
   "keeps focus on the moved card's handle after a %s cross-column keyboard drop",
   async (_outcome, saves) => {
     const controls = React.createRef<Controls>();
+
     // Like the page: the card changes column before the save resolves.
     const onMoveTask = vi.fn(async (id: string, status: TaskStatus) => {
       if (saves) controls.current?.setStatus(id, status);
       await Promise.resolve();
+
       return saves;
     });
+
     render(<Board controls={controls} onMoveTask={onMoveTask} />);
     await dropCallAnnaInWaiting(pressOutsideAct);
 
     await waitFor(() => expect(onMoveTask).toHaveBeenCalled());
+
     const column = screen.getByRole("region", {
       name: saves ? "Waiting" : "To do",
     });
+
     await waitFor(() =>
       expect(document.activeElement).toBe(
         within(column).getByRole("button", { name: "Move Call Anna" }),

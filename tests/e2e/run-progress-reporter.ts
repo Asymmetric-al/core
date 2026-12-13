@@ -54,12 +54,14 @@ export default class RunProgressReporter implements Reporter {
 
   onBegin(_config: FullConfig, suite: Suite) {
     const totalTests = suite.allTests().length;
+
     // Early setup/collection failures can emit onBegin with an empty suite.
     // Zero here does not prove that the intended inventory was collected.
     if (totalTests > 0) {
       this.state.phase = "tests";
       this.state.totalTests = totalTests;
     }
+
     this.flush();
   }
 
@@ -82,6 +84,7 @@ export default class RunProgressReporter implements Reporter {
     // Configure this reporter first so finalization is recorded before HTML
     // clears its own directory. Keep the run incomplete until onExit.
     this.pendingResult = result;
+
     // Preserve an early setup/collection failure's unknown inventory.
     if (this.state.totalTests !== null) this.state.phase = "reporting";
     this.flush();

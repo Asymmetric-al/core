@@ -36,10 +36,12 @@ const unknown = (delay = 30) => ({
   result: "unknown",
   retry_delay_seconds: delay,
 });
+
 const notPerformed = (delay = 30) => ({
   result: "not_performed",
   retry_delay_seconds: delay,
 });
+
 const succeeded = (object = paymentIntent()) => ({
   result: "succeeded",
   provider_object_id: object,
@@ -76,6 +78,7 @@ describe.skipIf(!ADMIN_URL)(
         await retried(wasUnknown, unknown(), 1);
         await claim(db, wasUnknown.operationId);
         await role(db, null);
+
         const intakes = async () =>
           (
             await db.query(
@@ -83,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
               [[plain.donationId, wasUnknown.donationId]],
             )
           ).rows;
+
         const before = await intakes();
         expect(
           await report(db, plain.operationId, 1, { result: "refused" }),
@@ -98,6 +102,7 @@ describe.skipIf(!ADMIN_URL)(
             error_code: "do_not_honor",
           }),
         ).toMatchObject({ outcome: "refused", attempt: 2 });
+
         const got = [
           await rowOf(db, plain.operationId),
           await rowOf(db, wasUnknown.operationId),
@@ -107,6 +112,7 @@ describe.skipIf(!ADMIN_URL)(
           r.last_error_code,
           r.lease_expires_at,
         ]);
+
         expect(got).toEqual([
           ["refused", false, "refused", null],
           ["refused", false, "do_not_honor", null],
@@ -128,16 +134,20 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
         await claim(db, intake.operationId);
+
         const breaches = [
           notPerformed(29),
           notPerformed(3601),
           { result: "not_performed" },
           { ...succeeded(), retry_delay_seconds: 60 },
         ];
+
         const got: string[] = [];
+
         for (const b of breaches)
           got.push(refusal(await tryReport(db, intake.operationId, 1, b)));
         expect(got).toEqual(breaches.map(() => "22023 bad_result"));
+
         for (const delay of [30, 3600]) {
           await role(db, null);
           await db.query("SAVEPOINT d22");
@@ -146,6 +156,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toMatchObject({ outcome: "retry_scheduled" });
           await db.query("ROLLBACK TO SAVEPOINT d22");
         }
+
         await windowEndsIn(db, intake.operationId, 2000);
         await role(db, null);
         await db.query("SAVEPOINT d22");
@@ -178,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
     it("D23 (U6): with the lease expired, a guard move out of sending to retry_wait, refused or dead_letter is 55000 provider_request_lease_expired; to parked or linked it is accepted", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const moves: [string, string][] = [
           [
             "retry_wait",
@@ -194,21 +206,26 @@ describe.skipIf(!ADMIN_URL)(
             `status = 'linked', provider_object_id = '${paymentIntent()}', lease_expires_at = NULL`,
           ],
         ];
+
         const got: string[] = [];
+
         for (const [to, assignments] of moves) {
           const i = await guardIntake(db, fx.A);
           await claim(db, i.operationId);
           await expireLease(db, i.operationId);
+
           const r = await guardUpdate(
             db,
             fx.A.tenant,
             `UPDATE public.donation_saga_outbox SET ${assignments} WHERE id = $1`,
             [i.operationId],
           );
+
           got.push(
             `${to}: ${r.ok ? `ok ${(await rowOf(db, i.operationId)).status}` : refusal(r)}`,
           );
         }
+
         expect(got).toEqual([
           "retry_wait: 55000 provider_request_lease_expired",
           "refused: 55000 provider_request_lease_expired",
@@ -229,12 +246,14 @@ describe.skipIf(!ADMIN_URL)(
         const claimed = await claim(db, a.operationId, 90);
         keys.claimed = keysOf(claimed);
         await role(db, null);
+
         const stored = (
           await db.query(
             "SELECT request_params, request_digest, idempotency_key FROM public.donation_saga_outbox WHERE id = $1",
             [a.operationId],
           )
         ).rows[0];
+
         types.claimed = [
           typeof claimed.lease_expires_at,
           typeof claimed.send_deadline,
@@ -353,6 +372,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const h = await guardIntake(db, fx.A);
         await claim(db, h.operationId);
+
         const breaches: unknown[] = [
           null,
           "succeeded",
@@ -378,11 +398,14 @@ describe.skipIf(!ADMIN_URL)(
           { result: "refused", error_code: 7 },
           { result: "refused", extra: true },
         ];
+
         const got: string[] = [];
+
         for (const breach of breaches)
           got.push(refusal(await tryReport(db, h.operationId, 1, breach)));
         expect(got).toEqual(breaches.map(() => "22023 bad_result"));
         const leases: string[] = [];
+
         for (const lease of [4, 901, null])
           leases.push(refusal(await tryClaim(db, h.operationId, lease)));
         expect(leases).toEqual([

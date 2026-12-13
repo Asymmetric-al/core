@@ -14,9 +14,11 @@ export function extractEmailAddress(value: unknown): string | null {
   }
 
   const trimmed = value.trim();
+
   const candidate = (LAST_BRACKET_GROUP.exec(trimmed)?.[1] ?? trimmed)
     .trim()
     .toLowerCase();
+
   return isBareMailbox(candidate) ? candidate : null;
 }
 
@@ -39,14 +41,18 @@ export function isBareMailbox(value: string): boolean {
   if (NOT_IN_MAILBOX.test(value) || value.normalize("NFKC") !== value)
     return false;
   const parts = value.split("@");
+
   if (parts.length !== 2) return false;
   const [local, domain] = parts;
+
   if (!local || !domain) return false;
   const labels = domain.split(".");
+
   return labels.length > 1 && labels.every((label) => DOMAIN_LABEL.test(label));
 }
 
 export function typedMailbox(raw: string): string | null {
   const mailbox = raw.trim().toLowerCase();
+
   return isBareMailbox(mailbox) ? mailbox : null;
 }

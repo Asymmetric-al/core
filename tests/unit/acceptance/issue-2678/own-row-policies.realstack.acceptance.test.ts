@@ -17,6 +17,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const OLD_OWN_DONOR =
   "donor_id IN (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = (SELECT authz.current_tenant_id()) AND d.profile_id IN (SELECT authz.caller_profile_ids()))";
+
 const OLD_OWN_MISSIONARY =
   "missionary_id IN (SELECT m.id FROM public.missionaries AS m WHERE m.profile_id IN (SELECT authz.caller_profile_ids()))";
 
@@ -75,9 +76,11 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
+
     const name = Object.fromEntries(
       Object.entries(id).map(([k, v]) => [v, k]),
     ) as Record<string, string>;
+
     const who = {
       donorA: caller(id, "UDA", "mDA", "TA"),
       donorAinB: caller(id, "UDA", "mDAB", "TB"),
@@ -90,19 +93,23 @@ describe.skipIf(!ADMIN_URL)(
       staff: caller(id, "US", "mS", "TA"),
       staffB: caller(id, "UBS", "mBS", "TB"),
     };
+
     type Who = keyof typeof who;
 
     async function visible(person: Who, table: string) {
       const rows = FIXTURE_ROWS[table]!.map((k) => `'${id[k]}'`).join(", ");
+
       const result = await queryAs(
         "authenticated",
         who[person],
         `select id from public.${table} where id in (${rows})`,
       );
+
       expect(
         result.code,
         `${person} on ${table}: ${result.message}`,
       ).toBeNull();
+
       return result.rows.map((r) => name[r.id as string]).sort();
     }
 
@@ -216,12 +223,14 @@ describe.skipIf(!ADMIN_URL)(
         staff: ["pD2", "pDA", "pDC", "pM2", "pMA"],
         staffB: ["pDAB", "pMB"],
       };
+
       for (const [person, rows] of Object.entries(cells)) {
         const result = await queryAs(
           "authenticated",
           who[person as Who],
           `select party_id from public.account_links where tenant_id in ('${id.TA}', '${id.TB}')`,
         );
+
         expect(result.code, `${person}: ${result.message}`).toBeNull();
         expect(
           result.rows.map((r) => name[r.party_id as string]).sort(),
@@ -243,7 +252,9 @@ describe.skipIf(!ADMIN_URL)(
         "select profile_id from public.donors where id = $1",
         [id.dC],
       );
+
       expect(donor.rows).toEqual([{ profile_id: null }]);
+
       const policies =
         await db.query(`select tablename, policyname, coalesce(qual, '') || ' ' || coalesce(with_check, '') as text
         from pg_policies where schemaname = 'public' and (tablename, policyname) in (
@@ -256,7 +267,9 @@ describe.skipIf(!ADMIN_URL)(
           ('donor_feed_preferences', 'donor_feed_preferences_own_select'),
           ('donor_feed_preferences', 'donor_feed_preferences_own_insert'),
           ('donor_feed_preferences', 'donor_feed_preferences_own_update'))`);
+
       expect(policies.rows).toHaveLength(9);
+
       for (const p of policies.rows as {
         tablename: string;
         policyname: string;
@@ -275,18 +288,22 @@ describe.skipIf(!ADMIN_URL)(
       for (const [table, [policy, using]] of Object.entries(OLD_POLICIES)) {
         const people = Object.keys(who) as Who[];
         const now: Record<string, string[]> = {};
+
         for (const person of people) now[person] = await visible(person, table);
         await db.query("savepoint old_policy");
         const before: Record<string, string[]> = {};
+
         try {
           await db.query(
             `alter policy "${policy}" on public.${table} using (${using})`,
           );
+
           for (const person of people)
             before[person] = await visible(person, table);
         } finally {
           await db.query("rollback to savepoint old_policy");
         }
+
         for (const person of people) {
           if (person === "claimed") {
             expect(before[person], `${table} claimed before`).toEqual([]);
@@ -296,6 +313,7 @@ describe.skipIf(!ADMIN_URL)(
             ).toBeLessThanOrEqual(1);
             continue;
           }
+
           expect(now[person], `${table} ${person}`).toEqual(before[person]);
         }
       }
@@ -308,18 +326,24 @@ describe.skipIf(!ADMIN_URL)(
         riley: "44444444-4444-4444-4444-444444444444",
         sam: "57000000-0000-4000-8000-000000000001",
       };
+
       const linkOnlyDonor = "30000000-0000-0000-0000-000000000016";
       const seededAs = asRole(db, seeded);
+
       const rows = await db.query(
         "select user_id, tenant_id, id from authz.memberships where user_id = any($1::uuid[]) and is_active order by user_id, tenant_id, role",
         [Object.values(seeded)],
       );
+
       expect(rows.rows.length).toBeGreaterThanOrEqual(8);
+
       const byUser = Object.fromEntries(
         Object.entries(seeded).map(([k, v]) => [v, k]),
       );
+
       const read = async (table: string) => {
         const out: Record<string, string[]> = {};
+
         for (const m of rows.rows as {
           user_id: string;
           tenant_id: string;
@@ -336,15 +360,19 @@ describe.skipIf(!ADMIN_URL)(
             },
             `select id from public.${table} order by id`,
           );
+
           expect(result.code, result.message).toBeNull();
           out[m.id] = result.rows.map((r) => r.id as string);
         }
+
         return out;
       };
+
       for (const [table, [policy, using]] of Object.entries(OLD_POLICIES)) {
         const now = await read(table);
         await db.query("savepoint seeded_old_policy");
         let before: Record<string, string[]> = {};
+
         try {
           await db.query(
             `alter policy "${policy}" on public.${table} using (${using})`,
@@ -353,6 +381,7 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await db.query("rollback to savepoint seeded_old_policy");
         }
+
         for (const m of rows.rows as { user_id: string; id: string }[]) {
           const gained = now[m.id]!.filter((r) => !before[m.id]!.includes(r));
           const lost = before[m.id]!.filter((r) => !now[m.id]!.includes(r));
@@ -371,7 +400,9 @@ describe.skipIf(!ADMIN_URL)(
     it("donor_feed_preferences writes: the owner inserts and updates their own row; another donor's, another tenant's and a staff member's are refused", async () => {
       const write = (person: Who, sql: string) =>
         queryAs("authenticated", who[person], sql);
+
       await db.query("savepoint writes");
+
       try {
         await db.query(
           `delete from public.donor_feed_preferences where id in ('${id.pfC}', '${id.pfA}')`,
@@ -384,6 +415,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ donor_id: id.dC }]);
+
         for (const [person, tenant, donor] of [
           ["claimed", id.TA, id.d2],
           ["claimed", id.TB, id.dAB],
@@ -409,6 +441,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ id: id.pf2 }]);
+
         for (const person of [
           "claimed",
           "staff",
@@ -419,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
             person,
             `update public.donor_feed_preferences set updated_at = now() where id = '${id.pf2}' returning id`,
           );
+
           expect(
             updated.code,
             `${person} updates the second donor's row: ${updated.message}`,
@@ -428,6 +462,7 @@ describe.skipIf(!ADMIN_URL)(
             `${person} updates the second donor's row`,
           ).toEqual([]);
         }
+
         for (const set of [
           `donor_id = '${id.dC}'`,
           `tenant_id = '${id.TB}'`,

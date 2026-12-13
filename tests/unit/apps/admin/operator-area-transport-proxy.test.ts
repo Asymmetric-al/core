@@ -17,14 +17,17 @@ import {
 vi.mock("@asym/database/supabase/config", async () =>
   (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
 );
+
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
+
 vi.mock("@supabase/supabase-js", async () =>
   (await import("./operator-area-proxy-harness")).supabaseJsModule(),
 );
 
 const { proxy } = await import("../../../../apps/admin/proxy");
+
 const { frontNotFound, signFrontStamp } =
   await import("../../../../packages/auth/front");
 
@@ -63,12 +66,14 @@ describe.each(MODES)(
       "refuses %s inside a tenant address with frontNotFound(), before any session read",
       async (path) => {
         state.user = { id: USER };
+
         for (const host of [OPS, "unlisted.example"]) {
           await expectSameAs(
             await proxy(request(mode, path, { host })),
             frontNotFound(),
           );
         }
+
         expectNoSessionRead();
       },
     );
@@ -77,6 +82,7 @@ describe.each(MODES)(
       "refuses %s off the operations host as its page %s is refused, before any session read",
       async (transport, page) => {
         state.user = { id: USER };
+
         for (const host of [
           "core-admin-git-feature.vercel.app",
           "127.0.0.1:3130",
@@ -89,6 +95,7 @@ describe.each(MODES)(
             expected,
           );
         }
+
         expectNoSessionRead();
       },
     );

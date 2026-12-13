@@ -15,13 +15,17 @@ export const NAME = "20261026105000_missionaries_server_only_reads.sql";
 export const FORWARD = `${MIG}/${NAME}`;
 export const OWN = "missionaries own row key read";
 export const KEYS = ["id", "profile_id"];
+
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf8") : "";
+
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
+
 export function git(...args: string[]) {
   const r = spawnSync("git", args, { encoding: "utf8" });
   expect(r.status, `git ${args[0]}`).toBe(0);
+
   return r.stdout.trim();
 }
 
@@ -55,6 +59,7 @@ export class Stack {
     );
     this.created = true;
     const { connection, env } = psqlConnection(this.url.toString());
+
     // Stop at the real predecessor, rather than simulating old grants on a
     // post-state database. Both sides of each comparison use these same rows.
     for (const file of [
@@ -80,12 +85,14 @@ export class Stack {
         ],
         { encoding: "utf8", env, timeout: 30_000 },
       );
+
       // Never echo stderr or the URI: connection errors can contain secrets.
       expect(
         r.status,
         `bootstrap/migration ${file} (${r.error?.name ?? "psql"})`,
       ).toBe(0);
     }
+
     await this.db.connect();
     await this.db.query(
       "insert into public.tenants(id,name,slug) values ('00000000-0000-0000-0000-000000000001','Fixture signup','fixture-signup') on conflict (id) do nothing",
@@ -119,6 +126,7 @@ export class Stack {
       insert into auth.users(id) values ${users.map((k) => `(${q(k)})`).join(",")};
       delete from public.profiles where id in (${users.map(q).join(",")});
       delete from authz.memberships where user_id in (${users.map(q).join(",")});`);
+
     for (const [p, user, tenant] of [
       ["pD", "donor", "A"],
       ["pM", "missionary", "A"],
@@ -133,11 +141,13 @@ export class Stack {
     await this.db
       .query(`insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values
       (${q("staff")},${q("A")},'staff','finance',true),(${q("missionary")},${q("A")},'missionary',null,true);`);
+
     const spine = (
       await this.db.query(
         "select to_regclass('public.parties') is not null as present",
       )
     ).rows[0].present as boolean;
+
     if (!spine)
       await this.db
         .query(`insert into public.donors(id,tenant_id,profile_id) values
@@ -156,6 +166,7 @@ export class Stack {
       select distinct tenant_id, profile_id, party_id, 'profile_backfill' from (
         select tenant_id, profile_id, party_id from public.donors where id in (${q("dD")},${q("dO")},${q("dB")})
         union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`);
+
     for (const table of ["donations", "donor_pledges"])
       for (const [gift, donor, missionary, tenant] of [
         ["giftD", "dD", "mOther", "A"],
@@ -175,6 +186,7 @@ export class Stack {
   }
   async tx(fn: () => Promise<void>) {
     await this.db.query("begin");
+
     try {
       await this.fixture();
       await fn();
@@ -195,6 +207,7 @@ export class Stack {
     sql: string,
   ) {
     await this.db.query("savepoint actor");
+
     try {
       await this.db.query(`set local role ${role}`);
       const sub = actor ? this.id[actor] : "";
@@ -214,6 +227,7 @@ export class Stack {
           tenant,
         ],
       );
+
       return { rows: await this.rows(sql), code: null };
     } catch (e) {
       return {
@@ -253,7 +267,9 @@ export class Stack {
       actor,
       `select * from public.${table} where id in (${["giftD", "giftM", "giftOther", "giftB"].map((k) => this.q(k)).join(",")}) order by id`,
     );
+
     expect(r.code, `${actor} SELECT * ${table}`).toBeNull();
+
     return r.rows;
   }
 }

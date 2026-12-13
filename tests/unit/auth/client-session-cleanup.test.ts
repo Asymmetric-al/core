@@ -94,8 +94,10 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
 
     const redirect = vi.fn();
+
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
+
     const result = await signOutClientSession({
       redirect,
       signOutOnServer: async () => ({ ok: true }),
@@ -145,8 +147,10 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
 
     const redirect = vi.fn();
+
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
+
     await signOutClientSession({
       redirect,
       signOutOnServer: async () => ({ ok: true }),
@@ -161,19 +165,24 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
       .mockImplementation(() => {
         throw new DOMException("blocked", "SecurityError");
       });
+
     const sessionSpy = vi
       .spyOn(window, "sessionStorage", "get")
       .mockImplementation(() => {
         throw new DOMException("blocked", "SecurityError");
       });
+
     try {
       const redirect = vi.fn();
+
       const { signOutClientSession } =
         await import("../../../packages/auth/client-session");
+
       const result = await signOutClientSession({
         redirect,
         signOutOnServer: async () => ({ ok: true }),
       });
+
       expect(result).toEqual({ ok: true, redirected: true });
       expect(redirect).toHaveBeenCalledWith("/login");
     } finally {
@@ -196,6 +205,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
+
     const result = await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
       redirect: vi.fn(),
@@ -209,9 +219,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
   it("B3: async sign-out completing after another donor signed in does not erase the new donor's active checkout key", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+
     const policy = (
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
+
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
 
     window.localStorage.setItem(
@@ -241,9 +253,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const { signOutClientSession } =
       await import("../../../packages/auth/client-session");
+
     const result = await signOutClientSession({
       signOutOnServer: async () => {
         document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+
         return { ok: true };
       },
       redirect: vi.fn(),
@@ -285,14 +299,18 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
         }),
       )
       .mockRejectedValueOnce(new Error("network down"));
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
+
     const states: Array<{ user: unknown }> = [];
+
     const unsubscribe503 = subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
     });
+
     await vi.waitFor(() => expect(states).toHaveLength(1));
     unsubscribe503();
 
@@ -309,6 +327,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     const unsubscribeNet = subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
     });
+
     await vi.waitFor(() => expect(states).toHaveLength(2));
     unsubscribeNet();
 
@@ -320,9 +339,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
   it("B1 R2: explicit sign-out clears pre-upgrade untagged sessionStorage payment even when initial auth lookup resolves for the same donor mid-sign-out", async () => {
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+
     const policy = (
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
+
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
 
     window.sessionStorage.setItem(
@@ -349,11 +370,13 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const mod = await import("../../../packages/auth/client-session");
     const states: Array<{ user: unknown }> = [];
+
     const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
     });
 
     const redirect = vi.fn();
+
     const result = await mod.signOutClientSession({
       redirect,
       signOutOnServer: async () => {
@@ -367,9 +390,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
         );
         await vi.waitFor(() => expect(states).toHaveLength(1));
         document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+
         return { ok: true };
       },
     });
+
     unsubscribe();
 
     expect(
@@ -382,11 +407,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
   it("B3 R2: local document-scope refusal 401 from ownApiFetch never erases a live donor's active checkout retry guard", async () => {
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+
     const policy = (
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
+
     const { retiredScopeResponse } =
       await import("../../../packages/database/request-scope-headers");
+
     document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
 
     window.localStorage.setItem(
@@ -409,9 +437,11 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
 
     const mod = await import("../../../packages/auth/client-session");
     const states: Array<{ user: unknown }> = [];
+
     const unsubscribe = mod.subscribeToClientAuthState((s) => states.push(s), {
       includeProfile: false,
     });
+
     await vi.waitFor(() => expect(states).toHaveLength(1));
     unsubscribe();
 
@@ -427,11 +457,14 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
     const React = await import("react");
     const { render } = await import("@testing-library/react");
+
     const policy = (
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
+
     const { RetainedDraftProvider } =
       await import("../../../packages/ui/hooks/retained-draft");
+
     const mod = await import("@asym/auth/client-session");
 
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
@@ -453,10 +486,13 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
         React.createElement("div", null, "checkout"),
       ),
     );
+
     const redirect = vi.fn();
+
     let result:
       | Awaited<ReturnType<typeof mod.signOutClientSession>>
       | undefined;
+
     try {
       result = await mod.signOutClientSession({
         redirect,
@@ -475,6 +511,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
             ),
           );
           document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+
           return { ok: true };
         },
       });
@@ -494,16 +531,21 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
     const React = await import("react");
     const { act, render } = await import("@testing-library/react");
+
     const policy = (
       await import("../../../packages/database/session-cookie")
     ).browserSessionCookiePolicy()!;
+
     const { RetainedDraftProvider, useRetainedDraft } =
       await import("../../../packages/ui/hooks/retained-draft");
+
     const mod = await import("@asym/auth/client-session");
 
     let currentDraft!: ReturnType<typeof useRetainedDraft<{ note: string }>>;
+
     function DraftProbe() {
       currentDraft = useRetainedDraft<{ note: string }>("checkout-note");
+
       return React.createElement(
         "div",
         { "data-testid": "draft" },
@@ -512,6 +554,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     }
 
     document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+
     const view = render(
       React.createElement(
         RetainedDraftProvider,
@@ -525,10 +568,13 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
         React.createElement(DraftProbe),
       ),
     );
+
     const redirect = vi.fn();
+
     let result:
       | Awaited<ReturnType<typeof mod.signOutClientSession>>
       | undefined;
+
     try {
       result = await mod.signOutClientSession({
         redirect,
@@ -564,6 +610,7 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
           act(() => {
             currentDraft.update({ note: "Donor B gift note" });
           });
+
           return { ok: true };
         },
       });

@@ -62,6 +62,7 @@ function evidence(
     targetId: "target:42",
     targetRevision: "abc123",
   };
+
   switch (type) {
     case "ci_failure":
       return {
@@ -127,6 +128,7 @@ describe("Eve engineering health monitors", () => {
       policyVersion: 7,
       tenantId: TENANT_ID,
     });
+
     expect(values.map((value) => value.type)).toEqual([
       ...EVE_ENGINEERING_MONITOR_TYPES,
     ]);
@@ -187,6 +189,7 @@ describe("Eve engineering health monitors", () => {
         now: NOW,
         runId: "22222222-2222-4222-8222-222222222222",
       });
+
       expect(finding.signalType).toBe(type);
       expect(finding.observationCount).toBe(1);
       expect(finding.safeEvidence).not.toHaveProperty("rawLogs");
@@ -244,16 +247,19 @@ describe("Eve engineering health monitors", () => {
       now: NOW,
       runId: crypto.randomUUID(),
     });
+
     const nextEvidence = {
       ...evidence("stale_pull_request"),
       targetRevision: "def456",
     } as EveEngineeringMonitorEvidence;
+
     expect(
       createEveEngineeringFindingDedupeKey({
         evidence: nextEvidence,
         monitorId: first.monitorId,
       }),
     ).toBe(first.dedupeKey);
+
     const reopened = prepareEveEngineeringFinding({
       config: config("stale_pull_request"),
       evidence: nextEvidence,
@@ -261,6 +267,7 @@ describe("Eve engineering health monitors", () => {
       now: NOW,
       runId: crypto.randomUUID(),
     });
+
     expect(reopened.status).toBe("open");
     expect(reopened.observationCount).toBe(2);
   });
@@ -268,6 +275,7 @@ describe("Eve engineering health monitors", () => {
   it("publishes comments only after both governance and policy allow", async () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const postComment = vi.fn().mockResolvedValue({ resourceId: "99" });
+
     const result = await publishEveGithubMonitorComment(
       {
         accountableTrigger: "schedule:ci",
@@ -302,6 +310,7 @@ describe("Eve engineering health monitors", () => {
         postComment,
       },
     );
+
     expect(result).toMatchObject({ published: true, resourceId: "99" });
     expect(postComment).toHaveBeenCalledOnce();
     expect(append).toHaveBeenCalledTimes(2);

@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2698: The real missionary Tasks page at its app boundary.
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
@@ -36,6 +35,7 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -65,6 +65,7 @@ beforeEach(() => {
   state.loading = false;
   state.refresh.mockReset();
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -94,6 +95,7 @@ function startRetry() {
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
+
   return { view, button };
 }
 

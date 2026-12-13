@@ -40,6 +40,7 @@ export function buildCrmLinks(
   }
 
   const contributionId = contact?.contributionId;
+
   if (contributionId && isContributionGiftParam(contributionId)) {
     links.push({
       key: "gift",

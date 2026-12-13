@@ -19,12 +19,15 @@ export const PEOPLE = [
   "giver",
   "plain",
 ] as const;
+
 export const WORKERS = ["W", "V", "X"] as const;
+
 export type Person = (typeof PEOPLE)[number];
 
 export function identityKeysFixture() {
   const TA = randomUUID();
   const TB = randomUUID();
+
   const ids = Object.fromEntries(
     [
       "mAdmin",
@@ -63,9 +66,11 @@ export function identityKeysFixture() {
       "mPlain",
     ].map((k) => [k, randomUUID()]),
   ) as Record<string, string>;
+
   const user = {} as Record<Person, string>;
   const token = {} as Record<Person, string>;
   const worker = {} as Record<(typeof WORKERS)[number], string>;
+
   const assignment: Record<Person, [string, string]> = {
     admin: [TA, ids.mAdmin!],
     staffB: [TB, ids.mStaffB!],
@@ -75,6 +80,7 @@ export function identityKeysFixture() {
     giver: [TA, ids.mGiver!],
     plain: [TA, ids.mPlain!],
   };
+
   const state: { db: pg.Client | undefined } = { db: undefined };
 
   async function api(
@@ -98,6 +104,7 @@ export function identityKeysFixture() {
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
   }
+
   const as = (
     who: Person,
     path: string,
@@ -116,8 +123,10 @@ export function identityKeysFixture() {
         ...init.headers,
       },
     });
+
   const body = async (response: Response) => {
     const text = await response.text();
+
     return text ? JSON.parse(text) : null;
   };
 
@@ -132,24 +141,30 @@ export function identityKeysFixture() {
       )
     )
       throw Error("A disposable local Supabase stack is required");
+
     for (const who of PEOPLE) {
       const credentials = {
         email: `wp5-${who}-${TA}@example.test`,
         password: randomUUID(),
       };
+
       const created = await api("auth/v1/admin/users", {
         key: service,
         bearer: service,
         body: { ...credentials, email_confirm: true },
       });
+
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
       user[who] = (await created.json()).id;
+
       const login = await api("auth/v1/token?grant_type=password", {
         body: credentials,
       });
+
       expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
       token[who] = (await login.json()).access_token;
     }
+
     for (const w of WORKERS) {
       const created = await api("auth/v1/admin/users", {
         key: service,
@@ -160,15 +175,18 @@ export function identityKeysFixture() {
           email_confirm: true,
         },
       });
+
       expect(created.ok, `Auth fixture worker ${w}: ${created.status}`).toBe(
         true,
       );
       worker[w] = (await created.json()).id;
     }
+
     const db = new pg.Client({ connectionString: database });
     state.db = db;
     await db.connect();
     await db.query("begin");
+
     try {
       await db.query(
         "insert into public.tenants (id, name, slug) values ($1::uuid, 'WP5 A', 'wp5-a-' || $1::text), ($2::uuid, 'WP5 B', 'wp5-b-' || $2::text)",
@@ -367,9 +385,11 @@ export function identityKeysFixture() {
   afterAll(async () => {
     try {
       const db = state.db;
+
       if (db)
         try {
           await db.query("begin");
+
           try {
             for (const sql of [
               "delete from public.audit_logs where tenant_id = any($1::uuid[])",
@@ -402,6 +422,7 @@ export function identityKeysFixture() {
         }
     } finally {
       const failures: string[] = [];
+
       for (const id of [
         ...WORKERS.map((w) => worker[w]),
         ...PEOPLE.map((who) => user[who]),
@@ -413,10 +434,12 @@ export function identityKeysFixture() {
               bearer: service,
               method: "DELETE",
             });
+
             if (!deleted.ok) failures.push(`${id}: ${deleted.status}`);
           } catch (error) {
             failures.push(`${id}: ${String(error)}`);
           }
+
       expect(failures, "auth users the fixture could not delete").toEqual([]);
     }
   });

@@ -35,9 +35,11 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useUpdateDonorPortal: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));
+
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => false,
@@ -49,6 +51,7 @@ afterEach(() => {
 
 /** Spec r1 §4 criterion 1: the exact approved copy. */
 const NEW_COPY = "JPG, PNG, WebP or GIF. Large files auto-optimized.";
+
 /** The pre-fix copy (base 14f8f215, page-client.tsx:204). */
 const OLD_COPY = "JPG, GIF or PNG. Large files auto-optimized.";
 
@@ -65,9 +68,11 @@ function acceptLabels(accept: string): string[] {
   return accept.split(",").map((raw) => {
     const type = raw.trim();
     const label = MIME_LABEL[type];
+
     if (label === undefined) {
       throw new Error(`unmapped accept type: ${JSON.stringify(type)}`);
     }
+
     return label;
   });
 }
@@ -75,6 +80,7 @@ function acceptLabels(accept: string): string[] {
 /** Format tokens from the text before the first ".", split on ", " and " or ". */
 function copyTokens(copy: string): string[] {
   const head = copy.split(".")[0] ?? "";
+
   return head
     .split(/, | or /)
     .map((token) => token.trim())
@@ -85,6 +91,7 @@ function copyTokens(copy: string): string[] {
 function formatMismatch(copy: string, accept: string) {
   const labels = new Set(acceptLabels(accept));
   const tokens = new Set(copyTokens(copy));
+
   return {
     missingFromCopy: [...labels].filter((l) => !tokens.has(l)).sort(),
     extraInCopy: [...tokens].filter((t) => !labels.has(t)).sort(),
@@ -94,12 +101,15 @@ function formatMismatch(copy: string, accept: string) {
 function renderedAccept(): string {
   render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
   const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+
   if (!input) throw new Error("no input[type=file] rendered by the page");
+
   return input.getAttribute("accept") ?? "";
 }
 
 function renderedCopy(): string {
   render(<DonorSettingsPage />, { wrapper: DraftTestProvider });
+
   return screen.getByText(/Large files auto-optimized/).textContent ?? "";
 }
 

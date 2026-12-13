@@ -32,6 +32,7 @@ export const DATE_RANGE_PRESETS: DateRangePreset[] = [
     label: "Yesterday",
     getValue: () => {
       const yesterday = subDays(new Date(), 1);
+
       return {
         from: startOfDay(yesterday),
         to: endOfDay(yesterday),
@@ -83,6 +84,7 @@ export const DATE_RANGE_PRESETS: DateRangePreset[] = [
     label: "Last week",
     getValue: () => {
       const lastWeek = subWeeks(new Date(), 1);
+
       return {
         from: startOfWeek(lastWeek, { weekStartsOn: 0 }),
         to: endOfWeek(lastWeek, { weekStartsOn: 0 }),
@@ -102,6 +104,7 @@ export const DATE_RANGE_PRESETS: DateRangePreset[] = [
     label: "Last month",
     getValue: () => {
       const lastMonth = subMonths(new Date(), 1);
+
       return {
         from: startOfMonth(lastMonth),
         to: endOfMonth(lastMonth),
@@ -121,6 +124,7 @@ export const DATE_RANGE_PRESETS: DateRangePreset[] = [
     label: "Last quarter",
     getValue: () => {
       const lastQuarter = subQuarters(new Date(), 1);
+
       return {
         from: startOfQuarter(lastQuarter),
         to: endOfQuarter(lastQuarter),
@@ -140,6 +144,7 @@ export const DATE_RANGE_PRESETS: DateRangePreset[] = [
     label: "Last year",
     getValue: () => {
       const lastYear = subYears(new Date(), 1);
+
       return {
         from: startOfYear(lastYear),
         to: endOfYear(lastYear),

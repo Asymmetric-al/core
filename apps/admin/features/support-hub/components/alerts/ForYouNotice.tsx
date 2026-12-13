@@ -50,6 +50,7 @@ export function ForYouNotice({
   });
 
   const parts: string[] = [];
+
   if (alerts.unreadAssigned) {
     parts.push(
       `${plural(
@@ -59,9 +60,11 @@ export function ForYouNotice({
       )} assigned to you`,
     );
   }
+
   if (alerts.slaAtRisk) {
     parts.push(`${alerts.slaAtRisk} of yours overdue or due within the hour`);
   }
+
   if (parts.length === 0) return null;
 
   return (

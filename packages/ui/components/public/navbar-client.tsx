@@ -58,6 +58,7 @@ function Brand({
   homeHref,
 }: Pick<NavbarClientProps, "siteName" | "shortName" | "homeHref">) {
   if (siteName === undefined) return null;
+
   const mark = (
     <>
       {shortName ? (
@@ -73,6 +74,7 @@ function Brand({
       </span>
     </>
   );
+
   return homeHref === undefined ? (
     <div className="relative z-50 flex min-w-0 items-center gap-2">{mark}</div>
   ) : (
@@ -94,6 +96,7 @@ function CurrentPathname({
   useEffect(() => {
     onChange(pathname);
   }, [onChange, pathname]);
+
   return null;
 }
 
@@ -110,6 +113,7 @@ function MenuBar({
   const isHydrated = useIsHydrated();
   const [pathname, setPathname] = useState<string | null>(null);
   const inTheBar = navLinks.length <= MOST_LINKS_IN_THE_BAR;
+
   const currentPage = (href: string) =>
     pathname === null
       ? undefined
@@ -121,10 +125,13 @@ function MenuBar({
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px)");
+
     const closeOnDesktop = () => {
       if (desktop.matches && inTheBar) setIsMobileMenuOpen(false);
     };
+
     desktop.addEventListener("change", closeOnDesktop);
+
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [inTheBar]);
 
@@ -203,10 +210,13 @@ export function NavbarClient({
   const brand = (
     <Brand siteName={siteName} shortName={shortName} homeHref={homeHref} />
   );
+
   if (navLinks.length > 0) {
     return <MenuBar navLinks={navLinks} brand={brand} siteName={siteName} />;
   }
+
   const Bar = homeHref !== undefined && siteName !== undefined ? "nav" : "div";
+
   return (
     <header>
       <SkipLink />

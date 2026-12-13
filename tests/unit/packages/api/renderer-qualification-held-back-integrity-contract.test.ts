@@ -23,6 +23,7 @@ describe("renderer qualification held-back integrity contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const packet = loadCandidateWorkPacket(
       charter,
       "P18-R-T",
@@ -32,6 +33,7 @@ describe("renderer qualification held-back integrity contract", () => {
     const candidateVisibleBounds = new Set(
       packet.held_back_case_schemas.map((item) => item.bounds),
     );
+
     expect(candidateVisibleBounds).toEqual(
       new Set([CANDIDATE_SAFE_HELD_BACK_BOUNDS]),
     );
@@ -41,6 +43,7 @@ describe("renderer qualification held-back integrity contract", () => {
     ).toBe("French locale; leap-day dates; long registration strings");
 
     const serializedPacket = JSON.stringify(packet);
+
     for (const hiddenVariation of [
       "French locale",
       "leap-day",

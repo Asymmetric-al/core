@@ -19,7 +19,9 @@ import { adminAppDir, repoRoot } from "./lib/paths.mjs";
 const { loadEnvConfig } = nextEnv;
 
 process.env.NODE_ENV ||= "development";
+
 process.env.PAYLOAD_DISABLE_SCHEMA_PUSH ||= "1";
+
 loadEnvConfig(repoRoot);
 
 function printSummary(summary) {
@@ -84,6 +86,7 @@ async function ensurePublicSeedRows() {
   `);
 
   const missing = [];
+
   for (const key of [
     "tenant",
     "missionary",
@@ -136,11 +139,13 @@ async function ensurePublicSeedRows() {
 
 async function main() {
   const databaseUrl = getLocalDatabaseUrl();
+
   if (!isLoopbackDatabaseUrl(databaseUrl)) {
     throw new Error(
       "Local CMS seed requires a loopback database URL (127.0.0.1, localhost, or [::1]).",
     );
   }
+
   // Plan 7.5: reseed only a database marked disposable.
   requireDisposableDatabase({
     databaseUrl,
@@ -155,10 +160,12 @@ async function main() {
   const requireFromAdmin = createRequire(
     path.join(adminAppDir, "package.json"),
   );
+
   const [{ getPayload }, { default: config }] = await Promise.all([
     import(requireFromAdmin.resolve("payload")),
     import("../../apps/admin/payload.config.ts"),
   ]);
+
   const payload = await getPayload({ config, importMap: {} });
   const { seedCmsFixtures } = await import("./lib/cms-fixtures.mjs");
 

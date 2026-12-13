@@ -49,9 +49,11 @@ async function contributionIdOf(
   const params = await routeContext?.params;
   const value = params?.contributionId;
   const id = Array.isArray(value) ? value[0] : value;
+
   if (!id || !UUID_PATTERN.test(id)) {
     throw new ApiHttpError(404, NOT_FOUND);
   }
+
   return id;
 }
 
@@ -73,17 +75,21 @@ export function receiptFileWaitingReason(
     fileRow?.status === "pending"
       ? pendingReason(fileRow.pending_reason)
       : "awaiting_render";
+
   if (reason === "awaiting_render" && !renderingOn) {
     return "renderer_not_configured";
   }
+
   if (reason === "renderer_not_configured" && renderingOn) {
     return "awaiting_render";
   }
+
   return reason;
 }
 
 function positiveNumber(value: unknown): number | null {
   const number = typeof value === "string" ? Number(value) : value;
+
   return typeof number === "number" && Number.isFinite(number) && number > 0
     ? number
     : null;
@@ -103,8 +109,10 @@ async function loadCurrentReceiptFile({
     .eq("tenant_id", tenantId)
     .eq("donation_id", contributionId)
     .maybeSingle();
+
   assertRead(gift.error, "Failed to load the posted gift.");
   const postedGiftId = isRecord(gift.data) ? asString(gift.data.id) : null;
+
   if (!postedGiftId) throw new ApiHttpError(404, NOT_FOUND);
 
   const facts = await supabaseAdmin
@@ -115,13 +123,16 @@ async function loadCurrentReceiptFile({
     .order("facts_version", { ascending: false })
     .limit(1)
     .maybeSingle();
+
   assertRead(facts.error, "Failed to load the receipt facts.");
   const factsRow = isRecord(facts.data) ? facts.data : null;
   const factsId = factsRow ? asString(factsRow.id) : null;
   const factsVersion = factsRow ? positiveNumber(factsRow.facts_version) : null;
+
   const receiptNumber = factsRow
     ? positiveNumber(factsRow.receipt_number)
     : null;
+
   if (!factsId || factsVersion === null || receiptNumber === null) {
     throw new ApiHttpError(404, NOT_FOUND);
   }
@@ -131,6 +142,7 @@ async function loadCurrentReceiptFile({
     tenantId,
     donorId: null,
   });
+
   assertReceiptSnapshotPdfCapability({
     policy: receiptContext.policy,
     viewerCapabilities: resolveContributionCapabilities(auth),
@@ -146,8 +158,10 @@ async function loadCurrentReceiptFile({
     .order("template_version", { ascending: false })
     .limit(1)
     .maybeSingle();
+
   assertRead(file.error, "Failed to load the receipt file.");
   const fileRow = isRecord(file.data) ? file.data : null;
+
   if (fileRow?.receipt_file_reissue_pending === true)
     return {
       state: {
@@ -183,6 +197,7 @@ async function loadCurrentReceiptFile({
         sha256: null,
       };
     }
+
     return {
       state: { state: "ready", receiptNumber, factsVersion, byteSize },
       storageKey,
@@ -204,6 +219,7 @@ async function loadCurrentReceiptFile({
 
 function receiptFilename(state: ReceiptFileState) {
   const suffix = state.factsVersion > 1 ? `-v${state.factsVersion}` : "";
+
   return `receipt-${state.receiptNumber}${suffix}.pdf`;
 }
 
@@ -215,6 +231,7 @@ export const GET_RECEIPT_FILE_STATE = withPlatformOperation(
         auth,
         routeContext,
       });
+
       return NextResponse.json(current.state, {
         headers: { "cache-control": "private, no-store" },
       });
@@ -237,6 +254,7 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
         auth,
         routeContext,
       });
+
       if (
         current.state.state !== "ready" ||
         !current.storageKey ||
@@ -246,6 +264,7 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
           current.state.state === "pending"
             ? current.state.reason
             : "awaiting_render";
+
         throw new ApiHttpError(
           409,
           PENDING_MESSAGES[reason],
@@ -258,6 +277,7 @@ export const GET_RECEIPT_FILE_PDF = withPlatformOperation(
         supabaseAdmin,
         current.storageKey,
       );
+
       if (!stream) {
         throw new Error("The stored receipt file is missing.");
       }

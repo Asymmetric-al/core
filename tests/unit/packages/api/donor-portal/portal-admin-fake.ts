@@ -1,6 +1,8 @@
 export const PORTAL_DONOR = "00000000-0000-4000-8000-000000000001";
+
 export const receiptFixtureId = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
 export type Row = Record<string, unknown>;
 
 export function fixtureGiftPage(
@@ -17,24 +19,32 @@ export function fixtureGiftPage(
       intakes_complete: boolean;
     }
   >();
+
   function row(key: string): NonNullable<ReturnType<typeof rows.get>> {
     const existing = rows.get(key);
+
     if (existing) return existing;
+
     const next = {
       gift_key: key,
       donation: null,
       posted_lines: [],
       intakes_complete: donations.length <= 250,
     };
+
     rows.set(key, next);
+
     return next;
   }
+
   for (const donation of donations.slice(0, 250))
     row("i:" + donation.id).donation = donation;
+
   for (const line of postedLines)
     row(
       line.donation_id ? "i:" + line.donation_id : "p:" + line.posted_gift_id,
     ).posted_lines.push(line);
+
   return [...rows.values()]
     .filter((r) => r.gift_key > String(args.p_after))
     .sort((a, b) => (a.gift_key < b.gift_key ? -1 : 1))
@@ -51,6 +61,7 @@ export function fakeAdmin(input: {
     filters: Record<string, unknown>;
     lists: Record<string, unknown[]>;
   }> = [];
+
   const client = {
     rpc: (fn: string, args: Row = {}) => {
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
@@ -59,28 +70,34 @@ export function fakeAdmin(input: {
             (!r.tenant_id || r.tenant_id === "t-1") &&
             (!r.donor_id || r.donor_id === PORTAL_DONOR),
         );
+
         const postedLines = input.postedLines.filter(
           (r) =>
             (!r.tenant_id || r.tenant_id === "t-1") &&
             (!r.donor_id || r.donor_id === PORTAL_DONOR),
         );
+
         return Promise.resolve({
           data: fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
       }
+
       if (fn === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
       }
+
       if (fn === "donor_own_pledges") {
         return Promise.resolve({ data: [], error: null });
       }
+
       if (fn === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ state: "none", asset_id: null }],
           error: null,
         });
       }
+
       if (fn === "donor_own_receipt_file_states") {
         const ids = (args.p_posted_gift_ids as string[] | undefined) ?? [];
         reads.push({
@@ -90,25 +107,34 @@ export function fakeAdmin(input: {
         });
         const idSet = new Set(ids);
         const latestFacts = new Map<string, Row>();
+
         for (const row of input.tables.gift_receipt_facts ?? []) {
           if (row.tenant_id !== "t-1") continue;
           const gId = String(row.posted_gift_id);
+
           if (!idSet.has(gId)) continue;
           const seen = latestFacts.get(gId);
+
           if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
             latestFacts.set(gId, row);
           }
         }
+
         const ownFacts = new Map<string, Row>();
+
         for (const f of latestFacts.values()) {
           if (f.donor_id === PORTAL_DONOR) ownFacts.set(String(f.id), f);
         }
+
         const latestFiles = new Map<string, Row>();
+
         for (const row of input.tables.gift_receipt_files ?? []) {
           if (row.tenant_id !== "t-1") continue;
           const fId = String(row.facts_id);
+
           if (!ownFacts.has(fId)) continue;
           const seen = latestFiles.get(fId);
+
           if (
             !seen ||
             Number(row.template_version) > Number(seen.template_version)
@@ -116,7 +142,9 @@ export function fakeAdmin(input: {
             latestFiles.set(fId, row);
           }
         }
+
         const rows: Row[] = [];
+
         for (const [fId, file] of latestFiles) {
           const f = ownFacts.get(fId)!;
           rows.push({
@@ -129,8 +157,10 @@ export function fakeAdmin(input: {
             receipt_file_reissue_pending: file.receipt_file_reissue_pending,
           });
         }
+
         return Promise.resolve({ data: rows, error: null });
       }
+
       return Promise.resolve({
         data:
           fn === "donor_own_lifetime" ||
@@ -147,6 +177,7 @@ export function fakeAdmin(input: {
       reads.push({ table, filters, lists });
       let exactHeadCount = false;
       let span: [number, number] | null = null;
+
       const identities: Record<string, Row[]> = {
         profiles: [
           { id: "p-1", display_name: "Dana", user_id: "u-1" },
@@ -163,47 +194,57 @@ export function fakeAdmin(input: {
           { id: receiptFixtureId(3), tenant_id: "t-1", party_id: "party-3" },
         ],
       };
+
       let rows: Row[] | null = input.tables[table]
         ? [...input.tables[table]!]
         : identities[table]
           ? [...identities[table]!]
           : null;
+
       const answer = () => {
         if (exactHeadCount) {
           return { data: null, count: rows?.length ?? null, error: null };
         }
+
         if (table === "profiles" || table === "account_links")
           return { data: rows?.[0] ?? null, error: null };
+
         if (table === "donations")
           return { data: input.donations, error: null };
+
         return {
           data: span && rows ? rows.slice(span[0], span[1] + 1) : rows,
           error: null,
         };
       };
+
       const query: Row = {
         select: (
           _columns: string,
           options?: { count?: string; head?: boolean },
         ) => {
           exactHeadCount = options?.head === true && options.count === "exact";
+
           return query;
         },
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           rows = rows?.filter((entry) => entry[column] === value) ?? null;
+
           return query;
         },
         in: (column: string, values: unknown[]) => {
           lists[column] = values;
           rows =
             rows?.filter((entry) => values.includes(entry[column])) ?? null;
+
           return query;
         },
         or: () => query,
         order: () => query,
         range: (from: number, to: number) => {
           span = [from, to];
+
           return query;
         },
         limit: () => query,
@@ -212,9 +253,11 @@ export function fakeAdmin(input: {
         then: (ok: (value: unknown) => unknown) =>
           Promise.resolve(answer()).then(ok),
       };
+
       return query;
     },
   };
+
   return { client: client as never, reads };
 }
 
@@ -269,6 +312,7 @@ export const EXPECTED_FILE_STATES = {
 
 export function portalWithFiles(cases: Record<string, Row | null>) {
   const names = Object.keys(cases);
+
   return fakeAdmin({
     donations: [],
     postedLines: names.map((_name, index) => ({
@@ -296,6 +340,7 @@ export function portalWithFiles(cases: Record<string, Row | null>) {
       })),
       gift_receipt_files: names.flatMap((name, index) => {
         const file = cases[name];
+
         return file
           ? [
               {

@@ -5,7 +5,10 @@ import {
   type CheckoutTarget,
 } from "@asym/lib/payments/checkout-designations";
 
-export type { CheckoutSearchParams, CheckoutTarget };
+export type {
+  CheckoutSearchParams,
+  CheckoutTarget,
+} from "@asym/lib/payments/checkout-designations";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,8 +38,10 @@ const GROUPED_AMOUNT = /^[1-9]\d{0,2}(,\d{3}){1,2}(\.\d{0,2})?$/;
 
 export function parseTypedAmount(text: string): number | null {
   const typed = text.trim().replace(/^\$/, "");
+
   if (!PLAIN_AMOUNT.test(typed) && !GROUPED_AMOUNT.test(typed)) return null;
   const cents = Math.round(Number(typed.replaceAll(",", "")) * 100);
+
   return cents > 0 && cents < 10_000_000_000 ? cents : null;
 }
 
@@ -46,6 +51,7 @@ export function readCheckoutLink(
 ): CheckoutLink {
   const target = readCheckoutTarget(params);
   const source = first(params.sourceSiteId);
+
   return {
     target,
     amountCents: parseCheckoutAmountCents(first(params.amount)),
@@ -68,8 +74,10 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
       input.target.kind === "fund" ? "fund_id" : "missionary_id",
       input.target.id,
     );
+
   if (input.amountCents)
     params.set("amount", (input.amountCents / 100).toFixed(2));
+
   if (input.monthly) params.set("frequency", "monthly");
   params.set("coverFees", input.coverFees ? "1" : "0");
 }
@@ -77,8 +85,11 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
 export function checkoutPath(input: CheckoutTerms): string {
   const params = new URLSearchParams();
   setGiftTerms(params, input);
+
   if (input.sourceSiteId) params.set("sourceSiteId", input.sourceSiteId);
+
   if (input.returnUrl) params.set("return", input.returnUrl);
+
   return `/checkout?${params.toString()}`;
 }
 
@@ -93,7 +104,9 @@ export function giftHandOffHref(input: {
 }): string {
   const params = new URLSearchParams({ site: input.siteId, to: "checkout" });
   setGiftTerms(params, { ...input, sourceSiteId: null });
+
   if (input.returnUrl) params.set("return", input.returnUrl);
+
   return `${input.accountOrigin}/auth/hand-off?${params.toString()}`;
 }
 
@@ -103,6 +116,7 @@ export function handOffReturn(
   checkout: string,
 ): string {
   const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
+
   return back && back.host === websiteHost
     ? back.href
     : `https://${websiteHost}${checkout}`;
@@ -114,6 +128,7 @@ export function wayBackHref(
 ): string | null {
   if (!wayBackHost) return null;
   const back = returnUrl && URL.canParse(returnUrl) ? new URL(returnUrl) : null;
+
   return back &&
     back.host === wayBackHost &&
     !/^\/checkout(?:\/|$)/i.test(back.pathname)

@@ -83,6 +83,7 @@ export function supportHubCollectionQueryKey<
 }
 
 export type SupabaseTableQueryName = keyof typeof supabaseTableQueryKeys;
+
 export type AdminSurfaceQueryName = keyof typeof adminSurfaceQueryKeys;
 
 export function getSupabaseTableQueryKey(

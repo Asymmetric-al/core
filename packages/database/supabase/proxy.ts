@@ -20,6 +20,7 @@ import { getSupabasePublicConfig } from "./config";
 export async function updateSession(request: NextRequest) {
   const { url, key } = getSupabasePublicConfig();
   const policy = sessionCookiePolicyForRequest(request, { url });
+
   if (!url || !key || !policy) {
     return NextResponse.next({ request });
   }
@@ -53,9 +54,11 @@ export async function updateSession(request: NextRequest) {
       } catch {}
     },
   });
+
   const supabase = createServerClient(url, key, session.options);
 
   await supabase.auth.getSession();
   await session.settle();
+
   return supabaseResponse;
 }

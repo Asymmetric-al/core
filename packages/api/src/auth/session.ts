@@ -24,6 +24,7 @@ async function readProfile(
       )
       .eq("user_id", user.id)
       .maybeSingle();
+
     return error ? null : sessionProfileOf(data);
   } catch {
     return null;
@@ -32,21 +33,28 @@ async function readProfile(
 
 export async function GET(request: Request) {
   const refusal = refuseUnlessCoreName(request);
+
   if (refusal) return refusal;
   const withProfile = new URL(request.url).searchParams.get("profile") === "1";
+
   try {
     const supabase = await createClient(null);
+
     const {
       data: { user },
       error,
     } = await supabase.auth.getUser();
+
     if (error && error.name !== "AuthSessionMissingError") {
       const body = withProfile ? { user: null, profile: null } : { user: null };
+
       return providerUnavailable(error)
         ? noStoreJson(body, 503)
         : noStoreJson(body);
     }
+
     if (!withProfile) return noStoreJson({ user: sessionUserOf(user) });
+
     return noStoreJson({
       user: sessionUserOf(user),
       profile: user ? await readProfile(supabase, user) : null,

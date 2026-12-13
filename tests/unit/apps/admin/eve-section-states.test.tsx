@@ -39,13 +39,16 @@ it("resolves the requested hash again once its data is ready", () => {
   const frame = vi.fn();
   vi.stubGlobal("requestAnimationFrame", frame);
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
   const sections = [
     { id: "eve-audit", title: "Audit", description: "Audit records" },
   ];
+
   const { rerender } = renderHook(
     ({ ready }) => useEveSectionReady(ready, sections),
     { initialProps: { ready: false } },
   );
+
   expect(frame).not.toHaveBeenCalled();
   rerender({ ready: true });
   act(() => frame.mock.calls[0]![0]());

@@ -31,6 +31,8 @@ export const membershipInvitationSummarySchema = z.object({
       "not_sent",
     ])
     .nullish(),
+  revoked_at: z.string().nullish(),
+  revocation_reason: z.string().nullish(),
 });
 
 export type MembershipInvitationSummary = z.infer<
@@ -68,17 +70,22 @@ export type ReadMembershipInvitation = Omit<
 const createdEnvelope = createdMembershipInvitationSchema.omit({
   reason: true,
 });
+
 const createdReason = createdMembershipInvitationSchema.shape.reason;
 
 export function readCreatedMembershipInvitation(
   payload: unknown,
 ): ReadMembershipInvitation | null {
   const envelope = createdEnvelope.safeParse(payload);
+
   if (!envelope.success) return null;
+
   const reason = createdReason.safeParse(
     (payload as { reason?: unknown }).reason,
   );
+
   if (!reason.success) return { ...envelope.data, reason: "unrecognised" };
+
   return reason.data === undefined
     ? envelope.data
     : { ...envelope.data, reason: reason.data };
@@ -86,15 +93,18 @@ export function readCreatedMembershipInvitation(
 
 const legacyCreatedInvitation = z.unknown().transform((payload, ctx) => {
   const answer = readCreatedMembershipInvitation(payload);
+
   if (answer) return answer;
   ctx.addIssue({
     code: "custom",
     message: "Not a created membership invitation.",
   });
+
   return z.NEVER;
 });
 
 const summary = createdMembershipInvitationSchema.shape.invitation;
+
 export const readableCreatedMembershipInvitationSchema = z.union([
   z.object({
     invitation: summary,
@@ -105,6 +115,7 @@ export const readableCreatedMembershipInvitationSchema = z.union([
     delivery: z.literal("handoff"),
     handoffUrl: z.url().refine((raw) => {
       const url = new URL(raw);
+
       return (
         (url.protocol === "https:" ||
           (url.protocol === "http:" &&

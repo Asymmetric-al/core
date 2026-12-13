@@ -39,6 +39,7 @@ export function InboxToolbar({
   if (draftQuery !== state.q) {
     setDraftQuery(state.q);
     const echoIndex = sentQueries.indexOf(state.q);
+
     if (echoIndex === -1) {
       // Back/forward, a saved view or another control changed the search.
       setSearchDraft(state.q);
@@ -51,10 +52,12 @@ export function InboxToolbar({
 
   React.useEffect(() => {
     if (searchDraft === state.q) return;
+
     const handle = window.setTimeout(() => {
       setSentQueries((sent) => [...sent, searchDraft]);
       setState({ q: searchDraft });
     }, 200);
+
     return () => window.clearTimeout(handle);
   }, [searchDraft, setState, state.q]);
 

@@ -26,6 +26,7 @@ const fixture = vi.hoisted(() => ({
   push: vi.fn(),
   search: "template=standard",
 }));
+
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -40,6 +41,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
@@ -47,6 +49,7 @@ vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   useSearchParams: () => new URLSearchParams(fixture.search),
   useRouter: () => ({ push: fixture.push }),
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   () => ({
@@ -79,6 +82,7 @@ function directoryResponse(url: string, sites: string[]) {
   if (url.includes("/site-presentations")) {
     return Response.json({ docs: sites.map((id) => ({ id })) });
   }
+
   return Response.json({
     missionaries: [
       {
@@ -102,31 +106,39 @@ function renderFlow() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   const view = render(
     <QueryClientProvider client={client}>
       <StandardPageFromTemplateView />
     </QueryClientProvider>,
   );
+
   const form = () => {
     const element = view.container.querySelector("form");
+
     if (!element) throw new Error("Draft form missing");
+
     return element;
   };
+
   return { client, view, form };
 }
 
 describe("the one create flow (D-18: WP6 part 2b folds the giving, project and update create views into New page, one pages collection with a Site and a starter in code)", () => {
   it("keeps draft input and the request intact through pending, connection failure and retry", async () => {
     let reject!: (reason: unknown) => void;
+
     const pending = new Promise<Response>((_resolve, rejectPromise) => {
       reject = rejectPromise;
     });
+
     const create = vi
       .fn()
       .mockReturnValueOnce(pending)
       .mockResolvedValueOnce(
         Response.json({ id: "page-1", collectionSlug: "pages" }),
       );
+
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string, init?: RequestInit) =>
@@ -142,9 +154,11 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     const submit = screen.getByRole("button", { name: "Create draft" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
     fireEvent.submit(form());
+
     const pendingButton = await screen.findByRole("button", {
       name: "Creating draft…",
     });
+
     expect(pendingButton.hasAttribute("disabled")).toBe(true);
     await act(async () => {
       fireEvent.submit(form());
@@ -179,17 +193,21 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
 
   it("names same-name missionaries by directory context and sends the chosen one with the giving starter", async () => {
     fixture.search = "template=missionary-giving";
+
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
       init?.method === "POST"
         ? Response.json({ id: "giving-2", collectionSlug: "pages" })
         : directoryResponse(url, [SITE]),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     const { client, form } = renderFlow();
+
     const selector = await screen.findByRole("combobox", {
       name: "Missionary",
       exact: true,
     });
+
     await waitFor(() => expect(selector.hasAttribute("disabled")).toBe(false));
     fireEvent.click(selector);
     fireEvent.click(
@@ -204,9 +222,11 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         "/web-studio/collections/pages/giving-2",
       ),
     );
+
     const post = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
     );
+
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
@@ -236,10 +256,12 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         ),
       );
       const { client, form } = renderFlow();
+
       const selector = await screen.findByRole("combobox", {
         name: label,
         exact: true,
       });
+
       await waitFor(() =>
         expect(selector.hasAttribute("disabled")).toBe(false),
       );
@@ -266,15 +288,18 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         ? Response.json({ id: "page-2", collectionSlug: "pages" })
         : directoryResponse(url, [SITE, OTHER_SITE]),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     const { client, form } = renderFlow();
     fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
       target: { value: "About us" },
     });
+
     const site = await screen.findByRole("combobox", {
       name: "Site",
       exact: true,
     });
+
     await waitFor(() => expect(site.hasAttribute("disabled")).toBe(false));
     await act(async () => {
       fireEvent.submit(form());
@@ -296,9 +321,11 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
         "/web-studio/collections/pages/page-2",
       ),
     );
+
     const post = fetchMock.mock.calls.find(
       ([, init]) => init?.method === "POST",
     );
+
     expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
       site: OTHER_SITE,
     });

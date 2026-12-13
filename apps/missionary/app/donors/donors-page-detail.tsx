@@ -108,6 +108,7 @@ const DETAIL_TABS = [
 function revealTabInRail(rail: HTMLElement, tab: HTMLElement) {
   const railBounds = rail.getBoundingClientRect();
   const tabBounds = tab.getBoundingClientRect();
+
   if (tabBounds.right > railBounds.right) {
     rail.scrollLeft += tabBounds.right - railBounds.right + TAB_REVEAL_INSET;
   } else if (tabBounds.left < railBounds.left) {
@@ -156,14 +157,17 @@ export function DonorsPageDetail() {
   const { activeTab, setActiveTab } = view.tabs;
   const { noteComposer, editDialog } = view;
   const { refreshDonors } = view.actions;
+
   const givingHistoryColumns = React.useMemo(
     () => createGivingHistoryColumns(),
     [],
   );
+
   const givingHistoryRows = React.useMemo(
     () => getGivingHistoryRows(selectedDonor),
     [selectedDonor],
   );
+
   const callHref = selectedDonor ? getDonorCallHref(selectedDonor) : null;
   const isStacked = useMediaQuery("(max-width: 1023px)");
   const detailRef = React.useRef<HTMLDivElement | null>(null);
@@ -175,20 +179,25 @@ export function DonorsPageDetail() {
   // focus is applied by whichever comes last: the effect or the button's ref.
   const backButtonNodeRef = React.useRef<HTMLButtonElement | null>(null);
   const pendingBackFocusRef = React.useRef(false);
+
   const backButtonRef = React.useCallback((node: HTMLButtonElement | null) => {
     backButtonNodeRef.current = node;
+
     if (node && pendingBackFocusRef.current) {
       pendingBackFocusRef.current = false;
       node.focus({ preventScroll: true });
     }
   }, []);
+
   React.useEffect(() => {
     if (!isStacked || !selectedDonorId) return;
     detailRef.current?.scrollIntoView({ block: "start" });
     const backButton = backButtonNodeRef.current;
+
     if (backButton) backButton.focus({ preventScroll: true });
     else pendingBackFocusRef.current = true;
   }, [isStacked, selectedDonorId]);
+
   const emailHref = selectedDonor
     ? getDonorEmailHref(selectedDonor.email, selectedDonor.is_anonymous)
     : null;
@@ -351,12 +360,15 @@ function DonorDetailTabRail({
   const frameRef = React.useRef<HTMLDivElement | null>(null);
   React.useLayoutEffect(() => {
     const frame = frameRef.current;
+
     const rail = frame?.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
     );
+
     const tab = frame?.querySelector<HTMLElement>(
       '[role="tab"][aria-selected="true"]',
     );
+
     if (rail && tab) revealTabInRail(rail, tab);
   }, [activeTab]);
 
@@ -369,9 +381,11 @@ function DonorDetailTabRail({
         edgeFade="x"
         onFocusCapture={(event) => {
           const tab = event.target;
+
           const rail = event.currentTarget.querySelector<HTMLElement>(
             '[data-slot="scroll-area-viewport"]',
           );
+
           // Base UI preserves page scroll during keyboard focus; reveal the
           // focused tab within this horizontal rail only.
           if (
@@ -497,6 +511,7 @@ function DonorDetailActions({
   const callReasonId = React.useId();
   const emailReasonId = React.useId();
   const noteReason = selectedDonor.is_anonymous ? noteReasonId : undefined;
+
   return (
     <motion.div
       variants={staggerContainer}
@@ -713,6 +728,7 @@ function DonorDetailTags({
   >;
 }) {
   if (!selectedDonor.tags?.length) return null;
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -754,11 +770,13 @@ function DonorDetailEmpty({
 }) {
   const [addOpen, setAddOpen] = React.useState(false);
   const paused = useDonorsPageViewFields().status.notSetUp;
+
   const addPartnerTrigger = (
     <Button disabled={!profile?.id}>
       <Plus data-icon="inline-start" /> Add partner
     </Button>
   );
+
   return (
     <motion.div
       key="empty"

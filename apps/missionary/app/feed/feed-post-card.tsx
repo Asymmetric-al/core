@@ -58,6 +58,7 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = {
 // Names a card's controls so each one says which update it acts on.
 function usePostName(post: Post) {
   const { formatDate } = useLocaleFormat();
+
   return (
     post.title?.trim() ||
     `${postTypeLabel(post.post_type)} from ${formatDate(post.created_at, SHORT_DATE)}`
@@ -66,6 +67,7 @@ function usePostName(post: Post) {
 
 function MediaImage({ url, alt }: { url: string; alt: string }) {
   const [failed, setFailed] = useState(false);
+
   return (
     <div className="relative aspect-video w-full overflow-hidden bg-muted">
       {failed ? (
@@ -88,10 +90,13 @@ function MediaImage({ url, alt }: { url: string; alt: string }) {
 function PostMedia({ post, name }: { post: Post; name: string }) {
   const media = (post.media ?? []).flatMap((item) => {
     const src = item.type === "image" ? custodyImageSource(item.url) : null;
+
     return src ? [src] : [];
   });
+
   if (media.length === 0) return null;
   const alt = post.title?.trim() || "Photo from this update";
+
   return (
     <div className="overflow-hidden rounded-xl border border-border">
       {media.length === 1 ? (
@@ -127,6 +132,7 @@ function ReviewMark({ post }: { post: Post }) {
     post.review_state && post.review_state !== "approved"
       ? REVIEW_MARKS[post.review_state]
       : null;
+
   return mark ? <Badge variant={mark.variant}>{mark.label}</Badge> : null;
 }
 
@@ -287,6 +293,7 @@ export function DraftPostCard({
   const { formatDate } = useLocaleFormat();
   const headline = post.title?.trim() || "Untitled draft";
   const name = usePostName(post);
+
   return (
     <Card>
       <CardHeader>

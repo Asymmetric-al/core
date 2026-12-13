@@ -27,6 +27,7 @@ const next = vi.hoisted(() => ({
   prefetch: vi.fn(),
   forward: vi.fn(),
 }));
+
 const loads = vi.hoisted(() => ({ loadDocument: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
@@ -35,6 +36,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
 }));
+
 vi.mock("../../../apps/admin/src/cms/web-studio-document-load", () => loads);
 
 // The document is a Web Studio list, as when Payload's list calls the router.
@@ -43,6 +45,7 @@ const LIST = "/web-studio/collections/pages";
 beforeEach(() => {
   window.history.replaceState(null, "", LIST);
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -50,16 +53,21 @@ afterEach(() => {
 
 function payloadRouter(): RouterAdapterContextValue["router"] {
   let router: RouterAdapterContextValue["router"] | null = null;
+
   function Probe() {
     router = useContext(RouterAdapterContext).router;
+
     return null;
   }
+
   render(
     <NextRouterAdapter>
       <Probe />
     </NextRouterAdapter>,
   );
+
   if (!router) throw new Error("no router adapter");
+
   return router;
 }
 

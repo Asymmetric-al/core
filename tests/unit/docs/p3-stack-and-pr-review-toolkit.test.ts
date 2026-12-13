@@ -6,15 +6,20 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const P3_COMMIT = "09909ebb5c0125e27fad3e57d96b81e832696d69";
+
 const P3_LICENSE_SHA256 =
   "84195d1f9f76cc9ad7c1290981473fc725d9d255dfccc9bbe40d5639928158e2";
+
 const APACHE_LICENSE_SHA256 =
   "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30";
+
 const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
 const renamed: Record<string, string> = {
   "p3-tdd": "tdd",
   "p3-teach": "teach",
 };
+
 // Upstream prompt file -> [published launcher name, upstream LF sha256].
 const reviewers: Record<string, [string, string]> = {
   "code-reviewer": [
@@ -42,6 +47,7 @@ const reviewers: Record<string, [string, string]> = {
     "c1cf67843d3c4fd27ddf6b24aa92521414b16c01610e7f7e87212c7b8681198d",
   ],
 };
+
 // T3 Code tools the pack names; each needs a Core adapter mapping.
 const t3ToolPattern =
   /\b(?:t3_[a-z_]+|delegate_task|task_status|task_cancel|orchestrator_capabilities|watch_pull_request|unwatch_pull_request|schedule_task|run_scheduled_task_now|delete_scheduled_task|link_pull_request|list_thread_pull_requests|request_secret|preview_[a-z_]+|device_[a-z_]+)\b/gu;
@@ -66,6 +72,7 @@ function filesUnder(relativeRoot: string, directory = ""): string[] {
   })
     .flatMap((entry) => {
       const relativePath = path.posix.join(directory, entry.name);
+
       return entry.isDirectory()
         ? filesUnder(relativeRoot, relativePath)
         : [relativePath];
@@ -84,6 +91,7 @@ const lock = JSON.parse(read("skills-lock.json")) as {
     }
   >;
 };
+
 const p3Skills = Object.entries(lock.skills)
   .filter(([, entry]) => entry.source === "uzairansaruzi/p3-stack")
   .map(([name]) => name)
@@ -92,6 +100,7 @@ const p3Skills = Object.entries(lock.skills)
 describe("p3-stack pack import", () => {
   it("pins all 51 upstream skills with CLI lock entries and per-skill provenance", () => {
     expect(p3Skills).toHaveLength(51);
+
     for (const name of p3Skills) {
       const upstreamName = renamed[name] ?? name;
       const root = `docs/ai/skills/${name}`;
@@ -117,11 +126,13 @@ describe("p3-stack pack import", () => {
       const metadata = frontmatter(skill);
       expect(metadata, name).toContain(`name: ${name}`);
       const codexMetadataPath = `docs/ai/skills/${name}/agents/openai.yaml`;
+
       if (name === "p3-help") {
         expect(metadata).not.toContain("disable-model-invocation");
         expect(existsSync(path.join(repoRoot, codexMetadataPath))).toBe(false);
         continue;
       }
+
       expect(metadata, name).toContain("disable-model-invocation: true");
       expect(read(codexMetadataPath), name).toContain(
         "allow_implicit_invocation: false",
@@ -140,6 +151,7 @@ describe("p3-stack pack import", () => {
       expect(overlay, name).toContain("root `AGENTS.md`");
       expect(overlay, name).toContain("Confirm before outward-facing");
     }
+
     const mode = read("docs/ai/skills/p3-mode/SKILL.md");
     expect(mode).toContain("does not grant standing permission in Core");
     expect(mode).toContain("Never push to `develop` or `production` directly");
@@ -158,25 +170,33 @@ describe("p3-stack pack import", () => {
   it("maps every T3 Code tool the pack names in the Core adapter", () => {
     const adapter = read("docs/ai/skills/p3-mode/references/core-adapter.md");
     const tools = new Set<string>();
+
     for (const name of p3Skills) {
       const root = `docs/ai/skills/${name}`;
+
       for (const file of filesUnder(root)) {
         if (!file.endsWith(".md") || file === "references/core-adapter.md")
           continue;
+
         for (const match of read(`${root}/${file}`).matchAll(t3ToolPattern))
           tools.add(match[0]);
       }
     }
+
     expect(tools.size).toBeGreaterThan(20);
+
     for (const tool of tools) {
       const family = /^(t3_queue|t3_pending_request|preview|device)_/u.exec(
         tool,
       )?.[1];
+
       const mapped =
         adapter.includes("`" + tool + "`") ||
         (family !== undefined && adapter.includes("`" + family + "_*`"));
+
       expect(mapped, tool).toBe(true);
     }
+
     expect(adapter).toContain("**One writer per branch.**");
     expect(adapter).toContain("continuous watching is unavailable");
     expect(adapter).toContain("`baseRef`, branch, or PR head SHA");
@@ -202,10 +222,13 @@ describe("p3-stack pack import", () => {
   it("resolves the pack's relative links and Core paths after the renames", () => {
     for (const name of p3Skills) {
       const root = `docs/ai/skills/${name}`;
+
       for (const file of filesUnder(root).filter((f) => f.endsWith(".md"))) {
         const content = read(`${root}/${file}`);
+
         for (const match of content.matchAll(/\]\(([^)]+)\)/gu)) {
           const target = match[1]!.split("#")[0]!;
+
           // Upstream templates use placeholders such as `[PR #123](url)`.
           if (!target || target.includes(":") || !/(?:\.md|\/)$/u.test(target))
             continue;
@@ -216,11 +239,13 @@ describe("p3-stack pack import", () => {
             `${root}/${file}: ${target}`,
           ).toBe(true);
         }
+
         for (const match of content.matchAll(/`(docs\/ai\/skills\/[^`<>]+)`/gu))
           expect(
             existsSync(path.join(repoRoot, match[1]!)),
             `${root}/${file}: ${match[1]}`,
           ).toBe(true);
+
         // Core-authored provenance and the adapter name the upstream paths
         // on purpose; vendored instructions must use the Core paths.
         if (
@@ -239,6 +264,7 @@ describe("p3-stack pack import", () => {
     expect(read("scripts/lib/skill-file-modes.mjs")).toContain(
       '["show-me-your-work", ["scripts/log.sh"]]',
     );
+
     if (process.platform !== "win32") {
       for (const root of ["docs/ai/skills", ...runtimeRoots]) {
         const script = path.join(
@@ -246,9 +272,11 @@ describe("p3-stack pack import", () => {
           root,
           "show-me-your-work/scripts/log.sh",
         );
+
         expect(statSync(script).mode & 0o111, root).not.toBe(0);
       }
     }
+
     const unslop = read("docs/ai/skills/unslop/SKILL.md");
     expect(unslop).toContain("5. **Vague attributions.**");
     expect(unslop).toContain("14. **Colon overuse.**");
@@ -285,6 +313,7 @@ describe("pr-review-toolkit adaptation", () => {
     expect(filesUnder("docs/ai/skills/review-pr/references/agents")).toEqual(
       Object.keys(reviewers).map((name) => `${name}.md`),
     );
+
     // Byte-identical upstream prompts carry no Apache-2.0 modification.
     for (const [upstream, [, hash]] of Object.entries(reviewers))
       expect(
@@ -336,11 +365,13 @@ describe("generated mirrors and routing", () => {
   it("publishes identical entrypoints to every runtime and routes both packs", () => {
     for (const name of [...p3Skills, "review-pr"]) {
       const canonical = read(`docs/ai/skills/${name}/SKILL.md`);
+
       for (const root of runtimeRoots)
         expect(read(`${root}/${name}/SKILL.md`), `${root}/${name}`).toBe(
           canonical,
         );
     }
+
     const routing = read("docs/ai/rules/agent-skill-routing.md");
     expect(routing).toContain("docs/ai/skills/p3-mode/SKILL.md");
     expect(routing).toContain(

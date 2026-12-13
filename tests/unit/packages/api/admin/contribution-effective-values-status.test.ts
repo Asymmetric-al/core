@@ -28,6 +28,7 @@ describe("admin/contribution-shared/effective-values adjustment status", () => {
       original,
       adjustments: [adjustment],
     });
+
     expect(result.effective.amountCents).toBe(7_500);
     expect(result.materiallyDiffers).toBe(true);
   });
@@ -47,6 +48,7 @@ describe("admin/contribution-shared/effective-values adjustment status", () => {
       original,
       adjustments: [adjustment],
     });
+
     expect(result.effective.amountCents).toBe(10_000);
     expect(result.materiallyDiffers).toBe(false);
   });
@@ -66,6 +68,7 @@ describe("admin/contribution-shared/effective-values adjustment status", () => {
       original,
       adjustments: [adjustment],
     });
+
     expect(result.effective.amountCents).toBe(10_000);
   });
 });

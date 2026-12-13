@@ -21,11 +21,14 @@ import {
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -48,6 +51,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
+
       const data =
         args.p_host === "one.asymmetric.al"
           ? [
@@ -61,6 +65,7 @@ vi.mock("@supabase/supabase-js", () => ({
               },
             ]
           : [];
+
       return { abortSignal: async () => ({ data, error: null }) };
     },
   }),
@@ -100,6 +105,7 @@ function frontRequest(
 ) {
   const host = options.host ?? "one.asymmetric.al";
   const withBody = method === "POST" || method === "PUT" || method === "PATCH";
+
   const request = new NextRequest(`https://${host}${path}`, {
     method,
     headers: {
@@ -109,12 +115,14 @@ function frontRequest(
     },
     ...(withBody ? { body: "{}" } : {}),
   });
+
   if (options.raw !== undefined) {
     Object.defineProperty(request.nextUrl, "pathname", {
       value: options.raw,
       configurable: true,
     });
   }
+
   return request;
 }
 
@@ -180,6 +188,7 @@ describe("the front's five assistant routes under /admin/eve/v1/", () => {
       await expect(
         verifyFrontStamp(origin, "/admin", stamp, { key: missionaryKey }),
       ).resolves.toBe(false);
+
       for (const name of [
         "x-forwarded-host",
         "x-asym-front-extra",
@@ -239,6 +248,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
     const response = await donorModule.proxy(
       frontRequest(method, "/", { raw, headers: FORGED_HEADERS }),
     );
+
     await expectRefused(response, `${method} ${raw}`);
   });
 
@@ -251,6 +261,7 @@ describe("everything else under /admin/eve/v1/ is the front's 404", () => {
     const response = await donorModule.proxy(
       rawPathRequest("one.asymmetric.al", raw),
     );
+
     await expectRefused(response, raw);
   });
 });
@@ -299,6 +310,7 @@ describe("other dashboard paths are routed as today", () => {
 
   it("sends nothing to a dashboard with the switch off (an /admin address now answers the donor app's reserved 404 instead of reaching its auth proxy: N3 rest PR 1, F2)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
     for (const [method, path] of [
       ["POST", "/admin/eve/v1/session"],
       ["GET", "/admin/eve/v1/health"],

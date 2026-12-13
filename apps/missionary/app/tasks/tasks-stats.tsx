@@ -14,6 +14,7 @@ export type TasksSummary = TasksStats | "loading" | "unavailable";
 export function TasksStatsGrid({ summary }: { summary: TasksSummary }) {
   const loading = summary === "loading";
   const stats = typeof summary === "string" ? undefined : summary;
+
   const figures = [
     { label: "Open", value: stats && stats.notStarted + stats.inProgress },
     { label: "Done", value: stats?.completed },

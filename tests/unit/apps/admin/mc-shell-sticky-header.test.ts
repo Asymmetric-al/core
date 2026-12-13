@@ -4,13 +4,13 @@ import { createElement, type PropsWithChildren } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1967 Exercise sticky positioning in the actual staff shell.
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
 
 vi.mock("@asym/lib/mission-control/context", () => ({
   MCProvider: ({ children }: PropsWithChildren) => children,
   useMC: () => ({ user: null, role: "admin", tenant: null, capabilities: [] }),
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/crm",
   useRouter: () => ({ push: vi.fn() }),
@@ -22,6 +22,7 @@ function renderShell() {
       children: createElement("h1", null, "CRM records"),
     }),
   );
+
   return new DOMParser().parseFromString(markup, "text/html");
 }
 

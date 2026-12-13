@@ -116,6 +116,7 @@ describe("api/pdf-templates", () => {
         "/api/pdf-templates?category=annual_statement&status=draft&includeArchived=true",
       ),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -151,6 +152,7 @@ describe("api/pdf-templates", () => {
         status: "draft",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -193,6 +195,7 @@ describe("api/pdf-templates", () => {
         },
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -215,6 +218,7 @@ describe("api/pdf-templates", () => {
       request("/api/pdf-templates/not-a-uuid"),
       templateContext("not-a-uuid"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -233,6 +237,7 @@ describe("api/pdf-templates", () => {
       request(`/api/pdf-templates/${TEMPLATE_ID}`),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(404);
@@ -258,6 +263,7 @@ describe("api/pdf-templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);

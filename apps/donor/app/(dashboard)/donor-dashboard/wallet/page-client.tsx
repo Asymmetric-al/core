@@ -36,6 +36,7 @@ import { useRef, useState } from "react";
 
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
+
 const CANONICAL_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -43,12 +44,14 @@ function organizationGivingHref(
   host: string | null | undefined,
 ): string | null {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
   )
     return null;
+
   return `https://${normalized}/#support-our-ministry`;
 }
 
@@ -71,6 +74,7 @@ function giftAmount(gift: DonorPortalRecurringGift) {
     return "Amount unavailable";
   const every = FREQUENCY_WORDS[gift.frequency.toLowerCase()];
   const amount = formatMoney(gift.amountCents, gift.currency, "en-US");
+
   return every ? `${amount} ${every}` : amount;
 }
 
@@ -82,12 +86,15 @@ function expiryState(
   if (!method.expMonth || !method.expYear) return "ok";
   // Cards work through the last day of their expiry month.
   const lastDay = new Date(method.expYear, method.expMonth, 0, 23, 59, 59);
+
   if (lastDay < now) return "expired";
+
   const twoMonths = new Date(
     now.getFullYear(),
     now.getMonth() + 2,
     now.getDate(),
   );
+
   return lastDay <= twoMonths ? "soon" : "ok";
 }
 
@@ -183,6 +190,7 @@ export default function WalletPage() {
   const gifts = new Map(
     (snapshot.data?.recurringGifts ?? []).map((gift) => [gift.id, gift]),
   );
+
   const data = wallet.data;
   const linked = data?.status === "linked";
   const unavailable = data?.status === "unavailable";
@@ -191,6 +199,7 @@ export default function WalletPage() {
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not failed.
   const loading = wallet.isLoading || (wallet.isPending && wallet.isPaused);
+
   // Methods that never arrived count as a failure too. However the methods
   // recover, focus on the error view moves to the heading.
   const { failureView, ...walletRetry } = useLoadRetry({
@@ -201,15 +210,19 @@ export default function WalletPage() {
   });
 
   const showLoading = loading && !walletRetry.retrying;
+
   const showError =
     !showLoading && (Boolean(wallet.error) || !data || walletRetry.retrying);
+
   const showUnavailable = !showLoading && !showError && unavailable;
   const showLinked = !showLoading && !showError && linked;
 
   const openPortal = async () => {
     setPortalError(false);
+
     try {
       const session = await portal.mutateAsync();
+
       if ("url" in session) window.location.assign(session.url);
       else void wallet.refetch();
     } catch {

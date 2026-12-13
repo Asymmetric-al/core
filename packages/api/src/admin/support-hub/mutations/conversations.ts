@@ -32,6 +32,7 @@ export async function assignSupportConversation(
   input: AssignConversationInput,
 ) {
   const parsed = assignConversationSchema.parse(input);
+
   return supportHubAdapter.conversations.assign(parsed);
 }
 
@@ -39,6 +40,7 @@ export async function setSupportConversationStatus(
   input: SetConversationStatusInput,
 ) {
   const parsed = setConversationStatusSchema.parse(input);
+
   return supportHubAdapter.conversations.setStatus(parsed);
 }
 
@@ -46,6 +48,7 @@ export async function setSupportConversationPriority(
   input: SetConversationPriorityInput,
 ) {
   const parsed = setConversationPrioritySchema.parse(input);
+
   return supportHubAdapter.conversations.setPriority(parsed);
 }
 
@@ -53,6 +56,7 @@ export async function snoozeSupportConversation(
   input: SnoozeConversationInput,
 ) {
   const parsed = snoozeConversationSchema.parse(input);
+
   return supportHubAdapter.conversations.snooze(parsed);
 }
 
@@ -60,6 +64,7 @@ export async function unsnoozeSupportConversation(
   input: UnsnoozeConversationInput,
 ) {
   const parsed = unsnoozeConversationSchema.parse(input);
+
   return supportHubAdapter.conversations.unsnooze(parsed);
 }
 
@@ -67,15 +72,18 @@ export async function toggleSupportConversationLabel(
   input: ToggleConversationLabelInput,
 ) {
   const parsed = toggleConversationLabelSchema.parse(input);
+
   return supportHubAdapter.conversations.toggleLabel(parsed);
 }
 
 export async function sendSupportReply(input: SendReplyInput) {
   const parsed = sendReplySchema.parse(input);
+
   return supportHubAdapter.messages.sendReply(parsed);
 }
 
 export async function addSupportPrivateNote(input: AddPrivateNoteInput) {
   const parsed = addPrivateNoteSchema.parse(input);
+
   return supportHubAdapter.messages.addPrivateNote(parsed);
 }

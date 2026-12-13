@@ -36,6 +36,7 @@ describe("AL-2681 part C-2a: the legacy saga writers are retired (records 873, 8
         exports: Record<string, string>;
       }
     ).exports;
+
     for (const name of [
       "./donate/outbox",
       "./donate/begin-gift-intake",

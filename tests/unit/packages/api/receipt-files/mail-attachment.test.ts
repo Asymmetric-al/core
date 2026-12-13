@@ -45,6 +45,7 @@ function buildMailPayloadClient(giftDate: unknown) {
   const foreignPdf = new TextEncoder().encode("%PDF-1.7 foreign fixture");
   const key = `${tenantId}/file-1.pdf`;
   const foreignKey = `${otherTenantId}/file-foreign.pdf`;
+
   const tables = strictTableClient({
     email_send_logs: [
       {
@@ -204,7 +205,9 @@ describe("receiptMailPayload gift_date Date handling", () => {
         gift,
         submission,
       );
+
       expect("facts" in result, testCase.label).toBe(true);
+
       if ("facts" in result && result.facts) {
         expect(result.facts.giftDate, testCase.label).toBe(testCase.expected);
       }

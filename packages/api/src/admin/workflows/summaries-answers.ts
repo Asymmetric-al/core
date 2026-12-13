@@ -27,6 +27,7 @@ export const workflowSummariesAnswerSchema = z.object({
 });
 
 export type WorkflowSummaryRowAnswer = z.infer<typeof workflowSummaryRowSchema>;
+
 export type WorkflowSummariesAnswer = z.infer<
   typeof workflowSummariesAnswerSchema
 >;

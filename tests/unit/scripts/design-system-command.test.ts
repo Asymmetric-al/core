@@ -20,9 +20,11 @@ describe("workspace-aware design-system lint command", () => {
       cwd: path.join(rootDir, "apps/donor"),
       args: ["app/global-not-found.tsx", "--format", "json"],
     });
+
     expect(invocation.cwd).toBe(rootDir);
+    expect(invocation.args).toContain("--no-config-lookup");
     expect(invocation.args).toContain(
-      path.join(rootDir, "apps/donor/eslint.config.mjs"),
+      path.join(rootDir, "tooling/quality/eslint-ui.config.mjs"),
     );
     expect(invocation.args).toContain(
       path.join(rootDir, "apps/donor/app/global-not-found.tsx"),
@@ -54,6 +56,7 @@ describe("workspace-aware design-system lint command", () => {
       cwd: rootDir,
       args: ["packages/api/src/example.ts", "--fix"],
     });
+
     expect(invocation.workspaces).toEqual([]);
     expect(invocation.args).toContain("--fix");
   });
@@ -64,6 +67,7 @@ describe("workspace-aware design-system lint command", () => {
       cwd: path.join(rootDir, "apps/donor"),
       args: ["components/**/*.tsx"],
     });
+
     expect(invocation.workspaces).toEqual(["apps/donor"]);
   });
 
@@ -109,6 +113,7 @@ describe("workspace-aware design-system lint command", () => {
     const temporary = await mkdtemp(
       path.join(os.tmpdir(), "core-lint-stderr-"),
     );
+
     try {
       const script = path.join(temporary, "probe.mjs");
       await writeFile(
@@ -132,17 +137,21 @@ describe("workspace-aware design-system lint command", () => {
     const temporary = await mkdtemp(
       path.join(os.tmpdir(), "core-lint-phases-"),
     );
+
     try {
       await mkdir(path.join(temporary, "tooling/eslint-config"), {
         recursive: true,
       });
       await mkdir(path.join(temporary, "apps/donor"), { recursive: true });
+      await mkdir(path.join(temporary, "tooling/quality"), {
+        recursive: true,
+      });
       await writeFile(
         path.join(temporary, "tooling/eslint-config/suppressions.json"),
         "{}",
       );
       await writeFile(
-        path.join(temporary, "apps/donor/eslint.config.mjs"),
+        path.join(temporary, "tooling/quality/eslint-ui.config.mjs"),
         "export default [];",
       );
       const report = path.join(temporary, "report.json");

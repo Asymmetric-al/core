@@ -19,6 +19,7 @@ import { playwrightSummaryReporters } from "../../scripts/verify/failure-summary
 
 const DEFAULT_LOCAL_WORKERS = 1;
 const DEFAULT_WEB_SERVER_TIMEOUT_MS = 120_000;
+
 /**
  * Every assertion's timeout, stated rather than inherited from Playwright, so
  * that a wait which must cover a route's first compile in `next dev` says
@@ -79,6 +80,7 @@ function normalizeHostname(hostname: string): string {
 
 export function isLocalHostname(hostname: string): boolean {
   const normalized = normalizeHostname(hostname).replace(/^\[(.*)\]$/, "$1");
+
   return (
     normalized === "localhost" ||
     normalized === "127.0.0.1" ||
@@ -97,12 +99,14 @@ export function normalizeLocalBaseUrl(
 ): string {
   try {
     const parsed = new URL(baseUrl);
+
     if (!isLocalHostname(parsed.hostname)) {
       return baseUrl;
     }
 
     const port =
       parsed.port || String(parsed.protocol === "https:" ? 443 : defaultPort);
+
     return `http://localhost:${port}`;
   } catch {
     return `http://localhost:${defaultPort}`;
@@ -112,6 +116,7 @@ export function normalizeLocalBaseUrl(
 export function isLocalBaseUrl(baseUrl: string): boolean {
   try {
     const parsed = new URL(baseUrl);
+
     return isLocalHostname(parsed.hostname);
   } catch {
     return true;
@@ -120,6 +125,7 @@ export function isLocalBaseUrl(baseUrl: string): boolean {
 
 export function getWorkerCount(env: NodeJS.ProcessEnv = process.env): number {
   const envWorkers = Number(env.PLAYWRIGHT_WORKERS);
+
   if (Number.isFinite(envWorkers) && envWorkers > 0) {
     return envWorkers;
   }
@@ -164,6 +170,7 @@ export function devServerCommand(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const start = `bun run --cwd apps/${app} dev:playwright -- --port ${port} --hostname ${hostname}`;
+
   return env.CI
     ? start
     : `node tests/e2e/dev-server-lock.mjs ${app} ${port} ${hostname} && ${start}`;
@@ -175,10 +182,12 @@ function firstConfiguredEnvValue(
 ): string | undefined {
   for (const name of envVars) {
     const value = env[name];
+
     if (value) {
       return value;
     }
   }
+
   return undefined;
 }
 
@@ -187,6 +196,7 @@ export function resolveSurfaceBaseUrl(
   env: NodeJS.ProcessEnv = process.env,
 ): string {
   const configured = firstConfiguredEnvValue(surface.baseUrlEnvVars, env);
+
   return normalizeLocalBaseUrl(
     configured || `http://localhost:${surface.defaultPort}`,
     surface.defaultPort,
@@ -204,9 +214,11 @@ export function defineBoneyardConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): PlaywrightTestConfig {
   const baseURL = resolveSurfaceBaseUrl(surface, env);
+
   const baseUrlConfigured = Boolean(
     firstConfiguredEnvValue(surface.baseUrlEnvVars, env),
   );
+
   const startLocalWebServer =
     isLocalBaseUrl(baseURL) &&
     !(surface.skipWebServerWhenBaseUrlConfigured && baseUrlConfigured);

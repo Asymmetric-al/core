@@ -38,6 +38,7 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 export const POST = withOperation(
   async ({ auth: ctx, request, sessionClient }) => {
     let rawBody: unknown;
+
     try {
       rawBody = await ensureJsonBody(request);
     } catch (error) {
@@ -47,6 +48,7 @@ export const POST = withOperation(
           { status: error.status, headers: NO_STORE_HEADERS },
         );
       }
+
       return NextResponse.json(
         { error: "Invalid JSON body" },
         { status: 400, headers: NO_STORE_HEADERS },
@@ -54,6 +56,7 @@ export const POST = withOperation(
     }
 
     const parsed = revokeMembershipBodySchema.safeParse(rawBody);
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid revoke request" },
@@ -62,6 +65,7 @@ export const POST = withOperation(
     }
 
     const client = sessionClient as unknown as RevokeMembershipRpcClient;
+
     const { data, error } = await client.rpc("revoke_membership", {
       p_tenant_id: ctx.tenantId,
       p_membership_id: parsed.data.membershipId,
@@ -70,28 +74,34 @@ export const POST = withOperation(
 
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
+
       if (staffRefusal) return staffRefusal;
+
       if (error?.code === "42501") {
         return NextResponse.json(
           { error: "You do not have permission to revoke this membership." },
           { status: 403, headers: NO_STORE_HEADERS },
         );
       }
+
       if (error?.code === "P0002") {
         return NextResponse.json(
           { error: "Membership not found." },
           { status: 404, headers: NO_STORE_HEADERS },
         );
       }
+
       if (error?.code === "22023") {
         return NextResponse.json(
           { error: "Invalid revoke request." },
           { status: 400, headers: NO_STORE_HEADERS },
         );
       }
+
       if (error) {
         logApiError("admin.members.revoke", error);
       }
+
       return NextResponse.json(
         { error: "Could not revoke membership" },
         { status: 500, headers: NO_STORE_HEADERS },

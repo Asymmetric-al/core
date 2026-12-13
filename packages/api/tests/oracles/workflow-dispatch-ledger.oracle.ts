@@ -42,7 +42,9 @@ const tenants = [
   "11111111-1111-4111-8111-111111111111",
   "22222222-2222-4222-8222-222222222222",
 ] as const;
+
 type TenantIndex = 0 | 1;
+
 const payloads = [
   "empty",
   "routing",
@@ -76,9 +78,13 @@ const payloads = [
   "paymentInternals",
   "fullRecordArray",
 ] as const;
+
 type Payload = (typeof payloads)[number];
+
 type Send = "accept" | "refuse" | "throw";
+
 type Under = "refuse" | "park";
+
 type Request = {
   kind: "request";
   rivalDelivers?: boolean;
@@ -93,6 +99,7 @@ type Request = {
   send: Send;
   rival?: { refusals: number; parks: boolean; under?: Under[] };
 };
+
 type Scan = {
   rivalDeliveryTenant?: number;
   when: "current" | "due";
@@ -109,8 +116,11 @@ type Scan = {
   deferred?: number;
   inboxFault?: InboxFault;
 };
+
 type Command = Request | Scan;
+
 type History = Command[];
+
 type Call = {
   input: WorkflowDispatchInput;
   row: Row | null;
@@ -119,6 +129,7 @@ type Call = {
   send: Send;
   ids: string[];
 };
+
 type Step = {
   rows: Row[];
   at: number;
@@ -147,12 +158,16 @@ type Step = {
     diagnostics?: { code?: string | null; message?: string | null };
   } | null;
 };
+
 type Run = { steps: Step[]; crash?: string };
+
 type Trace = readonly Observation[];
 
 const marker = "synthetic-prohibited-content";
+
 const forbidden = (payload: Payload) =>
   payload !== "empty" && payload !== "routing";
+
 const request = (
   tenant = 0,
   key = 0,
@@ -160,6 +175,7 @@ const request = (
   payload: Payload = "routing",
   variant = 0,
 ): Request => ({ kind: "request", tenant, key, send, payload, variant });
+
 const scan = (
   budget = 3,
   send: Send = "accept",
@@ -168,6 +184,7 @@ const scan = (
 ): Scan => ({ kind: "scan", when: "due", budget, send, held, delay });
 
 const sendChoice = fc.constantFrom<Send>("accept", "refuse", "throw");
+
 const requestFields = {
   kind: fc.constant("request" as const),
   tenant: fc.integer({ min: 0, max: 1 }),
@@ -176,11 +193,13 @@ const requestFields = {
   payload: fc.constantFrom(...payloads),
   variant: fc.integer({ min: 0, max: 2 }),
 } as const;
+
 const faults = fc.constantFrom<NonNullable<Request["fault"]>>(
   "insert",
   "read",
   "update",
 );
+
 const rivals = fc.record(
   {
     refusals: fc.integer({ min: 1, max: 4 }),
@@ -192,6 +211,7 @@ const rivals = fc.record(
   },
   { requiredKeys: ["refusals", "parks"] },
 );
+
 const requests: fc.Arbitrary<Request> = fc.oneof(
   fc.record(requestFields),
   fc.record({
@@ -203,6 +223,7 @@ const requests: fc.Arbitrary<Request> = fc.oneof(
   fc.record({ ...requestFields, rival: rivals }),
   fc.record({ ...requestFields, fault: faults, rival: rivals }),
 );
+
 const scans: fc.Arbitrary<Scan> = fc.record({
   when: fc.constantFrom("current", "due"),
   kind: fc.constant("scan"),
@@ -211,11 +232,13 @@ const scans: fc.Arbitrary<Scan> = fc.record({
   held: fc.integer({ min: -1, max: 1 }),
   delay: fc.integer({ min: 0, max: 60_000 }),
 });
+
 const retries = (base: Request): History => [
   { ...base, payload: "routing", send: "refuse" },
   scan(1),
   { ...base, payload: "empty", send: "accept" },
 ];
+
 const histories: fc.Arbitrary<History> = fc.oneof(
   fc.array(fc.oneof(requests, scans), { minLength: 1, maxLength: 12 }),
   requests.map(retries),
@@ -224,8 +247,10 @@ const histories: fc.Arbitrary<History> = fc.oneof(
     request(base.tenant, base.key, "refuse", "emailBody"),
   ]),
 );
+
 const mainHistory = (base: History): History => {
   const variant = base.find((cmd) => cmd.kind === "request")?.variant ?? 0;
+
   return [
     request(0, 0, "refuse", "routing", variant),
     request(1, 0, "accept", "empty"),
@@ -239,25 +264,34 @@ const mainHistory = (base: History): History => {
     scan(1),
   ];
 };
+
 const RIVAL_RECEIPT = "rival-acceptance";
+
 const RIVAL_BEFORE_OUTCOME =
   "a rival delivers before the refused outcome is recorded";
+
 const RIVAL_BEFORE_PARK = "a rival delivers after selection for dead letter";
 const EXECUTOR_REFUSAL = "executor refused";
 const MOVED_DURING_SEND = "row moved by another writer during a send";
 const SECOND_WRITER = "another writer moves the row during a send";
+
 const MOVED_BEFORE_RECORD =
   "row moved by another writer between a send and the record of its outcome";
+
 const PARKED_BEFORE_REFUSAL =
   "refused send finds its request parked by another writer";
+
 const PARKED_BEFORE_ACCEPTANCE =
   "accepted send finds its request parked by another writer";
+
 const SECOND_WRITER_BEFORE_RECORD =
   "another writer moves the row before every write that records an outcome";
+
 const refusedUnder = (writes: number, last?: Under): Under[] => [
   ...Array.from({ length: writes }, (): Under => "refuse"),
   ...(last ? [last] : []),
 ];
+
 const declared = [
   "repeated key",
   "same key across tenants",
@@ -266,6 +300,7 @@ const declared = [
   "accepted recovery",
   "dead letter",
 ];
+
 const dispatchHistories = {
   arbitrary: histories,
   runs: 20,
@@ -408,15 +443,19 @@ const dispatchHistories = {
 };
 
 const epoch = 1_800_000_000_000;
+
 function resolveDispatch(history: History) {
   return history;
 }
+
 function keyOf(tenant: string, key: string) {
   return tenant + "/" + key;
 }
+
 function requestInput(command: Request): FixtureInput {
   const payload = command.payload;
   let context: Record<string, unknown>;
+
   switch (payload) {
     case "empty":
       context = {};
@@ -473,6 +512,7 @@ function requestInput(command: Request): FixtureInput {
     default:
       context = { [payload]: marker };
   }
+
   return {
     tenantId: tenants[command.tenant]!,
     idempotencyKey: "key-" + command.key,
@@ -482,19 +522,25 @@ function requestInput(command: Request): FixtureInput {
     context,
   };
 }
+
 const rowKey = (row: Row) => keyOf(row.tenant_id, row.idempotency_key);
+
 const commandKey = (cmd: Request) =>
   keyOf(tenants[cmd.tenant]!, "key-" + cmd.key);
+
 const fixtureId = (prefix: string, n: number) =>
   prefix + String(n).padStart(12, "0");
+
 function inboxAt(plan: History) {
   let received = 0;
   let deferred = 0;
+
   return plan.map((cmd) => ({
     messages: Array.from(
       { length: cmd.kind === "scan" ? (cmd.messages ?? 0) : 0 },
       (): InboxMessage => {
         const n = ++received;
+
         return {
           id: fixtureId("eeeeeeee-eeee-4eee-8eee-", n),
           tenant_id: tenants[(n - 1) % 2]!,
@@ -507,6 +553,7 @@ function inboxAt(plan: History) {
       { length: cmd.kind === "scan" ? (cmd.deferred ?? 0) : 0 },
       (): DeferredInbox => {
         const n = ++deferred;
+
         return {
           id: fixtureId("ffffffff-ffff-4fff-8fff-", n),
           tenant_id: tenants[(n - 1) % 2]!,
@@ -525,9 +572,11 @@ const PARK_BATCH = "park the exhausted requests";
 const sendOf = (id: unknown) => "send " + String(id);
 const releaseOf = (id: unknown) => "release the claim of " + String(id);
 const outcomeOf = (id: unknown) => "record the outcome of " + String(id);
+
 function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
   return failures.map((failure) => {
     const entry: Record<string, unknown> = { ...failure };
+
     switch (entry.operation) {
       case "dispatch-request":
         return sendOf(entry.requestId);
@@ -550,6 +599,7 @@ function reportedSteps(failures: DispatchRecoveryRunError["failures"]) {
     }
   });
 }
+
 function explainsHandoffs(
   calls: Call[],
   reported: string[],
@@ -560,9 +610,12 @@ function explainsHandoffs(
       .filter((call) => call.send === "throw")
       .map((call) => sendOf(call.input.envelope.dispatchRequestId)),
   );
+
   if (failure === "read") owed.add(READ_DUE);
+
   if (failure === "deadLetter") owed.add(PARK_BATCH);
   const named = new Set(reported);
+
   return (
     owed.size > 0 &&
     named.size === owed.size &&
@@ -576,17 +629,21 @@ async function runDispatch(
 ) {
   const table = new WorkflowLedgerTable();
   const client = table.client();
+
   using sdkSend = vi
     .spyOn(inngest, "send")
     .mockRejectedValue(new Error("unexpected workflow transport"));
+
   const steps: Step[] = [];
   let clock = epoch;
   let receipt = 0;
   const formatRejection = vi.spyOn(envelopeGuard, "envelopeInvalidMessage");
+
   function isValidationRejection(error: unknown) {
     if (error instanceof ZodError)
       return error.issues.some((issue) => issue.path[0] === "context");
     const diagnostic = error instanceof Error ? error.message : error;
+
     return (
       typeof diagnostic === "string" &&
       diagnostic.length > 0 &&
@@ -596,8 +653,10 @@ async function runDispatch(
         ))
     );
   }
+
   vi.useFakeTimers({ toFake: ["Date"] });
   const inbox = inboxAt(plan);
+
   const handoffsOnly = plan.every(
     (cmd) =>
       cmd.kind === "request" ||
@@ -607,10 +666,12 @@ async function runDispatch(
         !cmd.deferred &&
         !cmd.inboxFault),
   );
+
   try {
     for (const [index, command] of plan.entries()) {
       formatRejection.mockClear();
       let scanTime = clock;
+
       if (command.kind === "scan" && command.when === "due")
         scanTime =
           Math.max(
@@ -623,19 +684,23 @@ async function runDispatch(
           ? tenants[command.held] + "/outbox/subject-0"
           : null;
       table.failedReleaseTenants.clear();
+
       for (const tenant of command.kind === "scan"
         ? (command.releaseRefused ?? [])
         : [])
         table.failedReleaseTenants.add(tenants[tenant]);
       table.claimsTakenOver.clear();
+
       for (const tenant of command.kind === "scan"
         ? (command.claimsTakenOver ?? [])
         : [])
         table.claimsTakenOver.add(tenants[tenant]);
       table.inbox.push(...inbox[index]!.messages);
+
       const waitingForDispatch = table.inbox.some(
         (message) => message.initial_dispatch_request_id === null,
       );
+
       table.now = new Date(
         command.kind === "scan" && waitingForDispatch ? scanTime + 1 : clock,
       ).toISOString();
@@ -649,9 +714,11 @@ async function runDispatch(
       table.beforeWrite = null;
       const calls: Call[] = [];
       let rivalDelivery: string | null = null;
+
       const deliver = (row: Row) => {
         if (table.deliverElsewhere(row, RIVAL_RECEIPT)) rivalDelivery = row.id;
       };
+
       if (
         command.kind === "scan" &&
         command.rivalDeliveryTenant !== undefined
@@ -661,21 +728,26 @@ async function runDispatch(
             row.tenant_id === tenants[command.rivalDeliveryTenant!] &&
             row.idempotency_key === "key-0",
         );
+
         if (target) table.beforeWrite = () => deliver(target);
       }
+
       let movedElsewhere = false;
       const movedBeforeWrites: Under[] = [];
       const injected = new Error("scripted transport exception");
+
       const dispatcher = async (
         input: WorkflowDispatchInput,
       ): Promise<WorkflowDispatchResult> => {
         const row = table.rows.find(
           (item) => item.id === input.envelope.dispatchRequestId,
         );
+
         const ids =
           command.send === "accept"
             ? ["event-" + ++receipt, "ack-" + receipt]
             : [];
+
         calls.push({
           input: structuredClone(input),
           afterFailedRead: table.failureOperation === "read",
@@ -688,8 +760,10 @@ async function runDispatch(
               [row.tenant_id, row.subject_type, row.subject_id].join("/"),
             ),
         });
+
         if (command.kind === "request" && command.rivalDelivers && row)
           deliver(row);
+
         if (command.kind === "request" && command.rival && row) {
           movedElsewhere = table.refusedElsewhere(
             row.id,
@@ -699,6 +773,7 @@ async function runDispatch(
           const under = [...(command.rival.under ?? [])];
           table.beforeWrite = () => {
             const move = under.shift();
+
             if (
               move &&
               table.refusedElsewhere(
@@ -710,22 +785,27 @@ async function runDispatch(
               movedBeforeWrites.push(move);
           };
         }
+
         if (command.send === "throw") throw injected;
+
         return {
           dispatched: command.send === "accept",
           eventIds: [...ids],
           error: command.send === "refuse" ? EXECUTOR_REFUSAL : null,
         };
       };
+
       let answer: Step["answer"] = null;
       let returnedContext: unknown;
       let thrown: string | null = null;
       let validationRejected = false;
       let scanAnswer: unknown = null;
       let reported: string[] | null = null;
+
       try {
         if (command.kind === "request") {
           const input = requestInput(command);
+
           if (command.storedOnly === "disabled") {
             await createOrReuseDispatchRequest(
               client,
@@ -745,6 +825,7 @@ async function runDispatch(
                   { client, dispatcher },
                   input as CreateDispatchRequestInput,
                 );
+
             returnedContext = result.request?.context;
             validationRejected = isValidationRejection(result.error);
             answer = {
@@ -770,11 +851,14 @@ async function runDispatch(
       } catch (error) {
         thrown = String(error);
         validationRejected = isValidationRejection(error);
+
         const aggregate =
           command.kind === "scan" && error instanceof DispatchRecoveryRunError;
+
         if (aggregate) {
           reported = reportedSteps(error.failures);
           scanAnswer = error.summary;
+
           if (
             handoffsOnly &&
             !explainsHandoffs(calls, reported, table.failureOperation)
@@ -783,18 +867,22 @@ async function runDispatch(
               "unexplained recovery failure: " + JSON.stringify(error.failures),
             );
         }
+
         const invalid =
           command.kind === "request" && forbidden(command.payload);
+
         const foreign =
           command.kind === "request" &&
           table.readTenants.some(
             (tenant) => tenant !== tenants[command.tenant],
           );
+
         if (
           error instanceof UnsupportedLedgerQuery ||
           (error instanceof TypeError && !table.failureOperation)
         )
           throw error;
+
         if (
           error !== injected &&
           !aggregate &&
@@ -804,6 +892,7 @@ async function runDispatch(
         )
           throw error;
       }
+
       if (sdkSend.mock.calls.length)
         throw new Error("a send bypassed the history's dispatcher");
       table.assertComplete();
@@ -828,6 +917,7 @@ async function runDispatch(
         answer,
       });
     }
+
     observe("history", { steps });
   } catch (error) {
     observe("history", { steps, crash: String(error) });
@@ -840,17 +930,22 @@ async function runDispatch(
 function readRun(trace: Trace): Run {
   if (trace.length !== 1 || trace[0]?.checkpoint !== "history")
     return { steps: [], crash: "missing history" };
+
   return trace[0].value as Run;
 }
+
 function completed(trace: Trace, plan: History, law: string) {
   const { steps, crash } = readRun(trace);
+
   return crash
     ? violation("history", crash, law)
     : differs("history", law, steps.length, plan.length);
 }
+
 function rivalMoves(cmd: Command, step: Step) {
   const during =
     cmd.kind === "request" && step.movedElsewhere ? cmd.rival : undefined;
+
   return {
     refusals:
       (during?.refusals ?? 0) +
@@ -859,22 +954,32 @@ function rivalMoves(cmd: Command, step: Step) {
     moved: Boolean(during) || step.movedBeforeWrites.length > 0,
   };
 }
+
 function dispatchStates(plan: History, trace: Trace) {
   const states = new Set<string>();
   const requested = new Set<string>();
   const { steps } = readRun(trace);
+
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
+
     if (step.storageFailed) states.add("storage failure");
+
     if (step.rivalDelivery) states.add(RIVAL_BEFORE_OUTCOME);
+
     if (step.movedElsewhere) states.add(MOVED_DURING_SEND);
+
     if (step.movedBeforeWrites.length) states.add(MOVED_BEFORE_RECORD);
+
     if (rivalMoves(cmd, step).parked && step.calls[0]?.send === "refuse")
       states.add(PARKED_BEFORE_REFUSAL);
+
     if (rivalMoves(cmd, step).parked && step.calls[0]?.send === "accept")
       states.add(PARKED_BEFORE_ACCEPTANCE);
+
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
+
       if (
         forbidden(cmd.payload) &&
         !step.calls.length &&
@@ -883,9 +988,11 @@ function dispatchStates(plan: History, trace: Trace) {
         )
       )
         states.add("prohibited duplicate after delivery");
+
       if (requested.has(key) && step.rows.some((row) => rowKey(row) === key))
         states.add("repeated key");
       requested.add(key);
+
       if (
         forbidden(cmd.payload) &&
         step.calls.length === 0 &&
@@ -893,6 +1000,7 @@ function dispatchStates(plan: History, trace: Trace) {
       )
         states.add("rejected payload");
     }
+
     if (
       step.rows.some((a) =>
         step.rows.some(
@@ -903,8 +1011,10 @@ function dispatchStates(plan: History, trace: Trace) {
       )
     )
       states.add("same key across tenants");
+
     if (step.calls.some((call) => call.send === "throw"))
       states.add("thrown send");
+
     if (
       cmd.kind === "scan" &&
       step.calls.some(
@@ -916,24 +1026,30 @@ function dispatchStates(plan: History, trace: Trace) {
       )
     )
       states.add("accepted recovery");
+
     if (step.rows.some((row) => row.status === "dead_letter"))
       states.add("dead letter");
   }
+
   return states;
 }
 
 function requestedKeys(plan: History) {
   const required = new Set<string>();
   const possible = new Set<string>();
+
   return plan.map((cmd) => {
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
       possible.add(key);
+
       if (!forbidden(cmd.payload) && cmd.fault !== "insert") required.add(key);
     }
+
     return { required: [...required], possible: [...possible] };
   });
 }
+
 function signaled(step: Step) {
   return Boolean(
     step.thrown ||
@@ -944,6 +1060,7 @@ function signaled(step: Step) {
       step.scanAnswer.error),
   );
 }
+
 function checkIntent(
   plan: History,
   trace: Trace,
@@ -951,10 +1068,13 @@ function checkIntent(
 ) {
   const law = "durable intent";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
   const ids = new Map<string, string>();
+
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = plan[i]!;
+
     if (
       cmd.kind === "request" &&
       step.readTenants.some((tenant) => tenant !== tenants[cmd.tenant])
@@ -962,6 +1082,7 @@ function checkIntent(
       return violation("history", "lookup included another tenant's row", law);
     const keys = step.rows.map(rowKey);
     const { required, possible } = expected[i]!;
+
     if (
       required.some((key) => !keys.includes(key)) ||
       keys.some((key) => !possible.includes(key)) ||
@@ -972,8 +1093,10 @@ function checkIntent(
         "missing, duplicate or unrequested intent",
         law,
       );
+
     for (const row of step.rows) {
       const key = rowKey(row);
+
       if (ids.has(key) && ids.get(key) !== row.id)
         return violation(
           "history",
@@ -982,6 +1105,7 @@ function checkIntent(
         );
       ids.set(key, row.id);
     }
+
     if (
       step.calls.some(
         (call) =>
@@ -991,10 +1115,13 @@ function checkIntent(
       )
     )
       return violation("history", "send preceded its own durable intent", law);
+
     if (cmd.kind !== "request") continue;
+
     const existing = readRun(trace).steps[i - 1]?.rows.some(
       (row) => rowKey(row) === commandKey(cmd),
     );
+
     if (
       ((step.failureOperation === "insert" && !existing) ||
         (step.failureOperation === "read" &&
@@ -1009,6 +1136,7 @@ function checkIntent(
         "unrecorded or unreadable request was sent or silently accepted",
         law,
       );
+
     if (
       (step.answer?.id !== undefined &&
         ids.get(commandKey(cmd)) !== step.answer.id) ||
@@ -1018,12 +1146,14 @@ function checkIntent(
     )
       return violation("history", "caller received another key's request", law);
   }
+
   return pass;
 }
 
 function firstRequests(plan: History) {
   return plan.map((cmd) => (cmd.kind === "request" ? requestInput(cmd) : null));
 }
+
 function checkEnvelopes(
   plan: History,
   trace: Trace,
@@ -1031,11 +1161,14 @@ function checkEnvelopes(
 ) {
   const law = "row envelope";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
   const recorded = new Map<string, FixtureInput>();
+
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = plan[i]!,
       origin = origins[i];
+
     if (
       cmd.kind === "request" &&
       origin &&
@@ -1049,10 +1182,13 @@ function checkEnvelopes(
           : origin,
       );
     }
+
     for (const { input, row } of step.calls) {
       const source = row && recorded.get(rowKey(row));
+
       if (!row || !source)
         return violation("history", "envelope has no originating request", law);
+
       const expected = {
         tenantId: source.tenantId,
         workflowName: source.workflowName,
@@ -1061,6 +1197,7 @@ function checkEnvelopes(
         dispatchRequestId: row.id,
         context: source.context ?? {},
       };
+
       const stored = {
         tenantId: row.tenant_id,
         workflowName: row.workflow_name,
@@ -1069,6 +1206,7 @@ function checkEnvelopes(
         dispatchRequestId: row.id,
         context: row.context,
       };
+
       const wrong =
         differs("history", law, stored, expected) ??
         differs(
@@ -1078,13 +1216,16 @@ function checkEnvelopes(
           expected,
         ) ??
         differs("history", law, input.name, source.workflowName);
+
       if (wrong) return wrong;
     }
   }
+
   return pass;
 }
 
 type PayloadHistory = { commands: History; payload: Payload };
+
 const payloadHistories = {
   arbitrary: fc.record({
     commands: histories,
@@ -1120,6 +1261,7 @@ const payloadHistories = {
     },
   ],
 };
+
 const recordedEnvelopeHistories = {
   ...payloadHistories,
   fixed: [],
@@ -1135,9 +1277,11 @@ const recordedEnvelopeHistories = {
     },
   ],
 };
+
 function envelopeStates(plan: History, trace: Trace) {
   const stored = readRun(trace).steps.at(-1)?.calls[0];
   const cmd = plan.at(-1);
+
   return cmd?.kind === "request" &&
     cmd.preexisting &&
     stored?.row?.context !== null &&
@@ -1146,16 +1290,20 @@ function envelopeStates(plan: History, trace: Trace) {
     ? ["stored routing context"]
     : [];
 }
+
 function resolvePayload(history: PayloadHistory): History {
   return [
     ...history.commands,
     { ...request(0, 3, "accept", history.payload), preexisting: true },
   ];
 }
+
 function payloadStates(plan: History, trace: Trace) {
   const reached = new Set<string>();
+
   for (const [i, step] of readRun(trace).steps.entries()) {
     const command = plan[i]!;
+
     if (
       command.kind === "request" &&
       forbidden(command.payload) &&
@@ -1168,18 +1316,24 @@ function payloadStates(plan: History, trace: Trace) {
           : "new payload rejected",
       );
   }
+
   return reached;
 }
+
 function prohibitedAt(plan: History) {
   return plan.map((cmd) => cmd.kind === "request" && forbidden(cmd.payload));
 }
+
 function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
   const law = "rejected content";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
+
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = plan[i]!;
     const prior = readRun(trace).steps[i - 1]?.rows ?? [];
+
     if (rejected[i] && cmd.kind === "request") {
       if (step.calls.length !== 0)
         return violation(
@@ -1187,21 +1341,25 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
           "rejected request reached the dispatcher",
           law,
         );
+
       const delivered = prior.some(
         (row) => rowKey(row) === commandKey(cmd) && row.status === "dispatched",
       );
+
       if (step.answer?.outcome === "dispatched")
         return violation(
           "history",
           "rejection reported as a new delivery",
           law,
         );
+
       if (step.storageFailed && (!signaled(step) || step.validationRejected))
         return violation(
           "history",
           "storage failure was hidden by validation",
           law,
         );
+
       if (
         !delivered &&
         ((!step.storageFailed && !step.validationRejected) ||
@@ -1216,10 +1374,12 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
           law,
         );
     }
+
     const writtenRows =
       cmd.kind === "request" && cmd.preexisting
         ? step.rows.filter((row) => rowKey(row) !== commandKey(cmd))
         : step.rows;
+
     if (
       JSON.stringify([
         writtenRows,
@@ -1239,36 +1399,48 @@ function checkPayload(plan: History, trace: Trace, rejected: boolean[]) {
         law,
       );
   }
+
   return pass;
 }
+
 function scriptedOutcomes(plan: History) {
   return plan.map((cmd) => cmd.send);
 }
+
 function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
   const law = "recorded acceptance";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
   const { steps } = readRun(trace);
   const receipts = new Map<string, string[]>();
+
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
+
     for (const [id, ids] of receipts) {
       const row = step.rows.find((item) => item.id === id);
+
       const wrong = differs(
         "history",
         law,
         [row?.status, row?.event_ids],
         ["dispatched", ids],
       );
+
       if (wrong) return wrong;
     }
+
     if (cmd.kind === "request") {
       const prior = steps[i - 1]?.rows.find(
         (row) => rowKey(row) === commandKey(cmd),
       );
+
       const current = step.rows.find((row) => rowKey(row) === commandKey(cmd));
+
       const deliveredUnrefused =
         !forbidden(cmd.payload) && current?.status === "dispatched";
+
       if (
         step.answer &&
         (deliveredUnrefused ||
@@ -1282,6 +1454,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           "caller reported delivery with a failure diagnostic",
           law,
         );
+
       if (
         prior?.status !== "dispatched" &&
         !(current && step.rivalDelivery === current.id) &&
@@ -1293,6 +1466,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           "caller reported delivery without an accepted handoff",
           law,
         );
+
       if (
         !forbidden(cmd.payload) &&
         !step.storageFailed &&
@@ -1305,6 +1479,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           "caller contradicted the existing delivery",
           law,
         );
+
       if (
         (step.answer?.status !== undefined &&
           step.answer.status !== current?.status) ||
@@ -1317,17 +1492,21 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           law,
         );
     }
+
     for (const call of step.calls) {
       const id = call.input.envelope.dispatchRequestId;
       const row = step.rows.find((item) => item.id === id);
+
       if (!row)
         return violation("history", "handoff lost its durable row", law);
+
       if (step.storageFailed && !signaled(step))
         return violation(
           "history",
           "storage error after transport was silent",
           law,
         );
+
       if (step.failureOperation === "update") {
         if (
           step.answer?.outcome === "dispatched" ||
@@ -1340,6 +1519,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           );
         continue;
       }
+
       if (step.rivalDelivery === row.id) {
         const wrong = differs(
           "history",
@@ -1347,7 +1527,9 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           [row.status, row.event_ids],
           ["dispatched", [RIVAL_RECEIPT]],
         );
+
         if (wrong) return wrong;
+
         if (
           step.answer?.outcome !== undefined &&
           step.answer.outcome !== "dispatched" &&
@@ -1361,6 +1543,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
         receipts.set(row.id, [RIVAL_RECEIPT]);
         continue;
       }
+
       if (outcomes[i] !== "accept") {
         if (
           row.status === "dispatched" ||
@@ -1373,14 +1556,17 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           );
         continue;
       }
+
       const wrong = differs(
         "history",
         law,
         { status: row.status, eventIds: row.event_ids },
         { status: "dispatched", eventIds: call.ids },
       );
+
       if (wrong) return wrong;
       receipts.set(row.id, call.ids);
+
       if (step.answer?.outcome === "failed")
         return violation(
           "history",
@@ -1388,6 +1574,7 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
           law,
         );
     }
+
     if (
       step.rows.some(
         (row) => row.status === "dispatched" && !receipts.has(row.id),
@@ -1399,40 +1586,50 @@ function checkReceipt(plan: History, trace: Trace, outcomes: Send[]) {
         law,
       );
   }
+
   return pass;
 }
 
 function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
   const law = "attempt count";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
   const { steps } = readRun(trace);
+
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
+
     const before = new Map(
       (steps[i - 1]?.rows ?? []).map((row) => [row.id, row]),
     );
+
     for (const row of step.rows) {
       const call = step.calls.find((item) => item.row?.id === row.id);
+
       const rival = call
         ? rivalMoves(cmd, step)
         : { refusals: 0, parked: false, moved: false };
+
       const found = rival.parked
         ? "dead_letter"
         : rival.moved
           ? "failed"
           : call?.row?.status;
+
       const rise =
         row.dispatch_attempts -
         (before.get(row.id)?.dispatch_attempts ?? 0) -
         rival.refusals -
         Number(step.rivalDelivery === row.id);
+
       if (call) {
         const counted =
           step.rivalDelivery !== row.id &&
           outcomes[i] === "refuse" &&
           step.failureOperation !== "update" &&
           (found === "pending" || found === "failed");
+
         if (counted ? rise !== 1 : rise !== 0 && rise !== 1)
           return violation(
             "history",
@@ -1443,12 +1640,14 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
           );
         continue;
       }
+
       const rejected =
         !call &&
         cmd.kind === "request" &&
         rowKey(row) === commandKey(cmd) &&
         step.validationRejected &&
         !step.storageFailed;
+
       if (rise !== 0 && !(rejected && rise === 1))
         return violation(
           "history",
@@ -1457,6 +1656,7 @@ function checkCounts(plan: History, trace: Trace, outcomes: Send[]) {
         );
     }
   }
+
   return pass;
 }
 
@@ -1467,22 +1667,27 @@ function checkDuplicates(
 ) {
   const law = "duplicate handoff";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
   const delivered = new Set<string>();
   const tokens = new Map<string, string>();
   const keys = new Map<string, string>();
+
   for (const [i, step] of readRun(trace).steps.entries()) {
     const attempted = new Set<string>();
+
     for (const call of step.calls) {
       if (!call.row)
         return violation("history", "send without a request row", law);
       const key = rowKey(call.row);
+
       if (!expected[i]!.possible.includes(key))
         return violation(
           "history",
           "dedupe identity has no requested key",
           law,
         );
+
       if (attempted.has(key))
         return violation(
           "history",
@@ -1490,9 +1695,11 @@ function checkDuplicates(
           law,
         );
       attempted.add(key);
+
       if (delivered.has(key) || call.row.status === "dispatched")
         return violation("history", "sent a delivered request again", law);
       const token = call.input.dedupeId;
+
       if (
         !token ||
         (tokens.has(key) && tokens.get(key) !== token) ||
@@ -1506,9 +1713,11 @@ function checkDuplicates(
       tokens.set(key, token);
       keys.set(token, key);
     }
+
     for (const row of step.rows)
       if (row.status === "dispatched") delivered.add(rowKey(row));
   }
+
   return pass;
 }
 
@@ -1519,6 +1728,7 @@ type Recovery = {
   rival?: number;
   scans: Scan[];
 };
+
 const recoveryCases: fc.Arbitrary<Recovery> = fc.record(
   {
     first: fc.constantFrom("accept", "refuse", "throw", "disabled"),
@@ -1536,6 +1746,7 @@ function resolveRecovery(history: Recovery): History {
     area: "donations",
     ...(send === "disabled" && { storedOnly: "disabled" }),
   });
+
   const extra: History =
     history.scenario === "neighbors"
       ? [
@@ -1548,6 +1759,7 @@ function resolveRecovery(history: Recovery): History {
             { ...scan(1), fault: "deadLetter" },
           ]
         : [];
+
   return [
     {
       ...initial(
@@ -1577,12 +1789,14 @@ function resolveRecovery(history: Recovery): History {
 
 const TWO_WRITERS_EXHAUST = "refusals from two writers exhaust the budget";
 const SECOND_WRITER_BUDGET = "a second writer's refusals count";
+
 const recoveryEdges = [
   "claimed elsewhere",
   "recovered after refusal",
   "attempt budget exhausted",
   "last attempt available",
 ];
+
 const recoveryHistories = {
   arbitrary: recoveryCases,
   runs: 20,
@@ -1666,31 +1880,41 @@ const recoveryHistories = {
     },
   ],
 };
+
 function recoveryStates(plan: History, trace: Trace) {
   const states = new Set<string>();
   const { steps } = readRun(trace);
+
   for (const [i, cmd] of plan.entries()) {
     const step = steps[i];
+
     if (cmd.kind !== "scan" || !step) continue;
     const prior = steps[i - 1]?.rows ?? [];
+
     if (step.rivalDelivery) states.add(RIVAL_BEFORE_PARK);
+
     if (step.storageFailed) states.add("storage failure");
+
     if (
       step.calls.some((call) => call.send === "throw") &&
       !step.remainingClaims.length
     )
       states.add("recovery threw");
+
     for (const row of prior) {
       const call = step.calls.find((c) => c.row?.id === row.id);
+
       if (
         call?.send === "accept" &&
         (row.status === "failed" || row.status === "pending") &&
         step.rows.some((r) => r.id === row.id && r.status === "dispatched")
       )
         states.add("recovered after refusal");
+
       const origin = plan.find(
         (cmd) => cmd.kind === "request" && commandKey(cmd) === rowKey(row),
       );
+
       if (
         origin?.kind === "request" &&
         call?.send === "accept" &&
@@ -1698,18 +1922,23 @@ function recoveryStates(plan: History, trace: Trace) {
       ) {
         if (origin.storedOnly === "disabled")
           states.add("pending while disabled");
+
         if (origin.send === "throw") states.add("pending after throw");
       }
+
       if (!call && Date.parse(row.next_attempt_at) > step.at)
         states.add("future row withheld");
+
       if (
         call &&
         row.tenant_id === tenants[cmd.held] &&
         row.subject_id !== "subject-0"
       )
         states.add("different subject available");
+
       if (call && row.dispatch_attempts === cmd.budget - 1)
         states.add("last attempt available");
+
       if (
         !call &&
         (row.status === "failed" || row.status === "pending") &&
@@ -1718,12 +1947,14 @@ function recoveryStates(plan: History, trace: Trace) {
         row.dispatch_attempts < cmd.budget
       )
         states.add("claimed elsewhere");
+
       if (
         !call &&
         (row.status === "failed" || row.status === "pending") &&
         step.rows.some((r) => r.id === row.id && r.status === "dead_letter")
       ) {
         states.add("attempt budget exhausted");
+
         if (
           origin?.kind === "request" &&
           origin.rival &&
@@ -1733,23 +1964,32 @@ function recoveryStates(plan: History, trace: Trace) {
       }
     }
   }
+
   return states;
 }
+
 function recoveryObligations(plan: History, trace: Trace) {
   const { steps } = readRun(trace);
+
   const outstanding = new Map<
     string,
     { attempts: number; tenant: number; subject: number }
   >();
+
   const rivalReceipts = new Set<string>();
+
   const delivered = new Set<string>(),
     exhausted = new Set<string>();
+
   return plan.map((cmd, i) => {
     const eligible: string[] = [];
     const step = steps[i];
+
     if (cmd.kind === "request") {
       const key = commandKey(cmd);
+
       if (!cmd.storedOnly) eligible.push(key);
+
       if (!cmd.storedOnly && cmd.send === "accept") delivered.add(key);
       else
         outstanding.set(key, {
@@ -1761,10 +2001,13 @@ function recoveryObligations(plan: History, trace: Trace) {
         });
     } else if (step && step.failureOperation !== "read") {
       const prior = steps[i - 1]?.rows ?? [];
+
       for (const [key, item] of outstanding) {
         const row = prior.find((row) => rowKey(row) === key);
+
         if (row && Date.parse(row.next_attempt_at) > step.at) continue;
         const held = item.tenant === cmd.held && item.subject === 0;
+
         if (
           item.tenant === cmd.rivalDeliveryTenant &&
           item.attempts >= cmd.budget
@@ -1774,6 +2017,7 @@ function recoveryObligations(plan: History, trace: Trace) {
           outstanding.delete(key);
           continue;
         }
+
         if (item.attempts >= cmd.budget) {
           if (
             !step.storageFailed &&
@@ -1787,19 +2031,23 @@ function recoveryObligations(plan: History, trace: Trace) {
           }
         } else if (!held) {
           eligible.push(key);
+
           if (
             step.storageFailed &&
             !step.calls.some((call) => call.row && rowKey(call.row) === key)
           )
             continue;
+
           if (cmd.send === "accept") {
             delivered.add(key);
             outstanding.delete(key);
           }
+
           if (cmd.send === "refuse") item.attempts++;
         }
       }
     }
+
     return {
       rivalReceipts: [...rivalReceipts],
       eligible: eligible.sort(),
@@ -1808,6 +2056,7 @@ function recoveryObligations(plan: History, trace: Trace) {
     };
   });
 }
+
 function checkRecovery(
   plan: History,
   trace: Trace,
@@ -1815,12 +2064,16 @@ function checkRecovery(
 ) {
   const law = "claimed bounded recovery";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
+
   for (const [i, step] of readRun(trace).steps.entries()) {
     const cmd = plan[i]!,
       wanted = expected[i]!;
+
     if (step.storageFailed && !signaled(step))
       return violation("history", "recovery concealed a storage error", law);
+
     if (
       cmd.kind === "scan" &&
       (step.remainingClaims.length || step.calls.some((call) => !call.claimed))
@@ -1830,9 +2083,11 @@ function checkRecovery(
         "recovery used another claim or retained its claim after the scan",
         law,
       );
+
     const sent = step.calls
       .map((call) => (call.row ? rowKey(call.row) : ""))
       .sort();
+
     if (
       cmd.kind === "scan" &&
       (step.storageFailed || (cmd.send === "throw" && wanted.eligible.length))
@@ -1849,22 +2104,29 @@ function checkRecovery(
         );
     } else {
       const wrong = differs("history", law, sent, wanted.eligible);
+
       if (wrong) return wrong;
     }
+
     for (const key of wanted.rivalReceipts) {
       const row = step.rows.find((item) => rowKey(item) === key);
       const wrong = differs("history", law, row?.event_ids, [RIVAL_RECEIPT]);
+
       if (wrong) return wrong;
     }
+
     const keys = (status: Row["status"]) =>
       step.rows
         .filter((row) => row.status === status)
         .map(rowKey)
         .sort();
+
     const wrong =
       differs("history", law, keys("dead_letter"), wanted.exhausted) ??
       differs("history", law, keys("dispatched"), wanted.delivered);
+
     if (wrong) return wrong;
+
     if (
       step.rows.some(
         (row) =>
@@ -1880,10 +2142,12 @@ function checkRecovery(
         law,
       );
   }
+
   return pass;
 }
 
 type Release = "none" | "first" | "second" | "both";
+
 type ReportScan = {
   send: Send;
   release: Release;
@@ -1894,16 +2158,19 @@ type ReportScan = {
   dueUnreadable?: boolean;
   batchFault?: "error" | "missing-count";
 };
+
 type Report = {
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
 };
+
 const releaseRefused: Record<Release, TenantIndex[]> = {
   none: [],
   first: [0],
   second: [1],
   both: [0, 1],
 };
+
 const reportScans: fc.Arbitrary<ReportScan> = fc.record(
   {
     send: sendChoice,
@@ -1917,6 +2184,7 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
   },
   { requiredKeys: ["send", "release", "messages", "deferred"] },
 );
+
 const reportCases: fc.Arbitrary<Report> = fc.record({
   rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
     minLength: 1,
@@ -1924,6 +2192,7 @@ const reportCases: fc.Arbitrary<Report> = fc.record({
   }),
   scans: fc.array(reportScans, { minLength: 1, maxLength: 3 }),
 });
+
 function resolveReport(history: Report): History {
   return [
     ...history.rows.map((start, key): Request => ({
@@ -1946,6 +2215,7 @@ function resolveReport(history: Report): History {
     })),
   ];
 }
+
 const RELEASE_AFTER_THROW = "a thrown handoff whose claim release is refused";
 const RELEASE_AFTER_SEND = "a finished handoff whose claim release is refused";
 const INBOUND_THROWN = "a thrown inbound handoff";
@@ -1956,12 +2226,16 @@ const INBOX_UNREADABLE = "the inbox cannot be read";
 const WORK_AFTER_FAILURE = "a send after a failed step of the same scan";
 const HELD_AFTER_REFUSAL = "a later scan meets a claim whose release failed";
 const DUE_UNREADABLE = "the due request queue cannot be read";
+
 const BATCH_FAILED =
   "a failed batch write after a thrown handoff and failed release";
+
 const COUNT_MISSING = "a batch write without a count after a delivery";
 const NO_BATCH = "no exhausted requests despite a scripted write failure";
+
 const TAKEN_OVER =
   "a handoff whose claim another worker took over before its release";
+
 const reportHistories = {
   arbitrary: reportCases,
   runs: 20,
@@ -2194,59 +2468,83 @@ const reportHistories = {
     },
   ],
 };
+
 const claimOf = (tenant: string, type: string, id: string) =>
   [tenant, type, id].join("/");
+
 function sentAs(steps: Step[], i: number) {
   const prior = new Set((steps[i - 1]?.rows ?? []).map((row) => row.id));
+
   return steps[i]!.calls.map((call) => {
     const id = call.input.envelope.dispatchRequestId ?? "";
+
     return prior.has(id)
       ? "request:" + id
       : "message:" + call.input.envelope.subject.id;
   });
 }
+
 function reportStates(plan: History, trace: Trace) {
   const states = new Set<string>();
   const { steps } = readRun(trace);
+
   for (const [i, step] of steps.entries()) {
     const cmd = plan[i]!;
+
     if (cmd.kind !== "scan") continue;
+
     const refused = new Set<string>(
       (cmd.releaseRefused ?? []).map((tenant) => tenants[tenant]),
     );
+
     const takenOver = new Set<string>(
       (cmd.claimsTakenOver ?? []).map((tenant) => tenants[tenant]),
     );
+
     const sent = sentAs(steps, i);
+
     let failed =
       cmd.inboxFault !== undefined &&
       (cmd.inboxFault !== "outcome" || Boolean(cmd.deferred));
+
     for (const [j, call] of step.calls.entries()) {
       const inbound = sent[j]!.startsWith("message:");
       const tenant = call.input.envelope.tenantId;
       const release = refused.has(tenant) || takenOver.has(tenant);
       const thrown = call.send === "throw";
+
       if (takenOver.has(tenant) && !refused.has(tenant)) states.add(TAKEN_OVER);
+
       if (failed) states.add(WORK_AFTER_FAILURE);
+
       if (inbound && thrown) states.add(INBOUND_THROWN);
+
       if (inbound && release) states.add(INBOUND_RELEASE);
+
       if (!inbound && release)
         states.add(thrown ? RELEASE_AFTER_THROW : RELEASE_AFTER_SEND);
       failed ||= thrown || release;
     }
+
     if (cmd.inboxFault === "settings") states.add(SETTINGS_UNREADABLE);
+
     if (cmd.inboxFault === "outcome" && cmd.deferred)
       states.add(OUTCOME_UNRECORDED);
+
     if (cmd.inboxFault === "messages") states.add(INBOX_UNREADABLE);
+
     if (cmd.fault === "read") states.add(DUE_UNREADABLE);
+
     if (cmd.fault === "deadLetter" && !step.storageFailed && !step.thrown)
       states.add(NO_BATCH);
+
     if (step.failureOperation === "deadLetter") {
       if (
         cmd.omitDeadLetterCount &&
         step.calls.some((call) => call.send === "accept")
       )
         states.add(COUNT_MISSING);
+
       if (
         cmd.fault === "deadLetter" &&
         step.calls.some(
@@ -2256,7 +2554,9 @@ function reportStates(plan: History, trace: Trace) {
       )
         states.add(BATCH_FAILED);
     }
+
     const kept = new Set(steps[i - 1]?.remainingClaims ?? []);
+
     if (
       (steps[i - 1]?.rows ?? []).some(
         (row) =>
@@ -2266,25 +2566,32 @@ function reportStates(plan: History, trace: Trace) {
     )
       states.add(HELD_AFTER_REFUSAL);
   }
+
   return states;
 }
+
 function reportObligations(plan: History, trace: Trace) {
   const { steps } = readRun(trace);
   const inbox = inboxAt(plan);
   const held = new Set<string>();
   const waiting: InboxMessage[] = [];
+
   return plan.map((cmd, i) => {
     const step = steps[i];
+
     if (cmd.kind !== "scan" || !step)
       return { sends: [], failed: [], held: [...held].sort() };
     waiting.push(...inbox[i]!.messages);
+
     const unreleased = new Set<string>(
       [...(cmd.releaseRefused ?? []), ...(cmd.claimsTakenOver ?? [])].map(
         (tenant) => tenants[tenant],
       ),
     );
+
     const sends: string[] = [];
     const failed = new Set<string>();
+
     const handOff = (
       tenant: string,
       claim: string,
@@ -2292,15 +2599,20 @@ function reportObligations(plan: History, trace: Trace) {
       send: string,
     ) => {
       if (cmd.send === "throw") failed.add(send);
+
       if (!unreleased.has(tenant)) return;
       failed.add(releaseOf(requestId));
       held.add(claim);
     };
+
     const before = new Set(held);
+
     if (cmd.inboxFault === "settings") failed.add(READ_DEFERRED);
+
     if (cmd.inboxFault === "outcome")
       for (const settings of inbox[i]!.deferred)
         failed.add(outcomeOf(settings.id));
+
     if (cmd.inboxFault === "messages") failed.add(READ_INBOX);
     else if (cmd.fault === "read")
       for (const message of waiting) failed.add(sendOf(message.id));
@@ -2319,23 +2631,29 @@ function reportObligations(plan: History, trace: Trace) {
           sendOf(message.id),
         );
       }
+
     if (cmd.fault === "read") failed.add(READ_DUE);
+
     for (const row of cmd.fault === "read" ? [] : (steps[i - 1]?.rows ?? [])) {
       const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
+
       if (
         (row.status !== "pending" && row.status !== "failed") ||
         Date.parse(row.next_attempt_at) > step.at
       )
         continue;
+
       if (row.dispatch_attempts >= cmd.budget) {
         if (cmd.fault === "deadLetter" || cmd.omitDeadLetterCount)
           failed.add(PARK_BATCH);
         continue;
       }
+
       if (before.has(claim)) continue;
       sends.push("request:" + row.id);
       handOff(row.tenant_id, claim, row.id, sendOf(row.id));
     }
+
     return {
       sends: sends.sort(),
       failed: [...failed].sort(),
@@ -2343,6 +2661,7 @@ function reportObligations(plan: History, trace: Trace) {
     };
   });
 }
+
 function checkReport(
   plan: History,
   trace: Trace,
@@ -2350,33 +2669,42 @@ function checkReport(
 ) {
   const law = "reported recovery failures";
   const incomplete = completed(trace, plan, law);
+
   if (incomplete) return incomplete;
   const { steps } = readRun(trace);
+
   for (const [i, step] of steps.entries()) {
     const owed = expected[i]!;
+
     if (plan[i]!.kind !== "scan") continue;
+
     const wrong =
       differs("history", law, sentAs(steps, i).sort(), owed.sends) ??
       differs("history", law, [...new Set(step.reported)].sort(), owed.failed);
+
     if (wrong) return wrong;
+
     if (owed.failed.length && !step.thrown)
       return violation(
         "history",
         "a scan with a failed step ended as a success",
         law,
       );
+
     if (!owed.failed.length && step.thrown)
       return violation(
         "history",
         "a scan with no failed step ended in error: " + step.thrown,
         law,
       );
+
     if (step.remainingClaims.some((claim) => !owed.held.includes(claim)))
       return violation(
         "history",
         "a scan kept a claim whose release the storage accepted",
         law,
       );
+
     if (owed.held.some((claim) => !step.remainingClaims.includes(claim)))
       return violation(
         "history",
@@ -2384,6 +2712,7 @@ function checkReport(
         law,
       );
   }
+
   return pass;
 }
 
@@ -2391,49 +2720,67 @@ function changeTrace(change: (steps: Step[]) => void) {
   return (trace: Trace) => {
     const run = structuredClone(readRun(trace));
     change(run.steps);
+
     return [{ checkpoint: "history", value: run }];
   };
 }
 
 const SIMULATION =
   " Sequential in-memory histories do not exercise Postgres atomicity, claim SQL, row security or Inngest's deduplication window.";
+
 const LEDGER =
   "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger :: ";
+
 const TENANT =
   "openspec/specs/workflow-orchestration/spec.md § Tenants Are Product Boundaries In Shared Workflow Infrastructure :: ";
+
 const ENVELOPE =
   "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes :: ";
+
 const RECORD =
   LEDGER +
   '"Every request to hand work to workflow orchestration MUST be recorded in the shared product-owned workflow dispatch ledger."';
+
 const DEDUPE =
   LEDGER +
   '"duplicate handoffs are prevented by the ledger status and event deduplication"';
+
 const ISOLATION =
   TENANT + '"no run can read or affect another tenant\'s records"';
+
 const IDENTIFIERS =
   ENVELOPE +
   '"Workflow events MUST use a standard schema-versioned envelope carrying tenant ID, workflow name, durable product record reference, dispatch request ID, and safe routing/audit context only."';
+
 const REPAIR =
   LEDGER +
   '"the dispatch recovery scan later finds the request and completes the handoff"';
+
 const CLAIM =
   LEDGER +
   '"Each retryable business effect MUST be guarded by a product work claim so manual replay, recovery scans, and workflow retries cannot run the same effect concurrently."';
+
 const OUTCOME =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Orchestration Is Not The Source Of Truth :: "the workflow result is recorded back into product-owned records"';
+
 const RESUME =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Runtime Stays Rollback-Safe :: "re-enabling dispatch resumes recovery from the ledger without data loss"';
+
 const BOUNDED =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "After a fixed number of attempts a row dead-letters and raises a Mission Control task."';
+
 const COUNTER =
   'docs/adr/0233-money-effect-identities-lease-and-provider-retry-window.md :: "Claims carry an expiry and an attempt counter"';
+
 const EXHAUSTION =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "exhausts retries and dead-letters"';
+
 const NOT_SILENT =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "rather than alerting on everything or failing silently"';
+
 const ROUTINE =
   'openspec/specs/workflow-orchestration/spec.md § Workflow Problems Escalate By Tenant Notification Policy :: "a routine retryable failure elsewhere stays visible as operational status"';
+
 oracleProperty({
   id: "workflow.ledger.records-intent",
   law: {
@@ -2470,6 +2817,7 @@ oracleProperty({
       corrupt: changeTrace((steps) => {
         const step = steps[4]!;
         const target = step.calls.find((call) => call.send === "throw")?.row;
+
         if (!target || !step.rows.some((row) => rowKey(row) === rowKey(target)))
           throw new Error("the thrown send needs a durable intent");
         step.rows = step.rows.filter((row) => rowKey(row) !== rowKey(target));
@@ -2573,6 +2921,7 @@ oracleProperty({
       history: { constructed: "unavailable storage" },
       corrupt: changeTrace((steps) => {
         const step = steps[3]!;
+
         if (step.failureOperation !== "update" || !step.calls.length)
           throw new Error("the outcome record needs to fail after a send");
         step.thrown = null;
@@ -2585,6 +2934,7 @@ oracleProperty({
       history: { constructed: "unavailable storage" },
       corrupt: changeTrace((steps) => {
         const step = steps[4]!;
+
         if (
           step.failureOperation !== "update" ||
           step.calls[0]?.send !== "refuse"
@@ -2697,9 +3047,12 @@ function countedRow(steps: Step[], step: number, tenant: number, key: number) {
   const row = steps[step]?.rows.find(
     (item) => rowKey(item) === keyOf(tenants[tenant]!, "key-" + key),
   );
+
   if (!row) throw new Error("the calibration needs its request row");
+
   return row;
 }
+
 oracleProperty({
   id: "workflow.ledger.counts-attempts",
   law: {
@@ -2865,6 +3218,7 @@ oracleProperty({
       corrupt: changeTrace((steps) => {
         const step = steps[0]!;
         const rejection = steps[1]!;
+
         if (!rejection.validationRejected || !signaled(rejection))
           throw new Error("the healthy insert needs a validation diagnostic");
         step.storageFailed = true;
@@ -2989,6 +3343,7 @@ oracleProperty({
         const row = steps[0]!.rows.find(
           (item) => item.status === "failed" || item.status === "pending",
         );
+
         if (!row) throw new Error("the refused handoff needs an unhandled row");
         row.status = "processing";
       }),
@@ -2998,8 +3353,10 @@ oracleProperty({
 
 const reportedOf = (step: Step) => {
   if (!step.reported) throw new Error("the calibration needs a failed scan");
+
   return step.reported;
 };
+
 oracleProperty({
   id: "workflow.ledger.reports-recovery-failures",
   law: {
@@ -3085,11 +3442,14 @@ oracleProperty({
               row.subject_type === "email_inbound_message" &&
               step.reported?.includes(releaseOf(row.id)),
           );
+
           if (!request) continue;
           const index = reportedOf(step).indexOf(releaseOf(request.id));
           reportedOf(step)[index] = releaseOf(request.subject_id);
+
           return;
         }
+
         throw new Error("the calibration needs a refused inbound release");
       }),
     },

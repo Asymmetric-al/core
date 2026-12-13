@@ -36,6 +36,7 @@ import { preMembershipCommandRows } from "../../fixtures/pre-membership-commands
 import { MIGRATION } from "../acceptance/issue-2256/harness";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+
 // AL-2674 council round 1 (F1): the totals the gate prints come from the
 // manifest, so a package that adds or drops a classified column touches no test.
 const MANIFEST = JSON.parse(
@@ -48,17 +49,22 @@ const MANIFEST = JSON.parse(
   record_types: Record<string, object>;
   derived_record_types: Record<string, object>;
 };
+
 const PHYSICAL_TYPES = Object.keys(MANIFEST.record_types).length;
 const DERIVED_TYPES = Object.keys(MANIFEST.derived_record_types).length;
+
 const COLUMNS = Object.values(MANIFEST.record_types).reduce(
   (n, columns) => n + Object.keys(columns).length,
   0,
 );
+
 const DERIVED_FIELDS = Object.values(MANIFEST.derived_record_types).reduce(
   (count, fields) => count + Object.keys(fields).length,
   0,
 );
+
 const ROWS = (COLUMNS + DERIVED_FIELDS) * MANIFEST.surfaces.length;
+
 const LISTED = (
   JSON.parse(
     readFileSync(
@@ -67,10 +73,12 @@ const LISTED = (
     ),
   ) as { entries: unknown[] }
 ).entries.length;
+
 const roots: string[] = [];
 const itPosix = process.platform === "win32" ? it.skip : it;
 const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 const VERIFIER_CHILD_LIMIT_MS = 150_000;
+
 afterEach(() => {
   for (const directory of roots.splice(0))
     rmSync(directory, { recursive: true, force: true });
@@ -86,6 +94,7 @@ function runVerifier(
 ) {
   const temporary = mkdtempSync(path.join(os.tmpdir(), "migration-census-"));
   roots.push(temporary);
+
   // AL-2674 (plan 7.1): the census became the field-policy manifest gate,
   // which reads one marked catalog snapshot. The fake database answers it from
   // the committed manifest (the gate's own suites prove the manifest against
@@ -96,7 +105,9 @@ function runVerifier(
       "utf8",
     ),
   );
+
   const surfaces: string[] = manifest.surfaces;
+
   const entries = Object.entries({
     ...manifest.record_types,
     ...manifest.derived_record_types,
@@ -108,6 +119,7 @@ function runVerifier(
         ...entry,
       })),
   );
+
   const catalog = {
     relations: Object.keys(manifest.record_types).sort(),
     columns: entries
@@ -126,6 +138,7 @@ function runVerifier(
     rows: entries.flatMap((column) =>
       surfaces.map((surface) => {
         const flags = String(column[surface]);
+
         return {
           record_type: column.recordType,
           field_key: column.name,
@@ -140,12 +153,14 @@ function runVerifier(
     ),
     anon_readable: [],
   };
+
   const listed = JSON.parse(
     readFileSync(
       path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
       "utf8",
     ),
   ).entries.map((entry: { table: string }) => entry.table);
+
   const tenantTable = (table: string, policies: number) => ({
     table,
     tenant: true,
@@ -155,6 +170,7 @@ function runVerifier(
     owner: "postgres",
     owner_bypass: true,
   });
+
   const { entries: references } = JSON.parse(
     readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf8"),
   ) as {
@@ -165,6 +181,7 @@ function runVerifier(
       parent: string;
     }[];
   };
+
   const gate = {
     tables: [
       ...listed.map((table: string) => tenantTable(table, 0)),
@@ -179,6 +196,7 @@ function runVerifier(
         columns: [column],
         pairs: [[column, "id"]],
         parent,
+        convalidated: true,
       }),
     ),
     set_null_keys: [],
@@ -380,6 +398,7 @@ function runVerifier(
       .concat(
         KEPT_READS.map((key) => {
           const [table, policy] = key.split("|");
+
           return {
             table: table!,
             policy: policy!,
@@ -464,6 +483,7 @@ function runVerifier(
     posted_triggers: [],
     posted_mutation_grants: [],
   };
+
   const psql = path.join(temporary, "psql.cjs");
   const calls = path.join(temporary, "calls.jsonl");
   const snapshot = path.join(temporary, "catalog.json");
@@ -510,8 +530,10 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
   chmodSync(psql, 0o755);
   // #2256 criterion 9: a one-byte forward-file edit runs on a temp repo copy.
   let repo = root;
+
   if (mode === "v3-source-edited") {
     repo = path.join(temporary, "repo");
+
     for (const rel of [
       "scripts",
       "docs/security/field-policies",
@@ -528,6 +550,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
       cpSync(path.join(root, rel), path.join(repo, rel), { recursive: true });
     appendFileSync(path.join(repo, MIGRATION), "-");
   }
+
   const result = spawnSync(
     process.execPath,
     [path.join(repo, "scripts/verify/supabase-migrations.mjs"), ...cliArgs],
@@ -553,6 +576,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
       },
     },
   );
+
   const capturedCalls: Array<{
     args: string[];
     stdinSql: string | null;
@@ -563,6 +587,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
         .split("\n")
         .map((line) => JSON.parse(line))
     : [];
+
   return {
     ...result,
     calls: capturedCalls.map(({ args }) => args),
@@ -573,6 +598,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
 
 const suite =
   "supabase migrations verifier (D-18, AL-2671: the fake catalog carries the tenant references and SET NULL keys the gate now reads)";
+
 describe(suite, () => {
   itPosix(
     "requires the reviewed census after applying the complete migration sequence (D-18, AL-2678: the fake catalog carries the two reviewed pre-membership claim commands, which the gate now requires; D-18, AL-2676: and public.resolve_home_host, the second allowlisted anonymous read since WP3b part 2; D-18, AL-2681: and public.checkout_giving_config, the third, since WP8a part 2 rest 2a; D-18, AL-2681 PR 2b: in its four-argument form; AL-2680: and the two reviewed own-ministry commands; D-18, AL-2681 WP8b PR 2a: and the posted immutability catalog lists)",
@@ -588,9 +614,11 @@ describe(suite, () => {
       expect(result.stdout).toContain(
         `equal the manifest's ${COLUMNS} physical columns`,
       );
+
       const gateLine = result.stdout.indexOf(
         `PASS: tenant RLS catalog gate: ${LISTED + 1} tenant tables enabled and forced (1 with policies, ${LISTED} listed deny-by-default, 0 stale)`,
       );
+
       expect(
         result.stdout.indexOf(
           `equal the manifest's ${COLUMNS} physical columns`,
@@ -599,9 +627,11 @@ describe(suite, () => {
       expect(gateLine).toBeLessThan(
         result.stdout.indexOf("forward Supabase migrations"),
       );
+
       const probeIndex = result.calls.findIndex(
         (args: string[]) => !args.includes("-f") && !args.includes("-c"),
       );
+
       expect(probeIndex).toBeGreaterThan(1);
       expect(result.inputs[probeIndex]).toContain(
         "'storedPgpFunctionCandidates'",
@@ -616,9 +646,11 @@ describe(suite, () => {
       expect(result.inputs[probeIndex]).not.toContain(
         "-- CORE_POSTGRES_UPGRADE_READINESS_QUERY",
       );
+
       const queryIndex = result.calls.findIndex((args: string[]) =>
         args.includes("-c"),
       );
+
       expect(queryIndex).toBeGreaterThan(probeIndex);
       expect(result.stdout).toContain(
         "verify PostgreSQL upgrade preflight detects mixed-case callers",
@@ -646,12 +678,15 @@ describe(suite, () => {
       const clean = runVerifier("clean");
       expect(clean.status).toBe(0);
       const probe = clean.inputs.indexOf(INVALID_INDEX_PROBE);
+
       const lastMigration = clean.calls
         .map((args: string[]) => /\d{14}_[^/\\]+\.sql$/.test(args.at(-1) ?? ""))
         .lastIndexOf(true);
+
       const census = clean.calls.findIndex((args: string[]) =>
         args.includes("-c"),
       );
+
       expect(lastMigration).toBeGreaterThan(0);
       expect(probe).toBeGreaterThan(lastMigration);
       expect(probe).toBeLessThan(census);
@@ -680,10 +715,13 @@ describe(suite, () => {
       const result = runVerifier(mode);
       expect(result.status).not.toBe(0);
       expect(result.stdout).not.toContain("forward Supabase migrations");
+
       if (mode === "query-failure")
         expect(result.stderr).toContain("Injected census query failure");
+
       if (mode === "rls-gate-drift")
         expect(result.stderr).toContain("FORCE_MISSING donors");
+
       if (mode === "rls-gate-malformed")
         expect(result.stderr).toContain("printed no snapshot");
     },
@@ -743,6 +781,7 @@ describe(suite, () => {
         "postgresql://postgres@disposable.invalid/test",
         true,
       );
+
       expect(result.status).not.toBe(0);
       expect(result.calls).toEqual([]);
       expect(result.stdout).not.toContain("bootstrap Supabase");
@@ -758,6 +797,7 @@ describe(suite, () => {
         "clean",
         "postgresql://postgres@127.0.0.1:5432/disposable_test?host=db.example.supabase.co",
       );
+
       expect(result.status).not.toBe(0);
       expect(result.calls).toEqual([]);
       expect(result.stdout).not.toContain("bootstrap Supabase");
@@ -783,8 +823,10 @@ describe(suite, () => {
           PGOPTIONS: "-c role=postgres",
         },
       );
+
       expect(result.status, result.stderr).toBe(0);
       expect(result.calls.length).toBeGreaterThan(3);
+
       for (const [index, args] of result.calls.entries()) {
         expect(result.environments[index]).toEqual({
           PGPASSWORD: "s3cret-verify",
@@ -813,19 +855,25 @@ describe(suite, () => {
         {},
         ["--hosted-defaults"],
       );
+
       expect(result.status, result.stderr).toBe(0);
+
       const files = result.calls.map((args) =>
         args.includes("-f") ? args[args.indexOf("-f") + 1]! : "",
       );
+
       const bootstrap = files.findIndex((file) =>
         file.endsWith("scripts/sql/supabase-compat-bootstrap.sql"),
       );
+
       const defaults = files.findIndex((file) =>
         file.endsWith("scripts/sql/hosted-default-privileges.sql"),
       );
+
       const firstMigration = files.findIndex((file) =>
         /supabase\/migrations\/\d{14}_/.test(file),
       );
+
       expect(bootstrap).toBeGreaterThanOrEqual(0);
       expect(defaults).toBe(bootstrap + 1);
       expect(firstMigration).toBe(defaults + 1);
@@ -849,6 +897,7 @@ describe(suite, () => {
         "clean",
         "postgresql://postgres@[::1]:5432/disposable_test",
       );
+
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(
         `PASS: all ${ROWS} public.field_policies rows equal the manifest`,
@@ -870,6 +919,7 @@ describe(suite, () => {
         env: { ...process.env, DATABASE_URL: "" },
       },
     );
+
     expect(unknown.status).not.toBe(0);
     expect(unknown.stderr).toContain("--nosuperuser");
 
@@ -886,6 +936,7 @@ describe(suite, () => {
         env: { ...process.env, DATABASE_URL: "" },
       },
     );
+
     expect(nosuperuserWithoutDb.status).not.toBe(0);
     expect(nosuperuserWithoutDb.stderr).toContain("Missing DATABASE_URL");
     expect(nosuperuserWithoutDb.stderr).not.toContain("Unknown argument");
@@ -895,11 +946,13 @@ describe(suite, () => {
     const baseUrl = new URL(
       "postgresql://postgres:admin-pass@127.0.0.1:25432/disposable_test?password=stale-query-pass&application_name=verify",
     );
+
     const hostedUrl = buildHostedRoleUrl(
       baseUrl,
       HOSTED_ROLE,
       "generated-hosted-secret",
     );
+
     const parsed = new URL(hostedUrl);
     expect(parsed.username).toBe(HOSTED_ROLE);
     expect(parsed.searchParams.has("password")).toBe(false);
@@ -922,7 +975,9 @@ describe(suite, () => {
       args: string[];
       input?: string;
     }> = [];
+
     const errors: string[] = [];
+
     const status = runNosuperuserReplay({
       databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
       hostedDatabaseUrl:
@@ -938,9 +993,11 @@ describe(suite, () => {
         input?: string;
       }) => {
         calls.push(call);
+
         if (calls.length === 1) {
           return { status: 3, error: undefined };
         }
+
         return { status: 0, error: undefined };
       },
     });
@@ -953,6 +1010,7 @@ describe(suite, () => {
 
   it("propagates cleanup failure with nonzero status and preserves an earlier replay failure when both fail", () => {
     const cleanupOnlyErrors: string[] = [];
+
     const cleanupFailStatus = runNosuperuserReplay({
       databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
       hostedDatabaseUrl:
@@ -966,13 +1024,16 @@ describe(suite, () => {
         if (input?.includes("DROP ROLE")) {
           return { status: 2, error: undefined };
         }
+
         return { status: 0, error: undefined };
       },
     });
+
     expect(cleanupFailStatus).toBe(2);
     expect(cleanupOnlyErrors.join("\n")).toContain("Failed to clean up");
 
     const bothFailErrors: string[] = [];
+
     const bothFailStatus = runNosuperuserReplay({
       databaseUrl: "postgresql://postgres:postgres@127.0.0.1:25432/testdb",
       hostedDatabaseUrl:
@@ -986,12 +1047,15 @@ describe(suite, () => {
         if (args.includes("-f")) {
           return { status: 7, error: undefined };
         }
+
         if (input?.includes("DROP ROLE")) {
           return { status: null, error: new Error("cleanup boom") };
         }
+
         return { status: 0, error: undefined };
       },
     });
+
     expect(bothFailStatus).toBe(7);
     expect(bothFailErrors.join("\n")).toContain("cleanup boom");
   });

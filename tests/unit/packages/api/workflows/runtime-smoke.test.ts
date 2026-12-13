@@ -72,8 +72,10 @@ describe("workflow runtime smoke (#287)", () => {
       });
 
       expect(error).toBeDefined();
+
       const message =
         error instanceof Error ? error.message : JSON.stringify(error);
+
       expect(message).toMatch(/workflow_envelope_invalid/);
     });
   });

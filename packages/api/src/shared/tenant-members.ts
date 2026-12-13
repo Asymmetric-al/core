@@ -87,6 +87,7 @@ export async function listTenantMembers(
 
   const rows: MemberRow[] = [];
   let after: string | null = null;
+
   for (;;) {
     const { data, error } = await (client as TenantMemberRpc).rpc(
       "tenant_member_profiles",
@@ -101,19 +102,25 @@ export async function listTenantMembers(
         p_limit: TENANT_MEMBER_PAGE_SIZE,
       },
     );
+
     if (error) {
       throw new Error(`tenant_member_profiles failed: ${error.message}`);
     }
+
     if (!Array.isArray(data)) {
       throw new Error("tenant_member_profiles returned a non-array result");
     }
+
     const page = data as MemberRow[];
+
     if (page.length === 0) break;
     rows.push(...page);
     const last = page[page.length - 1]!.membership_id;
+
     if (last === after) {
       throw new Error("tenant_member_profiles returned the same page twice");
     }
+
     after = last;
   }
 
@@ -138,11 +145,14 @@ export async function tenantMemberProfileIds(
   const ids = [
     ...new Set(profileIds.filter((id): id is string => Boolean(id))),
   ];
+
   if (ids.length === 0) return [];
+
   const members = await listTenantMembers(client, tenantId, {
     profileIds: ids,
     includeRevoked: options.includeRevoked,
   });
+
   return [...new Set(members.map((member) => member.profileId))];
 }
 

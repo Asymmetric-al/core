@@ -34,15 +34,19 @@ export interface EveGithubMonitorCommentDependencies {
 
 function prepareBody(input: EveGithubMonitorCommentInput): string {
   const body = input.body.trim();
+
   if (!body || body.length > 4_000) {
     throw new Error("Engineering monitor comments require 1-4000 characters.");
   }
+
   if (classifyEveAdminMemoryExclusions(body).length > 0) {
     throw new Error("Engineering monitor comment crossed a data boundary.");
   }
+
   if (!/^[0-9a-f]{64}$/u.test(input.dedupeKey)) {
     throw new Error("Engineering monitor comment dedupe key is invalid.");
   }
+
   return `${body}\n\n<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
 }
 
@@ -60,8 +64,10 @@ export async function publishEveGithubMonitorComment(
   ) {
     throw new Error("Engineering monitor comments are restricted to Core PRs.");
   }
+
   const body = prepareBody(input);
   const target = `${input.owner}/${input.repo}#${input.pullRequestNumber}@${input.headSha}`;
+
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
     action: "github.review.monitor_comment",
@@ -74,6 +80,7 @@ export async function publishEveGithubMonitorComment(
         identity: input.identity,
         targetKey: `engineering_monitor_comment:${input.dedupeKey}`,
       });
+
       const auditBase = {
         action: "github.review.monitor_comment",
         change: { commentRequested: true },
@@ -94,23 +101,28 @@ export async function publishEveGithubMonitorComment(
         target,
         toolName: "github.pull_request_comment",
       } as const;
+
       if (policy.decision !== "allow") {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...auditBase, result: "blocked" },
         });
+
         return { published: false, reason: policy.reason } as const;
       }
+
       await traceEveAuditEvent({
         store: dependencies.auditStore,
         event: { ...auditBase, result: "started" },
       });
+
       try {
         const resource = await dependencies.postComment({ ...input, body });
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...auditBase, result: "succeeded" },
         });
+
         return { published: true, ...resource } as const;
       } catch (error) {
         await traceEveAuditEvent({
@@ -121,6 +133,7 @@ export async function publishEveGithubMonitorComment(
       }
     },
   });
+
   return governed.executed
     ? governed.value
     : { published: false, reason: governed.reason };

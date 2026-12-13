@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
 const SKIPPABLE_SYMLINK_ERROR_CODES = new Set([
   "EPERM",
   "EACCES",
@@ -26,6 +27,7 @@ const SKIPPABLE_SYMLINK_ERROR_CODES = new Set([
   // from postinstall, so throwing here would fail `bun install` itself.
   "EBUSY",
 ]);
+
 const MAX_BACKUP_PATH_ATTEMPTS = 1000;
 
 /** @param {string} repoRoot */
@@ -33,18 +35,23 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
   const rootPackageJson = JSON.parse(
     fileSystem.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
   );
+
   const globs = rootPackageJson?.workspaces ?? [];
+
   if (!Array.isArray(globs)) {
     throw new Error(
       `[repair-workspace-links] Expected an array "workspaces" field in ${path.join(repoRoot, "package.json")}.`,
     );
   }
+
   const dirs = new Set();
 
   for (const glob of globs) {
     if (glob.endsWith("/*")) {
       const parent = path.join(repoRoot, glob.slice(0, -2));
+
       if (!fileSystem.existsSync(parent)) continue;
+
       for (const entry of fileSystem.readdirSync(parent)) {
         dirs.add(path.join(parent, entry));
       }
@@ -72,8 +79,10 @@ function getErrorCode(error) {
 function createBackupPath(linkPath, fileSystem) {
   for (let attempt = 0; attempt < MAX_BACKUP_PATH_ATTEMPTS; attempt += 1) {
     const backupPath = `${linkPath}.repair-backup-${process.pid}-${attempt}`;
+
     if (!fileSystem.existsSync(backupPath)) return backupPath;
   }
+
   throw new Error(
     `[repair-workspace-links] Could not find an available backup path for ${linkPath} after ${MAX_BACKUP_PATH_ATTEMPTS} attempts.`,
   );
@@ -81,9 +90,11 @@ function createBackupPath(linkPath, fileSystem) {
 
 function findInterruptedRepairBackup(linkPath, fileSystem) {
   const parentDir = path.dirname(linkPath);
+
   if (!fileSystem.existsSync(parentDir)) return null;
 
   const backupPrefix = `${path.basename(linkPath)}.repair-backup-`;
+
   const backupNames = fileSystem
     .readdirSync(parentDir)
     .filter((entry) => entry.startsWith(backupPrefix));
@@ -105,8 +116,10 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
   const workspaceDirs = discoverWorkspaceDirs(repoRoot, fileSystem);
 
   const packageDirByName = new Map();
+
   for (const dir of workspaceDirs) {
     const pkg = readPackageJson(dir, fileSystem);
+
     if (pkg.name) packageDirByName.set(pkg.name, dir);
   }
 
@@ -115,6 +128,7 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
 
   for (const consumerDir of workspaceDirs) {
     const pkg = readPackageJson(consumerDir, fileSystem);
+
     const declared = {
       ...pkg.dependencies,
       ...pkg.devDependencies,
@@ -125,12 +139,15 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
       if (typeof depRange !== "string" || !depRange.startsWith("workspace:")) {
         continue;
       }
+
       const targetDir = packageDirByName.get(depName);
+
       if (!targetDir) continue;
 
       const linkPath = path.join(consumerDir, "node_modules", depName);
 
       let needsRepair = false;
+
       try {
         const stat = fileSystem.lstatSync(linkPath);
         // "Broken" means one thing for both entries we own: nothing resolves
@@ -146,6 +163,7 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
           linkPath,
           fileSystem,
         );
+
         if (interruptedBackup) {
           fileSystem.renameSync(interruptedBackup, linkPath);
           needsRepair = !fileSystem.existsSync(
@@ -161,25 +179,30 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
       if (!needsRepair) continue;
 
       const backupPath = createBackupPath(linkPath, fileSystem);
+
       try {
         fileSystem.renameSync(linkPath, backupPath);
       } catch (error) {
         // This is the first mutating step and it runs from postinstall. A
         // locked or permission-denied entry must not fail `bun install`.
         const code = getErrorCode(error);
+
         if (SKIPPABLE_SYMLINK_ERROR_CODES.has(code)) {
           console.warn(
             `[repair-workspace-links] Skipping ${path.relative(repoRoot, linkPath)}: ${code}.`,
           );
           continue;
         }
+
         throw error;
       }
+
       try {
         fileSystem.mkdirSync(path.dirname(linkPath), { recursive: true });
         fileSystem.symlinkSync(targetDir, linkPath, linkType);
       } catch (error) {
         fileSystem.rmSync(linkPath, { recursive: true, force: true });
+
         // A concurrent run in the same worktree can reclaim this backup through
         // `findInterruptedRepairBackup`, which matches by prefix. Renaming a
         // path that is already gone throws from inside this catch and destroys
@@ -187,7 +210,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
         if (fileSystem.existsSync(backupPath)) {
           fileSystem.renameSync(backupPath, linkPath);
         }
+
         const code = getErrorCode(error);
+
         if (SKIPPABLE_SYMLINK_ERROR_CODES.has(code)) {
           console.warn(
             `[repair-workspace-links] Skipping ${path.relative(
@@ -197,8 +222,10 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
           );
           continue;
         }
+
         throw error;
       }
+
       fileSystem.rmSync(backupPath, { recursive: true, force: true });
       repaired.push(`${path.relative(repoRoot, linkPath)} -> ${depName}`);
     }
@@ -214,6 +241,7 @@ const isDirectRun =
 if (isDirectRun) {
   const repoRoot = path.resolve(__dirname, "..");
   const { repaired } = repairWorkspaceLinks(repoRoot);
+
   if (repaired.length > 0) {
     for (const entry of repaired) {
       console.log(`[repair-workspace-links] restored ${entry}`);

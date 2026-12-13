@@ -12,6 +12,7 @@ describe("durable round traces", () => {
   it("carries rebuilt node attempts in every run detail", async () => {
     const { factory } = harness();
     const snapshot = await factory.snapshot();
+
     if (snapshot.engine.state !== "available")
       throw new Error("expected the engine to be available");
     const intervals = snapshot.engine.data.details[RUN.review].intervals;
@@ -63,12 +64,14 @@ describe("durable round traces", () => {
         error: null,
       },
     ]);
+
     const timing = issueTiming({
       assignedAt: detail.item?.assignment.assignedAt ?? null,
       finishedAt: null,
       rounds: detail.rounds,
       now: base,
     });
+
     expect(timing.attempt).toMatchObject({
       round: 2,
       state: "running",

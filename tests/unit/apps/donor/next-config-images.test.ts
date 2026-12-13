@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
+
 const { hasLocalMatch } = require(
   require.resolve("next/dist/shared/lib/match-local-pattern", {
     paths: [fileURLToPath(new URL("../../../../apps/donor/", import.meta.url))],
@@ -13,6 +14,7 @@ const { hasLocalMatch } = require(
     url: string,
   ) => boolean;
 };
+
 const nextConfigPath = fileURLToPath(
   new URL("../../../../apps/donor/next.config.ts", import.meta.url),
 );
@@ -28,6 +30,7 @@ describe("apps/donor next.config images", () => {
         };
       };
     };
+
     const qualities = mod.default.images?.qualities;
     expect(qualities).toBeDefined();
     expect(qualities).toContain(85);
@@ -53,23 +56,30 @@ describe("apps/donor next.config images", () => {
       const appDir = fileURLToPath(
         new URL(`../../../../apps/${app}/`, import.meta.url),
       );
+
       const mod = await import(`${appDir}next.config.ts`);
+
       const loadConfig = require(
         require.resolve("next/dist/server/config", { paths: [appDir] }),
       ).default;
+
       const { normalizeConfig } = require(
         require.resolve("next/dist/server/config-shared", { paths: [appDir] }),
       );
+
       const configured = await normalizeConfig(
         "phase-production-server",
         mod.default,
       );
+
       const config = await loadConfig("phase-production-server", appDir, {
         customConfig: configured,
         silent: true,
       });
+
       const patterns = config.images.localPatterns;
       const asset = "00000000-0000-4000-8000-000000000001";
+
       for (const path of [
         `/api/media/${asset}`,
         `/api/media/${asset}?variant=w960`,
@@ -80,7 +90,9 @@ describe("apps/donor next.config images", () => {
       ]) {
         expect(hasLocalMatch(patterns, path), path).toBe(false);
       }
+
       expect(configured.images.localPatterns).toEqual([]);
+
       for (const dir of [
         "/_next/static/media/",
         "/_next/static/immutable/media/",

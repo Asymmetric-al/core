@@ -12,6 +12,7 @@ const nav = vi.hoisted(() => ({
   prefetch: vi.fn(),
   refresh: vi.fn(),
 }));
+
 const reloadDocument = vi.hoisted(() => vi.fn());
 const loadDocument = vi.hoisted(() => vi.fn());
 
@@ -26,10 +27,12 @@ vi.mock("next/navigation", () => ({
     refresh: nav.refresh,
   }),
 }));
+
 vi.mock("next/link", async () => {
   const { formatUrl } = await vi.importActual<typeof FormatUrl>(
     "next/dist/shared/lib/router/utils/format-url",
   );
+
   return {
     default: ({
       href,
@@ -49,10 +52,12 @@ vi.mock("next/link", async () => {
     ),
   };
 });
+
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return { ...actual, reloadDocument, loadDocument };
   },
 );
@@ -60,6 +65,7 @@ vi.mock(
 const TA = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-000000000101";
+
 const bare = {
   userId: USER,
   tenantId: TA,
@@ -67,10 +73,12 @@ const bare = {
   addressPrefix: "",
   generation: 7,
 };
+
 const finance = { ...bare, addressPrefix: "/~finance" };
 
 async function load() {
   vi.resetModules();
+
   return import("../../../packages/auth/tenant-navigation");
 }
 
@@ -125,6 +133,7 @@ afterEach(() => {
 describe("on: TenantDocument", () => {
   it("renders a page at the bare path for a scope with the empty prefix (base: the scope mismatch error)", async () => {
     const { TenantDocument } = await load();
+
     const { container } = render(
       <Boundary>
         <TenantDocument scope={bare}>
@@ -132,6 +141,7 @@ describe("on: TenantDocument", () => {
         </TenantDocument>
       </Boundary>,
     );
+
     expect(screen.getByText("page")).toBeTruthy();
     expect(
       container
@@ -165,11 +175,13 @@ describe("on: TenantDocument", () => {
       nav.pathname = from;
       loadDocumentAt(from);
       const { TenantDocument } = await load();
+
       const view = render(
         <TenantDocument scope={scope}>
           <p>page</p>
         </TenantDocument>,
       );
+
       expect(screen.getByText("page")).toBeTruthy();
       nav.pathname = to;
       view.rerender(
@@ -188,12 +200,15 @@ describe("on: a crossing between segments is a document load", () => {
     const mod = await load();
     nav.pathname = pathname;
     loadDocumentAt(pathname);
+
     const page = () => (
       <mod.TenantSegmentBoundary>
         <p>app</p>
       </mod.TenantSegmentBoundary>
     );
+
     const view = render(page());
+
     return {
       ...mod,
       moveTo(address: string) {
@@ -234,8 +249,10 @@ describe("on: a crossing between segments is a document load", () => {
     const mod = await boundaryLoadedAt("/contributions");
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return (
         <>
           <mod.TenantLink href="/~finance/y">Finance</mod.TenantLink>
@@ -243,6 +260,7 @@ describe("on: a crossing between segments is a document load", () => {
         </>
       );
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <mod.TenantDocument scope={bare}>
@@ -270,10 +288,13 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
   it("prefixes links under /~finance and names only the sub-role into Web Studio (base: the ID and row)", async () => {
     nav.pathname = "/~finance/contributions";
     loadDocumentAt(nav.pathname);
+
     const { TenantDocument, TenantLink, useTenantHref, useRoutePathname } =
       await load();
+
     function Page() {
       const href = useTenantHref();
+
       return (
         <>
           <TenantLink href="/care">Care</TenantLink>
@@ -286,6 +307,7 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
         </>
       );
     }
+
     render(
       <TenantDocument scope={finance}>
         <Page />
@@ -325,19 +347,24 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
     nav.pathname = "/~finance/contributions";
     loadDocumentAt(nav.pathname);
     const mod = (await load()) as Record<string, unknown>;
+
     const useCopiedLinkHref = mod.useCopiedLinkHref as
       | (() => (href: string) => string)
       | undefined;
+
     expect(typeof useCopiedLinkHref).toBe("function");
+
     const TenantDocument = mod.TenantDocument as (props: {
       scope: typeof finance;
       children: ReactNode;
     }) => ReactNode;
+
     function Page() {
       return (
         <p data-testid="copied">{useCopiedLinkHref!()("/contributions/c-1")}</p>
       );
     }
+
     render(
       <TenantDocument scope={finance}>
         <Page />

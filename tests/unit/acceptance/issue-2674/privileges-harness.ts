@@ -21,6 +21,7 @@ import pg from "pg";
 export const ROOT = path.resolve(__dirname, "../../../..");
 export const MIG = "supabase/migrations";
 export const BOOTSTRAP = "scripts/sql/supabase-compat-bootstrap.sql";
+
 /** The platform's default privileges in `public`, as the release job's replay applies them. */
 export const HOSTED_DEFAULTS = "scripts/sql/hosted-default-privileges.sql";
 export const MANIFEST = "docs/security/field-policies/manifest.json";
@@ -32,17 +33,21 @@ export function manifestTotals() {
     record_types: Record<string, object>;
     derived_record_types?: Record<string, object>;
   };
+
   const columns = Object.values(m.record_types).reduce(
     (n, cols) => n + Object.keys(cols).length,
     0,
   );
+
   // D-18: derived fields add policy rows, not physical columns, to the expected census.
   const derived = Object.values(m.derived_record_types ?? {}).reduce(
     (sum, fields) => sum + Object.keys(fields).length,
     0,
   );
+
   return { columns, rows: (columns + derived) * m.surfaces.length };
 }
+
 export const GATE = "scripts/verify/field-policy-census.mjs";
 export const FP = "docs/security/field-policies";
 
@@ -50,14 +55,18 @@ export const FP = "docs/security/field-policies";
 export const PRIVILEGES = "close_default_privileges_and_demo_grants";
 export const BUCKETS = "limit_email_assets_bucket";
 export const RETIRE = "retire_backup_tables_and_crm_link_writes";
+
 export function migrationFile(name: string): string {
   const found = readdirSync(path.join(ROOT, MIG)).filter((f) =>
     new RegExp(`^\\d{14}_${name}\\.sql$`).test(f),
   );
+
   if (found.length !== 1)
     throw new Error(`expected one ${name} migration, found ${found.length}`);
+
   return `${MIG}/${found[0]}`;
 }
+
 export const OWN_MIGRATIONS = [PRIVILEGES, BUCKETS, RETIRE];
 
 /** The 21 tables of 20260216153000_demo_readonly_rls.sql ("public read"). */
@@ -84,6 +93,7 @@ export const DEMO_TABLES = [
   "pdf_templates",
   "assets",
 ];
+
 /** Demo tables whose anon SELECT grant outlived its policy. */
 export const DEMO_GRANT_RESIDUE = [
   "donations",
@@ -92,8 +102,10 @@ export const DEMO_GRANT_RESIDUE = [
   "donors",
   "profiles",
 ];
+
 /** The one anonymous read that stays (audit NA-06; AL-2680, WP7 part 4b). */
 export const KEPT_ANON_READS = ["currency_metadata"];
+
 export const BACKUP_TABLES = [
   "backup_money_donations_20260214",
   "backup_money_donor_activities_20260214",
@@ -104,6 +116,7 @@ export const BACKUP_TABLES = [
   "backup_money_pledge_charge_attempts_20260214",
   "backup_notification_queue_orphans_20260214",
 ];
+
 /** Twenty-era sync tables, dropped by 20260818010000_retire_twenty_crm_runtime.sql. */
 export const TWENTY_TABLES = [
   "crm_outbound_jobs",
@@ -113,13 +126,16 @@ export const TWENTY_TABLES = [
   "crm_reconciliation_runs",
   "crm_projection_state",
 ];
+
 /** Kept: written or read by current code, or kept by the plan. */
 export const KEPT_CRM_TABLES = [
   "crm_command_logs",
   "crm_record_links",
   "donation_crm_links",
 ];
+
 export const RETIRED_CRM_TABLES = ["crm_merge_candidates"];
+
 export const TWENTY_TYPES = [
   "crm_duplicate_confidence",
   "crm_merge_candidate_status",
@@ -131,7 +147,9 @@ export const TWENTY_TYPES = [
   "crm_sync_domain",
   "crm_sync_record_status",
 ];
+
 export const TWENTY_TYPES_DROP = `${MIG}/20270153010000_al2671_drop_retired_crm_enum_types.sql`;
+
 export const TWENTY_TYPE_LABELS: Record<string, string[]> = {
   crm_duplicate_confidence: ["low", "medium", "high"],
   crm_merge_candidate_status: [
@@ -183,13 +201,16 @@ export const TWENTY_TYPE_LABELS: Record<string, string[]> = {
     "paused",
   ],
 };
+
 export const KEPT_CRM_TYPES = ["crm_link_entity_type", "crm_link_status"];
+
 export const IMAGE_TYPES = [
   "image/gif",
   "image/jpeg",
   "image/png",
   "image/webp",
 ];
+
 export const IMAGE_LIMIT = "5242880";
 
 export const read = (file: string) =>
@@ -199,6 +220,7 @@ type Row = Record<string, unknown>;
 
 function psql(url: string, args: string[]): Promise<number | null> {
   const { connection, env } = psqlConnection(url);
+
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.env.PSQL_BIN?.trim() || "psql",
@@ -208,6 +230,7 @@ function psql(url: string, args: string[]): Promise<number | null> {
         env: { ...env, PGCLIENTENCODING: "UTF8" },
       },
     );
+
     let stderr = "";
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
@@ -257,11 +280,14 @@ export class Replay {
     );
     this.created = true;
     await psql(this.url, ["-f", path.join(ROOT, BOOTSTRAP)]);
+
     if (this.hosted)
       await psql(this.url, ["-f", path.join(ROOT, HOSTED_DEFAULTS)]);
+
     const files = readdirSync(path.join(ROOT, MIG))
       .filter((f) => /^\d{14}_.+\.sql$/.test(f))
       .sort();
+
     for (const file of files) {
       if (skip(file)) continue;
       await beforeMigration?.(file);
@@ -273,6 +299,7 @@ export class Replay {
         path.join(ROOT, MIG, file),
       ]);
     }
+
     return this;
   }
 
@@ -285,6 +312,7 @@ export class Replay {
       `create database ${copy.database} template ${this.database}`,
     );
     copy.created = true;
+
     return copy;
   }
 
@@ -296,6 +324,7 @@ export class Replay {
         "set lock_timeout = '10s'; set statement_timeout = '60s'",
       );
     }
+
     return this.client;
   }
 
@@ -306,6 +335,7 @@ export class Replay {
   async disconnect() {
     const client = this.client;
     this.client = null;
+
     if (client) await client.end();
   }
 
@@ -328,6 +358,7 @@ export class Replay {
   async as(role: "anon" | "authenticated", sql: string, sub = "") {
     const db = await this.db();
     await db.query("begin");
+
     try {
       await db.query(`set local role ${role}`);
       await db.query(
@@ -335,6 +366,7 @@ export class Replay {
         [sub, JSON.stringify({ sub: sub || null, role })],
       );
       const r = await db.query(sql);
+
       return { code: null as string | null, rows: r.rows as Row[] };
     } catch (error) {
       return { code: (error as { code?: string }).code ?? "error", rows: [] };

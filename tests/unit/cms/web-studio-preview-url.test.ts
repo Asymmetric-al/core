@@ -14,10 +14,13 @@ const DONOR_ENV_KEYS = ["NEXT_PUBLIC_DONOR_URL", "DONOR_APP_URL"] as const;
 
 function snapshotDonorEnv() {
   const snap: Partial<Record<(typeof DONOR_ENV_KEYS)[number], string>> = {};
+
   for (const key of DONOR_ENV_KEYS) {
     const v = process.env[key];
+
     if (v !== undefined) snap[key] = v;
   }
+
   return snap;
 }
 
@@ -53,6 +56,7 @@ describe("pagesGeneratePreviewURL", () => {
       { id: 123, slug: "about" },
       { locale: "en", req: {} as never, token: null },
     );
+
     expect(url).toBe("/web-studio/preview/pages/123");
   });
 
@@ -61,6 +65,7 @@ describe("pagesGeneratePreviewURL", () => {
       { slug: "about" },
       { locale: "en", req: {} as never, token: null },
     );
+
     expect(url).toBe("/web-studio/collections/pages");
   });
 

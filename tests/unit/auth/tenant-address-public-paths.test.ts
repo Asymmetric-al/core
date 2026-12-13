@@ -39,13 +39,16 @@ vi.mock("@supabase/ssr", () => ({
     },
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
+
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -92,8 +95,10 @@ function request(path: string) {
 
 function location(response: Response) {
   const value = response.headers.get("location");
+
   if (!value) return null;
   const url = new URL(value, "http://localhost:3330");
+
   return url.pathname + url.search;
 }
 

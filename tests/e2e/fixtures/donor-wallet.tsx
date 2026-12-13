@@ -9,6 +9,7 @@ import { MotionProvider } from "../../../packages/lib/motion-provider";
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 });
+
 client.setQueryData(["donor", "wallet"], {
   status: "linked",
   methods: [
@@ -44,6 +45,7 @@ client.setQueryData(["donor", "wallet"], {
     },
   ],
 });
+
 client.setQueryData(["donor", "portal"], {
   recurringGifts: [
     {

@@ -20,7 +20,9 @@ const scope = vi.hoisted(() => ({
   tenantId: "tenant-1",
   assignmentId: "assignment-1",
 }));
+
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
 // The real session client (the operator check of AL-2675 WP2c reaches its
 // stubbed RPC through it), marked so the caller lane's handler can be shown
 // to receive exactly it (AL-2677).
@@ -29,6 +31,7 @@ vi.mock("../../src/shared/request-session-client", async (importOriginal) => {
     await importOriginal<
       typeof import("../../src/shared/request-session-client")
     >();
+
   return {
     ...original,
     createRequestSessionClient: vi.fn(
@@ -94,6 +97,7 @@ const mockedGetAuthContext = vi.mocked(getAuthContext);
 const mockedCreateAuditLogger = vi.mocked(createAuditLogger);
 const operatorRpc = vi.fn();
 const AN_OPERATOR = { data: { operator_id: "user-1" }, error: null };
+
 const NOT_AN_OPERATOR = {
   data: null,
   error: {
@@ -145,12 +149,15 @@ describe("withOperation", () => {
     });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     const request = createRequest();
+
     const response = await withOperation(async (ctx) => {
       expectTypeOf(ctx).not.toHaveProperty("supabaseAdmin");
       expect(ctx).not.toHaveProperty("supabaseAdmin");
       expect(ctx.sessionClient).toMatchObject({ kind: "caller" });
+
       return NextResponse.json({ ok: true });
     })(request);
+
     expect(response.status).toBe(200);
     expect(createRequestSessionClient).toHaveBeenCalledWith(request, scope);
     expect(mockedGetAdminClient).not.toHaveBeenCalled();
@@ -159,9 +166,11 @@ describe("withOperation", () => {
   it("marks a sessionless UI identity and refuses before constructing a client", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     const handler = vi.fn(async () => NextResponse.json({ ok: true }));
+
     const response = await withOperation(handler)(
       new NextRequest("http://localhost/api/test"),
     );
+
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({
       error: "A Supabase session is required.",
@@ -216,12 +225,14 @@ describe("withOperation", () => {
 
   it("protects a handler refusal when adding its request ID", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+
     const response = await withOperation(async () =>
       NextResponse.json(
         { error: "Forbidden" },
         { status: 403, headers: { "x-reason": "domain" } },
       ),
     )(createRequest());
+
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
       error: "Forbidden",
@@ -241,6 +252,7 @@ describe("withOperation", () => {
     const handler = withPlatformOperation(async () =>
       NextResponse.json({ ok: true }),
     );
+
     const response = await handler(createRequest());
 
     expect(response.status).toBe(503);
@@ -297,10 +309,12 @@ describe("withOperation", () => {
     const handler = withOperation(
       async () => {
         run();
+
         return NextResponse.json({ ok: true });
       },
       { platformOperator: true },
     );
+
     const response = await handler(createRequest());
 
     expect(response.status).toBe(403);
@@ -321,9 +335,11 @@ describe("withOperation", () => {
     });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
     const run = vi.fn();
+
     const handler = withOperation(
       async () => {
         run();
+
         return NextResponse.json({ ok: true });
       },
       { platformOperator: true },
@@ -361,9 +377,11 @@ describe("withOperation", () => {
         error: { code: "PGRST202", message: "function not found" },
       });
       const run = vi.fn();
+
       const handler = wrap(
         async () => {
           run();
+
           return NextResponse.json({ ok: true });
         },
         { platformOperator: true },
@@ -404,10 +422,12 @@ describe("withOperation", () => {
       async ({ isPlatformOperator }) => {
         expect(await isPlatformOperator()).toBe(true);
         expect(await isPlatformOperator()).toBe(true);
+
         return NextResponse.json({ ok: true });
       },
       { platformOperator: true },
     );
+
     expect((await asked(createRequest())).status).toBe(200);
     expect(operatorRpc).toHaveBeenCalledTimes(1);
   });
@@ -451,6 +471,7 @@ describe("withOperation", () => {
       async ({ auth, requestId }) => {
         expect(auth.userId).toBe("user-1");
         expect(typeof requestId).toBe("string");
+
         return NextResponse.json({ ok: true }, { status: 200 });
       },
       { platformOperator: true },
@@ -513,11 +534,13 @@ describe("withOperation", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     mockedGetAdminClient.mockReturnValue({ client: {} as never, error: null });
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+
     const handler = withOperation(async () => {
       throw Object.assign(new Error(""), {
         stack: "Error\n    at throwsEmptyError (handler.ts:1:1)",
       });
     });
+
     const response = await handler(createRequest());
     expect(response.status).toBe(500);
     const stack = vi.mocked(captureError).mock.calls.at(-1)?.[0].stack;
@@ -548,6 +571,7 @@ describe("withOperation", () => {
     expect(response.status).toBe(500);
     const body = await response.json();
     expect(body).toMatchObject({ error: "Internal error" });
+
     const diagnostic = {
       requestId: body.requestId,
       status: 500,
@@ -555,6 +579,7 @@ describe("withOperation", () => {
       code: "23514",
       stack: expect.stringContaining("with-operation.test.ts"),
     };
+
     expect(logged).toHaveBeenCalledWith(
       "[withOperation] Request failed",
       diagnostic,

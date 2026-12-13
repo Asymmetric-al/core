@@ -226,6 +226,7 @@ describe("admin/contribution-shared/designation-set", () => {
       funds,
       missionaries,
     });
+
     expect(summarizeContributionDesignationSet(single)).toEqual({
       fundId: "fund-1",
       fundName: "Clean Water Initiative",
@@ -256,6 +257,7 @@ describe("admin/contribution-shared/designation-set", () => {
       funds,
       missionaries,
     });
+
     expect(summarizeContributionDesignationSet(split)).toEqual({
       fundId: null,
       fundName: "2 designations",

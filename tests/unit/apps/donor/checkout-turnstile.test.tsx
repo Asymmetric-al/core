@@ -41,6 +41,7 @@ async function mount(onToken = vi.fn()) {
       resetSignal: number;
     }) => React.ReactElement;
   };
+
   await act(async () => {
     render(
       <CheckoutTurnstile
@@ -50,6 +51,7 @@ async function mount(onToken = vi.fn()) {
       />,
     );
   });
+
   return onToken;
 }
 
@@ -89,10 +91,12 @@ describe("AL-2681 B fix round X2: the challenge recovers by itself", () => {
     const turnstile = fakeTurnstile();
     install(turnstile);
     const onToken = await mount();
+
     const options = turnstile.render.mock.calls[0]![1] as Record<
       string,
       () => unknown
     >;
+
     await act(async () => {
       options["error-callback"]!();
     });
@@ -166,6 +170,7 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
     await act(async () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
     });
+
     return current[0]!;
   }
 
@@ -179,6 +184,7 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
 
   it("after three such loads, the button requests the script again, and the widget renders once it defines the API", async () => {
     await mount();
+
     for (let attempt = 1; attempt <= 3; attempt += 1) await loadWithoutTheApi();
     await act(async () => {
       fireEvent.click(
@@ -198,6 +204,7 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
     await mount();
     const region = screen.getByRole("status");
     expect(region.textContent).toBe("");
+
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const current = scripts();
       await act(async () => {
@@ -207,6 +214,7 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
         await vi.advanceTimersByTimeAsync(RETRY_MS);
       });
     }
+
     expect(screen.getByRole("status")).toBe(region);
     expect(region.textContent).toBe(
       "We couldn't load our quick security check.",

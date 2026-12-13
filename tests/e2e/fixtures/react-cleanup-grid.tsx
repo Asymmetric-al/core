@@ -5,7 +5,9 @@ import type { DataGridColumn } from "../../../packages/ui/components/shadcn/data
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
 
 type Person = { name: string };
+
 const people: Person[] = [{ name: "Alpha" }, { name: "Beta" }];
+
 const columns: DataGridColumn<Person>[] = [
   {
     id: "name",
@@ -15,9 +17,11 @@ const columns: DataGridColumn<Person>[] = [
     editable: true,
   },
 ];
+
 function GridFixture() {
   const [deletions, setDeletions] = React.useState<number[][]>([]);
   const [copies, setCopies] = React.useState(0);
+
   return (
     <TooltipProvider>
       <main className="bg-background p-4 text-foreground">
@@ -50,4 +54,5 @@ function GridFixture() {
     </TooltipProvider>
   );
 }
+
 createRoot(document.getElementById("root")!).render(<GridFixture />);

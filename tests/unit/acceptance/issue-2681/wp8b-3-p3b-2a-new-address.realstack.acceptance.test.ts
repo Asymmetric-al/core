@@ -62,6 +62,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
+
       try {
         await f.admin.query(
           "DELETE FROM public.email_send_logs WHERE tenant_id = $1",
@@ -78,11 +79,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("for a full-width letter, a ligature, mixed case and surrounding spaces, the address the gateway is asked to mail equals new_email_normalized of the issued change, or nothing is mailed or issued", async () => {
       const tag = randomUUID().slice(0, 8);
+
       const seen: Array<{
         spelling: string;
         mailed: string | null;
         stored: string | null;
       }> = [];
+
       for (const spelling of [
         `ｕser-${tag}@example.test`,
         `ﬁle-${tag}@example.test`,
@@ -91,21 +94,26 @@ describe.skipIf(!ADMIN_URL)(
       ]) {
         const typed = readEmail(spelling);
         const asked = typed === null ? null : typedMailbox(typed);
+
         if (asked === null) {
           seen.push({ spelling, mailed: null, stored: null });
           continue;
         }
+
         const who = await f.staff();
         const issued = await f.issueAddressChange(who, asked);
         expect(issued.answer, spelling).toMatchObject({ issued: true });
+
         const stored = (
           await f.admin.query<{ new_email_normalized: string }>(
             "SELECT new_email_normalized FROM private.login_address_changes WHERE user_id = $1",
             [who.user],
           )
         ).rows[0]?.new_email_normalized;
+
         const p = provider();
         wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+
         const outcome = await deliverAuthMail(
           {
             tenantId: f.tenantA,
@@ -116,6 +124,7 @@ describe.skipIf(!ADMIN_URL)(
           addressChangeNewMail("Org New", LINK),
           { selector: issued.fresh.selector },
         );
+
         expect(outcome.status, spelling).toBe("sent");
         seen.push({
           spelling,
@@ -123,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
           stored: stored ?? null,
         });
       }
+
       for (const row of seen) expect(row.mailed, row.spelling).toBe(row.stored);
       expect(seen.map((row) => row.mailed)).toEqual([
         null,

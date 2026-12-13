@@ -36,6 +36,7 @@ vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
+
   return {
     ...original,
     getAuthContext: state.getAuthContext,
@@ -51,6 +52,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../../packages/api/src/shared/request-session-client")
       >();
+
     return {
       ...original,
       createRequestSessionClient: state.createRequestSessionClient,
@@ -72,6 +74,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
               error: null,
             }),
         };
+
         return builder;
       },
       storage: {
@@ -80,9 +83,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
             asStream: async () => {
               state.streamDownloads.push(key);
               const bytes = state.objects[key];
+
               if (!bytes) {
                 return { data: null, error: { message: "must not download" } };
               }
+
               return {
                 data: new ReadableStream<Uint8Array>({
                   start(controller) {
@@ -105,6 +110,7 @@ function makeStaffAuth(
   assignmentId: string,
 ): AuthenticatedContext {
   const userId = randomUUID();
+
   return {
     userId,
     email: "staff@example.test",
@@ -135,6 +141,7 @@ function makeStaffAuth(
 
 function makeContainedRow(tenantId: string, assetId: string) {
   const hash = createHash("sha256").update(`route-${assetId}`).digest("hex");
+
   const variants: Record<
     string,
     {
@@ -145,6 +152,7 @@ function makeContainedRow(tenantId: string, assetId: string) {
       mime_type: string;
     }
   > = {};
+
   for (const name of MEDIA_VARIANT_NAMES) {
     variants[name] = {
       key: buildMediaVariantKey(tenantId, hash, name),
@@ -154,7 +162,9 @@ function makeContainedRow(tenantId: string, assetId: string) {
       mime_type: "image/jpeg",
     };
   }
+
   const now = new Date().toISOString();
+
   return {
     id: assetId,
     tenant_id: tenantId,
@@ -211,11 +221,13 @@ describe("AL-2680 R6: GET /api/media/[assetId] with real media-store on a contai
         new NextRequest(`http://localhost:3000/api/media/${assetId}${suffix}`),
         { params: Promise.resolve({ assetId }) },
       );
+
       expect(response.status, suffix || "default").toBe(404);
       expect(await response.arrayBuffer()).toHaveProperty("byteLength", 0);
       expect(response.headers.get("cache-control")).toBe("private, no-cache");
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     }
+
     expect(state.streamDownloads).toEqual([]);
   });
 });
@@ -250,6 +262,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
 
   it("answers 404 no-store with zero bytes and no download for an admitted asset whose custody is contained, and never reads a session", async () => {
     state.row = makeContainedRow(tenantA, assetId);
+
     for (const suffix of [
       "",
       ...MEDIA_VARIANT_NAMES.map((variant) => `?variant=${variant}`),
@@ -261,6 +274,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
       expect(response.headers.get("x-content-type-options")).toBe("nosniff");
       expect(response.headers.get("vary")).toBe("Host");
     }
+
     expect(state.streamDownloads).toEqual([]);
     expect(state.createRequestSessionClient).not.toHaveBeenCalled();
     expect(state.sessionGetUser).not.toHaveBeenCalled();
@@ -292,21 +306,25 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
   const narrowReadyRow = async () => {
     const bytes = await narrowJpeg;
     const row = makeContainedRow(tenantA, assetId);
+
     const variants = row.variants as Record<
       string,
       { key: string; width: number; byte_size: number }
     >;
+
     delete variants.w960;
     delete variants.w1600;
     variants.w320!.width = 320;
     variants.w320!.byte_size = bytes.length;
     state.objects[variants.w320!.key] = bytes;
+
     return { ...row, status: "ready", width: 700, height: 525 };
   };
 
   it("serves an image narrower than 960 asked for w1600 or w960 with the widest variant the store made, under the same admission, validators and cache rules (B3)", async () => {
     const row = await narrowReadyRow();
     state.row = row;
+
     for (const suffix of ["?variant=w1600", "?variant=w960", "?variant=w320"]) {
       const response = await orgGet(suffix);
       expect(response.status, suffix).toBe(200);
@@ -321,9 +339,11 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
       expect(response.headers.get("cache-control")).toBe("private, no-cache");
       expect(response.headers.get("vary")).toBe("Host");
     }
+
     const revalidated = await orgGet("?variant=w1600", {
       "if-none-match": `"${row.content_hash}-w320"`,
     });
+
     expect(revalidated.status).toBe(304);
     expect(state.anonymousRpc).toHaveBeenCalledTimes(4);
     expect(state.sessionGetUser).not.toHaveBeenCalled();
@@ -332,11 +352,13 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
   it("chooses w960 over w320 when both exist for a w1600 request", async () => {
     const row = makeContainedRow(tenantA, assetId);
     delete row.variants.w1600;
+
     const bytes = await sharp({
       create: { width: 960, height: 720, channels: 3, background: "#335577" },
     })
       .jpeg()
       .toBuffer();
+
     row.variants.w960!.byte_size = bytes.length;
     state.objects[row.variants.w960!.key] = bytes;
     state.row = { ...row, status: "ready", width: 1100 };
@@ -371,6 +393,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     state.anonymousRpc.mockReturnValue({
       abortSignal: () => Promise.resolve({ data: [], error: null }),
     });
+
     for (const headers of [{}, { "if-none-match": etag }]) {
       const withdrawn = await orgGet("?variant=w320", headers);
       expect(withdrawn.status).toBe(404);
@@ -384,12 +407,14 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
         Promise.resolve({ data: [{ tenant_id: tenantA }], error: null }),
     });
     state.row = { ...row, status: "contained" };
+
     for (const headers of [{}, { "if-none-match": etag }]) {
       const contained = await orgGet("?variant=w320", headers);
       expect(contained.status).toBe(404);
       expect(contained.headers.get("cache-control")).toBe("no-store");
       expect(contained.headers.get("etag")).toBeNull();
     }
+
     expect(state.streamDownloads).toHaveLength(1);
   });
 });

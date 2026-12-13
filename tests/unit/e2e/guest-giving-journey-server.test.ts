@@ -4,6 +4,7 @@ import config from "../../../playwright.guest-giving.config";
 
 function servers() {
   const web = config.webServer;
+
   return Array.isArray(web) ? web : web ? [web] : [];
 }
 

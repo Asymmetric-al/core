@@ -1,10 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import tsParser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+} from "../../fixtures/quality/launcher.ts";
 
 import {
   ownApiConfig,
@@ -89,6 +96,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       [],
     );
     expect([...linted, ...excluded].sort()).toEqual(everyWorkspace());
+
     for (const [workspace, reason] of Object.entries(
       ownApiWorkspaces.excluded,
     )) {
@@ -97,28 +105,36 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
         `the reason ${workspace} is excluded`,
       ).toBeGreaterThan(40);
     }
+
     // Each linted workspace is checked below through its own lint config.
     expect(PRODUCT_WORKSPACES.map(({ workspace }) => workspace).sort()).toEqual(
       linted,
     );
   });
 
-  it.each(PRODUCT_WORKSPACES)(
-    "refuses a direct call to an own-API path in $workspace",
-    async ({ workspace, file }) => {
-      const eslint = new ESLint({ cwd: path.join(root, workspace) });
-      const [result] = await eslint.lintText(OFFENDING_CALL, {
-        filePath: path.join(root, file),
-      });
-      expect(
-        result!.messages.filter((message) => message.ruleId === RULE),
-      ).toHaveLength(1);
-      expect(
-        result!.messages.find((message) => message.ruleId === RULE)?.severity,
-      ).toBe(2);
-    },
-    120_000,
-  );
+  it("refuses a direct call to an own-API path in every linted workspace through Oxlint", () => {
+    const directory = policyFixture();
+
+    try {
+      const samples = new Map(
+        PRODUCT_WORKSPACES.map(({ file }) => [file, OFFENDING_CALL]),
+      );
+
+      const findings = lintSamples(directory, samples, 1);
+
+      for (const { workspace, file } of PRODUCT_WORKSPACES) {
+        expect(
+          findings.filter(
+            (row) =>
+              row.filename === file && row.code === "own-api(no-direct-call)",
+          ),
+          workspace,
+        ).toHaveLength(1);
+      }
+    } finally {
+      removeFixture(tmpdir(), directory);
+    }
+  }, 120_000);
 
   it("passes on the tree: no product source calls an own-API path directly", async () => {
     // A file can fail the rule in two ways: by reaching an address that
@@ -129,8 +145,10 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     // file with either is linted; a file with neither cannot fail it.
     const candidates = trackedSourceFiles().filter((file) => {
       const source = readFileSync(path.join(root, file), "utf8");
+
       return source.includes("/api") || source.includes("fetch");
     });
+
     expect(candidates.length).toBeGreaterThan(50);
 
     const eslint = new ESLint({
@@ -155,7 +173,9 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       // The tree passes as it is, with no inline switch either.
       allowInlineConfig: false,
     });
+
     const results = await eslint.lintFiles(candidates);
+
     const findings = results.flatMap((result) =>
       result.messages
         .filter((message) => message.ruleId === RULE || message.fatal)
@@ -164,6 +184,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
             `${path.relative(root, result.filePath)}:${message.line} ${message.message}`,
         ),
     );
+
     expect(findings).toEqual([]);
   }, 120_000);
 
@@ -174,6 +195,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
       ["grep", "-n", "-I", "-e", RULE, "--", "apps", "packages"],
       { cwd: root, encoding: "utf8" },
     );
+
     expect(grep.status, grep.stdout).toBe(1);
     expect(
       readFileSync(
@@ -181,6 +203,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
         "utf8",
       ),
     ).not.toContain(RULE);
+
     for (const block of ownApiConfig) {
       expect(block).not.toHaveProperty("ignores");
       expect(block.rules[RULE]).toBe("error");

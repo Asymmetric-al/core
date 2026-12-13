@@ -69,11 +69,15 @@ const ROW_CONTROL_SELECTOR = [
 function isRowKey(event: React.KeyboardEvent) {
   const row = event.currentTarget;
   const target = event.target as Element | null;
+
   if (target === row) return true;
+
   if (typeof target?.closest !== "function" || !row.contains(target)) {
     return false;
   }
+
   const control = target.closest(ROW_CONTROL_SELECTOR);
+
   return !control || !row.contains(control);
 }
 
@@ -93,6 +97,7 @@ export function useDataTableKeyboard<TData extends RowData>(
   const [focusedRowIndexRaw, setFocusedRowIndexRaw] = useState<number | null>(
     null,
   );
+
   const [focusedCellIndex, setFocusedCellIndex] = useState<number | null>(null);
   const [rowHasFocus, setRowHasFocus] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -105,10 +110,13 @@ export function useDataTableKeyboard<TData extends RowData>(
 
   const validatedFocusedRowIndex = useMemo(() => {
     if (!enabled) return null;
+
     if (focusedRowIndexRaw === null) return null;
+
     if (focusedRowIndexRaw >= rowCount) {
       return rowCount > 0 ? rowCount - 1 : null;
     }
+
     return focusedRowIndexRaw;
   }, [enabled, focusedRowIndexRaw, rowCount]);
 
@@ -118,6 +126,7 @@ export function useDataTableKeyboard<TData extends RowData>(
 
   const focusRow = useCallback((index: number) => {
     const rowElement = rowRefs.current.get(index);
+
     if (rowElement) {
       rowElement.focus();
     }
@@ -128,95 +137,124 @@ export function useDataTableKeyboard<TData extends RowData>(
       if (!enabled || !isRowKey(e)) return;
 
       const currentRow = rows[rowIndex];
+
       if (!currentRow) return;
 
       switch (e.key) {
         case "ArrowDown": {
           e.preventDefault();
           let nextIndex = rowIndex + 1;
+
           if (nextIndex >= rowCount) {
             nextIndex = wrapNavigation ? 0 : rowCount - 1;
           }
+
           setFocusedRowIndex(nextIndex);
           focusRow(nextIndex);
           break;
         }
+
         case "ArrowUp": {
           e.preventDefault();
           let prevIndex = rowIndex - 1;
+
           if (prevIndex < 0) {
             prevIndex = wrapNavigation ? rowCount - 1 : 0;
           }
+
           setFocusedRowIndex(prevIndex);
           focusRow(prevIndex);
           break;
         }
+
         case "ArrowRight": {
           if (enableCellNavigation) {
             e.preventDefault();
             let nextCell = (focusedCellIndex ?? -1) + 1;
+
             if (nextCell >= columnCount) {
               nextCell = wrapNavigation ? 0 : columnCount - 1;
             }
+
             setFocusedCellIndex(nextCell);
           }
+
           break;
         }
+
         case "ArrowLeft": {
           if (enableCellNavigation) {
             e.preventDefault();
             let prevCell = (focusedCellIndex ?? 0) - 1;
+
             if (prevCell < 0) {
               prevCell = wrapNavigation ? columnCount - 1 : 0;
             }
+
             setFocusedCellIndex(prevCell);
           }
+
           break;
         }
+
         case "Enter": {
           e.preventDefault();
+
           if (onEnterRow) {
             onEnterRow(currentRow as Row<RowData>);
           }
+
           break;
         }
+
         case "Escape": {
           // The row keeps the tab stop, and Escape stays with a dialog or
           // sheet around the table unless the table handles it itself.
           setFocusedCellIndex(null);
+
           if (onEscapeRow) {
             e.preventDefault();
             onEscapeRow();
           }
+
           break;
         }
+
         case " ": {
           if (enableRowSelection) {
             e.preventDefault();
             currentRow.toggleSelected();
           }
+
           break;
         }
+
         case "Home": {
           e.preventDefault();
+
           if (e.ctrlKey || e.metaKey) {
             setFocusedRowIndex(0);
             focusRow(0);
           } else if (enableCellNavigation) {
             setFocusedCellIndex(0);
           }
+
           break;
         }
+
         case "End": {
           e.preventDefault();
+
           if (e.ctrlKey || e.metaKey) {
             setFocusedRowIndex(rowCount - 1);
             focusRow(rowCount - 1);
           } else if (enableCellNavigation) {
             setFocusedCellIndex(columnCount - 1);
           }
+
           break;
         }
+
         case "PageDown": {
           e.preventDefault();
           // Event-handler snapshot read; v9 removed `table.getState()`.
@@ -226,6 +264,7 @@ export function useDataTableKeyboard<TData extends RowData>(
           focusRow(nextIndex);
           break;
         }
+
         case "PageUp": {
           e.preventDefault();
           // Event-handler snapshot read; v9 removed `table.getState()`.
@@ -235,11 +274,13 @@ export function useDataTableKeyboard<TData extends RowData>(
           focusRow(prevIndex);
           break;
         }
+
         case "a": {
           if ((e.ctrlKey || e.metaKey) && enableRowSelection) {
             e.preventDefault();
             table.toggleAllRowsSelected();
           }
+
           break;
         }
       }

@@ -26,12 +26,14 @@ function setup(
         : over.rows,
     error: over.error ?? null,
   }));
+
   const deps: GivingConfigDeps = {
     enabled: () => true,
     publishableKey: () => "pk_test_51abc",
     rpc: () => rpc as never,
     ...over,
   };
+
   return { handler: createGivingConfigHandler(deps), rpc };
 }
 
@@ -104,6 +106,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
       ["a malformed target", setup(), { targets: [{ fundId: "x" }] }],
       ["not json", setup(), "nope"],
     ];
+
     for (const [label, s, payload] of cases) {
       const res = await s.handler(request(payload));
       expect(res.status, label).toBe(503);
@@ -215,6 +218,7 @@ describe("AL-2681 part C item 48: the config read names the recipient the databa
       const res = await setup({ rows: row(recipient) }).handler(
         request({ targets: [{ fundId: FUND }] }),
       );
+
       expect(res.status, JSON.stringify(recipient)).toBe(503);
       expect(await res.json()).toEqual(UNAVAILABLE);
     }
@@ -233,6 +237,7 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
           },
         ],
       }).handler(request({ targets: [{ missionaryId: FUND }] }));
+
       expect(res.status, String(recipient.length)).toBe(200);
       expect(await res.json()).toEqual({
         publishableKey: "pk_test_51abc",
@@ -245,6 +250,7 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
 
   it("a name of exactly 300 characters is shown", async () => {
     const name = "z".repeat(300);
+
     const res = await setup({
       rows: [
         {
@@ -254,6 +260,7 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
         },
       ],
     }).handler(request({ targets: [{ missionaryId: FUND }] }));
+
     expect(await res.json()).toMatchObject({ recipientName: name });
   });
 });
@@ -308,9 +315,11 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
           },
         ],
       }).handler(request({ targets: [{ fundId: FUND }] }));
+
       expect(res.status).toBe(200);
       expect(await res.json()).toMatchObject({ recipientName: null });
     }
+
     const ok = await setup({
       rows: [
         {
@@ -320,6 +329,7 @@ describe("AL-2681 part C item zero, item 69: a recipient's name with a control c
         },
       ],
     }).handler(request({ targets: [{ fundId: FUND }] }));
+
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({
       recipientName: "General Ministry Fund",

@@ -23,21 +23,27 @@ type Entry = {
 };
 
 const raw = readFileSync(path.join(root, LIST), "utf8");
+
 const doc = JSON.parse(raw) as {
   version: number;
   ruling: string;
   entries: Entry[];
 };
+
 const migrationSql = readdirSync(MIGRATIONS)
   .filter((f) => /^\d{14}_.+\.sql$/.test(f))
   .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf8"))
   .join("\n");
+
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+
 /** `path/to/file.ts:123` -> [file, line]; null when it is not a file reference. */
 const fileRef = (p: string) => {
   const m = /^([\w./-]+\.\w+):(\d+)$/.exec(p);
+
   return m ? ([m[1]!, Number(m[2])] as const) : null;
 };
+
 const DEFINER = /^(\w+)\.(\w+) \(SECURITY DEFINER, owner postgres\)$/;
 const WP3A_ENTITY_TABLES = new Set(["giving_target_entity_locks"]);
 const WP7_4B_TABLES = new Set(["locations"]);
@@ -102,6 +108,7 @@ describe(LIST, () => {
             "i",
           ).test(migrationSql),
       );
+
     expect(missing).toEqual([]);
   });
 
@@ -109,13 +116,16 @@ describe(LIST, () => {
   // unrelated edits to those files do not fail this test.
   it("points each service_role_needed code path at an existing file line in a file that names the table", () => {
     const bad: string[] = [];
+
     for (const e of doc.entries.filter(
       (x) => x.outcome === "service_role_needed",
     ))
       for (const p of e.code_paths) {
         const ref = fileRef(p);
+
         const text =
           ref && existsSync(path.join(root, ref[0])) ? read(ref[0]) : "";
+
         if (
           !ref ||
           !text.includes(`"${e.table}"`) ||
@@ -123,15 +133,18 @@ describe(LIST, () => {
         )
           bad.push(`${e.table}: ${p}`);
       }
+
     expect(bad).toEqual([]);
   });
 
   it('names a deny_by_default reach as "none", an existing script line, or a migration-defined DEFINER function', () => {
     const bad: string[] = [];
+
     for (const e of doc.entries.filter((x) => x.outcome === "deny_by_default"))
       for (const p of e.code_paths) {
         const ref = fileRef(p);
         const definer = DEFINER.exec(p);
+
         const ok =
           p === "none"
             ? e.code_paths.length === 1
@@ -144,8 +157,10 @@ describe(LIST, () => {
                     "i",
                   ).test(migrationSql)
                 : false;
+
         if (!ok) bad.push(`${e.table}: ${p}`);
       }
+
     expect(bad).toEqual([]);
   });
 });

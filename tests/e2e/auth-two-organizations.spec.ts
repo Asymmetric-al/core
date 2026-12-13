@@ -53,6 +53,7 @@ const env = readAuthMailEnv();
 
 test.beforeAll(async () => {
   const { project } = test.info();
+
   if (env && SURFACES[project.name] && project.use.baseURL) {
     await warmUpRoutes(project.use.baseURL, [
       "/login",
@@ -69,11 +70,13 @@ test("a person in both organizations chooses one, works there, and is refused a 
   const surface = SURFACES[testInfo.project.name];
   test.skip(!surface, "Mission Control and the missionary workspace only.");
   test.skip(!env, "Needs a local Supabase stack.");
+
   if (!surface || !env || !baseURL) return;
   const { rowIn } = surface;
 
   const email = uniqueTestEmail("al2675-two-organizations");
   const password = "two organizations phrase";
+
   const userId = await createConfirmedUser(env, {
     email,
     password,
@@ -117,9 +120,11 @@ test("a person in both organizations chooses one, works there, and is refused a 
       demoHome,
       { timeout: 90_000 },
     );
+
     const foreign = await page.request.get(buildTenantPrefix(FOREIGN, null), {
       maxRedirects: 0,
     });
+
     expect(foreign.status()).toBe(307);
     expect(new URL(foreign.headers()["location"]!, baseURL).pathname).toBe(
       "/no-access",
@@ -129,8 +134,10 @@ test("a person in both organizations chooses one, works there, and is refused a 
     await expect(second).toBeVisible();
     const peer = await page.context().newPage();
     const tabTimeout = { timeout: 10_000 };
+
     try {
       await peer.goto("/choose-organization");
+
       const signedOut = await peer.evaluate(
         async () =>
           (
@@ -140,6 +147,7 @@ test("a person in both organizations chooses one, works there, and is refused a 
             })
           ).status,
       );
+
       expect(signedOut).toBe(200);
       await page.bringToFront();
       await expect(page).toHaveURL(/\/login(?:\?|$)/);

@@ -21,6 +21,7 @@ import { withOperation } from "../../shared/with-operation";
 
 const VALID_SLICES = new Set<string>(SUPPORT_REPORT_SLICES);
 const VALID_GROUP_BY = new Set<string>(["day", "week", "month"]);
+
 const VALID_SCOPE_KINDS = new Set<string>([
   "all",
   "inbox",
@@ -31,8 +32,10 @@ const VALID_SCOPE_KINDS = new Set<string>([
 
 function isValidTimeZone(timeZone: string): boolean {
   if (!timeZone || timeZone.length > 100) return false;
+
   try {
     new Intl.DateTimeFormat("en-US", { timeZone });
+
     return true;
   } catch {
     return false;
@@ -47,11 +50,13 @@ function parseExportParams(
   searchParams: URLSearchParams,
 ): ParseExportParamsResult {
   const sliceRaw = searchParams.get("slice") ?? "volume";
+
   if (!VALID_SLICES.has(sliceRaw)) {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
   const formatRaw = searchParams.get("format") ?? "csv";
+
   if (formatRaw !== "csv" && formatRaw !== "json") {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
@@ -60,6 +65,7 @@ function parseExportParams(
   const defaultFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const fromRaw = searchParams.get("from") ?? defaultFrom.toISOString();
   const toRaw = searchParams.get("to") ?? now.toISOString();
+
   if (
     Number.isNaN(new Date(fromRaw).getTime()) ||
     Number.isNaN(new Date(toRaw).getTime())
@@ -68,22 +74,26 @@ function parseExportParams(
   }
 
   const groupByRaw = searchParams.get("groupBy") ?? "day";
+
   if (!VALID_GROUP_BY.has(groupByRaw)) {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
   const scopeKindRaw = searchParams.get("scopeKind") ?? "all";
+
   if (!VALID_SCOPE_KINDS.has(scopeKindRaw)) {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
   const tzParam = searchParams.get("tz");
   const tz = tzParam === null ? "UTC" : tzParam.trim();
+
   if (!isValidTimeZone(tz)) {
     return { ok: false, status: 400, error: "Invalid timezone." };
   }
 
   const columnsRaw = searchParams.get("columns");
+
   const columns = columnsRaw
     ? columnsRaw
         .split(",")
@@ -119,6 +129,7 @@ export const GET = withOperation(
 
     const scope = requestScopeOf(auth);
     const assignment = auth.assignment;
+
     if (
       !scope ||
       !assignment ||
@@ -133,12 +144,14 @@ export const GET = withOperation(
     }
 
     const parsed = parseExportParams(new URL(request.url).searchParams);
+
     if (!parsed.ok) {
       return NextResponse.json(
         { error: parsed.error },
         { status: parsed.status },
       );
     }
+
     const { params } = parsed;
 
     try {
@@ -147,11 +160,13 @@ export const GET = withOperation(
         surface: "mission_control",
         recordType: supportReportRecordType,
       });
+
       const report = await buildServerSupportReportSeries(
         sessionClient,
         auth.tenantId,
         params,
       );
+
       const exported = serializeSupportReportExport(
         report,
         assignment,
@@ -159,6 +174,7 @@ export const GET = withOperation(
         params.format,
         params.columns,
       );
+
       await audit.logExport(
         "support_report_exported",
         "support_report",
@@ -167,10 +183,12 @@ export const GET = withOperation(
       );
 
       const extension = params.format === "json" ? "json" : "csv";
+
       const contentType =
         params.format === "json"
           ? "application/json; charset=utf-8"
           : "text/csv; charset=utf-8";
+
       const filename = `support-${params.slice}-${report.generatedAt.slice(0, 10)}.${extension}`;
 
       return new NextResponse(exported.body, {
@@ -190,12 +208,14 @@ export const GET = withOperation(
           { status: error.status },
         );
       }
+
       await reportOperationFailure(
         "support.report.export",
         error,
         requestId,
         500,
       );
+
       return NextResponse.json(
         { error: "Failed to export support report.", requestId },
         { status: 500 },

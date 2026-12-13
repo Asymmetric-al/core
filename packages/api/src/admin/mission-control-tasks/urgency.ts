@@ -22,6 +22,7 @@ const HIGH_ISSUES = new Set<MissionControlIssueType>([
 
 function hoursBetween(start: string, end: Date): number {
   const startMs = new Date(start).getTime();
+
   if (!Number.isFinite(startMs)) {
     return 0;
   }
@@ -48,6 +49,7 @@ export function getSuggestedAttentionUrgency(input: {
     if (ageHours >= highToCritical) {
       return "critical";
     }
+
     return "high";
   }
 

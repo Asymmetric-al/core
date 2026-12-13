@@ -26,12 +26,16 @@ export async function acceptedGivingTargets(
 ): Promise<Set<string>> {
   const asked = host.trim();
   const some = targets.slice(0, MOST_ASKED);
+
   if (!asked || some.length === 0) return new Set();
   const open = openGiving(deps);
+
   if (!open) return new Set();
+
   const ask = (these: readonly GivingTarget[]) =>
     withinPublicReadDeadline(async (signal) => {
       let refused = false;
+
       const config = await askGivingConfig(
         {
           ...open,
@@ -41,6 +45,7 @@ export async function acceptedGivingTargets(
               !answer.error &&
               Array.isArray(answer.data) &&
               answer.data.length === 0;
+
             return answer;
           },
         },
@@ -52,15 +57,22 @@ export async function acceptedGivingTargets(
           signal,
         },
       );
+
       if (config !== null) return { taken: true };
+
       return refused ? { taken: false } : null;
     });
+
   if (some.length > 1) {
     const together = await ask(some);
+
     if (together === null) return new Set();
+
     if (together.taken) return new Set(some.map(targetId));
   }
+
   const answers = await Promise.all(some.map((target) => ask([target])));
+
   return new Set(
     some.filter((_, index) => answers[index]?.taken).map(targetId),
   );
@@ -75,16 +87,22 @@ export async function givableOrganizationFunds(
 ): Promise<PublicOrganizationFund[]> {
   const asked = host.trim();
   const giving = deps.giving ?? givingConfigDeps;
+
   if (!asked || !openGiving(giving)) return [];
+
   const listed = await withinPublicReadDeadline((signal) =>
     listPublicOrganizationFundsForHost(asked, deps.funds, signal),
   );
+
   const shown = (listed ?? []).slice(0, MOST_ASKED);
+
   if (shown.length === 0) return [];
+
   const accepted = await acceptedGivingTargets(
     asked,
     shown.map((fund) => ({ fund_id: fund.id })),
     giving,
   );
+
   return shown.filter((fund) => accepted.has(fund.id));
 }

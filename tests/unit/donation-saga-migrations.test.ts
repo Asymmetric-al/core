@@ -13,6 +13,7 @@ describe("donation saga migrations", () => {
     const baseMigration = readRepoFile(
       "supabase/migrations/20260223170000_atomic_rpc_and_donation_saga.sql",
     );
+
     const followUpMigration = readRepoFile(
       "supabase/migrations/20260226100000_atomic_mutation_rpcs_and_donation_saga.sql",
     );
@@ -36,6 +37,7 @@ describe("donation saga migrations", () => {
     const baseMigration = readRepoFile(
       "supabase/migrations/20260223170000_atomic_rpc_and_donation_saga.sql",
     );
+
     const followUpMigration = readRepoFile(
       "supabase/migrations/20260226100000_atomic_mutation_rpcs_and_donation_saga.sql",
     );

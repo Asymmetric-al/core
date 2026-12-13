@@ -36,6 +36,7 @@ function defaultRunVercel(command, args) {
     // The Vercel CLI is a .cmd shim on Windows; arguments here are fixed.
     shell: process.platform === "win32",
   });
+
   if (result.error) {
     throw new VercelCliError({
       status: null,
@@ -43,6 +44,7 @@ function defaultRunVercel(command, args) {
       code: result.error.code,
     });
   }
+
   if (result.status !== 0) {
     throw new VercelCliError({
       status: result.status,
@@ -50,6 +52,7 @@ function defaultRunVercel(command, args) {
       code: null,
     });
   }
+
   return result.stdout ?? "";
 }
 
@@ -65,6 +68,7 @@ function invokeVercelApi({ run, args, targetLabel }) {
           : error?.code
             ? `error ${error.code}`
             : "unknown exit status";
+
     throw new Error(
       `Vercel CLI failed while reading ${targetLabel} (${status}); command output withheld.`,
     );
@@ -103,17 +107,20 @@ function projectValidatedEnvMetadata(entry, targetLabel) {
       `Vercel returned an unreadable variable entry for ${targetLabel}.`,
     );
   }
+
   return projectEnvMetadata(entry);
 }
 
 function environmentsOf(env) {
   const names = [...(Array.isArray(env?.target) ? env.target : [])];
+
   if (
     Array.isArray(env?.customEnvironmentIds) &&
     env.customEnvironmentIds.length > 0
   ) {
     names.push("custom environment");
   }
+
   return names.length > 0 ? names : ["unknown"];
 }
 
@@ -123,6 +130,7 @@ function sharedEnvironmentsOf(env) {
       ? env.target.filter((target) => typeof target === "string" && target)
       : []),
   ];
+
   if (
     env?.applyToAllCustomEnvironments === true ||
     (Array.isArray(env?.customEnvironmentIds) &&
@@ -130,6 +138,7 @@ function sharedEnvironmentsOf(env) {
   ) {
     names.push("custom environment");
   }
+
   return names;
 }
 
@@ -141,6 +150,7 @@ function linkedProjectsOf(env, projects) {
         ? [env.projectId]
         : [],
   );
+
   return projects
     .filter((project) => ids.has(project.projectId))
     .map((project) => project.key);
@@ -148,6 +158,7 @@ function linkedProjectsOf(env, projects) {
 
 export function findRuntimeConnectionStrings({ project, listing }) {
   const envs = Array.isArray(listing?.envs) ? listing.envs : [];
+
   return (
     envs
       .filter((env) => FORBIDDEN_RUNTIME_ENV_NAMES.includes(env?.key))
@@ -171,14 +182,17 @@ export function findSharedRuntimeConnectionStrings({
     : Array.isArray(listing?.data)
       ? listing.data
       : [];
+
   return envs
     .filter((env) => FORBIDDEN_RUNTIME_ENV_NAMES.includes(env?.key))
     .flatMap((env) => {
       const linkedProjects = linkedProjectsOf(env, projects);
       const environments = sharedEnvironmentsOf(env);
+
       if (linkedProjects.length === 0 || environments.length === 0) {
         return [];
       }
+
       return [
         {
           scope: "team-shared",
@@ -200,21 +214,26 @@ function readSharedRuntimeConnectionStrings({ scope, run }) {
 
   while (true) {
     pages += 1;
+
     const endpoint =
       cursor === null
         ? "/v1/env"
         : `/v1/env?until=${encodeURIComponent(String(cursor))}`;
+
     const raw = invokeVercelApi({
       run,
       args: ["api", endpoint, "--scope", scope, "--raw"],
       targetLabel: `shared variables for ${scope}`,
     });
+
     let listing;
+
     try {
       listing = JSON.parse(raw);
     } catch {
       throw new Error(`Vercel returned no shared variable list for ${scope}.`);
     }
+
     if (
       !listing ||
       typeof listing !== "object" ||
@@ -223,7 +242,9 @@ function readSharedRuntimeConnectionStrings({ scope, run }) {
     ) {
       throw new Error(`Vercel returned no shared variable list for ${scope}.`);
     }
+
     const pagination = listing.pagination;
+
     if (
       !pagination ||
       typeof pagination !== "object" ||
@@ -234,24 +255,31 @@ function readSharedRuntimeConnectionStrings({ scope, run }) {
         `Vercel returned no pagination for the shared variables of ${scope}.`,
       );
     }
+
     for (const entry of listing.data) {
       allEnvs.push(
         projectValidatedEnvMetadata(entry, `shared variables of ${scope}`),
       );
     }
+
     const next = pagination.next;
+
     if (next === null) {
       break;
     }
+
     const validCursor =
       (typeof next === "number" && Number.isFinite(next)) ||
       (typeof next === "string" && next.length > 0);
+
     if (!validCursor) {
       throw new Error(
         `Vercel returned invalid pagination cursor for the shared variables of ${scope}.`,
       );
     }
+
     const nextKey = String(next);
+
     if (
       (cursor !== null && nextKey === String(cursor)) ||
       seenCursors.has(nextKey)
@@ -260,11 +288,13 @@ function readSharedRuntimeConnectionStrings({ scope, run }) {
         `Vercel shared variable pagination repeated cursor for ${scope}.`,
       );
     }
+
     if (pages >= MAX_SHARED_ENV_PAGES) {
       throw new Error(
         `Vercel shared variable pagination exceeded ${MAX_SHARED_ENV_PAGES} pages for ${scope}.`,
       );
     }
+
     seenCursors.add(nextKey);
     cursor = next;
   }
@@ -291,7 +321,9 @@ export function readRuntimeConnectionStrings({
       ],
       targetLabel: `variables for ${project.project}`,
     });
+
     let listing;
+
     try {
       listing = JSON.parse(raw);
     } catch {
@@ -299,6 +331,7 @@ export function readRuntimeConnectionStrings({
         `Vercel returned no variable list for ${project.project}.`,
       );
     }
+
     if (
       !listing ||
       typeof listing !== "object" ||
@@ -309,6 +342,7 @@ export function readRuntimeConnectionStrings({
         `Vercel returned no variable list for ${project.project}.`,
       );
     }
+
     if (
       Object.prototype.hasOwnProperty.call(
         listing,
@@ -325,17 +359,20 @@ export function readRuntimeConnectionStrings({
           `Vercel returned an invalid hiddenProductionEnvCount for ${project.project}.`,
         );
       }
+
       if (listing.hiddenProductionEnvCount > 0) {
         throw new Error(
           `Vercel hid ${listing.hiddenProductionEnvCount} production environment variable(s) for ${project.project}; token lacks read access to verify them.`,
         );
       }
     }
+
     if (
       Object.prototype.hasOwnProperty.call(listing, "pagination") &&
       listing.pagination !== undefined
     ) {
       const pagination = listing.pagination;
+
       const validPaginationObject =
         Boolean(pagination) &&
         typeof pagination === "object" &&
@@ -352,49 +389,62 @@ export function readRuntimeConnectionStrings({
         (pagination.prev === null ||
           (typeof pagination.prev === "number" &&
             Number.isFinite(pagination.prev)));
+
       if (!validPaginationObject) {
         throw new Error(
           `Vercel returned an invalid pagination block for ${project.project}.`,
         );
       }
+
       if (pagination.next !== null) {
         throw new Error(
           `Vercel returned truncated project variables for ${project.project}; pagination.next is not null and the endpoint documents no continuation parameter.`,
         );
       }
     }
+
     const projected = listing.envs.map((entry) =>
       projectValidatedEnvMetadata(entry, project.project),
     );
+
     return findRuntimeConnectionStrings({
       project: project.project,
       listing: { envs: projected },
     });
   });
+
   const sharedFindings = readSharedRuntimeConnectionStrings({ scope, run });
+
   return [...projectFindings, ...sharedFindings];
 }
 
 export function formatRuntimeConnectionStrings(found) {
   const lines = ["# Application environments: Postgres connection strings", ""];
+
   if (found.length === 0) {
     lines.push("None found. Overall: READY", "");
+
     return lines.join("\n");
   }
+
   for (const row of found) {
     const location =
       row.scope === "team-shared"
         ? `team ${row.team} (shared; projects: ${row.projects.join(", ")})`
         : row.project;
+
     const action =
       row.scope === "team-shared"
         ? `unlink it from ${row.projects.join(", ")}`
         : "remove it";
+
     lines.push(
       `- ${location}: \`${row.key}\` in ${row.environments.join(", ")} (${action}; only the release job migrates)`,
     );
   }
+
   lines.push("", `Overall: BLOCKED (${found.length})`, "");
+
   return lines.join("\n");
 }
 
@@ -407,12 +457,15 @@ export function main({
   try {
     const found = readRuntimeConnectionStrings({ scope, run });
     log(formatRuntimeConnectionStrings(found));
+
     return found.length > 0 ? 1 : 0;
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Unexpected verification error.";
+
     logError(`runtime-connection-strings: ${message}`);
     log(`Overall: BLOCKED (could not read: ${message})`);
+
     return 1;
   }
 }

@@ -59,7 +59,9 @@ function mapCommandError(
   requestId: string,
 ): NextResponse {
   const staffRefusal = databaseStaffRefusal(error);
+
   if (staffRefusal) return staffRefusal;
+
   if (error.code === "42501") {
     if (error.message?.includes("domain onboarding is not enabled")) {
       return NextResponse.json(
@@ -71,6 +73,7 @@ function mapCommandError(
         { status: 403 },
       );
     }
+
     return NextResponse.json(
       {
         error: "You do not have permission for this domain action.",
@@ -80,6 +83,7 @@ function mapCommandError(
       { status: 403 },
     );
   }
+
   if (error.code === "P0002") {
     return NextResponse.json(
       {
@@ -90,12 +94,14 @@ function mapCommandError(
       { status: 404 },
     );
   }
+
   if (error.code === "22023" || error.code === "22004") {
     return NextResponse.json(
       { error: "Invalid domain settings.", code: "INVALID_INPUT", requestId },
       { status: 400 },
     );
   }
+
   if (
     error.code === "23505" ||
     error.code === "23514" ||
@@ -110,6 +116,7 @@ function mapCommandError(
       { status: 409 },
     );
   }
+
   return NextResponse.json(
     { error: "Domain request failed.", code: "INTERNAL_ERROR", requestId },
     { status: 500 },
@@ -124,10 +131,13 @@ async function readTenantOnboarding(
   const { data, error } = await client.rpc("read_tenant_domain_onboarding", {
     p_tenant_id: tenantId,
   });
+
   if (error) {
     return { ok: false as const, response: mapCommandError(error, requestId) };
   }
+
   const parsed = parseTenantOnboardingPayload(data);
+
   if (!parsed.ok) {
     return {
       ok: false as const,
@@ -141,6 +151,7 @@ async function readTenantOnboarding(
       ),
     };
   }
+
   return { ok: true as const, data: parsed.data };
 }
 
@@ -158,6 +169,7 @@ export async function executeAdminActivateDomain(input: {
   workerClient?: DomainWorkerRpcClient;
 }): Promise<NextResponse> {
   const hostCheck = validateDomainHostForOnboarding(input.host, input.env);
+
   if (!hostCheck.ok) {
     return NextResponse.json(
       {
@@ -174,7 +186,9 @@ export async function executeAdminActivateDomain(input: {
     input.auth.tenantId,
     input.requestId,
   );
+
   if (!read.ok) return read.response;
+
   if (!read.data.onboarding_enabled) {
     return NextResponse.json(
       {
@@ -187,6 +201,7 @@ export async function executeAdminActivateDomain(input: {
   }
 
   const domain = read.data.domains.find((item) => item.host === hostCheck.host);
+
   if (!domain) {
     return NextResponse.json(
       {
@@ -213,6 +228,7 @@ export async function executeAdminActivateDomain(input: {
   const mailReady = await input.ports.authMail.isTenantMailReady(
     input.auth.tenantId,
   );
+
   if (!mailReady) {
     return NextResponse.json(
       {
@@ -237,6 +253,7 @@ export async function executeAdminActivateDomain(input: {
     env: input.env,
     workerClient: input.workerClient,
   });
+
   if (!liveCheck.ok) {
     return NextResponse.json(
       {
@@ -259,7 +276,9 @@ export async function executeAdminActivateDomain(input: {
     p_tenant_id: input.auth.tenantId,
     p_host: hostCheck.host,
   });
+
   if (error) return mapCommandError(error, input.requestId);
+
   return NextResponse.json(data, { status: 200 });
 }
 
@@ -274,12 +293,15 @@ export function createAdminDomainRouteHandlers(options?: {
     withOperation(
       async ({ auth, sessionClient, requestId }) => {
         const client = sessionClient as unknown as DomainRpcClient;
+
         const read = await readTenantOnboarding(
           client,
           auth.tenantId,
           requestId,
         );
+
         if (!read.ok) return read.response;
+
         return NextResponse.json(
           {
             onboarding_enabled: read.data.onboarding_enabled,
@@ -303,18 +325,23 @@ export function createAdminDomainRouteHandlers(options?: {
           adminAddDomainBodySchema,
           requestId,
         );
+
         if (!body.ok) return body.response;
+
         const hostCheck = validateDomainHostForOnboarding(
           body.data.host,
           getEnv(),
         );
+
         if (!hostCheck.ok) {
           return NextResponse.json(
             { error: hostCheck.message, code: hostCheck.code, requestId },
             { status: 400 },
           );
         }
+
         const client = sessionClient as unknown as DomainRpcClient;
+
         const { data, error } = await client.rpc("start_domain_verification", {
           p_tenant_id: auth.tenantId,
           p_host: hostCheck.host,
@@ -322,7 +349,9 @@ export function createAdminDomainRouteHandlers(options?: {
           p_surfaces: body.data.surfaces,
           p_environment: body.data.environment,
         });
+
         if (error) return mapCommandError(error, requestId);
+
         return NextResponse.json(data, { status: 201 });
       },
       { freshProof: true, capability: SITES_CAPABILITY },
@@ -337,7 +366,9 @@ export function createAdminDomainRouteHandlers(options?: {
           adminCheckDomainBodySchema,
           requestId,
         );
+
         if (!body.ok) return body.response;
+
         if (!body.data.attemptId && !body.data.host && !body.data.generation) {
           return NextResponse.json(
             {
@@ -350,12 +381,15 @@ export function createAdminDomainRouteHandlers(options?: {
         }
 
         const client = sessionClient as unknown as DomainRpcClient;
+
         const read = await readTenantOnboarding(
           client,
           auth.tenantId,
           requestId,
         );
+
         if (!read.ok) return read.response;
+
         if (!read.data.onboarding_enabled) {
           return NextResponse.json(
             {
@@ -371,6 +405,7 @@ export function createAdminDomainRouteHandlers(options?: {
         const normalizedHost = body.data.host
           ? normalizeDomainHost(body.data.host)
           : null;
+
         if (normalizedHost && !normalizedHost.ok) {
           return NextResponse.json(
             {
@@ -381,6 +416,7 @@ export function createAdminDomainRouteHandlers(options?: {
             { status: 400 },
           );
         }
+
         const host = normalizedHost?.ok ? normalizedHost.host : null;
 
         const attempt = body.data.attemptId
@@ -403,9 +439,11 @@ export function createAdminDomainRouteHandlers(options?: {
           ) {
             return false;
           }
+
           if (host !== null && item.host !== host) {
             return false;
           }
+
           return host !== null || body.data.generation !== undefined;
         });
 
@@ -425,6 +463,7 @@ export function createAdminDomainRouteHandlers(options?: {
             attempt.host,
             getEnv(),
           );
+
           if (!attemptHostCheck.ok) {
             return NextResponse.json(
               {
@@ -435,6 +474,7 @@ export function createAdminDomainRouteHandlers(options?: {
               { status: 400 },
             );
           }
+
           const outcome = await verifyAndClaimAttempt({
             attempt,
             ports,
@@ -446,7 +486,9 @@ export function createAdminDomainRouteHandlers(options?: {
                   p_attempt_id: attempt.id,
                 },
               );
+
               if (!error) return { ok: true };
+
               if (
                 error.code === "42501" &&
                 "hint" in error &&
@@ -459,6 +501,7 @@ export function createAdminDomainRouteHandlers(options?: {
                   message: "Staff verification required.",
                 };
               }
+
               return {
                 ok: false,
                 status: error.code === "42501" ? 403 : 409,
@@ -467,14 +510,17 @@ export function createAdminDomainRouteHandlers(options?: {
               };
             },
           });
+
           if (!outcome.ok && isStaffRefusal(outcome.code))
             return staffRefusalResponse(outcome.code);
+
           return NextResponse.json(outcome, {
             status: outcome.ok ? 200 : outcome.status,
           });
         }
 
         const targetDomain = domain!;
+
         const outcome = await verifyAndRecordLiveProofs({
           domain: targetDomain,
           actor: {
@@ -485,6 +531,7 @@ export function createAdminDomainRouteHandlers(options?: {
           ports,
           env: getEnv(),
         });
+
         return NextResponse.json(outcome, {
           status: outcome.ok ? 200 : outcome.status,
         });
@@ -501,13 +548,17 @@ export function createAdminDomainRouteHandlers(options?: {
           adminCancelAttemptBodySchema,
           requestId,
         );
+
         if (!body.ok) return body.response;
         const client = sessionClient as unknown as DomainRpcClient;
+
         const { data, error } = await client.rpc("cancel_domain_verification", {
           p_tenant_id: auth.tenantId,
           p_attempt_id: body.data.attemptId,
         });
+
         if (error) return mapCommandError(error, requestId);
+
         return NextResponse.json(data, { status: 200 });
       },
       { freshProof: true, capability: SITES_CAPABILITY },
@@ -529,8 +580,10 @@ export function createAdminDomainRouteHandlers(options?: {
           adminActivateDomainBodySchema,
           requestId,
         );
+
         if (!body.ok) return body.response;
         const client = sessionClient as unknown as DomainRpcClient;
+
         return executeAdminActivateDomain({
           auth: {
             tenantId: auth.tenantId,

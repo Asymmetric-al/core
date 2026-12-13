@@ -45,14 +45,19 @@ export function useGiftHistoryViewController({
   const tablePreferencesQuery = useCrmTablePreferences(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
+
   const savePinMutation = useSaveCrmRowActionPin(CRM_GIFT_HISTORY_TABLE_ID);
+
   const saveViewSettingsMutation = useSaveCrmViewSettings(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
+
   const saveViewSettingsMutate = saveViewSettingsMutation.mutate;
+
   const saveTenantDefaultMutation = useSaveCrmTenantDefault(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
+
   const namedViewsQuery = useCrmNamedViews(CRM_GIFT_HISTORY_TABLE_ID);
   const createViewMutation = useCreateCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
   const updateViewMutation = useUpdateCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
@@ -62,24 +67,33 @@ export function useGiftHistoryViewController({
     donationId: string;
     operation: OperationDefinition;
   } | null>(null);
+
   const [pendingReset, setPendingReset] = useState<CrmViewSettingsScope | null>(
     null,
   );
+
   const [pendingTenantDefault, setPendingTenantDefault] = useState(false);
+
   const [viewNameDialog, setViewNameDialog] =
     useState<ViewNameDialogState | null>(null);
+
   const [viewNameInput, setViewNameInput] = useState("");
+
   const [deleteViewDialog, setDeleteViewDialog] = useState<CrmNamedView | null>(
     null,
   );
+
   const [nextDefaultChoice, setNextDefaultChoice] = useState("");
 
   const tablePreferences = tablePreferencesQuery.data;
+
   const namedViews = useMemo(
     () => namedViewsQuery.data?.views ?? [],
     [namedViewsQuery.data],
   );
+
   const activeViewId = tablePreferences?.user?.settings?.activeViewId ?? null;
+
   const viewSettings = useMemo(
     () =>
       resolveCrmGiftHistoryViewSettings({
@@ -88,6 +102,7 @@ export function useGiftHistoryViewController({
       }).settings,
     [tablePreferences],
   );
+
   const giftRows = useMemo(
     () =>
       deriveGiftHistoryRows({
@@ -98,10 +113,12 @@ export function useGiftHistoryViewController({
   );
 
   const appliedDefaultViewRef = useRef(false);
+
   const defaultNamedView = useMemo(() => {
     if (!tablePreferencesQuery.data || tablePreferencesQuery.data.user) {
       return null;
     }
+
     return namedViews.find((view) => view.isDefault) ?? null;
   }, [namedViews, tablePreferencesQuery.data]);
 
@@ -122,6 +139,7 @@ export function useGiftHistoryViewController({
   const userPin = migrateCrmRowActionId(
     tablePreferences?.user?.actionId ?? null,
   );
+
   const tenantPin = migrateCrmRowActionId(
     tablePreferences?.tenantDefault?.actionId ?? null,
   );
@@ -164,6 +182,7 @@ export function useGiftHistoryViewController({
     }
 
     const name = viewNameInput.trim();
+
     if (!name) {
       return;
     }
@@ -205,6 +224,7 @@ export function useGiftHistoryViewController({
         break;
       default: {
         const exhaustiveDialog: never = viewNameDialog;
+
         return exhaustiveDialog;
       }
     }
@@ -372,6 +392,7 @@ function viewSettingsResetPatch(
       return { columns: null, filtersSort: null, pinnedActionId: null };
     default: {
       const exhaustiveScope: never = pendingReset;
+
       return exhaustiveScope;
     }
   }

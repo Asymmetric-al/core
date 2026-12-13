@@ -6,15 +6,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@asym/auth/auth-screen", () => ({
   requireAnonymousVisitor: async () => ({ nextPath: null }),
 }));
+
 vi.mock("@asym/env", () => ({ serverEnv: { DEMO_ONLY_LOGIN: false } }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-2673: The admin recovery page is the unit under test.
 import AdminForgotPasswordPage from "../../../apps/admin/app/(auth)/forgot-password/page";
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The donor recovery page is the unit under test.
 import DonorForgotPasswordPage from "../../../apps/donor/app/(auth)/forgot-password/page";
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The missionary login page decides whether to offer registration.
 import MissionaryLoginPage from "../../../apps/missionary/app/(auth)/login/page";
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The missionary recovery page is the unit under test.
 import MissionaryForgotPasswordPage from "../../../apps/missionary/app/forgot-password/page";
 import { FullLoginCard } from "../../../packages/ui/components/auth/FullLoginCard";
 
@@ -53,6 +50,7 @@ describe("missionary sign-in", () => {
     const element = await MissionaryLoginPage({
       searchParams: Promise.resolve({}),
     });
+
     expect(element.props.showRegisterLink).toBe(false);
     expect(element.props.accountNote).toBe(
       "Missionary accounts are set up by invitation from your organization.",

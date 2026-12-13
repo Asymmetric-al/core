@@ -16,6 +16,7 @@ const operatorPath = path.resolve(
   import.meta.dirname,
   "../../packages/eve-runtime/agent/tools/github_operator.ts",
 );
+
 const runtimePath = path.resolve(
   import.meta.dirname,
   "../../packages/eve-runtime/src/github/operator.ts",
@@ -29,6 +30,7 @@ describe("Eve runtime GitHub operator", () => {
 
   it("allows only a configured App identity carried from signed event auth", async () => {
     vi.stubEnv("EVE_APPROVED_COMMAND_APP_IDS", "1234");
+
     const current = {
       attributes: {
         authorized_app_id: "1234",
@@ -43,6 +45,7 @@ describe("Eve runtime GitHub operator", () => {
       authenticator: "github-webhook",
       principalId: "github:99",
     };
+
     const resolve = githubOperatorDefinition.events["step.started"];
     const context = { session: { auth: { current } } };
     expect(await resolve({} as never, context as never)).toMatchObject({
@@ -61,6 +64,7 @@ describe("Eve runtime GitHub operator", () => {
     expect(source).toContain("return null");
 
     let permission = "read";
+
     const fetchMock = vi.fn(async (url: string) =>
       Promise.resolve(
         new Response(
@@ -73,8 +77,10 @@ describe("Eve runtime GitHub operator", () => {
         ),
       ),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     const resolve = githubOperatorDefinition.events["step.started"];
+
     const context = {
       session: {
         auth: {
@@ -105,12 +111,15 @@ describe("Eve runtime GitHub operator", () => {
     expect(tool).toMatchObject({
       description: expect.stringContaining("governed, issue-first"),
     });
+
     if (!tool || !("inputSchema" in tool)) {
       throw new Error("Expected the governed GitHub operator tool.");
     }
+
     const schema = tool.inputSchema as {
       safeParse(input: unknown): { success: boolean };
     };
+
     expect(
       schema.safeParse({
         operation: "create_issue",
@@ -143,6 +152,7 @@ describe("Eve runtime GitHub operator", () => {
       title: "Safe issue",
       body: "Safe engineering work.",
     };
+
     expect(
       eveGithubOperationRunId(
         "delivery-one",
@@ -200,8 +210,10 @@ describe("Eve runtime GitHub operator", () => {
         status: 201,
       }),
     ];
+
     const fetchMock = vi.fn(async () => responses.shift()!);
     vi.stubGlobal("fetch", fetchMock);
+
     const identity = createGithubBotEveAuditIdentity({
       botId: "eve[bot]",
       initiatorId: "github:42",
@@ -243,8 +255,10 @@ describe("Eve runtime GitHub operator", () => {
         { status: 200 },
       ),
     ];
+
     const fetchMock = vi.fn(async () => responses.shift()!);
     vi.stubGlobal("fetch", fetchMock);
+
     const identity = createGithubBotEveAuditIdentity({
       botId: "eve[bot]",
       initiatorId: "github:42",
@@ -288,8 +302,10 @@ describe("Eve runtime GitHub operator", () => {
       ),
       new Response(JSON.stringify({ state: "closed" }), { status: 200 }),
     ];
+
     const fetchMock = vi.fn(async () => responses.shift()!);
     vi.stubGlobal("fetch", fetchMock);
+
     const identity = createGithubBotEveAuditIdentity({
       botId: "eve[bot]",
       initiatorId: "github:42",

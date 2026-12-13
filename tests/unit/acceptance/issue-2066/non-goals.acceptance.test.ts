@@ -54,11 +54,13 @@ describe("issue #2066 — DC8 reviewer grep over the #2066 acceptance files", ()
     "DC8: %s contains no pinned threshold, local-file store, removed flag/env var or seeded-tenant allowlist",
     (name) => {
       const text = readFileSync(path.join(HERE, name), "utf8");
+
       for (const literal of FORBIDDEN_LITERALS) {
         expect(text.includes(literal), `${name} contains ${literal}`).toBe(
           false,
         );
       }
+
       for (const pattern of FORBIDDEN_PATTERNS) {
         expect(pattern.test(text), `${name} matches ${pattern}`).toBe(false);
       }

@@ -10,6 +10,7 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const authority = { capability: "contributions.use_provider_actions" } as const;
+
 const cursor = z
   .strictObject({
     before: z.iso.datetime({ offset: true }).optional(),
@@ -20,6 +21,7 @@ const cursor = z
     ({ before, id }) => Boolean(before) === Boolean(id),
     "Supply both cursor fields.",
   );
+
 const destinationLookup = z.strictObject({
   kind: z.enum(["operation", "event_case"]),
   id: z.guid(),
@@ -31,6 +33,7 @@ const destinationLookup = z.strictObject({
     .transform((value) => value.split(","))
     .pipe(z.array(z.guid()).min(1).max(100)),
 });
+
 const allocation = z.union([
   z.strictObject({ fund_id: z.guid(), amount: z.number().int().positive() }),
   z.strictObject({
@@ -38,6 +41,7 @@ const allocation = z.union([
     amount: z.number().int().positive(),
   }),
 ]);
+
 const decision = z
   .strictObject({
     kind: z.enum(["operation", "event_case", "event"]),
@@ -60,12 +64,15 @@ function response(
 ) {
   if (error) {
     const refusal = databaseStaffRefusal(error);
+
     if (refusal) return refusal;
+
     if (error.code === "42501" || error.code === "22004")
       throw new ApiHttpError(
         403,
         "Provider actions require a permitted staff assignment.",
       );
+
     if (error.code === "55000" && error.hint === "PARKED_GENERATION_CHANGED")
       throw new ApiHttpError(
         409,
@@ -73,23 +80,28 @@ function response(
         undefined,
         "PARKED_GENERATION_CHANGED",
       );
+
     if (error.code === "55000" && error.hint === "PARKED_BINDING_INACTIVE")
       throw new ApiHttpError(
         409,
         "The original payment account cannot retry this operation in its current state.",
       );
+
     if (error.code === "55000" && error.hint === "PARKED_DISPUTE_EXPOSURE")
       throw new ApiHttpError(
         409,
         "The collection cannot cover the existing dispute. Leave it parked for finance review.",
       );
+
     if (error.code === "P0002")
       throw new ApiHttpError(404, "Item or evidence unavailable.");
+
     if (["55000", "40001", "23505", "55P03"].includes(error.code))
       throw new ApiHttpError(
         409,
         "The item changed or the evidence does not support this decision. Refresh and review it.",
       );
+
     if (["22023", "22P02", "23514"].includes(error.code))
       throw new ApiHttpError(
         400,
@@ -97,6 +109,7 @@ function response(
       );
     throw new ApiHttpError(500, "Could not access parked provider work.");
   }
+
   return NextResponse.json(data, {
     headers: { "Cache-Control": "private, no-store" },
   });
@@ -106,8 +119,10 @@ export const parkedGET = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const query = Object.fromEntries(new URL(request.url).searchParams);
+
       if ("target" in query) {
         const pick = destinationLookup.parse(query);
+
         const result = await sessionClient.rpc(
           "parked_allocation_destinations",
           {
@@ -119,14 +134,18 @@ export const parkedGET = withOperation(
             p_candidates: pick.candidates,
           },
         );
+
         return response(result.data, result.error);
       }
+
       const page = cursor.parse(query);
+
       const result = await sessionClient.rpc("parked_provider_work", {
         p_before: page.before ?? null,
         p_id: page.id ?? null,
         p_limit: page.limit,
       });
+
       return response(result.data, result.error);
     } catch (error) {
       return toErrorResponse(
@@ -143,6 +162,7 @@ export const parkedPOST = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const body = decision.parse(await ensureJsonBody(request));
+
       const result = await sessionClient.rpc("resolve_parked_provider_work", {
         p_kind: body.kind,
         p_id: body.id,
@@ -153,6 +173,7 @@ export const parkedPOST = withOperation(
         p_event: body.eventId ?? null,
         p_lines: body.lines ?? null,
       });
+
       return response(result.data, result.error);
     } catch (error) {
       return toErrorResponse(

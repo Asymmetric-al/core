@@ -7,11 +7,15 @@ export function configuration(
 ) {
   const required = (key: string) => {
     const value = env[key]?.trim();
+
     if (!value) throw new Error(`Missing ${key}`);
+
     return value;
   };
+
   const origin = new URL(required("CONSOLE_ORIGIN"));
   const backend = new URL(required("ARCHON_URL"));
+
   for (const url of [origin, backend]) {
     if (
       url.protocol !== "http:" ||
@@ -27,11 +31,15 @@ export function configuration(
       );
     }
   }
+
   const password = required("CONSOLE_PASSWORD");
+
   if (password.length < 24)
     throw new Error("CONSOLE_PASSWORD must contain at least 24 characters");
   const owner = required("CONSOLE_OWNER");
+
   if (owner.includes(":")) throw new Error("Invalid owner alias");
+
   return {
     origin: origin.origin,
     backend: backend.origin,
@@ -47,9 +55,11 @@ export function authorize(
   config: Configuration,
 ): Response | null {
   const supplied = Buffer.from(request.headers.get("authorization") ?? "");
+
   const expected = Buffer.from(
     `Basic ${Buffer.from(`${config.owner}:${config.password}`).toString("base64")}`,
   );
+
   if (
     supplied.length !== expected.length ||
     !timingSafeEqual(supplied, expected)
@@ -65,9 +75,11 @@ export function authorize(
       },
     );
   }
+
   const expectedOrigin = new URL(config.origin);
   const internalUrl = new URL(request.url);
   const host = request.headers.get("host") ?? internalUrl.host;
+
   if (
     host !== expectedOrigin.host ||
     internalUrl.protocol !== expectedOrigin.protocol ||
@@ -80,6 +92,7 @@ export function authorize(
       { status: 403 },
     );
   }
+
   if (
     !["GET", "HEAD"].includes(request.method) &&
     request.headers.get("origin") !== config.origin
@@ -89,5 +102,6 @@ export function authorize(
       { status: 403 },
     );
   }
+
   return null;
 }

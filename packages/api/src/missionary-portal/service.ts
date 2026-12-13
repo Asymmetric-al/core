@@ -293,6 +293,7 @@ export async function getMissionaryPortalSnapshot(
         .rpc("missionary_own_tasks")
         .order("id", { ascending: true })
         .range(from, to)) as unknown as SupabaseResult<OwnTaskRpcRow[]>;
+
       return {
         data: assertArrayResult(page, "Unable to load missionary tasks"),
         error: null,
@@ -316,6 +317,7 @@ export async function getMissionaryPortalSnapshot(
   ]);
 
   let missionary = rawMissionary;
+
   if (input.assignment && missionaryPolicies) {
     const projectedSelf = projectPortalRow({
       surface: "missionary",
@@ -326,6 +328,7 @@ export async function getMissionaryPortalSnapshot(
       readableFields: MISSIONARY_PROJECTED_SELF_FIELDS,
       row: rawMissionary as unknown as Record<string, unknown>,
     });
+
     missionary = {
       id: rawMissionary.id,
       tenant_id: rawMissionary.tenant_id,
@@ -355,12 +358,16 @@ export async function getMissionaryPortalSnapshot(
     donationsResult,
     "Unable to load missionary gifts",
   ).map(ownLegacyGiftNet);
+
   const postedByGift = new Map<string, MissionaryPortalDonationRow>();
+
   for (const line of postedLines) {
     const lineDonorId = line.is_anonymous ? null : line.donor_id || null;
     const existing = postedByGift.get(line.posted_gift_id);
+
     if (existing) {
       existing.amount += Math.max(0, line.effective_amount_cents);
+
       if (line.is_anonymous) existing.donor_id = null;
     } else {
       postedByGift.set(line.posted_gift_id, {
@@ -376,14 +383,17 @@ export async function getMissionaryPortalSnapshot(
       });
     }
   }
+
   const postedDonations = [...postedByGift.values()].filter(
     (gift) => gift.amount > 0,
   );
+
   const mergedDonations = [...legacyDonations, ...postedDonations]
     .sort((left, right) => {
       const leftDate = left.gift_date || left.created_at || "";
       const rightDate = right.gift_date || right.created_at || "";
       const byDate = rightDate.localeCompare(leftDate);
+
       return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
     })
     .slice(0, 250);
@@ -392,10 +402,12 @@ export async function getMissionaryPortalSnapshot(
     string,
     { giftCount: number; lastGiftDate: string | null }
   >();
+
   for (const gift of postedDonations) {
     if (!gift.donor_id) continue;
     const giftDate = gift.gift_date || gift.created_at || null;
     const existing = postedByDonor.get(gift.donor_id);
+
     if (!existing) {
       postedByDonor.set(gift.donor_id, {
         giftCount: 1,
@@ -403,7 +415,9 @@ export async function getMissionaryPortalSnapshot(
       });
       continue;
     }
+
     existing.giftCount += 1;
+
     if (
       giftDate &&
       (!existing.lastGiftDate ||
@@ -418,6 +432,7 @@ export async function getMissionaryPortalSnapshot(
     "Unable to load missionary donor relationships",
   ).map((donor) => {
     const posted = postedByDonor.get(donor.id);
+
     const mergedDonor = posted
       ? {
           ...donor,
@@ -439,6 +454,7 @@ export async function getMissionaryPortalSnapshot(
       namedToWorker: mergedDonor.named_to_worker,
       restrictedParty: mergedDonor.donor_is_restricted_party,
     });
+
     const projected = projectPortalRow({
       surface: "missionary",
       recordType: "donors",
@@ -479,6 +495,7 @@ export async function getMissionaryPortalSnapshot(
 
   const pledges: PledgePageRow[] = [];
   let afterId: string | undefined;
+
   for (;;) {
     let query = input.sessionClient
       .from("donor_pledges")
@@ -488,23 +505,31 @@ export async function getMissionaryPortalSnapshot(
       .eq("status", "active")
       .order("id", { ascending: true })
       .limit(PLEDGE_PAGE_SIZE);
+
     if (afterId) query = query.gt("id", afterId);
+
     const page = assertArrayResult(
       (await query) as unknown as SupabaseResult<PledgePageRow[]>,
       "Unable to load missionary pledges",
     );
+
     pledges.push(...page);
     const last = page.at(-1);
+
     if (!last || page.length < PLEDGE_PAGE_SIZE) break;
     afterId = last.id;
   }
+
   pledges.sort((a, b) => {
     if (a.created_at !== b.created_at) {
       if (a.created_at === null) return -1;
+
       if (b.created_at === null) return 1;
       const dateOrder = Date.parse(b.created_at) - Date.parse(a.created_at);
+
       if (dateOrder) return dateOrder;
     }
+
     return b.id.localeCompare(a.id);
   });
 
@@ -565,9 +590,11 @@ export async function writeMissionaryTask(
       .single()) as unknown as SupabaseResult<WrittenTaskRow>,
     "Missionary task or donor relationship not found",
   );
+
   if (operation === "delete") return;
 
   let donor: MissionaryPortalTaskRow["donor"] = null;
+
   if (row.donor_id) {
     try {
       const partnerRes = (await input.sessionClient
@@ -580,6 +607,7 @@ export async function writeMissionaryTask(
         avatar_url: string | null;
         named_to_worker?: boolean | null;
       }>;
+
       if (partnerRes.error && partnerRes.error.code !== "PGRST116") {
         logApiError(
           "missionary_portal.task_donor_enrichment",

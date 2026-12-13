@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const ROOT = fileURLToPath(new URL("../../../../..", import.meta.url));
 const MODULE_DIR = join(ROOT, "packages/api/src/donate/provider-operations");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
+
 const SKIP_DIRS = new Set([
   "node_modules",
   ".next",
@@ -18,19 +19,24 @@ const SKIP_DIRS = new Set([
   ".git",
   ".vercel",
 ]);
+
 const FORBIDDEN_TARGETS = ["provider-operations", "stripe-provider-fake"];
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
+
   if (dir === join(ROOT, "packages/eve-runtime/.eve/dev-runtime/snapshots"))
     return out;
+
   if (!existsSync(dir)) return out;
+
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
       out.push(...sourceFiles(join(dir, entry.name)));
     } else if (SOURCE.test(entry.name)) out.push(join(dir, entry.name));
   }
+
   return out;
 }
 
@@ -42,7 +48,9 @@ function specifiers(file: string, text: string): string[] {
     true,
     file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+
   const found: string[] = [];
+
   const visit = (node: ts.Node) => {
     if (
       (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
@@ -50,17 +58,20 @@ function specifiers(file: string, text: string): string[] {
       ts.isStringLiteralLike(node.moduleSpecifier)
     )
       found.push(node.moduleSpecifier.text);
+
     if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference) &&
       ts.isStringLiteralLike(node.moduleReference.expression)
     )
       found.push(node.moduleReference.expression.text);
+
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       const dynamic = callee.kind === ts.SyntaxKind.ImportKeyword;
       const required = ts.isIdentifier(callee) && callee.text === "require";
       const [first] = node.arguments;
+
       if ((dynamic || required) && first) {
         found.push(
           ts.isStringLiteralLike(first)
@@ -69,19 +80,25 @@ function specifiers(file: string, text: string): string[] {
         );
       }
     }
+
     if (ts.isImportTypeNode(node)) {
       const arg = node.argument;
+
       if (ts.isLiteralTypeNode(arg) && ts.isStringLiteralLike(arg.literal))
         found.push(arg.literal.text);
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(source);
+
   return found;
 }
 
 function forbiddenSpecifiers(file: string, text: string): string[] {
   if (!FORBIDDEN_TARGETS.some((t) => text.includes(t))) return [];
+
   return specifiers(file, text).filter(
     (spec) =>
       FORBIDDEN_TARGETS.some((t) => spec.includes(t)) ||
@@ -91,9 +108,12 @@ function forbiddenSpecifiers(file: string, text: string): string[] {
 
 function targetStrings(target: unknown): string[] {
   if (typeof target === "string") return [target];
+
   if (Array.isArray(target)) return target.flatMap(targetStrings);
+
   if (target && typeof target === "object")
     return Object.values(target).flatMap(targetStrings);
+
   return [];
 }
 
@@ -102,13 +122,16 @@ function exportsProblems(exportsField: unknown): string[] {
     exportsField && typeof exportsField === "object"
       ? Object.entries(exportsField)
       : [[".", exportsField] as const];
+
   const problems: string[] = [];
+
   for (const [key, target] of entries) {
     if (
       key.includes("provider-operations") ||
       JSON.stringify(target ?? null).includes("provider-operations")
     )
       problems.push(`names the module: ${key}`);
+
     if (
       key.includes("*") &&
       "./donate/provider-operations/run".startsWith(
@@ -116,6 +139,7 @@ function exportsProblems(exportsField: unknown): string[] {
       )
     )
       problems.push(`a wildcard reaches the module: ${key}`);
+
     if (
       targetStrings(target).some(
         (pattern) =>
@@ -127,10 +151,12 @@ function exportsProblems(exportsField: unknown): string[] {
     )
       problems.push(`a wildcard target reaches the module: ${key}`);
   }
+
   return problems;
 }
 
 const API_SRC = join(ROOT, "packages/api/src");
+
 const CLIENT_MODULES = [
   "@asym/database/supabase/admin",
   "database/supabase/admin",
@@ -139,6 +165,7 @@ const CLIENT_MODULES = [
   "donor-portal/route-helpers",
   "missionary-portal/route-helpers",
 ];
+
 const CLIENT_NAMES = [
   "getAdminClient",
   "createAdminClient",
@@ -151,6 +178,7 @@ const CLIENT_NAMES = [
 
 function localModule(from: string, spec: string): string | null {
   const base = resolve(dirname(from), spec);
+
   for (const candidate of [
     base,
     `${base}.ts`,
@@ -158,36 +186,47 @@ function localModule(from: string, spec: string): string | null {
     join(base, "index.ts"),
   ])
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+
   return null;
 }
 
 function moduleReach(): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
+
   const queue: [string, string][] = sourceFiles(MODULE_DIR).map((file) => [
     file,
     relative(API_SRC, file),
   ]);
+
   while (queue.length) {
     const [file, chain] = queue.shift()!;
+
     if (seen.has(file)) continue;
     seen.add(file);
     const text = readFileSync(file, "utf8");
+
     if (text.includes("process.env")) problems.push(`${chain}: process.env`);
+
     for (const name of CLIENT_NAMES)
       if (text.includes(name)) problems.push(`${chain}: ${name}`);
+
     for (const spec of specifiers(file, text)) {
       if (spec === "@asym/env" || spec.startsWith("@asym/env/"))
         problems.push(`${chain} -> ${spec}`);
+
       if (CLIENT_MODULES.some((m) => spec.includes(m)))
         problems.push(`${chain} -> ${spec}`);
+
       if (!spec.startsWith(".")) continue;
       const target = localModule(file, spec);
+
       if (!target) problems.push(`${chain} -> ${spec}: not resolved`);
       else if (target.startsWith(`${API_SRC}${sep}`))
         queue.push([target, `${chain} -> ${relative(API_SRC, target)}`]);
     }
   }
+
   return problems;
 }
 
@@ -210,8 +249,10 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
   it("D1: run.ts exports runProviderOperation; stripe-adapter.ts exports createStripePaymentAdapter and classifyStripeAnswer", async () => {
     const run =
       await import("../../../../../packages/api/src/donate/provider-operations/run");
+
     const adapter =
       await import("../../../../../packages/api/src/donate/provider-operations/stripe-adapter");
+
     expect(typeof run.runProviderOperation).toBe("function");
     expect(typeof adapter.createStripePaymentAdapter).toBe("function");
     expect(typeof adapter.classifyStripeAnswer).toBe("function");
@@ -225,10 +266,12 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
   it("D2 (guard, moved by ruling W8-R40 of 27 November): outside the module, only the money schedule's runner imports the worker and only its Inngest function imports the adapter; no other JS or TS file under apps/, packages/, scripts/, supabase/ or tooling/ imports, re-exports, import()s or require()s the module or the fake, read with the TypeScript compiler; package exports name neither and carry no ./donate/* wildcard", () => {
     const offenders: string[] = [];
     let scanned = 0;
+
     for (const top of ["apps", "packages", "scripts", "supabase", "tooling"]) {
       for (const file of sourceFiles(join(ROOT, top))) {
         if (file.startsWith(`${MODULE_DIR}${sep}`)) continue;
         scanned += 1;
+
         for (const spec of forbiddenSpecifiers(
           file,
           readFileSync(file, "utf8"),
@@ -236,14 +279,17 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
           offenders.push(`${relative(ROOT, file)}: ${spec}`);
       }
     }
+
     expect(scanned).toBeGreaterThan(1000);
     expect(offenders.sort()).toEqual([
       "packages/api/src/donate/money-schedule.ts: ./provider-operations/run",
       "packages/api/src/workflows/functions/money-schedule.ts: ../../donate/provider-operations/stripe-adapter",
     ]);
+
     const manifest = JSON.parse(
       readFileSync(join(ROOT, "packages/api/package.json"), "utf8"),
     ) as { exports: unknown };
+
     expect(exportsProblems(manifest.exports)).toEqual([]);
   });
 
@@ -272,9 +318,11 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
         'const where = "provider-operations";\nexport const m = await import(where);',
       ],
     ];
+
     const flagged = sources.map(([file, text]) =>
       forbiddenSpecifiers(join(ROOT, file), text).length > 0 ? file : "",
     );
+
     expect(flagged).toEqual(sources.map(([file]) => file));
     expect(
       forbiddenSpecifiers(
@@ -325,6 +373,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
       join(ROOT, "scripts/verify/service-role-client-gate.mjs"),
       "utf8",
     );
+
     const tracked = [
       "getAdminClient",
       "createAdminClient",
@@ -333,8 +382,10 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
       "runDonorPortalOperation",
       "runMissionaryPortalOperation",
     ];
+
     expect(tracked.filter((name) => !gate.includes(`"${name}"`))).toEqual([]);
     expect(gate).toContain('["SERVICE", "ROLE", "KEY"]');
+
     const words = [
       ...tracked,
       "SERVICE_ROLE_KEY",
@@ -343,16 +394,21 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
       "process.env",
       "serverEnv",
     ];
+
     const problems: string[] = [];
+
     for (const file of sourceFiles(MODULE_DIR)) {
       const text = readFileSync(file, "utf8");
       const name = relative(ROOT, file);
+
       for (const word of words)
         if (text.includes(word)) problems.push(`${name}: ${word}`);
+
       for (const spec of specifiers(file, text))
         if (/(^|\/)workflows(\/|$)/.test(spec) || /inngest/.test(spec))
           problems.push(`${name}: imports ${spec}`);
     }
+
     expect(problems).toEqual([]);
   });
 });

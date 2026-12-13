@@ -31,6 +31,7 @@ describe("ui package high-complexity extraction contracts", () => {
     const helpers = readRepoFile(
       "packages/ui/components/primitives/image-upload-helpers.ts",
     );
+
     const source = readRepoFile(
       "packages/ui/components/primitives/image-upload.tsx",
     );
@@ -43,10 +44,13 @@ describe("ui package high-complexity extraction contracts", () => {
       source.indexOf("function ImageUploadCustomTrigger("),
       source.indexOf("function ImageUploadDefaultContent("),
     );
+
     expect(trigger).toContain("cloneImageUploadTrigger(");
+
     const clone = source.slice(
       source.indexOf("function cloneImageUploadTrigger("),
     );
+
     expect(clone).toContain("isImageUploadButtonLike(");
     expect(clone).toContain("imageUploadClonedTriggerProps(");
     expect(clone).toContain("React.cloneElement(");
@@ -107,6 +111,7 @@ describe("ui package high-complexity extraction contracts", () => {
     const body = source.slice(
       source.indexOf("export function DataTableBodyWithTableState<"),
     );
+
     expect(body).toContain("<DataTableBodyEmptyState");
     expect(body).toContain("<DataTableBodyToolbar");
     expect(body).toContain("<DataTableBodyTableFrame");
@@ -152,6 +157,7 @@ describe("ui package high-complexity extraction contracts", () => {
     const inner = source.slice(
       source.indexOf("export function DataTableResponsiveInner<"),
     );
+
     expect(inner).toContain("resolveResponsiveViewMode(");
     expect(inner).toContain("<DataTableResponsiveResults");
     expect(inner).toContain("<DataTableResponsiveFooter");
@@ -176,6 +182,7 @@ describe("ui package high-complexity extraction contracts", () => {
       source.indexOf("export function DataTableToolbarResponsive<"),
       source.indexOf("interface MobileFiltersDrawerProps"),
     );
+
     expect(toolbar).toContain("<DataTableToolbarSearch");
     expect(toolbar).toContain("<DataTableToolbarFacetFilters");
     expect(toolbar).toContain("<DataTableToolbarActions");
@@ -203,6 +210,7 @@ describe("ui package high-complexity extraction contracts", () => {
       source.indexOf("export function EditorToolbar("),
       source.indexOf("function ToolbarButton("),
     );
+
     expect(toolbar).toContain("editorToolbarEnabledTools(");
     expect(toolbar).toContain("<EditorToolbarSectionList");
     expect(toolbar).not.toContain("toggleBold");

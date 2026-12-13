@@ -7,9 +7,7 @@ import {
 import React, { useEffect, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture mounts the bridge with Web Studio's actual agent grant.
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "../../../apps/admin/src/cms-ui/web-studio/agent-permissions";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual Web Studio View menu with its sortable column order.
 import {
   GridViewMenu,
   type GridViewColumn,
@@ -71,6 +69,7 @@ export function App() {
   }, []);
 
   const movable = columns.filter((column) => column.movable);
+
   return (
     <main className="flex min-h-screen flex-col items-end gap-4 bg-background p-6 text-foreground">
       <AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />
@@ -123,5 +122,6 @@ export function App() {
 
 if (typeof document !== "undefined") {
   const root = document.getElementById("root");
+
   if (root) hydrateRoot(root, <App />);
 }

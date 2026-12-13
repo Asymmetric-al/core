@@ -19,6 +19,7 @@ const ROW_A = "00000000-0000-4000-8000-0000000000a1";
 const ROW_B = "00000000-0000-4000-8000-0000000000b1";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
+
 const access = vi.hoisted(() => ({
   selection: { kind: "selected", tenantId: "", assignmentId: "" } as
     | { kind: "selected"; tenantId: string; assignmentId: string }
@@ -30,6 +31,7 @@ const access = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   headers: async () => request.headers,
 }));
+
 vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
   readWebStudioSelection: async () => access.selection,
 }));
@@ -39,8 +41,11 @@ const { runForWebStudioDocument, webStudioServerFunctionRefusal } =
 
 function claims(tenant?: string, assignment?: string): Headers {
   const headers = new Headers();
+
   if (tenant) headers.set("x-asym-web-studio-tenant", tenant);
+
   if (assignment) headers.set("x-asym-web-studio-assignment", assignment);
+
   return headers;
 }
 
@@ -56,9 +61,11 @@ describe("which server function a Web Studio document may run", () => {
   it("fails, unrefused, when the person's rows cannot be read: no handler runs", async () => {
     access.selection = { kind: "unavailable" };
     const handler = vi.fn();
+
     const failed = await runForWebStudioDocument(handler).catch(
       (error: unknown) => error,
     );
+
     expect(handler).not.toHaveBeenCalled();
     expect(failed).toBeInstanceOf(Error);
     expect(
@@ -86,9 +93,11 @@ describe("which server function a Web Studio document may run", () => {
     async (_label, headers) => {
       request.headers = headers;
       const handler = vi.fn();
+
       const refused = await runForWebStudioDocument(handler).catch(
         (error: unknown) => error,
       );
+
       expect(handler).not.toHaveBeenCalled();
       expect(refused).toBeInstanceOf(Error);
       expect((refused as Error & { digest?: string }).digest).toBe(

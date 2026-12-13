@@ -1,9 +1,8 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
-
-import type { NextRequest } from "next/server";
 
 const {
   executeContributionActionMock,
@@ -24,6 +23,7 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: { from: vi.fn() }, error: null }),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
@@ -33,14 +33,18 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireTenantAdministrator: gateMock,
   requireRoleClass: gateMock,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({}),
 }));
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/actions",
   () => ({ executeContributionAction: executeContributionActionMock }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/correction-requests",
   () => ({
@@ -49,10 +53,12 @@ vi.mock(
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/dependencies",
   () => ({ createContributionActionDependencies: () => ({}) }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/approval-notifications",
   () => ({ recordCorrectionApprovalOutcome: vi.fn() }),
@@ -65,7 +71,7 @@ const REFUSAL =
   "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.";
 
 function refundRequest(): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/contribution-operations/actions",
     {
       method: "POST",
@@ -79,7 +85,7 @@ function refundRequest(): NextRequest {
         payload: { amount: 2500 },
       }),
     },
-  ) as NextRequest;
+  );
 }
 
 beforeEach(() => {

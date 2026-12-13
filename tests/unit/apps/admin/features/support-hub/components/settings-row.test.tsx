@@ -7,7 +7,6 @@ import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Integration test exercises the app's actual field composition.
 import { SettingsRow } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsRow";
 
 afterEach(cleanup);
@@ -36,9 +35,11 @@ describe("SettingsRow control relationships", () => {
     expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.click(trigger);
+
     const search = await screen.findByRole("combobox", {
       name: "Search options",
     });
+
     expect(search.id).not.toBe(trigger.id);
   });
 
@@ -104,6 +105,7 @@ describe("SettingsRow control relationships", () => {
         <Input />
       </SettingsRow>,
     );
+
     expect(container.innerHTML).toContain(
       "sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]",
     );

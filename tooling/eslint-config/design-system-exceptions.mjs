@@ -80,6 +80,7 @@ const externalClasses = [
 
 export function designSystemExceptions({ scope, rootDir }) {
   const basePath = path.join(rootDir, scope);
+
   const entries = [
     {
       name: `core/design-system/typography-marker/${scope}`,
@@ -95,6 +96,7 @@ export function designSystemExceptions({ scope, rootDir }) {
       },
     },
   ];
+
   for (const [owner, file, allow] of runtimeProperties) {
     if (scope !== owner) continue;
     entries.push({
@@ -104,6 +106,7 @@ export function designSystemExceptions({ scope, rootDir }) {
       rules: { "shadcn/no-inline-styles": ["error", { allow }] },
     });
   }
+
   for (const [owner, file, allow] of externalClasses) {
     if (scope !== owner) continue;
     entries.push({
@@ -121,6 +124,7 @@ export function designSystemExceptions({ scope, rootDir }) {
       },
     });
   }
+
   if (scope === "packages/ui") {
     entries.push({
       name: "core/design-system/vendored-reui-data-grid",
@@ -138,6 +142,7 @@ export function designSystemExceptions({ scope, rootDir }) {
       },
     });
   }
+
   if (scope === "packages/ui") {
     entries.push({
       name: "core/design-system/unlayer-style-api",
@@ -162,6 +167,7 @@ export function designSystemExceptions({ scope, rootDir }) {
       },
     });
   }
+
   if (scope === "apps/donor") {
     for (const [file, component] of openPolicy) {
       entries.push({
@@ -186,6 +192,7 @@ export function designSystemExceptions({ scope, rootDir }) {
       });
     }
   }
+
   if (scope === "apps/missionary") {
     entries.push({
       name: "core/design-system/image-response",
@@ -203,5 +210,6 @@ export function designSystemExceptions({ scope, rootDir }) {
       },
     });
   }
+
   return entries;
 }

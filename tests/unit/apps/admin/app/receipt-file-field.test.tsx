@@ -7,9 +7,7 @@ import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2681: detail query key for receipt-file invalidation test.
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
-// eslint-disable-next-line no-restricted-imports -- AL-2681: the receipt-file field at its public UI boundary.
 import {
   LinkedReceiptResendForm,
   ReceiptFileField,
@@ -18,6 +16,7 @@ import {
 const { ownApiDownloadMock } = vi.hoisted(() => ({
   ownApiDownloadMock: vi.fn(async () => undefined),
 }));
+
 vi.mock("@asym/database/own-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/own-api")>()),
   ownApiDownload: ownApiDownloadMock,
@@ -57,6 +56,7 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
     value: fetchMock,
   });
   getQueryClient().clear();
+
   return render(
     <QueryProvider>
       <ReceiptFileField contributionId={CONTRIBUTION} />
@@ -78,6 +78,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
@@ -92,6 +93,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
       receiptNumber: 1042,
       factsVersion: 1,
     });
+
     const view = renderField(fetchMock);
     await view.findByText(
       "In the queue: files are made every 30 minutes, ten at a time. Reopen the gift to check.",
@@ -110,6 +112,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         byteSize: 2048,
       }),
     );
+
     const button = await view.findByRole("button", { name: "Download PDF" });
     fireEvent.click(button);
     await waitFor(() =>
@@ -146,6 +149,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
           factsVersion: 1,
         }),
       );
+
       await view.findByText(line);
       expect(view.queryByRole("button", { name: "Download PDF" })).toBeNull();
     },
@@ -163,6 +167,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         error: "Forbidden: requires contributions.manage_receipts",
       }),
     );
+
     await view.findByText("You can't download receipt files.");
     expect(view.queryByRole("button")).toBeNull();
   });
@@ -188,6 +193,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     ];
+
     const fetchMock = vi.fn(async () => replies.shift()!);
     const view = renderField(fetchMock);
     await view.findByText("Couldn't check the receipt file.");
@@ -232,11 +238,14 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         factsVersion: 1,
       }),
     );
+
     await view.findByText(/In the queue/);
+
     const [query] = getQueryClient()
       .getQueryCache()
       .getAll()
       .filter((entry) => entry.queryKey.includes("receipt-file"));
+
     expect(query).toBeDefined();
     expect(query!.options).toMatchObject({ refetchOnWindowFocus: false });
     expect(
@@ -248,6 +257,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     const source = readRepoFile(
       "apps/admin/app/(app)/contributions/receipt-file-field.tsx",
     );
+
     expect(source).toContain('from "@asym/ui/components/shadcn/button"');
     expect(source).toContain('variant="outline"');
     expect(source).toContain('size="sm"');
@@ -259,6 +269,7 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     const STAGED = "00000000-0000-4000-8000-000000000102";
     const PARENT = "00000000-0000-4000-8000-000000000103";
     const postedBodies: Array<Record<string, unknown>> = [];
+
     const replies = [
       new Response(
         JSON.stringify({
@@ -287,10 +298,13 @@ describe("AL-2681 P4a staff receipt-file field", () => {
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     ];
+
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       postedBodies.push(JSON.parse(String(init?.body ?? "{}")));
+
       return replies.shift()!;
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -317,9 +331,11 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+
     const dialogContent = document.querySelector(
       "[data-slot='dialog-content']",
     );
+
     expect(dialogContent).not.toBeNull();
     expect(dialogContent?.className).toContain("overflow-y-auto");
 

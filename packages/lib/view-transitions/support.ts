@@ -3,5 +3,6 @@ export function clientDocumentSupportsViewTransitions(): boolean {
   if (typeof document === "undefined") {
     return false;
   }
+
   return typeof document.startViewTransition === "function";
 }

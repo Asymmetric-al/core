@@ -13,6 +13,7 @@ const signalOf = (person: string) => `session-of-${person}`;
 const reads = vi.hoisted(() => ({
   queue: [] as Array<string | null | undefined>,
 }));
+
 vi.mock(
   "../../../../packages/database/document-session",
   async (importOriginal) => {
@@ -20,6 +21,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../packages/database/document-session")
       >();
+
     return {
       ...real,
       readBrowserSessionSignal: () =>
@@ -29,10 +31,12 @@ vi.mock(
     };
   },
 );
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument: vi.fn(),
@@ -43,6 +47,7 @@ vi.mock(
 
 const PERSON_A = "00000000-0000-4000-8000-0000000000c1";
 const PERSON_B = "00000000-0000-4000-8000-0000000000c2";
+
 const SCOPE = {
   userId: PERSON_A,
   tenantId: "00000000-0000-0000-0000-000000000002",
@@ -51,6 +56,7 @@ const SCOPE = {
 };
 
 const sent: Headers[] = [];
+
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     sent.push(
@@ -58,9 +64,11 @@ const underlyingFetch = vi.fn(
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
       ),
     );
+
     return new Response("{}", { status: 200 });
   },
 );
+
 const originalFetch = window.fetch;
 
 beforeAll(() => {
@@ -68,6 +76,7 @@ beforeAll(() => {
   window.fetch = underlyingFetch as typeof fetch;
   window.sessionStorage.clear();
 });
+
 afterAll(() => {
   cleanup();
   window.fetch = originalFetch;
@@ -76,6 +85,7 @@ afterAll(() => {
 it("a session that changes between two cookie reads never sends a REST call without the document's claims (D-18, AL-2671 N6 PR 1: the reads are of the tab signal)", async () => {
   const { WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document");
+
   reads.queue.push(signalOf(PERSON_A));
   render(
     <WebStudioDocument

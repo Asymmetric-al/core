@@ -2,7 +2,9 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
+
 type RpcError = { code?: string; hint?: string; message: string };
+
 const m = vi.hoisted(() => ({
   ctx: {} as Row,
   calls: [] as Row[],
@@ -16,7 +18,9 @@ function fakeSession() {
       if (fn !== "update_donor_portal_profile") {
         throw new Error(`Unexpected rpc ${fn}`);
       }
+
       m.calls.push(args);
+
       return { data: null, error: m.updateError };
     },
   };
@@ -29,6 +33,7 @@ vi.mock(
     createRequestSessionClient: async () => fakeSession(),
   }),
 );
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => m.ctx,
   requestScopeOf: (ctx: Row) => ({
@@ -41,12 +46,15 @@ vi.mock("@asym/auth/context", () => ({
   requireTenantAdministrator: () => undefined,
   requireRoleClass: () => undefined,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({ log: async () => undefined }),
 }));
+
 vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
   readOrganizationGivingHost: async () => "giving.example.test",
 }));
+
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: async () => ({
     profile: { id: "p-1", avatar_url: null },
@@ -62,6 +70,7 @@ const U = "dddddddd-0000-4000-8000-00000000000d";
 
 async function patch(body: Row) {
   m.ctx = { userId: U, tenantId: T, profileId: "p-1", role: "donor" };
+
   const res = await PATCH(
     new NextRequest("https://app.test/api/donor/portal", {
       method: "PATCH",
@@ -72,6 +81,7 @@ async function patch(body: Row) {
       body: JSON.stringify(body),
     }),
   );
+
   return { status: res.status, body: (await res.json()) as Row };
 }
 

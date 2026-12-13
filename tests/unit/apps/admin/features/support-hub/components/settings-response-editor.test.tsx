@@ -20,6 +20,7 @@ const hooks = vi.hoisted(() => ({
     ownerAgentId: string | null;
   }>,
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -37,22 +38,28 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: hooks.rows }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({ useSupportBusinessHours: () => ({ data: [] }) }),
 );
+
 afterEach(cleanup);
+
 beforeEach(() => {
   hooks.save.mockReset().mockResolvedValue({});
   hooks.rows = [];

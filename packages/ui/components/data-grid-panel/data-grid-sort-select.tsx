@@ -18,6 +18,7 @@ export function dataGridSortValue(
   fallback: string,
 ): string {
   const primary = sorting[0];
+
   return primary ? `${primary.id}:${primary.desc ? "desc" : "asc"}` : fallback;
 }
 
@@ -47,10 +48,12 @@ export function DataGridSortSelect({
   whenCards?: boolean;
 }) {
   const showsCards = useDataGridPanelShowsCards();
+
   if (whenCards && !showsCards) return null;
   const value = dataGridSortValue(sorting, fallback);
   const extraLabel = options[value] ? null : extraOptions[value];
   const items = extraLabel ? { [value]: extraLabel, ...options } : options;
+
   return (
     <Select
       items={items}
@@ -58,6 +61,7 @@ export function DataGridSortSelect({
       onValueChange={(next) => {
         if (typeof next !== "string") return;
         const [id, direction] = next.split(":");
+
         if (id) onSortingChange([{ id, desc: direction === "desc" }]);
       }}
     >

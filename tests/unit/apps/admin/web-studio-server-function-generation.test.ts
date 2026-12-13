@@ -12,6 +12,7 @@ const ROW_A = "00000000-0000-4000-8000-0000000000a1";
 const GENERATION = "x-asym-web-studio-generation";
 
 const request = vi.hoisted(() => ({ headers: new Headers() }));
+
 const access = vi.hoisted((): { selection: WebStudioSelectionState } => ({
   selection: { kind: "none" },
 }));
@@ -19,6 +20,7 @@ const access = vi.hoisted((): { selection: WebStudioSelectionState } => ({
 vi.mock("next/headers", () => ({
   headers: async () => request.headers,
 }));
+
 vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
   readWebStudioSelection: async () => access.selection,
 }));
@@ -28,7 +30,9 @@ function claims(generation?: string): Headers {
     "x-asym-web-studio-tenant": TA,
     "x-asym-web-studio-assignment": ROW_A,
   });
+
   if (generation !== undefined) headers.set(GENERATION, generation);
+
   return headers;
 }
 
@@ -58,9 +62,11 @@ describe("on: a server function carries the name's generation byte for byte", ()
       );
       request.headers = claims(generation);
       const handler = vi.fn(async () => "ran");
+
       const refused = await runForWebStudioDocument(handler).catch(
         (error: unknown) => error,
       );
+
       expect(handler).not.toHaveBeenCalled();
       expect((refused as { digest?: string }).digest).toMatch(
         /ASYM_WEB_STUDIO_REFUSAL;scope_mismatch/,
@@ -79,6 +85,7 @@ describe("on: a server function carries the name's generation byte for byte", ()
 describe("off: a selection without a generation reads none (guard)", () => {
   it("runs one with tenant and row only, whatever generation the client sends", async () => {
     access.selection = { kind: "selected", tenantId: TA, assignmentId: ROW_A };
+
     for (const generation of [undefined, "6"]) {
       request.headers = claims(generation);
       const handler = vi.fn(async () => "ran");

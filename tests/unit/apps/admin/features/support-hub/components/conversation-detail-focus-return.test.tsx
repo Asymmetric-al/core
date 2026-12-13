@@ -11,7 +11,6 @@ import {
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the conversation pane's public UI boundary.
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 
 vi.mock(
@@ -23,6 +22,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader",
   () => ({
@@ -33,10 +33,12 @@ vi.mock(
     ),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline",
   () => ({ ConversationTimeline: () => <p>Thread messages</p> }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer",
   () => ({ ConversationComposer: () => null }),

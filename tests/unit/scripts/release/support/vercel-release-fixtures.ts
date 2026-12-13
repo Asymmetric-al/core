@@ -11,6 +11,7 @@ export function forbidNetwork() {
   const network = vi.fn((_input: URL | RequestInfo, _init?: RequestInit) => {
     throw new Error("a test reached the network");
   });
+
   beforeEach(() => {
     network.mockClear();
     vi.stubGlobal("fetch", network);
@@ -20,6 +21,7 @@ export function forbidNetwork() {
     vi.unstubAllGlobals();
     expect(reached, "a test reached the network").toEqual([]);
   });
+
   return network;
 }
 
@@ -62,6 +64,7 @@ export function isCreateDeploymentBody(
   if (typeof body !== "object" || body === null) return false;
   const candidate = body as Record<string, unknown>;
   const gitSource = candidate.gitSource as Record<string, unknown> | undefined;
+
   return (
     typeof candidate.name === "string" &&
     typeof candidate.project === "string" &&
@@ -89,18 +92,23 @@ export function fakeVercel({
   const calls: RecordedVercelCall[] = [];
   let counter = 0;
   const deployments = new Map<string, Record<string, unknown>>();
+
   const call = vi.fn(
     async (pathname: string, method = "GET", body?: unknown) => {
       calls.push({ path: pathname, method, body });
       const project = /\/v9\/projects\/(prj_[A-Za-z0-9]+)/.exec(pathname)?.[1];
+
       if (project && method === "GET") {
         const app = EXPECTED_PROJECTS.find((p) => p.projectId === project)!.key;
+
         return projectSettings(app, autoAssign);
       }
+
       if (pathname.startsWith("/v13/deployments?") && method === "POST") {
         if (!isCreateDeploymentBody(body)) {
           throw new Error("invalid deployment creation body");
         }
+
         const id = `dpl_${++counter}`;
         deployments.set(id, {
           id,
@@ -115,30 +123,42 @@ export function fakeVercel({
           readyState: "QUEUED",
           url: `${body.name}-${counter}.vercel.app`,
         });
+
         return { id, readyState: "QUEUED" };
       }
+
       const read = /^\/v13\/deployments\/(dpl_\w+)\?/.exec(pathname)?.[1];
+
       if (read) {
         const deployment = deployments.get(read)!;
         deployment.readyState = finalState;
+
         return deployment;
       }
+
       const promoteId = /\/promote\/(dpl_\w+)\?/.exec(pathname)?.[1];
+
       if (promoteId) {
         if (!deployments.has(promoteId))
           throw new Error("promotion was not staged by this run");
         const answer = promoteAnswers[promoteId];
+
         if (answer === "transport") throw new Error("private transport detail");
+
         if (typeof answer === "number")
           return new Response("private provider detail", { status: answer });
+
         return {};
       }
+
       if (pathname.includes("/cancel")) {
         return {};
       }
+
       throw new Error(`unexpected ${method} ${pathname}`);
     },
   );
+
   return { call, calls };
 }
 
@@ -149,6 +169,7 @@ export function fakeHealth(
   return vi.fn(async (input: URL | string) => {
     const host = new URL(String(input)).host;
     const answer = bodies[host] ?? bodies["*"];
+
     return { status: answer.status, json: async () => answer.body } as Response;
   });
 }

@@ -21,6 +21,8 @@ const REPLACEMENT_ROUTES = [
   "apps/admin/app/api/admin/contributions/relink/route.ts",
   "apps/admin/app/api/admin/contributions/approve/route.ts",
   "apps/admin/app/api/admin/contributions/auto-posting/route.ts",
+  "apps/admin/app/api/admin/contributions/resolve-hold/route.ts",
+  "apps/admin/app/api/admin/contributions/large-gift-threshold/route.ts",
 ] as const;
 
 describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler module are retired", () => {
@@ -39,6 +41,7 @@ describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler 
     const pkg = JSON.parse(
       readFileSync(`${root}packages/api/package.json`, "utf8"),
     ) as { exports?: Record<string, unknown> };
+
     expect(pkg.exports).not.toHaveProperty(
       "./admin/contributions/staged-gifts",
     );
@@ -55,6 +58,7 @@ describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler 
       `${root}docs/guides/architecture/runtime-map.md`,
       "utf8",
     );
+
     expect(runtimeMap).not.toContain("/api/admin/contributions/staged-gifts");
   });
 });

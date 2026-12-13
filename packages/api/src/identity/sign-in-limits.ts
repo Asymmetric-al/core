@@ -21,10 +21,14 @@ async function callLimits(
   args: Record<string, string | boolean>,
 ): Promise<unknown> {
   const { client } = getAdminClient();
+
   if (!client) throw new SignInLimitsUnavailableError();
+
   try {
     const { data, error } = await client.rpc(name, args);
+
     if (error) throw new SignInLimitsUnavailableError();
+
     return data;
   } catch {
     throw new SignInLimitsUnavailableError();
@@ -42,9 +46,12 @@ export async function takeSignInAttempt(
     p_account: key.account,
     p_address: key.address,
   });
+
   if (window === null) return null;
+
   if (typeof window !== "string" || !window)
     throw new SignInLimitsUnavailableError();
+
   return { account: key.account, address: key.address, window };
 }
 
@@ -68,5 +75,6 @@ export async function clearSignInAccount(account: string): Promise<void> {
 
 export async function trimSignInWindows(): Promise<number> {
   const removed = await callLimits("trim_sign_in_windows", {});
+
   return typeof removed === "number" ? removed : 0;
 }

@@ -27,6 +27,7 @@ const ok = (r: AssignmentRow, selection: string) => ({
   assignment: asAssignment(r),
   selection,
 });
+
 const no = (reason: string) => ({ ok: false, reason });
 
 // Plan 12, WP2, "Interim rules until WP3": on the donor portal a person
@@ -203,6 +204,7 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
       const reader = {
         listActiveAssignments: async () => result as unknown as AssignmentRow[],
       };
+
       await expect(
         resolveActiveAssignment({ userId: U1, roleClass: "staff" }, reader),
       ).resolves.toEqual(no("reader_error"));
@@ -210,6 +212,7 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
   );
 
   const valid = row(TA, "staff", "finance");
+
   const MALFORMED: [string, unknown][] = [
     ["null row", null],
     ["non-UUID id", { ...row(TA, "donor"), id: "x" }],
@@ -240,6 +243,7 @@ describe("resolveActiveAssignment: reader failures and malformed rows", () => {
     ["numeric updated_at", { ...row(TA, "donor"), updated_at: 1 }],
     ["repeated id", { ...row(TB, "donor"), id: valid.id }],
   ];
+
   it.each(MALFORMED)(
     "a malformed row (%s) beside a valid one is reader_error, with or without a proposal",
     async (_name, bad) => {
@@ -390,6 +394,7 @@ describe("resolveActiveAssignment: no default tenant, no cache", () => {
       { userId: U1, roleClass: "staff" },
       fakeReader([]),
     );
+
     expect(res).toEqual(no("no_assignment"));
     expect(JSON.stringify(res)).not.toMatch(/tenant/i);
   });
@@ -411,7 +416,9 @@ describe("resolveActiveAssignment: no default tenant, no cache", () => {
       { userId: U1, roleClass: "donor" },
       fakeReader([row(TA, "donor")]),
     );
+
     expect(res.ok).toBe(true);
+
     if (!res.ok) return;
     expect(res.assignment.staffRole).toBeNull();
     expect(res.assignment.isTenantAdmin).toBe(false);
@@ -461,6 +468,7 @@ describe("resolveActivePrincipal", () => {
         proposed,
         fakeReader(rows),
       ).catch((e: unknown) => e);
+
       expect(err).toBeInstanceOf(PrincipalDeniedError);
       expect((err as PrincipalDeniedError).reason).toBe(reason);
     },

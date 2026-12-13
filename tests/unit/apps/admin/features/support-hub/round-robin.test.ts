@@ -61,6 +61,7 @@ describe("selectNextRoundRobinAgent", () => {
       conversations: [],
       agents: [],
     });
+
     expect(next).toBeNull();
   });
 
@@ -69,15 +70,18 @@ describe("selectNextRoundRobinAgent", () => {
       makeAgent("agent-a", "Agent A"),
       makeAgent("agent-b", "Agent B"),
     ];
+
     const conversations = [
       makeConversation("c1", "agent-a"),
       makeConversation("c2", "agent-a"),
       makeConversation("c3", "agent-b"),
     ];
+
     const next = selectNextRoundRobinAgent({
       conversations,
       agents,
     });
+
     expect(next?.id).toBe("agent-b");
   });
 
@@ -86,10 +90,12 @@ describe("selectNextRoundRobinAgent", () => {
       makeAgent("agent-bea", "Bea"),
       makeAgent("agent-amy", "Amy"),
     ];
+
     const next = selectNextRoundRobinAgent({
       conversations: [],
       agents,
     });
+
     expect(next?.id).toBe("agent-amy");
   });
 
@@ -99,11 +105,13 @@ describe("selectNextRoundRobinAgent", () => {
       makeAgent("agent-b", "Agent B"),
       makeAgent("agent-c", "Agent C"),
     ];
+
     const next = selectNextRoundRobinAgent({
       conversations: [makeConversation("c1", "agent-a")],
       agents,
       excludeAgentIds: ["agent-b"],
     });
+
     expect(next?.id).toBe("agent-c");
   });
 });

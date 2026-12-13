@@ -42,6 +42,7 @@ describe("parseContributionCommand", () => {
       stagedGiftId: "staged_1",
       fingerprintNote: "keep-me",
     };
+
     const command = parseContributionCommand("approve_staged_gift", payload);
 
     expect(command).toEqual({
@@ -57,9 +58,11 @@ describe("parseContributionCommand", () => {
     const command = parseContributionCommand("refund", payload);
 
     expect(command.type).toBe("refund");
+
     if (command.type !== "refund") {
       throw new Error("expected refund command");
     }
+
     expect(command.amount).toBeUndefined();
     expect(command.extras).toEqual({ amount: "1000", reason: "typo-shape" });
     expect(serializeContributionCommand(command)).toEqual(payload);
@@ -73,9 +76,11 @@ describe("parseContributionCommand", () => {
       type: "fund_correction",
       extras: { fundId: 12, extraLine: true },
     });
+
     if (command.type !== "fund_correction") {
       throw new Error("expected fund_correction command");
     }
+
     expect(command.fundId).toBeUndefined();
     expect(serializeContributionCommand(command)).toEqual(payload);
   });
@@ -84,6 +89,7 @@ describe("parseContributionCommand", () => {
     const payload = JSON.parse(
       '{"__proto__":{"marker":"keep"},"note":"ok"}',
     ) as Record<string, unknown>;
+
     const command = parseContributionCommand("receipt_correction", payload);
 
     expect(Object.getPrototypeOf(command.extras)).toBeNull();
@@ -122,6 +128,7 @@ describe("serializeContributionCommand", () => {
       receiptDelivery: { mode: "email" },
       requestedReceiptDelivery: { mode: "none" },
     };
+
     const command = parseContributionCommand("amount_correction", payload);
 
     expect(serializeContributionCommand(command)).toEqual(payload);
@@ -134,6 +141,7 @@ describe("serializeContributionCommand", () => {
       missionaryId: "missionary_1",
       note: "split",
     };
+
     const command = parseContributionCommand("allocation_correction", payload);
 
     expect(serializeContributionCommand(command)).toEqual(payload);

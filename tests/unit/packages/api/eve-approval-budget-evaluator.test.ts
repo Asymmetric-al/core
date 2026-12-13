@@ -16,6 +16,7 @@ const governance: EveGovernanceSnapshot = {
   stateVersion: 1,
   updatedAt: "2026-07-17T00:00:00.000Z",
 };
+
 const budget: EveBudgetRecord = {
   id: crypto.randomUUID(),
   scopeType: "expensive_feature",

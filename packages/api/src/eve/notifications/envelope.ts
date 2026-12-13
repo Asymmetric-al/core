@@ -66,24 +66,32 @@ const envelopeSchema = z
 function sanitizeReference(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   let parsed: URL;
+
   try {
     parsed = new URL(value);
   } catch {
     return undefined;
   }
+
   if (parsed.protocol !== "https:" || parsed.hostname !== "github.com") {
     return undefined;
   }
+
   if (parsed.username || parsed.password) return undefined;
+
   return `${parsed.origin}${parsed.pathname}`;
 }
 
 function safeScalar(value: unknown): string | number | string[] | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return value;
+
   if (typeof value === "string") {
     const trimmed = value.trim();
+
     if (!trimmed || trimmed.length > 500) return undefined;
+
     if (classifyEveAdminMemoryExclusions(trimmed).length > 0) return undefined;
+
     if (
       /\b(?:raw[_ -]?log|replay|debug[_ -]?artifact|reasoning|prompt)\b/iu.test(
         trimmed,
@@ -91,20 +99,25 @@ function safeScalar(value: unknown): string | number | string[] | undefined {
     ) {
       return undefined;
     }
+
     return trimmed;
   }
+
   if (Array.isArray(value)) {
     const normalized = value.flatMap((item) => {
       if (typeof item !== "string") return [];
       const trimmed = item.trim();
+
       return trimmed &&
         trimmed.length <= 200 &&
         classifyEveAdminMemoryExclusions(trimmed).length === 0
         ? [trimmed]
         : [];
     });
+
     return normalized.length > 0 ? normalized.slice(0, 20) : undefined;
   }
+
   return undefined;
 }
 
@@ -115,6 +128,7 @@ function selectAllowedDetails(
     Object.entries(evidence).flatMap(([key, value]) => {
       if (!SAFE_DETAIL_KEYS.has(key)) return [];
       const selected = safeScalar(value);
+
       return selected === undefined ? [] : [[key, selected]];
     }),
   );
@@ -126,16 +140,20 @@ export function prepareEveNotificationEnvelope(input: {
   ttlSeconds?: number;
 }): EveNotificationEnvelope {
   const now = z.string().datetime({ offset: true }).parse(input.now);
+
   const ttlSeconds = z
     .number()
     .int()
     .min(300)
     .max(86_400)
     .parse(input.ttlSeconds ?? 21_600);
+
   const decisionSummary = input.finding.decisionSummary.trim();
+
   if (classifyEveAdminMemoryExclusions(decisionSummary).length > 0) {
     throw new Error("Eve notification summary crossed a data boundary.");
   }
+
   const envelope = {
     version: "eve-notification-v1",
     eventId: input.finding.id,
@@ -152,6 +170,7 @@ export function prepareEveNotificationEnvelope(input: {
     redactionVersion: "eve-notification-redaction-v1",
     expiresAt: new Date(Date.parse(now) + ttlSeconds * 1_000).toISOString(),
   } as const;
+
   return envelopeSchema.parse(envelope);
 }
 
@@ -170,15 +189,18 @@ export function createEveNotificationDedupeKey(input: {
   envelope: EveNotificationEnvelope;
 }): string {
   z.enum(EVE_NOTIFICATION_CHANNELS).parse(input.channel);
+
   const window = z
     .number()
     .int()
     .min(60)
     .max(2_592_000)
     .parse(input.dedupeWindowSeconds);
+
   const bucket = Math.floor(
     Date.parse(input.envelope.occurredAt) / (window * 1_000),
   );
+
   return createHash("sha256")
     .update(
       JSON.stringify({
@@ -212,7 +234,9 @@ export function renderEveEmailNotification(
   const reference = envelope.safeReference
     ? `\nEvidence: ${envelope.safeReference}`
     : "";
+
   const text = `${envelope.severity.toUpperCase()} — ${envelope.eventType}\n\n${envelope.decisionSummary}\n\nObserved: ${envelope.occurredAt}${reference}\n\nReview in Eve Mission Control.`;
+
   return {
     subject: `[Eve ${envelope.severity}] ${envelope.eventType}`,
     text,
@@ -229,12 +253,15 @@ export function renderEveDiscordNotification(input: {
     safeDiscordText(input.envelope.decisionSummary),
     `Observed: ${input.envelope.occurredAt}`,
   ];
+
   if (input.envelope.safeReference) lines.push(input.envelope.safeReference);
+
   if (input.richDetailEnabled) {
     for (const [key, value] of Object.entries(input.envelope.allowedDetails)) {
       const rendered = Array.isArray(value) ? value.join(", ") : String(value);
       lines.push(`• ${safeDiscordText(key)}: ${safeDiscordText(rendered)}`);
     }
   }
+
   return { text: lines.join("\n").slice(0, 2_000) };
 }

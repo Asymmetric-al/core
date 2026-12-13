@@ -9,10 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the page at its public UI boundary.
 import CareProfilePage from "../../../../../../apps/admin/app/(app)/care/directory/[id]/page-client";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import type { CarePersonnel } from "../../../../../../apps/admin/features/mission-control/care/types";
 
 const { detailQuery } = vi.hoisted(() => ({ detailQuery: vi.fn() }));
@@ -35,12 +33,14 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "p-1" }),
   useRouter: () => ({ push: vi.fn() }),
 }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
 }));
 
 vi.mock("@asym/database/hooks", () => {
   const mutation = () => ({ isPending: false, mutateAsync: vi.fn() });
+
   return {
     useMemberCareDetailQuery: detailQuery,
     useCareProfile: () => ({ data: PERSON, isLoading: false }),
@@ -198,6 +198,7 @@ describe("Care profile page", () => {
     const healthSignals = screen.getByRole("region", {
       name: "Health signals",
     });
+
     expect(precedes(details, healthSignals)).toBe(true);
     expect(
       precedes(
@@ -211,6 +212,7 @@ describe("Care profile page", () => {
     render(<CareProfilePage />);
 
     const details = screen.getByRole("region", { name: "Details" });
+
     for (const label of ["Role", "Location", "Region"]) {
       expect(within(details).queryByText(label)).toBeNull();
     }
@@ -218,6 +220,7 @@ describe("Care profile page", () => {
     // One card for phones (after the care needs) and one for wide screens
     // (under Details); CSS displays exactly one of them.
     const [wide, phone] = screen.getAllByRole("region", { name: "Assignment" });
+
     for (const assignment of [wide, phone]) {
       expect(within(assignment).getByText("Role")).toBeTruthy();
       expect(within(assignment).getByText("Field nurse")).toBeTruthy();
@@ -231,6 +234,7 @@ describe("Care profile page", () => {
     const healthSignals = screen.getByRole("region", {
       name: "Health signals",
     });
+
     expect(precedes(healthSignals, phone)).toBe(true);
     expect(phone.closest("[class~='xl:hidden']")).not.toBeNull();
 

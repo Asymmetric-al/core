@@ -53,12 +53,14 @@ export function requireDependency<
   key: TKey,
 ): NonNullable<ContributionActionDependencies[TKey]> {
   const dependency = dependencies?.[key];
+
   if (!dependency) {
     throw new ApiHttpError(
       501,
       `Contribution operation dependency missing: ${key}`,
     );
   }
+
   return dependency as NonNullable<ContributionActionDependencies[TKey]>;
 }
 
@@ -68,6 +70,7 @@ export function requireNonEmptyString(value: unknown, key: string): string {
   }
 
   const trimmedValue = value.trim();
+
   if (trimmedValue.length === 0) {
     throw new ApiHttpError(400, `${key} is required.`);
   }
@@ -91,6 +94,7 @@ function normalizeOptionalStringValue(
   }
 
   const trimmedValue = value.trim();
+
   if (trimmedValue.length === 0) {
     throw new ApiHttpError(400, `${key} is required.`);
   }
@@ -107,6 +111,7 @@ function normalizeStringPayloadField(
   }
 
   const normalizedValue = requireStringPayload(payload, key);
+
   if (payload[key] === normalizedValue) {
     return payload;
   }
@@ -146,6 +151,7 @@ export function normalizeActionInput<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
 ): ExecuteContributionActionInput<TContribution> {
   const payload = normalizeActionPayload(input);
+
   return {
     ...input,
     stagedGiftId: normalizeOptionalStringValue(
@@ -163,6 +169,7 @@ export function requirePositiveSafeInteger(
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
     throw new ApiHttpError(400, `${key} must be a positive safe integer.`);
   }
+
   return value;
 }
 
@@ -246,6 +253,7 @@ function assertApprovedRequestCapabilities(
   const directCapability = directContributionCapabilityForAction(
     commandActionType(input),
   );
+
   if (!hasActorCapability(input, directCapability)) {
     throw new ApiHttpError(403, `Forbidden: requires ${directCapability}`);
   }
@@ -274,6 +282,7 @@ export function assertActorPermissions(
 ) {
   if (input.approvedRequestId) {
     assertApprovedRequestCapabilities(input);
+
     return;
   }
 
@@ -284,10 +293,12 @@ export function assertActorPermissions(
   const directCapability = directContributionCapabilityForAction(
     commandActionType(input),
   );
+
   if (hasActorCapability(input, directCapability)) {
     const granularProviderAction = isProviderGranularContributionAction(
       commandActionType(input),
     );
+
     if (
       granularProviderAction &&
       options.requiresApproval &&
@@ -298,6 +309,7 @@ export function assertActorPermissions(
         `Forbidden: requires ${REQUEST_CORRECTION_CAPABILITY}`,
       );
     }
+
     return;
   }
 
@@ -349,6 +361,7 @@ export function assertCanExecuteDirectly(
 ) {
   if (input.approvedRequestId) {
     assertApprovedRequestCapabilities(input);
+
     return;
   }
 
@@ -383,11 +396,13 @@ function getCanonicalStagedGiftId(contribution: unknown): string | null {
   }
 
   const stagedGift = (contribution as { stagedGift?: unknown }).stagedGift;
+
   if (!stagedGift || typeof stagedGift !== "object") {
     return null;
   }
 
   const stagedGiftId = (stagedGift as { id?: unknown }).id;
+
   return typeof stagedGiftId === "string" && stagedGiftId.trim()
     ? stagedGiftId.trim()
     : null;
@@ -416,6 +431,7 @@ function getCanonicalRevision(contribution: unknown): string | null {
   }
 
   const revision = (contribution as { revision?: unknown }).revision;
+
   return typeof revision === "string" && revision.trim() ? revision : null;
 }
 
@@ -437,6 +453,7 @@ export function assertExpectedRevisionMatches(
   }
 
   const currentRevision = getCanonicalRevision(contribution);
+
   if (currentRevision !== null && input.expectedRevision !== currentRevision) {
     throw new ApiHttpError(409, STALE_REVISION_MESSAGE);
   }
@@ -464,6 +481,7 @@ export async function appendAuditEvent(
   event: ContributionOperationAuditEventInput,
 ): Promise<string> {
   const append = requireDependency(input.dependencies, "appendAuditEvent");
+
   return append(event);
 }
 
@@ -475,6 +493,7 @@ export async function createCorrectionRecord(
     input.dependencies,
     "createCorrectionRecord",
   );
+
   return create(correction);
 }
 
@@ -525,6 +544,7 @@ function hasPlatformGeneratedErrorMessage(
   if (outcome.status === "local_update_failed") {
     return true;
   }
+
   return (
     outcome.errorCode != null &&
     PLATFORM_GENERATED_ERROR_CODES.has(outcome.errorCode)
@@ -536,6 +556,7 @@ export function sanitizeProviderOutcome(
 ): ContributionProviderOutcome {
   const redactedErrorMessage =
     "Provider action failed. Check provider logs for details.";
+
   const sanitized: ContributionProviderOutcome = {
     provider: outcome.provider,
     status: outcome.status,
@@ -609,6 +630,7 @@ export async function applyApprovedCorrectionRequest<TContribution>(
     input.dependencies,
     "validateApprovedCorrectionRequest",
   );
+
   const approvedRequest = await validateApprovedCorrectionRequest({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
@@ -643,6 +665,7 @@ export function stableSerialize(value: unknown): string {
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, entryValue]) => entryValue !== undefined)
     .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey));
+
   const serializedEntries = entries.map(
     ([key, entryValue]) =>
       `${JSON.stringify(key)}:${stableSerialize(entryValue)}`,
@@ -662,6 +685,7 @@ export function normalizedToken(
   value: string | null | undefined,
 ): string | null {
   const trimmedValue = value?.trim();
+
   return trimmedValue ? trimmedValue : null;
 }
 
@@ -695,11 +719,13 @@ export function correctionRequestIdempotencyKey(
   extra: { receiptDeliveryProposal?: Record<string, unknown> | null },
 ): string {
   const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
+
   if (explicitIdempotencyKey) {
     return explicitIdempotencyKey;
   }
 
   const requestContext = correctionRequestContext(input, extra);
+
   const fingerprintLabel = normalizedToken(input.confirmationToken)
     ? "confirmation"
     : "context";
@@ -724,19 +750,24 @@ export async function createPendingCorrectionRequest<TContribution>(
 
   const rawPayload = commandPayload(input);
   const { receiptDelivery: ignoredReceiptDelivery, ...payload } = rawPayload;
+
   const requestInput: ExecuteContributionActionInput<TContribution> = {
     ...input,
     command: withCommandPayload(input.command, payload),
   };
+
   const createCorrectionRequest = requireDependency(
     input.dependencies,
     "createCorrectionRequest",
   );
+
   const { legacyIdempotencyKey: explicitLegacyKey, ...requestExtra } = extra;
+
   const idempotencyKey = correctionRequestIdempotencyKey(
     requestInput,
     requestExtra,
   );
+
   const legacyIdempotencyKey =
     explicitLegacyKey !== undefined
       ? explicitLegacyKey
@@ -750,6 +781,7 @@ export async function createPendingCorrectionRequest<TContribution>(
             { receiptDeliveryProposal: null },
           )
         : null;
+
   const correctionRequestId = await createCorrectionRequest({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
@@ -765,6 +797,7 @@ export async function createPendingCorrectionRequest<TContribution>(
       : {}),
     ...requestExtra,
   });
+
   const auditEventId = await appendAuditEvent(
     input,
     auditInput(input, {
@@ -788,11 +821,13 @@ export function providerIdempotencyKey(
   input: ExecuteContributionActionInput,
 ): string {
   const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
+
   if (explicitIdempotencyKey) {
     return explicitIdempotencyKey;
   }
 
   const approvedRequestId = normalizedToken(input.approvedRequestId);
+
   if (approvedRequestId) {
     return [
       "approved-contribution-action",
@@ -823,11 +858,13 @@ export function correctionIdempotencyKey(
   input: ExecuteContributionActionInput,
 ): string {
   const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
+
   if (explicitIdempotencyKey) {
     return explicitIdempotencyKey;
   }
 
   const approvedRequestId = normalizedToken(input.approvedRequestId);
+
   if (approvedRequestId) {
     return [
       "approved-correction",
@@ -865,6 +902,7 @@ export async function sendCorrectionNotification(
   },
 ) {
   const sendNotification = input.dependencies?.sendCorrectionNotification;
+
   if (!sendNotification) {
     return { decision: "not_required" as const, taskIds: [] };
   }

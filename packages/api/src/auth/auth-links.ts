@@ -13,6 +13,7 @@ function secretKey(): string | null {
 
 function authBase(): string | null {
   const url = getSupabasePublicConfig().url;
+
   return url ? `${url.replace(/\/+$/, "")}/auth/v1` : null;
 }
 
@@ -28,13 +29,17 @@ async function callProvider(
 ): Promise<{ status: number; json: unknown } | null> {
   const key = secretKey();
   const base = authBase();
+
   if (!key || !base) return null;
+
   const headers: Record<string, string> = {
     apikey: key,
     authorization: `Bearer ${key}`,
     "content-type": "application/json",
   };
+
   if (visitor) headers["sb-forwarded-for"] = visitor;
+
   try {
     const response = await fetch(`${base}${path}`, {
       method,
@@ -43,12 +48,15 @@ async function callProvider(
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+
     let json: unknown = null;
+
     try {
       json = await response.json();
     } catch {
       json = null;
     }
+
     return { status: response.status, json };
   } catch {
     return null;
@@ -87,14 +95,21 @@ export async function generateProviderToken(
       : { type: kind, email },
     visitor,
   );
+
   if (!answer) return "unavailable";
+
   if (refusedByProvider(answer.status)) return null;
+
   if (answer.status !== 200) return "unavailable";
   const link = generatedLinkSchema.safeParse(answer.json);
+
   if (!link.success) return "unavailable";
+
   const tokenHash =
     link.data.hashed_token ?? link.data.properties?.hashed_token ?? null;
+
   if (!tokenHash) return "unavailable";
+
   return { userId: link.data.id, email: link.data.email, tokenHash };
 }
 
@@ -112,11 +127,16 @@ export async function redeemProviderToken(
     { type: kind, token_hash: tokenHash },
     visitor,
   );
+
   if (!answer) return "unavailable";
+
   if (refusedByProvider(answer.status)) return "refused";
+
   if (answer.status !== 200) return "unavailable";
   const session = verifiedSessionSchema.safeParse(answer.json);
+
   if (!session.success) return "unavailable";
+
   return {
     accessToken: session.data.access_token,
     refreshToken: session.data.refresh_token,
@@ -145,21 +165,27 @@ export async function setLoginAddress(
   email: string,
 ): Promise<LoginAddressChange> {
   if (!LOGIN_ID.test(userId)) return "refused";
+
   const answer = await callProvider(
     `/admin/users/${userId}`,
     { email, email_confirm: true },
     null,
     "PUT",
   );
+
   if (!answer) return "unavailable";
+
   if (
     answer.status === 422 &&
     refusalCodeSchema.safeParse(answer.json).data?.error_code === "email_exists"
   )
     return "taken";
+
   if (refusedByProvider(answer.status)) return "refused";
+
   if (answer.status !== 200) return "unavailable";
   const login = changedLoginSchema.safeParse(answer.json);
+
   return login.success &&
     login.data.id === userId &&
     login.data.email.toLowerCase() === email.toLowerCase()
@@ -172,19 +198,24 @@ export function visitorForwardingFetch(
 ): typeof fetch | undefined {
   const key = secretKey();
   const base = authBase();
+
   if (!key || !base || !visitor) return undefined;
   const publicKey = getSupabasePublicConfig().key;
+
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = input instanceof Request ? input : null;
     const url = request ? request.url : String(input);
     const target = new URL(url);
     const authUrl = new URL(base);
     const prefix = authUrl.pathname + "/";
+
     if (target.origin !== authUrl.origin || !target.pathname.startsWith(prefix))
       return fetch(input, init);
     const endpoint = target.pathname.slice(prefix.length);
+
     if (/^admin(?:\/|$)/i.test(endpoint))
       throw new Error("Visitor forwarding refuses provider administration.");
+
     if (
       !/^(?:token|user|otp|verify|recover|factors(?:\/[a-z0-9-]+)*)$/i.test(
         endpoint,
@@ -193,10 +224,12 @@ export function visitorForwardingFetch(
       return fetch(input, init);
     const headers = new Headers(init?.headers ?? request?.headers);
     const authorization = headers.get("authorization");
+
     if (!authorization || authorization === `Bearer ${publicKey}`)
       headers.set("authorization", `Bearer ${key}`);
     headers.set("apikey", key);
     headers.set("sb-forwarded-for", visitor);
+
     return fetch(request ? new Request(request, { headers }) : input, {
       ...init,
       redirect: "error",

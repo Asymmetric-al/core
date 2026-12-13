@@ -36,12 +36,14 @@ function Harness() {
     request("r1", "Logan Rivera", true),
     request("r2", "Riley Walker", false),
   ]);
+
   return (
     <FollowerRequestsCard
       pendingRequests={requests}
       isLoadingRequests={false}
       onResolveRequest={(id) => {
         setRequests((prev) => prev.filter((item) => item.id !== id));
+
         return new Promise(() => {});
       }}
     />

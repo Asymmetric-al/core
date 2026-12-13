@@ -13,7 +13,9 @@ import type { DocumentScope } from "../../../../packages/database/document-scope
  */
 export async function renderDocumentScope(scope: DocumentScope) {
   window.history.replaceState(null, "", scope.addressPrefix || "/");
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   return render(createElement(DocumentScopeProvider, { scope }, null));
 }

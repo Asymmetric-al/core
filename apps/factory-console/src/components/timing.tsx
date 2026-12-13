@@ -45,14 +45,18 @@ export function IssueTiming({
   item: WorkItem;
 }) {
   const { now } = useConsole();
+
   if (!now) return <EmptyNote>Measuring…</EmptyNote>;
+
   const timing = issueTiming({
     assignedAt: item.assignment.assignedAt,
     finishedAt: finishedAt(item),
     rounds: view.rounds,
     now,
   });
+
   const attempt = timing.attempt;
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Facts>

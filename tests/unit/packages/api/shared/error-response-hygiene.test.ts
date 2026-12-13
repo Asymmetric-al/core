@@ -49,15 +49,19 @@ function gitGrepFiles(pattern: string): string[] {
       env: repositoryGitEnvironment(),
     },
   );
+
   if (result.status === 1) return [];
+
   if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr}`);
   }
+
   return result.stdout.split("\0").filter(Boolean);
 }
 
 function unwrapExpression(node: ts.Expression): ts.Expression {
   let current = node;
+
   while (
     ts.isParenthesizedExpression(current) ||
     ts.isAsExpression(current) ||
@@ -66,13 +70,17 @@ function unwrapExpression(node: ts.Expression): ts.Expression {
   ) {
     current = current.expression;
   }
+
   return current;
 }
 
 function getBaseIdentifierName(expr: ts.Expression): string | null {
   const unwrapped = unwrapExpression(expr);
+
   if (ts.isIdentifier(unwrapped)) return unwrapped.text;
+
   if (ts.isPropertyAccessExpression(unwrapped)) return unwrapped.name.text;
+
   return null;
 }
 
@@ -86,26 +94,33 @@ function isInsideSafeInstanceofGuard(
   sf: ts.SourceFile,
 ): boolean {
   let current: ts.Node | undefined = node.parent;
+
   while (current) {
     if (ts.isIfStatement(current)) {
       const condText = current.expression.getText(sf);
+
       for (const cls of SAFE_INSTANCEOF_ERROR_CLASSES) {
         if (condText.includes(`${baseExprText} instanceof ${cls}`)) {
           const inThen =
             current.thenStatement.pos <= node.pos &&
             node.end <= current.thenStatement.end;
+
           const negated = condText.includes(
             `!(${baseExprText} instanceof ${cls})`,
           );
+
           if (inThen && !negated) return true;
         }
       }
     }
+
     if (ts.isBlock(current)) {
       for (const stmt of current.statements) {
         if (stmt.end > node.pos) break;
+
         if (ts.isIfStatement(stmt)) {
           const stmtCond = stmt.expression.getText(sf);
+
           for (const cls of SAFE_INSTANCEOF_ERROR_CLASSES) {
             if (
               stmtCond.includes(`!(${baseExprText} instanceof ${cls})`) &&
@@ -117,13 +132,16 @@ function isInsideSafeInstanceofGuard(
         }
       }
     }
+
     current = current.parent;
   }
+
   return false;
 }
 
 function isInsideSanitizerCall(node: ts.Node, sf: ts.SourceFile): boolean {
   let current: ts.Node | undefined = node.parent;
+
   while (current) {
     if (
       ts.isCallExpression(current) &&
@@ -132,14 +150,17 @@ function isInsideSanitizerCall(node: ts.Node, sf: ts.SourceFile): boolean {
     ) {
       return true;
     }
+
     if (
       ts.isCallExpression(current) &&
       current.expression.getText(sf) === "NextResponse.json"
     ) {
       return false;
     }
+
     current = current.parent;
   }
+
   return false;
 }
 
@@ -153,6 +174,7 @@ function findDirectNextResponseErrorMessageHits(
     ts.ScriptTarget.Latest,
     true,
   );
+
   const hits: string[] = [];
 
   function visit(node: ts.Node) {
@@ -165,14 +187,17 @@ function findDirectNextResponseErrorMessageHits(
       node.arguments.length > 0
     ) {
       const bodyArg = node.arguments[0]!;
+
       const walkBody = (inner: ts.Node) => {
         if (
           ts.isPropertyAccessExpression(inner) &&
           inner.name.text === "message"
         ) {
           const base = unwrapExpression(inner.expression);
+
           if (isErrorLikeName(getBaseIdentifierName(base))) {
             const baseText = base.getText(sf);
+
             if (
               !isInsideSafeInstanceofGuard(inner, baseText, sf) &&
               !isInsideSanitizerCall(inner, sf)
@@ -180,18 +205,23 @@ function findDirectNextResponseErrorMessageHits(
               const { line } = sf.getLineAndCharacterOfPosition(
                 inner.getStart(sf),
               );
+
               hits.push(`${fileName}:${line + 1} (${inner.getText(sf)})`);
             }
           }
         }
+
         ts.forEachChild(inner, walkBody);
       };
+
       walkBody(bodyArg);
     }
+
     ts.forEachChild(node, visit);
   }
 
   visit(sf);
+
   return hits;
 }
 
@@ -205,6 +235,7 @@ function findErrorMessageAsFallbackHits(
     ts.ScriptTarget.Latest,
     true,
   );
+
   const hits: string[] = [];
 
   function visit(node: ts.Node) {
@@ -216,27 +247,34 @@ function findErrorMessageAsFallbackHits(
       node.arguments.length >= 2
     ) {
       const fallbackArg = node.arguments[1]!;
+
       const walkArg = (inner: ts.Node) => {
         if (
           ts.isPropertyAccessExpression(inner) &&
           inner.name.text === "message"
         ) {
           const base = unwrapExpression(inner.expression);
+
           if (isErrorLikeName(getBaseIdentifierName(base))) {
             const { line } = sf.getLineAndCharacterOfPosition(
               inner.getStart(sf),
             );
+
             hits.push(`${fileName}:${line + 1} (${inner.getText(sf)})`);
           }
         }
+
         ts.forEachChild(inner, walkArg);
       };
+
       walkArg(fallbackArg);
     }
+
     ts.forEachChild(node, visit);
   }
 
   visit(sf);
+
   return hits;
 }
 
@@ -250,6 +288,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
         return NextResponse.json({ error: (authorError as Error).message }, { status: 500 });
       }
     `;
+
     expect(
       findDirectNextResponseErrorMessageHits(
         "synthetic-unsafe.ts",
@@ -266,6 +305,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
         return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid" }, { status: 400 });
       }
     `;
+
     expect(
       findDirectNextResponseErrorMessageHits("synthetic-safe.ts", safeSnippet),
     ).toEqual([]);
@@ -279,8 +319,10 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     for (const relativeFile of matchedFiles) {
       const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf8");
       const hits = findDirectNextResponseErrorMessageHits(relativeFile, source);
+
       if (hits.length > 0) {
         filesWithHits.add(relativeFile);
+
         if (!NEXT_RESPONSE_RAW_ERROR_ALLOWLIST.has(relativeFile)) {
           unexpectedHits.push(...hits);
         }
@@ -295,6 +337,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     const staleAllowlist = [...NEXT_RESPONSE_RAW_ERROR_ALLOWLIST].filter(
       (entry) => !filesWithHits.has(entry),
     );
+
     expect(
       staleAllowlist,
       "Shrink NEXT_RESPONSE_RAW_ERROR_ALLOWLIST when a previously allowlisted file is cleaned up.",
@@ -309,8 +352,10 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     for (const relativeFile of matchedFiles) {
       const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf8");
       const hits = findErrorMessageAsFallbackHits(relativeFile, source);
+
       if (hits.length > 0) {
         filesWithHits.add(relativeFile);
+
         if (!FALLBACK_RAW_ERROR_ALLOWLIST.has(relativeFile)) {
           unexpectedHits.push(...hits);
         }
@@ -325,6 +370,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     const staleAllowlist = [...FALLBACK_RAW_ERROR_ALLOWLIST].filter(
       (entry) => !filesWithHits.has(entry),
     );
+
     expect(
       staleAllowlist,
       "Shrink FALLBACK_RAW_ERROR_ALLOWLIST when a previously allowlisted file is cleaned up.",

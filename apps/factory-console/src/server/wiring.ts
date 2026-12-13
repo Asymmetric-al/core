@@ -21,8 +21,10 @@ export function createFactory(
 ) {
   const engine = new Archon(auth);
   const ids = requestIds(auth.password);
+
   try {
     const settings = factoryConfiguration(env);
+
     return new Factory({
       auth,
       settings,

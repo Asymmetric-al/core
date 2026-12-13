@@ -53,14 +53,18 @@ const MONEY_COLUMNS: ColumnCheck[] = [
 
 function loadEnvFile(fileName: string) {
   const filePath = join(process.cwd(), fileName);
+
   if (!existsSync(filePath)) return;
 
   const content = readFileSync(filePath, "utf8");
+
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
+
     if (!trimmed || trimmed.startsWith("#")) continue;
 
     const eqIndex = trimmed.indexOf("=");
+
     if (eqIndex <= 0) continue;
 
     const key = trimmed.slice(0, eqIndex).trim();
@@ -81,10 +85,12 @@ function loadEnvFile(fileName: string) {
 
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
+
   const index = Math.min(
     sorted.length - 1,
     Math.floor((sorted.length - 1) * p),
   );
+
   return sorted[index]!;
 }
 
@@ -92,9 +98,11 @@ function analyze(values: number[]): Analysis {
   const sorted = [...values].sort((a, b) => a - b);
   const sampleCount = sorted.length;
   const decimals = sorted.filter((value) => !Number.isInteger(value)).length;
+
   const nonHundredMultiples = sorted.filter(
     (value) => Number.isInteger(value) && Math.abs(value % 100) !== 0,
   ).length;
+
   const min = sorted[0] ?? 0;
   const median = percentile(sorted, 0.5);
   const max = sorted[sorted.length - 1] ?? 0;
@@ -177,6 +185,7 @@ async function fetchRows(
     `/rest/v1/${table}`,
     baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`,
   );
+
   url.searchParams.set("select", columns.join(","));
   url.searchParams.set("limit", String(SAMPLE_SIZE));
 
@@ -229,6 +238,7 @@ async function main() {
         spec.table,
         spec.columns,
       );
+
       rowsByTable.set(spec.table, { ok: true, rows });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -238,6 +248,7 @@ async function main() {
 
   for (const spec of MONEY_COLUMNS) {
     const tableResult = rowsByTable.get(spec.table);
+
     for (const column of spec.columns) {
       if (!tableResult || !tableResult.ok) {
         analyses.push({
@@ -295,6 +306,7 @@ async function main() {
   );
 
   const hardFailures = analyses.some((item) => item.analysis.verdict === "NO");
+
   if (hardFailures) {
     process.exitCode = 1;
   }

@@ -40,23 +40,28 @@ vi.mock("@asym/auth/client-session", () => ({
 
 const { OperatorAreaClient } =
   await import("../../../../apps/admin/app/(operator)/operator/operator-area-client");
+
 const { getQueryClient } =
   await import("../../../../packages/database/providers");
 
 const VERIFIED = "Your session is verified with a second factor.";
+
 const REFUSED =
   "The database did not confirm your operator session. Sign out and sign in again.";
 
 function base32Secret(): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
   return [...randomBytes(32)].map((byte) => alphabet[byte % 32]).join("");
 }
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((done) => {
     resolve = done;
   });
+
   return { promise, resolve };
 }
 
@@ -84,11 +89,13 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
       leaks.push(`console.${method}:${args.map(String).join(" ")}`);
     });
   }
+
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(
     (key: string, value: string) => {
       leaks.push(`storage:${key}=${value}`);
@@ -112,6 +119,7 @@ beforeEach(() => {
   session.domAtSignOut = "";
   session.signOutClientSession.mockImplementation(async () => {
     session.domAtSignOut = document.body.innerHTML;
+
     return { ok: true, redirected: true };
   });
   mfa.startEnrolment.mockResolvedValue({
@@ -125,18 +133,22 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+
   if (cookieSetter) {
     Object.defineProperty(Document.prototype, "cookie", cookieSetter);
   }
+
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 function expectSecretAbsent(html = document.body.innerHTML) {
   const grouped = secret.match(/.{1,4}/g)!.join(" ");
+
   for (const form of [secret, grouped, secret.toLowerCase()]) {
     expect(html).not.toContain(form);
   }
+
   expect(html).not.toContain("otpauth://");
 }
 
@@ -144,6 +156,7 @@ function expectNothingLeaked() {
   for (const leak of leaks) {
     expect(leak.replace(/\s/g, "").toUpperCase()).not.toContain(secret);
   }
+
   const caches = JSON.stringify({
     queries: getQueryClient()
       .getQueryCache()
@@ -154,6 +167,7 @@ function expectNothingLeaked() {
       .getAll()
       .map((mutation) => mutation.state),
   });
+
   expect(caches.toUpperCase()).not.toContain(secret);
 }
 
@@ -189,6 +203,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("draws the QR from Auth's raw SVG, trimmed of its trailing newline and URL-encoded", async () => {
     const svg =
       '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:#000000" width="1" height="1"/></svg>';
+
     mfa.startEnrolment.mockResolvedValue({
       ok: true,
       factorId: "new-factor",
@@ -196,9 +211,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       secret,
     });
     await openEnrolment();
+
     const qr = screen.getByRole("img", {
       name: "QR code for your authenticator app",
     });
+
     expect(qr.getAttribute("src")).toBe(
       `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
     );
@@ -206,13 +223,17 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
 
   it("shows the QR, the key in groups of four and a six-slot code field, each blocked from replay", async () => {
     await openEnrolment();
+
     const qr = screen.getByRole("img", {
       name: "QR code for your authenticator app",
     });
+
     expect(qr.closest("[data-sentry-block]")).not.toBeNull();
+
     const key = screen
       .getByRole("group", { name: "Key" })
       .querySelector("code")!;
+
     expect(key.textContent).toBe(secret.match(/.{1,4}/g)!.join(" "));
     expect(key.hasAttribute("aria-labelledby")).toBe(false);
     expect(key.closest("[data-sentry-block]")).not.toBeNull();
@@ -322,9 +343,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
         "Open your authenticator app and enter the current 6-digit code.",
       ),
     ).toBeTruthy();
+
     const field = document.querySelector(
       '[data-slot="input-otp"]',
     ) as HTMLElement;
+
     expect(field.hasAttribute("data-sentry-block")).toBe(true);
     expect(within(field).getAllByRole("textbox")).toHaveLength(6);
     await typeCode(field, "654321");
@@ -386,9 +409,11 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     });
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
+
     const field = document.querySelector(
       '[data-slot="input-otp"]',
     ) as HTMLElement;
+
     await typeCode(field, "000000");
     mfa.verifyCode.mockResolvedValueOnce({
       ok: false,
@@ -527,8 +552,10 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
 });
 
 const GENERIC = "Something went wrong. Try again.";
+
 const RATE_LIMITED =
   "Too many attempts from this network. Wait a minute, then enter a new code.";
+
 const MISMATCH =
   "That code did not match. Check that your device's clock is right and enter the current code.";
 
@@ -536,6 +563,7 @@ function codeForm(): { field: HTMLElement; form: HTMLFormElement } {
   const field = document.querySelector(
     '[data-slot="input-otp"]',
   ) as HTMLElement;
+
   return { field, form: field.closest("form")! };
 }
 
@@ -762,6 +790,7 @@ async function startRereadFromArea() {
     screen.getByRole("button", { name: "Add another authenticator" }),
   );
   await waitFor(() => expect(mfa.readFactorState).toHaveBeenCalledTimes(2));
+
   return earlier;
 }
 

@@ -76,10 +76,13 @@ for (const [label, Input, type] of [
 it("names and focuses saved-view renaming while preserving the update payload", async () => {
   const { SavedFilters } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/saved-filters");
+
   const { createEmptyFilterState } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/types");
+
   const onUpdate = vi.fn();
   const noop = () => {};
+
   render(
     <SavedFilters
       savedFilters={[
@@ -102,9 +105,11 @@ it("names and focuses saved-view renaming while preserving the update payload", 
   fireEvent.click(screen.getByRole("button", { name: /Saved Views/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Open actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+
   const name = await screen.findByRole("textbox", {
     name: "Rename saved view",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(name));
   fireEvent.change(name, { target: { value: " Active partners " } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm rename" }));
@@ -114,6 +119,7 @@ it("names and focuses saved-view renaming while preserving the update payload", 
 it("forwards native accessible names through input-group public controls", async () => {
   const { InputGroup, InputGroupInput, InputGroupTextarea } =
     await import("../../../../packages/ui/components/shadcn/input-group");
+
   const onChange = vi.fn();
   render(
     <>

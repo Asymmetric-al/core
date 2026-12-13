@@ -35,13 +35,16 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "r21-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
+
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
@@ -74,6 +77,7 @@ function partner(id: string, name: string): Donor {
 function matchesWidth(query: string, width: number) {
   const min = /min-width:\s*(\d+)px/.exec(query);
   const max = /max-width:\s*(\d+)px/.exec(query);
+
   return (!min || width >= Number(min[1])) && (!max || width <= Number(max[1]));
 }
 
@@ -136,6 +140,7 @@ describe("open partner in the desktop roster", () => {
     const openB = await screen.findByRole("button", {
       name: /^Roster Partner B/,
     });
+
     expect(openB.getAttribute("aria-current")).toBeNull();
     act(() => openB.focus());
     fireEvent.click(openB);
@@ -160,6 +165,7 @@ describe("open partner in the desktop roster", () => {
     expect(avatar.className).toContain("border-primary");
     const fallback = openRow.querySelector('[data-slot="avatar-fallback"]')!;
     expect(fallback.className).not.toContain("bg-primary");
+
     // Clicking a partner leaves no keyboard ring on its row.
     for (const row of [openRow, otherRow]) {
       expect(row.className).not.toMatch(/\bring-2\b/);
@@ -169,9 +175,11 @@ describe("open partner in the desktop roster", () => {
   it("gives every partner a native button in the tab order", async () => {
     giveTheTableRoom();
     renderPartners(<DonorsPageRoster />);
+
     const openA = await screen.findByRole("button", {
       name: /^Roster Partner A/,
     });
+
     // Native buttons turn Enter and Space into a click.
     expect(openA.tagName).toBe("BUTTON");
     expect(openA.tabIndex).toBe(0);
@@ -219,11 +227,13 @@ describe("open partner's giving summary", () => {
         <DonorsPageDetail />
       </>,
     );
+
     // The roster's amount is everything given, not a monthly figure, so it
     // says so beside a "Monthly" badge and in the row's name.
     const row = await screen.findByRole("button", {
       name: /^Roster Partner A.*Unavailable given$/,
     });
+
     fireEvent.click(row);
     await screen.findByRole("heading", { name: "Roster Partner A" });
     expect(statValue("Lifetime")).toBe("Unavailable");
@@ -257,16 +267,20 @@ describe("partner open on a phone", () => {
         <DonorsPageDetail />
       </>,
     );
+
     const summary = screen.getByRole("button", {
       name: /Monthly partners/,
     }).parentElement!;
+
     expect(summary.className.split(/\s+/)).not.toContain("max-lg:hidden");
+
     // Totals carry cents, so the figures step down a size on phones to stay
     // inside two-up tiles.
     const total = screen
       .getByText("Given, all time")
       .closest('[data-slot="card"]')!
       .querySelector('[data-slot="card-content"] p')!;
+
     expect(total.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["text-xl", "sm:text-2xl"]),
     );
@@ -274,9 +288,11 @@ describe("partner open on a phone", () => {
     const row = rowFor("Roster Partner B");
     act(() => row.focus());
     fireEvent.click(row);
+
     const back = await screen.findByRole("button", {
       name: "Back to partner list",
     });
+
     // Below lg the detail starts at the top: the tiles hide like the list.
     expect(summary.className.split(/\s+/)).toContain("max-lg:hidden");
     expect(summary.className.split(/\s+/)).not.toContain("hidden");
@@ -311,9 +327,11 @@ describe("partner open on a phone", () => {
     expect(frame.className.split(/\s+/)).toEqual(
       expect.arrayContaining(["px-4", "sm:px-6"]),
     );
+
     const cues = Array.from(
       frame.querySelectorAll<HTMLElement>(":scope > [aria-hidden='true']"),
     );
+
     expect(cues).toHaveLength(2);
     const [start, end] = cues;
     // Base UI marks the rail root while tabs are hidden past an edge.
@@ -323,6 +341,7 @@ describe("partner open on a phone", () => {
     expect(end!.className).toContain(
       "group-has-data-[overflow-x-end]/tab-rail:flex",
     );
+
     for (const cue of cues) {
       expect(cue.className.split(/\s+/)).toContain("hidden");
       expect(cue.className).toContain("pointer-events-none");
@@ -334,6 +353,7 @@ describe("partner open on a phone", () => {
         expect.arrayContaining(["rounded-full", "bg-card"]),
       );
     }
+
     expect(frame.className).toContain("group/tab-rail");
   });
 
@@ -347,12 +367,16 @@ describe("partner open on a phone", () => {
         if (this.getAttribute("data-slot") === "scroll-area-viewport") {
           return new DOMRect(RAIL.left, 220, RAIL.width, 44);
         }
+
         const viewport = this.closest<HTMLElement>(
           '[data-slot="scroll-area-viewport"]',
         );
+
         const index = TABS.indexOf(this.textContent ?? "");
+
         if (this.getAttribute("role") === "tab" && viewport && index >= 0) {
           const offset = WIDTHS.slice(0, index).reduce((a, b) => a + b, 0);
+
           return new DOMRect(
             RAIL.left + 3 + offset - viewport.scrollLeft,
             224,
@@ -360,6 +384,7 @@ describe("partner open on a phone", () => {
             36,
           );
         }
+
         return new DOMRect(0, 0, 0, 0);
       },
     );
@@ -380,9 +405,11 @@ describe("partner open on a phone", () => {
     await screen.findByRole("heading", { name: "Roster Partner B" });
     const giving = screen.getByRole("tab", { name: "Giving" });
     expect(giving.getAttribute("aria-selected")).toBe("true");
+
     const rail = giving.closest<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
     )!;
+
     await waitFor(() => expect(rail.scrollLeft).toBeGreaterThan(0));
     expect(giving.getBoundingClientRect().right).toBeLessThanOrEqual(
       RAIL.left + RAIL.width,

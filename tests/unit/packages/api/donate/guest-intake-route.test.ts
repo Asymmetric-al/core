@@ -24,15 +24,18 @@ vi.mock("@asym/env", () => ({ serverEnv: env.serverEnv, clientEnv: {} }));
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     admin.made += 1;
+
     return {
       client: {
         rpc: async (fn: string, args: Record<string, unknown>) => {
           admin.calls.push({ fn, args });
+
           if (fn === "take_intake_attempt")
             return {
               data: { admitted: true, retry_after_seconds: null },
               error: null,
             };
+
           return {
             data: {
               outcome: "created",
@@ -68,6 +71,7 @@ vi.mock("@asym/auth/verified-name", () => ({
 const session = vi.hoisted(() => ({
   error: null as { name: string; status: number } | null,
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -198,6 +202,7 @@ describe("AL-2681 WP8c fix round R1: a protected deployment with Cloudflare's pu
     async (_label, target) => {
       env.serverEnv.GUEST_GIVING_ENABLED = true;
       vi.stubEnv("GUEST_GIVING_ENABLED", "true");
+
       for (const [name, value] of Object.entries(target))
         vi.stubEnv(name, value);
       const res = await POST(giftRequest());

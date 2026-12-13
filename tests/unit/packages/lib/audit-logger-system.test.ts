@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { rpcMock, createAdminClientMock } = vi.hoisted(() => {
   const rpc = vi.fn().mockResolvedValue({ data: "audit-1", error: null });
+
   return {
     rpcMock: rpc,
     createAdminClientMock: vi.fn(() => ({ rpc })),

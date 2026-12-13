@@ -55,21 +55,26 @@ function formHtml(form: DoorwayForm): string {
     `<input type="hidden" name="csrf" value="${escape(form.csrf)}">`,
     `<input type="hidden" name="step" value="${escape(form.step)}">`,
   ];
+
   if (form.verifier)
     fields.push(`<input type="hidden" name="verifier" id="verifier" value="">`);
+
   if (form.password) {
     const described = form.error
       ? `${PASSWORD_HINT_ID} ${ERROR_ID}`
       : PASSWORD_HINT_ID;
+
     const invalid = form.error ? ' aria-invalid="true" autofocus' : "";
     fields.push(
       `<label>${escape(form.password.label)}<input type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="72" aria-describedby="${described}"${invalid}></label><p id="${PASSWORD_HINT_ID}">${escape(form.password.hint)}</p>`,
     );
   }
+
   if (form.error)
     fields.push(
       `<p id="${ERROR_ID}" class="error" role="alert">${escape(form.error)}</p>`,
     );
+
   return `<form method="post" action="${escape(form.action)}">${fields.join("")}<button type="submit">${escape(form.button)}</button></form>`;
 }
 
@@ -82,9 +87,11 @@ export function renderDoorway(view: DoorwayView, nonce: string): string {
       ? `<p><a href="${escape(view.link.href)}">${escape(view.link.label)}</a></p>`
       : "",
   ].join("");
+
   const script = view.form?.verifier
     ? `<script nonce="${nonce}">${BOOTSTRAP}</script>`
     : "";
+
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>${escape(view.title)}</title><style nonce="${nonce}">${STYLE}</style></head><body><main>${body}</main>${script}</body></html>`;
 }
 
@@ -95,10 +102,13 @@ export function doorwayResponse(
   const nonce = randomBytes(16).toString("base64");
   const headers = new Headers(DOORWAY_HEADERS);
   headers.set("Content-Security-Policy", doorwayPolicy(nonce));
+
   for (const cookie of init.cookies ?? []) headers.append("Set-Cookie", cookie);
+
   if (view === null)
     return new Response(null, { status: init.status ?? 200, headers });
   headers.set("Content-Type", "text/html; charset=utf-8");
+
   return new Response(renderDoorway(view, nonce), {
     status: init.status ?? 200,
     headers,
@@ -111,7 +121,9 @@ export function doorwayRedirect(
 ): Response {
   const headers = new Headers(DOORWAY_HEADERS);
   headers.set("Location", location);
+
   for (const cookie of cookies) headers.append("Set-Cookie", cookie);
+
   return new Response(null, { status: 303, headers });
 }
 
@@ -127,6 +139,7 @@ export function doorwayCookie(
 ): string {
   const seconds = Math.max(0, Math.floor(maxAge));
   const ended = seconds === 0 ? "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" : "";
+
   return `${name}=${value}; Path=${path}; Max-Age=${seconds}${ended}; Secure; HttpOnly; SameSite=${sameSite}`;
 }
 
@@ -145,6 +158,7 @@ export function surfaceOfRequest(request: {
   headers: { get(name: string): string | null };
 }): DoorwaySurface | null {
   const roleClass = parseRoleClass(request.headers.get(ROLE_CLASS_HEADER));
+
   return roleClass ? SURFACE_OF_ROLE_CLASS[roleClass] : null;
 }
 

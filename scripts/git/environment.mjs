@@ -21,6 +21,7 @@ export function repositoryGitEnvironment(env = process.env) {
     "GIT_SHALLOW_FILE",
     "GIT_COMMON_DIR",
   ]);
+
   return Object.fromEntries(
     Object.entries(env).filter(
       ([name]) =>

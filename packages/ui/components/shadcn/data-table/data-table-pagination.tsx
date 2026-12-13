@@ -55,13 +55,16 @@ function DataTablePaginationImpl<TData extends RowData>({
   const [pendingAction, setPendingAction] = React.useState<
     "first" | "previous" | "next" | "last" | null
   >(null);
+
   const [focusedAction, setFocusedAction] = React.useState<
     "first" | "previous" | "next" | "last" | null
   >(null);
+
   const urlStatePendingRef = React.useRef(urlStatePending);
   const sawUrlStatePendingRef = React.useRef(false);
   React.useLayoutEffect(() => {
     urlStatePendingRef.current = urlStatePending;
+
     if (urlStatePending && pendingAction !== null) {
       sawUrlStatePendingRef.current = true;
     }
@@ -70,15 +73,19 @@ function DataTablePaginationImpl<TData extends RowData>({
   // must not claim a later, unrelated transition.
   React.useEffect(() => {
     if (urlStatePending || pendingAction === null) return;
+
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
       setPendingAction(null);
+
       return;
     }
+
     // Give the parent URL transition one macrotask to publish pending.
     const timeout = window.setTimeout(() => {
       if (!urlStatePendingRef.current) setPendingAction(null);
     }, 1);
+
     return () => window.clearTimeout(timeout);
   }, [urlStatePending, pendingAction]);
   // Focused subscriptions: the memo comparator below stops this component
@@ -90,6 +97,7 @@ function DataTablePaginationImpl<TData extends RowData>({
 
   const paginationSource: TableSelectionSource<PaginationState | undefined> =
     atoms?.pagination ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   const subscribedPagination = useSelector(paginationSource);
 
   // The selected-row count is the only row-selection read; skip that
@@ -100,6 +108,7 @@ function DataTablePaginationImpl<TData extends RowData>({
     showSelectedCount && atoms !== undefined
       ? atoms.rowSelection
       : EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(rowSelectionSource);
 
   // The filtered row count and page count are derived through the filtered
@@ -108,14 +117,18 @@ function DataTablePaginationImpl<TData extends RowData>({
   const columnFiltersSource: TableSelectionSource<
     ColumnFiltersState | undefined
   > = atoms?.columnFilters ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(columnFiltersSource);
+
   const globalFilterSource: TableSelectionSource<unknown> =
     atoms?.globalFilter ?? EMPTY_TABLE_SELECTION_SOURCE;
+
   useSelector(globalFilterSource);
 
   // Minimal table doubles in tests have no slice atoms; fall back to the
   // wrapper snapshot, which is current for a non-memoized double.
   const pagination = subscribedPagination ?? table.state.pagination;
+
   const availablePageSizes =
     pageSizes.includes(pagination.pageSize) ||
     !Number.isInteger(pagination.pageSize) ||
@@ -207,6 +220,7 @@ function PaginationPageSize<TData extends RowData>({
         onValueChange={(value) => {
           if (value === null) return;
           const nextPageSize = Number(value);
+
           if (Number.isInteger(nextPageSize) && nextPageSize > 0) {
             table.setPageSize(nextPageSize);
           }

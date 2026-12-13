@@ -87,6 +87,7 @@ export type CmsLayoutBlock =
     };
 
 export type CmsLayoutBlocks = CmsLayoutBlock[];
+
 export type CmsRichTextValue = CmsRichTextDocument;
 
 export type PageCreateFields = {

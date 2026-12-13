@@ -14,14 +14,17 @@ import { UnsavedChangesGuard } from "../../../../packages/ui/components/primitiv
 
 // Each click on a link, and whether it was let through to navigate.
 let clicks: Array<{ href: string; allowed: boolean }> = [];
+
 const record = (event: MouseEvent) => {
   const link = (event.target as Element).closest("a");
+
   if (link) {
     clicks.push({
       href: link.getAttribute("href") ?? "",
       allowed: !event.defaultPrevented,
     });
   }
+
   // jsdom can't navigate; stop it from trying once recorded.
   event.preventDefault();
 };
@@ -30,6 +33,7 @@ beforeEach(() => {
   clicks = [];
   document.addEventListener("click", record);
 });
+
 afterEach(() => {
   document.removeEventListener("click", record);
   cleanup();

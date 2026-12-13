@@ -29,6 +29,7 @@ describe("release database target", () => {
 
   it("refuses another project, another role, an unencrypted link or routing overrides", () => {
     const other = pooled.replace(ref, "zzzzzzzzzzzzzzzzzzzz");
+
     for (const [databaseUrl, role] of [
       [other, "postgres"],
       [pooled, "cms_owner"],

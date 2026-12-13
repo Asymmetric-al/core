@@ -53,6 +53,7 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
 
   const sorted = column.getIsSorted() || "none";
   const isPinned = Boolean(column.getIsPinned());
+
   const triggerLabel = canSort
     ? `${title}, ${SORT_STATE_LABEL[sorted]}, column options`
     : `${title}, column options`;

@@ -44,6 +44,7 @@ export async function processContributionBatch(
     actionType: input.actionType,
     records: input.records,
   });
+
   const results = [];
 
   for (const skipped of preview.skippedRecords) {
@@ -72,6 +73,7 @@ export async function processContributionBatch(
         confirmationToken: input.confirmationToken,
         payload: asPayload(record.payload),
       });
+
       results.push({
         batchItemId: record.batchItemId,
         contributionId: record.contributionId,
@@ -84,6 +86,7 @@ export async function processContributionBatch(
     } catch (error) {
       let failureReason =
         error instanceof Error ? error.message : "Contribution action failed.";
+
       let taskId: string | null = null;
 
       if (input.createFollowUpTask != null) {
@@ -100,6 +103,7 @@ export async function processContributionBatch(
             taskError instanceof Error
               ? taskError.message
               : "Follow-up task creation failed.";
+
           failureReason = `${failureReason} Follow-up task creation failed: ${taskFailureReason}`;
         }
       }
@@ -150,16 +154,19 @@ function toFailureReason(error: unknown): string {
 
 function isStaleRunningItem(row: JsonRecord, nowMs = Date.now()) {
   const status = asItemStatus(row.status);
+
   if (status !== "running") {
     return false;
   }
 
   const updatedAt = asString(row.updated_at);
+
   if (!updatedAt) {
     return true;
   }
 
   const updatedAtMs = Date.parse(updatedAt);
+
   if (!Number.isFinite(updatedAtMs)) {
     return true;
   }
@@ -203,6 +210,7 @@ function hasOpenItems(summary: BatchItemSummary) {
 
 function unwrittenItemCount(summary: BatchItemSummary, totalCount: unknown) {
   const written = summary.processed + summary.pending + summary.running;
+
   return Math.max(0, Number(totalCount ?? 0) - written);
 }
 
@@ -211,6 +219,7 @@ function withUnwrittenItemsFailed(
   totalCount: unknown,
 ): BatchItemSummary {
   const unwritten = unwrittenItemCount(summary, totalCount);
+
   return unwritten === 0
     ? summary
     : {
@@ -222,11 +231,13 @@ function withUnwrittenItemsFailed(
 
 function isBatchStale(row: JsonRecord, nowMs = Date.now()) {
   const createdAt = asString(row.created_at);
+
   if (!createdAt) {
     return false;
   }
 
   const createdAtMs = Date.parse(createdAt);
+
   if (!Number.isFinite(createdAtMs)) {
     return false;
   }
@@ -239,6 +250,7 @@ function assertBatchProcessOwner(input: {
   actorProfileId: string | null;
 }) {
   const createdByProfileId = asString(input.batchRow.created_by_profile_id);
+
   if (
     createdByProfileId &&
     (!input.actorProfileId || createdByProfileId !== input.actorProfileId)
@@ -259,6 +271,7 @@ async function readBatchItemSummary(input: {
     .select("id, status, task_id, updated_at")
     .eq("tenant_id", input.tenantId)
     .eq("batch_id", input.batchId);
+
   if (error) {
     throw new Error(error.message);
   }
@@ -276,6 +289,7 @@ async function readBatchItemSummary(input: {
 
   for (const row of (data ?? []) as JsonRecord[]) {
     const status = asItemStatus(row.status);
+
     if (!status) {
       continue;
     }
@@ -288,22 +302,28 @@ async function readBatchItemSummary(input: {
     if (status === "running") {
       summary.running += 1;
       const itemId = asString(row.id);
+
       if (itemId && isStaleRunningItem(row)) {
         summary.staleRunningItemIds.push(itemId);
       }
+
       continue;
     }
 
     summary.processed += 1;
+
     if (status === "succeeded") {
       summary.succeeded += 1;
     }
+
     if (status === "skipped") {
       summary.skipped += 1;
     }
+
     if (status === "failed") {
       summary.failed += 1;
     }
+
     if (asString(row.task_id)) {
       summary.followUpTasksCreated += 1;
     }
@@ -335,6 +355,7 @@ async function markBatchItemsFailedById(input: {
     .eq("batch_id", input.batchId)
     .eq("status", "running")
     .in("id", input.itemIds);
+
   if (error) {
     throw new Error(error.message);
   }
@@ -357,6 +378,7 @@ async function markOpenBatchItemsFailed(input: {
     .eq("tenant_id", input.tenantId)
     .eq("batch_id", input.batchId)
     .in("status", ["pending", "running"]);
+
   if (error) {
     throw new Error(error.message);
   }
@@ -368,6 +390,7 @@ async function readSummaryAfterStaleRecovery(input: {
   batchId: string;
 }) {
   const summary = await readBatchItemSummary(input);
+
   if (summary.staleRunningItemIds.length === 0) {
     return summary;
   }
@@ -405,6 +428,7 @@ async function updateBatchProgress(input: {
     .update(payload)
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId);
+
   if (error) {
     throw new Error(error.message);
   }
@@ -426,14 +450,17 @@ async function claimPendingBatchItems(input: {
     .eq("status", "pending")
     .order("record_index", { ascending: true })
     .limit(input.chunkSize);
+
   if (selectError) {
     throw new Error(selectError.message);
   }
 
   const rows = (pendingRows ?? []) as JsonRecord[];
+
   const itemIds = rows
     .map((row) => asString(row.id))
     .filter((id) => id != null);
+
   if (itemIds.length === 0) {
     return [];
   }
@@ -449,6 +476,7 @@ async function claimPendingBatchItems(input: {
     .eq("status", "pending")
     .in("id", itemIds)
     .select("id");
+
   if (claimError) {
     throw new Error(claimError.message);
   }
@@ -461,6 +489,7 @@ async function claimPendingBatchItems(input: {
 
   return rows.filter((row) => {
     const id = asString(row.id);
+
     return id != null && claimedIds.has(id);
   });
 }
@@ -498,6 +527,7 @@ export async function markContributionBatchFailed(input: {
       })
       .eq("tenant_id", input.tenantId)
       .eq("id", input.batchId);
+
     if (error) {
       console.error("[contribution-batches] Could not mark batch failed", {
         batchId: input.batchId,
@@ -534,9 +564,11 @@ export async function processPersistedContributionBatch(input: {
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId)
     .single();
+
   if (batchError || !isRecord(batchRow)) {
     throw new Error(batchError?.message ?? "Batch not found.");
   }
+
   const operation = String(batchRow.operation) as StoredBatchOperation;
   await input.assertActionPermission?.(operation);
   assertBatchProcessOwner({
@@ -594,6 +626,7 @@ export async function processPersistedContributionBatch(input: {
       }),
       batchRow.total_count,
     );
+
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -634,6 +667,7 @@ export async function processPersistedContributionBatch(input: {
       }),
       batchRow.total_count,
     );
+
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -655,21 +689,25 @@ export async function processPersistedContributionBatch(input: {
     batchId: input.batchId,
     chunkSize: input.chunkSize ?? PERSISTED_BATCH_CHUNK_SIZE,
   });
+
   const records = rows.map((row) => ({
     batchItemId: asString(row.id) ?? undefined,
     id: asString(row.donation_id) ?? "",
     stagedGiftId: asString(row.staged_gift_id),
     payload: asPayload(row.payload),
   }));
+
   if (rows.length === 0) {
     const summary = await readSummaryAfterStaleRecovery({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
       batchId: input.batchId,
     });
+
     const finalize =
       !hasOpenItems(summary) &&
       unwrittenItemCount(summary, batchRow.total_count) === 0;
+
     const status = await updateBatchProgress({
       supabaseAdmin: input.supabaseAdmin,
       tenantId: input.tenantId,
@@ -686,6 +724,7 @@ export async function processPersistedContributionBatch(input: {
   }
 
   let result: Awaited<ReturnType<typeof processContributionBatch>>;
+
   try {
     result = await processContributionBatch({
       tenantId: input.tenantId,
@@ -715,9 +754,11 @@ export async function processPersistedContributionBatch(input: {
 
   for (const row of rows) {
     const id = asString(row.id);
+
     if (!id) continue;
 
     const contributionId = asString(row.donation_id);
+
     const itemResult =
       result.results.find((candidate) => candidate.batchItemId === id) ??
       result.results.find(
@@ -725,6 +766,7 @@ export async function processPersistedContributionBatch(input: {
           candidate.batchItemId == null &&
           candidate.contributionId === contributionId,
       );
+
     if (!itemResult) continue;
 
     const { error: updateError } = await input.supabaseAdmin
@@ -741,6 +783,7 @@ export async function processPersistedContributionBatch(input: {
       })
       .eq("tenant_id", input.tenantId)
       .eq("id", id);
+
     if (updateError) {
       throw new Error(updateError.message);
     }
@@ -751,9 +794,11 @@ export async function processPersistedContributionBatch(input: {
     tenantId: input.tenantId,
     batchId: input.batchId,
   });
+
   const finalize =
     !hasOpenItems(summary) &&
     unwrittenItemCount(summary, batchRow.total_count) === 0;
+
   const status = await updateBatchProgress({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,

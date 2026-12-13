@@ -6,7 +6,6 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App loader regression test at its module boundary.
 import {
   ADMIN_CONTRIBUTIONS_LOAD_CEILING,
   ADMIN_CONTRIBUTIONS_PAGE_SIZE,
@@ -66,6 +65,7 @@ afterEach(() => {
 function renderListHook() {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryProvider, null, children);
+
   return renderHook(() => useAdminContributions(), { wrapper });
 }
 
@@ -138,10 +138,12 @@ describe("useAdminContributions", () => {
     let call = 0;
     fetchMock.mockImplementation(async () => {
       call += 1;
+
       const ids = Array.from(
         { length: ADMIN_CONTRIBUTIONS_PAGE_SIZE },
         (_, index) => `p${call}-${index}`,
       );
+
       return okJson(page(ids, { hasMore: true, nextCursor: `c${call}` }));
     });
 

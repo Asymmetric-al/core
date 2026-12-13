@@ -23,6 +23,7 @@ const WF = ".github/workflows/ci-integration.yml";
 const A = "tests/unit/acceptance";
 const CENSUS = "scripts/verify/field-policy-census.mjs";
 const F2260 = `${A}/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts`;
+
 /** §0 table: the tenant-isolation files that replay migration or rollback text. */
 const REPLAYERS = [
   "issue-2260/donor-feed-preferences",
@@ -30,22 +31,27 @@ const REPLAYERS = [
   "issue-2312/public-reads",
   "issue-2402/crm-table-preferences",
 ].map((f) => `${A}/${f}.realstack.acceptance.test.ts`);
+
 const NON_REPLAYERS = [
   "issue-2250/tenant-guard",
   "issue-2256/person-anchor",
 ].map((f) => `${A}/${f}.realstack.acceptance.test.ts`);
+
 /** File + sibling harness.ts, as the guard reads them. */
 const withHarness = (f: string, own = H.read(f)): string =>
   own && `${own}\n${H.read(path.join(path.dirname(f), "harness.ts"))}`;
+
 const runs = () =>
   (loadWorkflowDocument(WF).jobs?.migrate?.steps ?? [])
     .map((s) => String(s.run ?? ""))
     .filter((r) => H.realstackFiles(r).length > 1);
+
 const TENANT_RUN = () => runs().find((r) => r.includes(F2260)) ?? "";
 
 describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
   it("#2400 criterion 1: every multi-file migrate step replays DDL only on private template0 databases (D-18, AL-2678: the person-anchor suite proves the dropped anchor absent and replays no migration now, so it is listed with the suites that do not; AL-2677 WP4b PR 9: the #2269 donations-embed suite reads no database once the spec 1.1 selects are deleted, so it takes a static name and leaves this step)", () => {
     expect(runs().length, "tenant-isolation step found").toBeGreaterThan(0);
+
     for (const run of runs())
       expect(H.guard(run, withHarness).problems).toEqual([]);
     const g = H.guard(TENANT_RUN(), withHarness);
@@ -60,12 +66,15 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
 
   it("#2400 criterion 1 (M2): a migrationBatch() replay on the shared URL appended to the step fails the guard", () => {
     const extra = `${A}/issue-9999/shared.realstack.acceptance.test.ts`;
+
     const shared = `const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
       const db = new pg.Client({ connectionString: ADMIN_URL });
       it("re-runs", async () => { await db.query(migrationBatch()); });`;
+
     const g = H.guard(`${TENANT_RUN()} ${extra}`, (f) =>
       f === extra ? shared : withHarness(f),
     );
+
     expect(g.replaying).toContain(extra);
     expect(g.problems.some((p) => p.startsWith(extra))).toBe(true);
     expect(g.problems.every((p) => p.startsWith(extra))).toBe(true);
@@ -135,10 +144,13 @@ describe("#2400 criteria 3-4: migration and rollback text", () => {
     sql
       .replace(/^BEGIN;$/m, "BEGIN;\nSET LOCAL lock_timeout = '5s';")
       .replace(/^(?=BEGIN;)/m, "-- On 55P03 nothing is rolled back.\n\n");
+
   const viaBody = (sql: string) => {
     const dir = mkdtempSync(path.join(tmpdir(), "acc2400-"));
+
     try {
       writeFileSync(path.join(dir, "r.sql"), sql);
+
       return H.rollbackProblems(sql, body(path.join(dir, "r.sql")));
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -166,10 +178,13 @@ describe("#2400 criteria 3-4: migration and rollback text", () => {
 });
 
 const DEPLOY = `ADD COLUMN and the CHECK NOT VALID adds take ACCESS EXCLUSIVE on missionaries and profiles; the FKs take SHARE ROW EXCLUSIVE, including on \`persons\`, and the first apply takes it on \`tenants\`. Every lock is held until COMMIT. \`lock_timeout\` bounds only the wait; on 55P03 nothing is applied. A live re-run can fail with 40P01.`;
+
 const ATTNUM =
   "After rollback then re-apply, person_id lands at ordinals 23 and 15, so the census v3 local_catalog check fails on that database.";
+
 /** Base `Rollback and order` text without the ordinal sentence, so M9 can remove it from GOOD_DOC. */
 const ORDER = `\`rollback_20261025110000_person_anchor.sql\` deletes the ten \`person_id\` \`field_policies\` rows, drops the four seam constraints, drops both \`person_id\` columns, then drops \`persons\`, in that order and without CASCADE. Run it before #2254's rollback.`;
+
 // prettier-ignore
 const GOOD_DOC = (md: string) =>
   md
@@ -195,6 +210,7 @@ describe("#2400 criteria 5-6: doc and census chain", () => {
     census: H.read(`${H.FP}/census-v1.json`),
     manifest: H.read(`${H.FP}/manifest.json`),
   });
+
   it("#2400 criterion 6: forward SHA -> v3 source_sha256 -> v3 SHA -> census-v1, and the manifest pin, agree", () =>
     expect(H.chainProblems(chain())).toEqual([]));
 
@@ -204,9 +220,11 @@ describe("#2400 criteria 5-6: doc and census chain", () => {
     // AL-2674: the manifest's pin replaces the SQL test's literals as the
     // second link that the edit breaks.
     expect(H.chainProblems({ ...c, forward })).toHaveLength(2);
+
     const v3 = Buffer.from(
       c.v3.toString().replace(H.sha(c.forward), H.sha(forward)),
     );
+
     expect(H.chainProblems({ ...c, forward, v3 })).toEqual([
       "census-v1 v3 sha256",
       "manifest pinned_sources v3",

@@ -10,6 +10,7 @@ function contextWith(count: number, refuse: number[] = []) {
       if (refuse.includes(index)) throw new Error(`page ${index} refused`);
     }),
   }));
+
   return {
     context: { pages: () => pages } as unknown as BrowserContext,
     pages,
@@ -26,6 +27,7 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
     async (status) => {
       const { context, pages } = contextWith(2);
       await closePagesAfterFailure(outcome(status), context);
+
       for (const page of pages) {
         expect(page.close).toHaveBeenCalledWith({ runBeforeUnload: false });
       }
@@ -35,6 +37,7 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
   it("leaves a passing test's pages open", async () => {
     const { context, pages } = contextWith(2);
     await closePagesAfterFailure(outcome("passed"), context);
+
     for (const page of pages) expect(page.close).not.toHaveBeenCalled();
   });
 
@@ -43,6 +46,7 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
     await expect(
       closePagesAfterFailure(outcome("failed"), context),
     ).rejects.toThrow("page 0 refused");
+
     for (const page of pages) expect(page.close).toHaveBeenCalled();
   });
 });

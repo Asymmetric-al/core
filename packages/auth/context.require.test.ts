@@ -161,6 +161,7 @@ describe("requireTenantAdministrator and isTenantAdministrator", () => {
       role: "admin",
       memberships: [staffMembership(true)],
     });
+
     expect(isTenantAdministrator(context)).toBe(true);
     expect(() => requireTenantAdministrator(context)).not.toThrow();
   });

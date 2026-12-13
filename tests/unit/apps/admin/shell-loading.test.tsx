@@ -10,6 +10,7 @@ import {
 } from "../../../../apps/admin/features/mission-control/components/patterns/skeletons";
 
 afterEach(cleanup);
+
 describe("shell loading frames", () => {
   it("announces once and exposes no private navigation while access is checked", () => {
     render(<ShellSkeleton />);
@@ -33,6 +34,7 @@ describe("shell loading frames", () => {
       join(process.cwd(), "apps/admin/app/(app)/layout.tsx"),
       "utf8",
     );
+
     expect(source).toContain("fallback={<ShellSkeleton />}");
     expect(source).toContain("<ProtectedShell>{children}</ProtectedShell>");
   });

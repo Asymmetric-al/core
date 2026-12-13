@@ -89,7 +89,9 @@ function seed(key: string | null, owner = "user-donor") {
       { id: "other", tenant_id: "other", party_id: "foreign" },
     ],
   });
+
   state.session.mockResolvedValue(client);
+
   return client;
 }
 
@@ -105,6 +107,7 @@ beforeEach(() => {
 describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
   function call() {
     const handler = method === "GET" ? paymentMethodsGET : billingPortalPOST;
+
     return handler(
       new NextRequest("https://donor.example.test/api/donor/billing", {
         method,

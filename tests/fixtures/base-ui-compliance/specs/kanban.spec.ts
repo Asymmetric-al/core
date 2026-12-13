@@ -13,6 +13,7 @@ test("a pointer move to an empty Waiting column submits exactly one move", async
     name: "Move Call Anna",
     exact: true,
   });
+
   const target = page.getByRole("region", { name: "Waiting", exact: true });
   const start = (await source.boundingBox())!;
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
@@ -23,6 +24,7 @@ test("a pointer move to an empty Waiting column submits exactly one move", async
     { steps: 3 },
   );
   const viewport = page.viewportSize()!;
+
   if ((await target.boundingBox())!.x > viewport.width - 50) {
     // The real board auto-scrolls while the pointer is in the outer fifth of
     // its scroll area, faster towards the edge. Hold the pointer just inside
@@ -42,11 +44,14 @@ test("a pointer move to an empty Waiting column submits exactly one move", async
       .toBeLessThan(viewport.width / 2 - 30);
     await page.mouse.move(viewport.width / 2, start.y + start.height / 2);
   }
+
   const end = (await target.boundingBox())!;
+
   const dropX = Math.max(
     80,
     Math.min(end.x + end.width / 2, viewport.width - 100),
   );
+
   // The pointer releases over the Waiting column itself.
   expect(dropX).toBeGreaterThan(end.x + 24);
   expect(dropX).toBeLessThan(end.x + end.width - 24);
@@ -64,10 +69,12 @@ test("keyboard sorting keeps order, the final index and focus", async ({
   page,
 }) => {
   const column = page.getByRole("region", { name: "To do", exact: true });
+
   const handle = page.getByRole("button", {
     name: "Move Call Anna",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -97,10 +104,12 @@ test("a keyboard move announces the task, its column and its position politely",
   const announcer = page.locator(
     '[role="status"][aria-live="polite"][id^="dnd-kit-announcement"]',
   );
+
   const handle = page.getByRole("button", {
     name: "Move Call Anna",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await expect(announcer).toHaveCount(1);
@@ -144,6 +153,7 @@ test("Escape restores a cross-column keyboard preview without a mutation", async
     name: "Move Call Anna",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowRight");
@@ -174,10 +184,12 @@ test("a thrown save restores order and focus, reports failure and allows retry",
 }) => {
   await page.goto("/kanban.html?moveResult=throw");
   const column = page.getByRole("region", { name: "To do", exact: true });
+
   const handle = page.getByRole("button", {
     name: "Move Call Anna",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -232,10 +244,12 @@ test("a declined save restores the controlled list and announces failure", async
 }) => {
   await page.goto("/kanban.html?moveResult=false");
   const column = page.getByRole("region", { name: "To do", exact: true });
+
   const handle = page.getByRole("button", {
     name: "Move Call Anna",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -281,10 +295,12 @@ test("a pending failure survives switching to List view without duplicate feedba
 }, testInfo) => {
   for (const outcome of ["false", "throw"] as const) {
     await page.goto(`/kanban.html?moveResult=pending-${outcome}`);
+
     const handle = page.getByRole("button", {
       name: "Move Call Anna",
       exact: true,
     });
+
     await handle.focus();
     await page.keyboard.press("Space");
     await page.keyboard.press("ArrowDown");
@@ -297,19 +313,23 @@ test("a pending failure survives switching to List view without duplicate feedba
       page.getByRole("region", { name: "Task list", exact: true }),
     ).toBeVisible();
     await expect(handle).toHaveCount(0);
+
     const finish = page.getByRole("button", {
       name: "Finish task save",
       exact: true,
     });
+
     await finish.click();
     await expect(
       page.getByLabel("Task save phase", { exact: true }),
     ).toHaveText("idle");
     const message = "Task move failed. Please try again.";
+
     const notifications = page.getByRole("region", {
       name: "Notifications alt+T",
       exact: true,
     });
+
     const failure = notifications.getByText(message, { exact: true });
     await expect(failure).toBeVisible();
     await expect(page.getByText(message, { exact: true })).toHaveCount(1);
@@ -345,14 +365,17 @@ test("a pending save admits no second move and preserves later user focus", asyn
 }) => {
   await page.goto("/kanban.html?moveResult=pending");
   const column = page.getByRole("region", { name: "To do", exact: true });
+
   const handle = page.getByRole("button", {
     name: "Move Call Anna",
     exact: true,
   });
+
   const other = page.getByRole("button", {
     name: "Move Send newsletter",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("ArrowDown");
@@ -367,10 +390,12 @@ test("a pending save admits no second move and preserves later user focus", asyn
   await expect(
     page.getByLabel("Submitted task moves", { exact: true }),
   ).toHaveText('[{"taskId":"call","status":"not_started","index":1}]');
+
   const finish = page.getByRole("button", {
     name: "Finish task save",
     exact: true,
   });
+
   await finish.click();
   await expect(page.getByLabel("Task save phase", { exact: true })).toHaveText(
     "idle",
@@ -400,6 +425,7 @@ test("lifting and dropping in place submits no mutation", async ({ page }) => {
     name: "Move Call Anna",
     exact: true,
   });
+
   await handle.focus();
   await page.keyboard.press("Space");
   await page.keyboard.press("Space");
@@ -425,31 +451,37 @@ test("touch dragging the grip sorts without handing the gesture to page scrollin
   page,
 }) => {
   const column = page.getByRole("region", { name: "To do", exact: true });
+
   const handle = page.getByRole("button", {
     name: "Move Call Anna",
     exact: true,
   });
+
   const next = column.getByRole("heading", {
     name: "Send newsletter",
     exact: true,
   });
+
   const start = (await handle.boundingBox())!;
   const end = (await next.boundingBox())!;
   const x = start.x + start.width / 2;
   const from = start.y + start.height / 2;
   const to = end.y + end.height / 2;
   const touch = await page.context().newCDPSession(page);
+
   try {
     await touch.send("Input.dispatchTouchEvent", {
       type: "touchStart",
       touchPoints: [{ x, y: from, id: 1 }],
     });
+
     for (let step = 1; step <= 16; step++) {
       await touch.send("Input.dispatchTouchEvent", {
         type: "touchMove",
         touchPoints: [{ x, y: from + ((to - from) * step) / 16, id: 1 }],
       });
     }
+
     await expect(column.getByRole("heading", { level: 4 })).toHaveText([
       "Send newsletter",
       "Call Anna",
@@ -473,6 +505,7 @@ test("short grip movements and dropping outside the board submit no mutation", a
     name: "Move Call Anna",
     exact: true,
   });
+
   const start = (await handle.boundingBox())!;
   const x = start.x + start.width / 2;
   const y = start.y + start.height / 2;

@@ -30,6 +30,7 @@ const { CheckoutPageClient } =
 
 const FUND = "40000000-0000-4000-8000-000000000001";
 const SITE = "50000000-0000-4000-8000-000000000001";
+
 const OUTSIDE_THE_ANSWER = {
   designations: [{ fundId: FUND }],
   donorEmail: "someone@example.test",
@@ -44,6 +45,7 @@ function recorded(fields: Record<string, unknown>) {
   return new Proxy(fields, {
     get(target, key, receiver) {
       if (typeof key === "string" && key !== "then") read.add(key);
+
       return Reflect.get(target, key, receiver);
     },
   });

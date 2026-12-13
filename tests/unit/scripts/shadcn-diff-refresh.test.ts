@@ -42,9 +42,11 @@ describe("targeted shadcn review refresh", () => {
       `packages\\ui\\${adapter.replaceAll("/", "\\")}`,
       implementation,
     ];
+
     const result = input.run(args, { HTTPS_PROXY: "invalid" });
     expect(result.status, result.stderr).toBe(0);
     const hash = (file: string) => sourceHash(`${file}\n`);
+
     for (const entry of input.baseline.proofSources)
       entry.sha256 = hash(entry.path);
     input.baseline.protectedSources[0]!.localSha256 = hash(support);
@@ -65,8 +67,10 @@ describe("targeted shadcn review refresh", () => {
       implementation,
       `./${implementation}`,
     ]);
+
     expect(result.status, result.stderr).toBe(0);
     const requests = [diffRequest];
+
     for (const component of input.baseline.components.filter(({ name }) =>
       ["button", "dialog"].includes(name),
     )) {
@@ -74,6 +78,7 @@ describe("targeted shadcn review refresh", () => {
       requests.push(request);
       component.previewSha256 = sourceHash(input.responses[request]);
     }
+
     input.baseline.files.find((entry) => entry.path === registry)!.diffSha256 =
       sourceHash(input.responses[diffRequest]);
     expect(JSON.parse(input.read())).toEqual(input.baseline);
@@ -100,6 +105,7 @@ describe("targeted shadcn review refresh", () => {
           ["button"];
         input.reset();
       }
+
       input.setResponses();
       const before = input.read();
       const result = input.run(["--refresh-diffs", implementation]);
@@ -144,6 +150,7 @@ describe("targeted shadcn review refresh", () => {
     const result = input.run(["--refresh-diffs", implementation], {
       HTTPS_PROXY: "invalid",
     });
+
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("Invalid approved HTTP(S) proxy transport");
     expect(existsSync(input.calls)).toBe(false);

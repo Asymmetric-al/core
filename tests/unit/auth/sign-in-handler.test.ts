@@ -30,6 +30,7 @@ vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => {
     const actual = await importActual<Record<string, unknown>>();
+
     return {
       ...actual,
       takeSignInAttempt: fixture.take,
@@ -43,6 +44,7 @@ import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity
 
 const RIGHT = "right sign-in phrase";
 const WRONG = "wrong sign-in phrase";
+
 const USER = {
   id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",
   aud: "authenticated",
@@ -52,18 +54,23 @@ const USER = {
   user_metadata: {},
   created_at: "2026-11-01T00:00:00Z",
 };
+
 const PROVIDER_TEXT = /invalid login credentials|email not confirmed/i;
 
 function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
+
     if (options.down) throw new TypeError("fetch failed");
+
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(String(init?.body)) as {
         email: string;
         password: string;
       };
+
       const email = body.email.toLowerCase();
+
       if (email === "unconfirmed@example.test")
         return Response.json(
           {
@@ -73,6 +80,7 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
           },
           { status: 400 },
         );
+
       if (email === USER.email && body.password === RIGHT)
         return Response.json({
           access_token: "fixture-access-token",
@@ -82,6 +90,7 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
           refresh_token: "fixture-refresh-token",
           user: USER,
         });
+
       return Response.json(
         {
           code: 400,
@@ -91,6 +100,7 @@ function fakeInstalledPasswordGrant(options: { down?: boolean } = {}) {
         { status: 400 },
       );
     }
+
     throw new Error(`Unexpected request from Core's sign-in: ${url}`);
   });
 }
@@ -131,6 +141,7 @@ beforeEach(() => {
   provider = fakeInstalledPasswordGrant();
   vi.stubGlobal("fetch", provider);
   logged.length = 0;
+
   for (const level of ["log", "info", "warn", "error", "debug"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(args);
@@ -147,13 +158,17 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     const unknown = await answer(
       await signIn({ email: "nobody@example.test", password: WRONG }),
     );
+
     const wrong = await answer(
       await signIn({ email: USER.email, password: WRONG }),
     );
+
     const unconfirmed = await answer(
       await signIn({ email: "unconfirmed@example.test", password: RIGHT }),
     );
+
     fixture.take.mockResolvedValueOnce(null);
+
     const limited = await answer(
       await signIn({ email: USER.email, password: RIGHT }),
     );
@@ -245,6 +260,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       address: "198.51.100.7",
       window: "2026-11-28T12:00:00+00:00",
     };
+
     fixture.take.mockResolvedValueOnce(reservation);
     await signIn({ email: USER.email, password: RIGHT });
     expect(fixture.settle).toHaveBeenLastCalledWith(reservation, "accepted");
@@ -280,6 +296,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
         { email: USER.email, password: RIGHT },
         { "x-forwarded-for": forwarded },
       );
+
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({
         code: "SIGN_IN_UNAVAILABLE",
@@ -334,8 +351,10 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     const unknown = await answer(
       await signIn({ email: "nobody@example.test", password: WRONG }),
     );
+
     fixture.take.mockClear();
     provider.mockClear();
+
     for (const email of [
       "KNOWN@EXAMPLE.TEST".replace("K", "\u0130"),
       `${"\u0130".repeat(300)}@example.test`,
@@ -353,6 +372,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
       email: `${"a".repeat(320)}@example.test`,
       password: RIGHT,
     });
+
     expect(response.status).toBe(400);
     expect(fixture.take).not.toHaveBeenCalled();
   });
@@ -390,12 +410,15 @@ describe("the provider sign-in call carries the visitor address (N4 2a, invarian
         "grant_type=password",
       ),
     );
+
     expect(call).toBeDefined();
+
     return new Headers(call![1]?.headers);
   };
 
   it("forwards the visitor address with the secret key when the key is set", async () => {
     vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+
     try {
       const response = await signIn({ email: USER.email, password: RIGHT });
       expect(response.status).toBe(200);

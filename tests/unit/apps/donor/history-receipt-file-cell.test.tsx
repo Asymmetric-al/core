@@ -10,6 +10,7 @@ import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-d
 const { ownApiDownloadMock } = vi.hoisted(() => ({
   ownApiDownloadMock: vi.fn(async () => undefined),
 }));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiDownload: ownApiDownloadMock,
   ownApiFetch: vi.fn(),
@@ -48,9 +49,11 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
         })}
       />,
     );
+
     const button = screen.getByRole("button", {
       name: /^Download receipt for Nairobi Water Wells, May 1, 2026, \$50\.00$/,
     });
+
     expect(button.textContent).toBe("Receipt");
     fireEvent.click(button);
     expect(ownApiDownloadMock).toHaveBeenCalledWith(FILE_URL, {});
@@ -94,12 +97,14 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
 
 it("announces Being reissued and suppresses the legacy download", () => {
   const original = gift({ receiptFile: { state: "reissuing" } });
+
   const tx = toDonorHistoryTransaction({
     ...original,
     designation: { name: original.recipient, type: "fund", avatarUrl: null },
     missionary: null,
     fund: null,
   });
+
   expect(tx.receiptFile).toEqual({ state: "reissuing" });
   expect("receiptUrl" in tx).toBe(false);
   render(<ReceiptLink tx={tx} />);

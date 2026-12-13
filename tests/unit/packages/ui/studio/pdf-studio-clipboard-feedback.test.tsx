@@ -58,12 +58,14 @@ async function openSetup() {
 describe("PDF Studio clipboard feedback", () => {
   it("names the copy action and reports success only after the clipboard resolves", async () => {
     let resolveCopy!: () => void;
+
     const writeText = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           resolveCopy = resolve;
         }),
     );
+
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await openSetup();
     fireEvent.click(
@@ -98,9 +100,11 @@ describe("PDF Studio clipboard feedback", () => {
 describe("PDF Studio setup status badge", () => {
   it("says what it opens, so the free-mode note needs no toast on every load", async () => {
     render(<PDFStudioSetupStatus />);
+
     const badge = screen.getByRole("button", {
       name: "Free mode: open PDF Studio setup",
     });
+
     expect(badge.textContent?.trim()).toBe("Free mode");
   });
 });
@@ -108,10 +112,12 @@ describe("PDF Studio setup status badge", () => {
 describe("PDF Studio page", () => {
   it("does not repeat the free-mode badge as a toast each time the editor loads", async () => {
     const { readFileSync } = await import("node:fs");
+
     const source = readFileSync(
       "apps/admin/app/(app)/pdf/page-client.tsx",
       "utf8",
     );
+
     expect(source).not.toContain("PDF Studio is using the free editor");
   });
 });

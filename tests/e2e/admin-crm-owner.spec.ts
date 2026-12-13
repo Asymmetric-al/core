@@ -11,6 +11,7 @@ const unavailable = "Assigned (name unavailable)";
 const earlier = "2026-10-10T06:00:00.123400Z";
 const later = "2026-10-10T06:00:00.123401Z";
 const crm = new URL(demoTenantPath("/crm"), adminBaseURL);
+
 const row = {
   id: "3067aeb2-e105-4d47-ba89-000000000002",
   recordType: "individual",
@@ -86,13 +87,16 @@ const cleared = {
 } satisfies CrmDonorDetailResponse;
 
 test.use({ reducedMotion: "reduce" });
+
 test.beforeEach(async ({ page, context }) => {
   await hideNextDevOverlay(context);
+
   const session = await installDemoSessionInBrowser(
     page,
     "admin",
     adminBaseURL,
   );
+
   expect(session).toMatchObject({ ok: true, synthetic: true });
   await page.route("**/api/admin/crm/tags*", (route) =>
     route.fulfill({ json: { tags: [] } }),
@@ -118,12 +122,14 @@ function list(record: CrmGridRow) {
 async function expectLabelFits(label: Locator) {
   await expect(label).toBeVisible();
   await label.scrollIntoViewIfNeeded();
+
   const geometry = await label.evaluate(async (element) => {
     await document.fonts.ready;
     const range = document.createRange();
     range.selectNodeContents(element.lastChild!);
     const bounds = element.getBoundingClientRect();
     const lines = Array.from(range.getClientRects());
+
     return {
       width: element.clientWidth,
       contentWidth: element.scrollWidth,
@@ -140,6 +146,7 @@ async function expectLabelFits(label: Locator) {
         ),
     };
   });
+
   expect.soft(geometry).toMatchObject({ fits: true });
   expect.soft(geometry.contentWidth).toBeLessThanOrEqual(geometry.width);
   expect.soft(geometry.contentHeight).toBeLessThanOrEqual(geometry.height);
@@ -157,6 +164,7 @@ for (const width of [375, 1024, 1920]) {
     const owner = page.getByTitle(unavailable, { exact: true });
     await expect(owner).toBeVisible({ timeout: 90000 });
     const header = page.getByRole("columnheader", { name: "Owner" });
+
     if (width === 1920) {
       await expect(header).toBeVisible();
       await expect(
@@ -166,6 +174,7 @@ for (const width of [375, 1024, 1920]) {
       await expect(header).toHaveCount(0);
       await expect(owner).toHaveText("Owner: " + unavailable);
     }
+
     await expectLabelFits(owner);
     expect(
       await page.evaluate(
@@ -192,9 +201,11 @@ for (const first of ["grid", "detail"]) {
     }) => {
       await page.setViewportSize({ width: 1920, height: 1000 });
       let release!: () => void;
+
       const pending = new Promise<void>((resolve) => {
         release = resolve;
       });
+
       await page.route("**/api/admin/crm/records?*", async (route) => {
         if (first === "detail") await pending;
         await route.fulfill({
@@ -206,10 +217,13 @@ for (const first of ["grid", "detail"]) {
         await route.fulfill({ json: cleared });
       });
       const dialog = page.getByRole("dialog");
+
       try {
         const url = new URL(crm);
+
         if (first === "detail") url.searchParams.set("donor", row.id);
         await page.goto(url.href, { waitUntil: "domcontentloaded" });
+
         if (first === "grid")
           await page
             .getByRole("button", { name: row.displayName, exact: true })
@@ -219,10 +233,12 @@ for (const first of ["grid", "detail"]) {
           dialog,
           first === "grid" ? (name ?? unavailable) : "—Not set",
         );
+
         if (first === "grid") {
           await expect(
             property(dialog, "Supported missionaries"),
           ).toContainText("Loading giving details");
+
           if (!name) await expectLabelFits(property(dialog, "Owner"));
         } else {
           await expect(dialog).toHaveAccessibleName(cleared.donor.name);
@@ -230,6 +246,7 @@ for (const first of ["grid", "detail"]) {
       } finally {
         release();
       }
+
       await expect(dialog).toHaveAccessibleName(row.displayName);
       await expect(property(dialog, "Supported missionaries")).toHaveText(
         "Gift Recipient",

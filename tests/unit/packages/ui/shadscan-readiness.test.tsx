@@ -66,6 +66,7 @@ describe("shared UI readiness", () => {
         />,
       );
     }
+
     expect(screen.getByRole("alert").textContent).toBe("Unable to sign in");
   });
 
@@ -75,6 +76,7 @@ describe("shared UI readiness", () => {
         <span>Chart data</span>
       </ChartCard>,
     );
+
     expect(screen.getByRole("status").textContent).toContain(
       "Loading Giving trends",
     );

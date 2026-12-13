@@ -45,15 +45,18 @@ const UTC_DAY = new Intl.DateTimeFormat("en-US", {
 
 function lastGiftTimestamp(value: string | null): number {
   if (!value) return Number.NEGATIVE_INFINITY;
+
   const parsed = DATE_ONLY.test(value)
     ? new Date(`${value}T00:00:00.000Z`).getTime()
     : new Date(value).getTime();
+
   return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
 }
 
 function lastGift(value: string | null) {
   if (!value) return "—";
   const timestamp = lastGiftTimestamp(value);
+
   return Number.isFinite(timestamp) ? UTC_DAY.format(new Date(timestamp)) : "—";
 }
 
@@ -67,6 +70,7 @@ function FundAmount({ fund }: { fund: FundRow }) {
       </>
     );
   }
+
   if (fund.currencies.length > 1 || !fund.currency) {
     return (
       <>
@@ -76,6 +80,7 @@ function FundAmount({ fund }: { fund: FundRow }) {
       </>
     );
   }
+
   return <>{formatMoney(fund.amountCents, fund.currency, "en-US")}</>;
 }
 
@@ -108,6 +113,7 @@ function FundLabel({ fund }: { fund: FundRow }) {
 /** The first column names the grouping: Fund, Missionary or Donor. */
 function labelColumn(singular: string): DataGridColumnDef<FundRow> {
   const title = singular.charAt(0).toUpperCase() + singular.slice(1);
+
   return {
     accessorKey: "label",
     header: ({ column }) => (
@@ -280,6 +286,7 @@ export function fundsSortDescription(sorting: SortingState): string {
   const order = sorting[0]
     ? FUND_SORT_ORDER[dataGridSortValue(sorting, "")]
     : undefined;
+
   return order
     ? `Every fund with completed giving, ${order}.`
     : "Every fund with completed giving.";
@@ -299,17 +306,22 @@ export function FundsGrid({
   const generatedHeadingId = useId();
   const headingId = headingIdProp ?? generatedHeadingId;
   const [search, setSearch] = useState("");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "amountCents", desc: true },
   ]);
+
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
     pageSize: 10,
   });
+
   const query = search.trim().toLowerCase();
+
   const rows = funds.filter(
     (fund) => !query || fund.label.toLowerCase().includes(query),
   );
+
   const table = useTable({
     features: dataGridFeatures,
     data: rows,

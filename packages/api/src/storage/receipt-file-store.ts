@@ -9,12 +9,14 @@ export type ReceiptFileStoreClient = Pick<AdminSupabaseClient, "storage">;
 
 function errorFields(error: unknown) {
   if (!error || typeof error !== "object") return null;
+
   const e = error as {
     statusCode?: unknown;
     status?: unknown;
     message?: unknown;
     originalError?: { status?: unknown } | null;
   };
+
   return {
     statusCode: e.statusCode === undefined ? "" : String(e.statusCode),
     status: Number(e.status ?? 0),
@@ -25,6 +27,7 @@ function errorFields(error: unknown) {
 
 function isAlreadyStored(error: unknown): boolean {
   const e = errorFields(error);
+
   return (
     e !== null &&
     (e.statusCode === "409" ||
@@ -35,6 +38,7 @@ function isAlreadyStored(error: unknown): boolean {
 
 export function isNotStored(error: unknown): boolean {
   const e = errorFields(error);
+
   return (
     e !== null &&
     (e.statusCode === "404" ||
@@ -59,6 +63,7 @@ export async function storeReceiptFileIfAbsent(
         ? {}
         : { metadata: { receiptProjection: projection } }),
     });
+
   if (error && !isAlreadyStored(error)) {
     throw new Error("Failed to store the receipt file.");
   }
@@ -71,10 +76,12 @@ export async function readReceiptFile(
   const { data, error } = await client.storage
     .from(RECEIPT_FILE_BUCKET)
     .download(key);
+
   if (error || !data) {
     if (!error || isNotStored(error)) return null;
     throw new Error("Failed to read the receipt file.");
   }
+
   return new Uint8Array(await data.arrayBuffer());
 }
 
@@ -86,10 +93,12 @@ export async function openReceiptFileStream(
     .from(RECEIPT_FILE_BUCKET)
     .download(key)
     .asStream();
+
   if (error || !data) {
     if (!error || isNotStored(error)) return null;
     throw new Error("Failed to read the receipt file.");
   }
+
   return data as ReadableStream<Uint8Array>;
 }
 

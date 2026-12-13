@@ -10,6 +10,7 @@ const adminRequire = createRequire(path.join(adminAppDir, "package.json"));
 
 const SCHEMA_CHANGE =
   /^\s*(?:create|alter|drop|truncate|grant|revoke|comment|reindex|cluster|refresh|security\s+label|reassign|import\s+foreign|set\s+(?:session\s+)?role|reset\s+role)\b/i;
+
 const OUTSIDE_CMS =
   /\b(?:"?(?:public|auth|authz|platform|private|storage|extensions)"?)\s*\.\s*"?[a-z_]/i;
 
@@ -20,11 +21,14 @@ function recordStatements() {
   const original = pg.Client.prototype.query;
   pg.Client.prototype.query = function query(config, ...rest) {
     const text = typeof config === "string" ? config : config?.text;
+
     if (typeof text === "string") {
       statements.push(text);
     }
+
     return original.call(this, config, ...rest);
   };
+
   return statements;
 }
 
@@ -33,27 +37,33 @@ const fromAdmin = (...segments) =>
 
 async function loadPayload({ qualificationConfig = false } = {}) {
   const statements = recordStatements();
+
   const { getPayload, handleEndpoints, createPayloadRequest } = await import(
     pathToFileURL(adminRequire.resolve("payload")).href
   );
+
   const { default: config } = qualificationConfig
     ? await import(
         pathToFileURL(process.env.PAYLOAD_QUALIFICATION_CONFIG ?? "").href
       )
     : await fromAdmin("payload.config.ts");
+
   const { assertPayloadDatabaseConfiguration } = await fromAdmin(
     "src",
     "cms",
     "payload-database-config.ts",
   );
+
   const service = await fromAdmin("src", "cms", "ports", "service-port.ts");
   const actor = await fromAdmin("src", "cms", "ports", "actor-port.ts");
+
   const constraints = await fromAdmin(
     "src",
     "cms",
     "tenancy",
     "constraints.ts",
   );
+
   return {
     actor,
     assertPayloadDatabaseConfiguration,
@@ -76,12 +86,14 @@ const WRITE = /^\s*(?:insert|update|delete|merge|truncate|copy)\b/i;
 
 function ledgerUse(statements) {
   const touching = statements.filter((text) => LEDGER.test(text));
+
   return { touching, writes: touching.filter((text) => WRITE.test(text)) };
 }
 
 async function outcome(run) {
   try {
     const value = await run();
+
     return { ok: true, value };
   } catch (error) {
     return {
@@ -102,13 +114,16 @@ async function restCall(handleEndpoints, config, pathname, init = {}) {
       init,
     ),
   });
+
   const text = await response.text();
   let body = null;
+
   try {
     body = JSON.parse(text);
   } catch {
     body = null;
   }
+
   return {
     status: response.status,
     contentType: response.headers.get("content-type"),
@@ -133,6 +148,7 @@ const editor = (tenantId) => ({
 
 export async function runConstraintList() {
   const { constraints } = await loadPayload();
+
   return { constraints: constraints.TENANT_CONSTRAINTS };
 }
 
@@ -156,10 +172,12 @@ export async function runStartupProof() {
 
   const tenantA = randomUUID();
   const tenantB = randomUUID();
+
   const site = await service.createSitePresentation(payload, {
     siteId: randomUUID(),
     tenantId: tenantA,
   });
+
   const page = await service.serviceCreate(payload, {
     collection: "pages",
     data: {
@@ -171,6 +189,7 @@ export async function runStartupProof() {
       _status: "published",
     },
   });
+
   await service.serviceUpdate(payload, {
     collection: "pages",
     id: page.id,
@@ -185,10 +204,12 @@ export async function runStartupProof() {
       draft: true,
     }),
   };
+
   const versionRows = await payload.db.pool
     .query("SELECT id::text AS id, version__status AS status FROM cms._pages_v")
     .then((result) => result.rows)
     .catch(() => []);
+
   const draftVersion = versionRows.find((row) => row.status === "draft");
 
   const staffOfB = editor(tenantB);
@@ -317,11 +338,13 @@ async function e2eRest({
       path.join(adminAppDir, "..", "..", "packages", "auth", "e2e-auth.ts"),
     ).href
   );
+
   const { webStudioTenantCookie } = await fromAdmin(
     "src",
     "cms",
     "web-studio-tenant-cookie.ts",
   );
+
   const identity = await e2e.createE2EAuthCookieValue({
     userId: person.id,
     role: "staff",
@@ -336,10 +359,12 @@ async function e2eRest({
       },
     ],
   });
+
   const selection = await webStudioTenantCookie({
     tenantId: person.tenantId,
     assignmentId: person.assignmentId,
   });
+
   return restCall(handleEndpoints, config, pathname, {
     method,
     headers: {
@@ -363,29 +388,36 @@ export async function runBaselineProof() {
     service,
     statements,
   } = await loadPayload();
+
   const payload = await getPayload({ config, importMap: {} });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
+
   const reqFor = (user) =>
     createPayloadRequest({ payload, req: { headers: new Headers(), user } });
+
   const person = async (tenantId) => {
     const user = editor(tenantId);
     await service.ensurePrincipalLink(payload, {
       userId: user.id,
       email: null,
     });
+
     return user;
   };
+
   const results = {};
 
   const siteA = await service.createSitePresentation(payload, {
     siteId: randomUUID(),
     tenantId: tenantA,
   });
+
   const siteB = await service.createSitePresentation(payload, {
     siteId: randomUUID(),
     tenantId: tenantB,
   });
+
   const editorA = await person(tenantA);
 
   const crossCreate = await outcome(async () =>
@@ -395,11 +427,13 @@ export async function runBaselineProof() {
       draft: true,
     }),
   );
+
   const ownPage = await actor.actorCreate(await reqFor(editorA), {
     collection: "pages",
     data: { site: siteA.id, title: "Own", slug: "own" },
     draft: true,
   });
+
   const crossDraft = await outcome(async () =>
     payload.update({
       collection: "pages",
@@ -410,16 +444,19 @@ export async function runBaselineProof() {
       user: editorA,
     }),
   );
+
   results.crossTenantSite = {
     create: crossCreate.ok ? "accepted" : crossCreate.paths,
     laterDraft: crossDraft.ok ? "accepted" : crossDraft.paths,
   };
 
   const suppliedPresentation = randomUUID();
+
   const presentation = await service.createSitePresentation(payload, {
     siteId: suppliedPresentation,
     tenantId: tenantA,
   });
+
   const restPresentation = await e2eRest({
     handleEndpoints,
     config,
@@ -428,17 +465,20 @@ export async function runBaselineProof() {
     pathname: "/web-studio/api/site-presentations",
     body: { id: randomUUID(), tenant: tenantA },
   });
+
   results.suppliedPresentationIds = {
     servicePortKept: presentation.id === suppliedPresentation,
     restCreateStatus: restPresentation.status,
   };
 
   const suppliedMedia = randomUUID();
+
   const keptMedia = await service.registerMediaRecord(payload, {
     id: suppliedMedia,
     tenantId: tenantA,
     alt: "Supplied",
   });
+
   const restMedia = await e2eRest({
     handleEndpoints,
     config,
@@ -447,13 +487,16 @@ export async function runBaselineProof() {
     pathname: "/web-studio/api/media",
     body: { id: randomUUID(), tenant: tenantA, alt: "Through REST" },
   });
+
   const actorMedia = await outcome(async () =>
     actor.actorCreate(await reqFor(editorA), {
       collection: "media",
       data: { id: randomUUID(), alt: "Through the actor port" },
     }),
   );
+
   const suppliedPage = randomUUID();
+
   const pageWithId = await outcome(async () =>
     actor.actorCreate(await reqFor(editorA), {
       collection: "pages",
@@ -466,6 +509,7 @@ export async function runBaselineProof() {
       draft: true,
     }),
   );
+
   results.suppliedMediaIds = {
     servicePortKept: keptMedia.id === suppliedMedia,
     restCreateStatus: restMedia.status,
@@ -481,6 +525,7 @@ export async function runBaselineProof() {
     tenantId: tenantA,
     alt: "Qualification image",
   });
+
   const blocksPage = await actor.actorCreate(await reqFor(editorA), {
     collection: "pages",
     data: {
@@ -516,6 +561,7 @@ export async function runBaselineProof() {
     },
     draft: true,
   });
+
   const readAt = async (depth) =>
     payload.findByID({
       collection: "pages",
@@ -525,20 +571,24 @@ export async function runBaselineProof() {
       overrideAccess: false,
       user: editorA,
     });
+
   const shape = (doc) => {
     const hero = doc.layout?.[0] ?? {};
     const rich = doc.layout?.[1]?.body?.root?.children?.[0]?.children?.[0];
     const content = doc.content?.root?.children?.[0]?.children?.[0];
+
     const valueOf = (value) =>
       value && typeof value === "object"
         ? { id: value.id ?? null, alt: value.alt ?? null }
         : (value ?? null);
+
     return {
       heroImage: valueOf(hero.backgroundImage),
       richTextNode: valueOf(rich?.value),
       contentNode: valueOf(content?.value),
     };
   };
+
   results.jsonBlocks = {
     pageId: blocksPage.id,
     mediaId: media.id,
@@ -552,7 +602,9 @@ export async function runBaselineProof() {
     data: { site: siteA.id, title: "Status", slug: "status" },
     draft: true,
   });
+
   const before = statements.length;
+
   const statusWrite = await e2eRest({
     handleEndpoints,
     config,
@@ -561,11 +613,14 @@ export async function runBaselineProof() {
     pathname: `/web-studio/api/pages/${statusTarget.id}`,
     body: { _status: "published" },
   });
+
   const statusStatements = statements.slice(before);
+
   const after = await service.serviceFind(payload, {
     collection: "pages",
     where: { id: { equals: statusTarget.id } },
   });
+
   results.restStatusWrite = {
     status: statusWrite.status,
     rowStatus: after[0]?._status ?? null,
@@ -578,6 +633,7 @@ export async function runBaselineProof() {
   const seedMedia = "9ad2e745-8c83-f424-a21f-8dc1cafa97b9";
   const seedTenant = "11111111-2222-3333-4444-555555555555";
   const links = [];
+
   for (let attempt = 0; attempt < 2; attempt += 1) {
     links.push(
       await outcome(() =>
@@ -588,7 +644,9 @@ export async function runBaselineProof() {
       ),
     );
   }
+
   const seedEditor = { ...editor(seedTenant), id: seedLogin };
+
   const ownRow = await outcome(() =>
     payload.findByID({
       collection: "principal-links",
@@ -597,10 +655,12 @@ export async function runBaselineProof() {
       user: seedEditor,
     }),
   );
+
   await service.createSitePresentation(payload, {
     siteId: seedSite,
     tenantId: seedTenant,
   });
+
   const seedPage = await outcome(async () =>
     actor.actorCreate(await reqFor(seedEditor), {
       collection: "pages",
@@ -608,15 +668,18 @@ export async function runBaselineProof() {
       draft: true,
     }),
   );
+
   const otherSite = await service.createSitePresentation(payload, {
     siteId: randomUUID(),
     tenantId: seedTenant,
   });
+
   const otherPage = await actor.actorCreate(await reqFor(seedEditor), {
     collection: "pages",
     data: { site: otherSite.id, title: "Other", slug: "other" },
     draft: true,
   });
+
   const seedNav = seedPage.ok
     ? await outcome(async () =>
         actor.actorCreate(await reqFor(seedEditor), {
@@ -629,6 +692,7 @@ export async function runBaselineProof() {
         }),
       )
     : { ok: false };
+
   const notEquals = await payload.find({
     collection: "pages",
     draft: true,
@@ -638,6 +702,7 @@ export async function runBaselineProof() {
     user: seedEditor,
     where: { site: { not_equals: seedSite } },
   });
+
   await service.registerMediaRecord(payload, {
     id: seedMedia,
     tenantId: seedTenant,
@@ -663,10 +728,12 @@ export async function runBaselineProof() {
       where: { id: { in: [seedMedia] } },
     })
     .catch(() => undefined);
+
   const mediaLeft = await service.serviceFind(payload, {
     collection: "media",
     where: { id: { equals: seedMedia } },
   });
+
   results.nonRfcUuids = {
     principalLinks: links.map((link) =>
       link.ok ? link.value.id : link.message,
@@ -682,6 +749,7 @@ export async function runBaselineProof() {
   };
 
   await payload.destroy();
+
   return results;
 }
 
@@ -689,15 +757,19 @@ export async function runBlocksRead() {
   const { config, getPayload, service } = await loadPayload({
     qualificationConfig: true,
   });
+
   const payload = await getPayload({ config, importMap: {} });
   const pageId = process.env.PAYLOAD_QUALIFICATION_PAGE_ID;
+
   const [doc] = await service.serviceFind(payload, {
     collection: "pages",
     where: { id: { equals: pageId } },
     draft: true,
   });
+
   const hero = doc?.layout?.[0] ?? null;
   await payload.destroy();
+
   return { hero };
 }
 
@@ -711,15 +783,18 @@ export async function runDeletedMediaRead() {
     mediaId,
     process.env.PAYLOAD_QUALIFICATION_TENANT_ID,
   );
+
   const [doc] = await service.serviceFind(payload, {
     collection: "pages",
     where: { id: { equals: pageId } },
     draft: true,
     depth: 1,
   });
+
   const hero = doc?.layout?.[0] ?? {};
   const rich = doc?.layout?.[1]?.body?.root?.children?.[0]?.children?.[0];
   await payload.destroy();
+
   return {
     heroImage: hero.backgroundImage ?? null,
     richTextNodeValue: rich?.value ?? null,
@@ -730,10 +805,12 @@ export async function runPoolingProbe() {
   const { config, getPayload, service } = await loadPayload();
   const payload = await getPayload({ config, importMap: {} });
   const tenantId = randomUUID();
+
   const site = await service.createSitePresentation(payload, {
     siteId: randomUUID(),
     tenantId,
   });
+
   const page = await service.serviceCreate(payload, {
     collection: "pages",
     data: {
@@ -744,7 +821,9 @@ export async function runPoolingProbe() {
     },
     draft: true,
   });
+
   const written = Array.from({ length: 8 }, (_, index) => `Pooling ${index}`);
+
   const settled = await Promise.allSettled(
     written.map((title) =>
       service.serviceUpdate(payload, {
@@ -755,12 +834,15 @@ export async function runPoolingProbe() {
       }),
     ),
   );
+
   const [stored] = await service.serviceFind(payload, {
     collection: "pages",
     where: { id: { equals: page.id } },
     draft: true,
   });
+
   await payload.destroy();
+
   return {
     pageId: page.id,
     written,
@@ -776,9 +858,11 @@ export async function runPoolingProbe() {
 export async function runStartAttempt() {
   const { config, getPayload, statements } = await loadPayload();
   const started = await outcome(() => getPayload({ config, importMap: {} }));
+
   if (started.ok) {
     await started.value.destroy();
   }
+
   return {
     started: started.ok,
     error: started.ok ? null : started,

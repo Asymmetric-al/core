@@ -42,6 +42,7 @@ function accountedIds(
   const seen = new Map<string, Stripe.Refund>();
   const ids: string[] = [];
   let total = 0;
+
   for (const refund of refunds) {
     if (
       !refund.id ||
@@ -53,6 +54,7 @@ function accountedIds(
     )
       return null;
     seen.set(refund.id, refund);
+
     switch (refund.status) {
       case "failed":
       case "canceled":
@@ -67,11 +69,14 @@ function accountedIds(
         return null;
     }
   }
+
   if (knownIds.some((id) => !seen.has(id))) return null;
+
   if (
     charge.refunds?.has_more &&
     charge.refunds.data.some((embedded) => {
       const listed = seen.get(embedded.id);
+
       return (
         !listed ||
         listed.amount !== embedded.amount ||
@@ -82,6 +87,7 @@ function accountedIds(
     })
   )
     return null;
+
   return Number.isSafeInteger(total) && total === charge.amount_refunded
     ? ids
     : null;
@@ -96,6 +102,7 @@ async function readChargeRefunds(
   const refunds: Stripe.Refund[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
+
   for (let page = 0; page < maxPages; page++) {
     const result = await stripe.refunds.list(
       {
@@ -105,13 +112,17 @@ async function readChargeRefunds(
       },
       readOptions,
     );
+
     if (result.data.length > pageSize) return undefined;
     refunds.push(...result.data);
+
     if (!result.has_more) return accountedIds(charge, refunds, knownIds);
     cursor = result.data.at(-1)?.id;
+
     if (!cursor || cursors.has(cursor)) return undefined;
     cursors.add(cursor);
   }
+
   return undefined;
 }
 
@@ -121,22 +132,27 @@ export async function chargeRefundEvidence(
   getReader: () => Promise<ChargeRefundReader>,
 ) {
   const embedded = original.refunds;
+
   const embeddedIds =
     embedded?.has_more === false
       ? accountedIds(original, embedded.data, knownIds)
       : null;
+
   if (embeddedIds)
     return { amount: original.amount_refunded, ids: embeddedIds };
   let charge = original;
   let ids: string[] | null | undefined;
+
   try {
     const stripe = await getReader();
     ids =
       embedded?.has_more === false
         ? null
         : await readChargeRefunds(original, stripe, knownIds);
+
     if (ids === null && stripe.refunds?.list) {
       const fresh = await stripe.charges.retrieve(charge.id, {}, readOptions);
+
       if (
         fresh.id === charge.id &&
         fresh.livemode === charge.livemode &&
@@ -158,6 +174,7 @@ export async function chargeRefundEvidence(
   } catch {
     ids = undefined;
   }
+
   return {
     amount: charge.amount_refunded,
     ids,

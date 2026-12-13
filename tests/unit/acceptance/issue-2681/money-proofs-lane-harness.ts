@@ -54,10 +54,13 @@ export async function removeTenantsAndLogins(
   { tenants, users }: { tenants: string[]; users: string[] },
 ) {
   await db.query("BEGIN");
+
   try {
     await db.query("RESET ROLE");
+
     if (tenants.length > 0) {
       const tables = await tenantTables(db);
+
       const guards = (
         await db.query(
           `SELECT pg_catalog.format('%I.%I', n.nspname, c.relname) AS tbl,
@@ -72,14 +75,18 @@ export async function removeTenantsAndLogins(
           [tables],
         )
       ).rows as Array<{ tbl: string; trigger: string }>;
+
       await db.query("SET LOCAL session_replication_role = replica");
+
       for (const g of guards)
         await db.query(`ALTER TABLE ${g.tbl} DISABLE TRIGGER ${g.trigger}`);
+
       for (const table of tables)
         await db.query(
           `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
           [tenants],
         );
+
       if (
         (
           await db.query(
@@ -94,12 +101,14 @@ export async function removeTenantsAndLogins(
       await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
         tenants,
       ]);
+
       for (const g of guards)
         await db.query(
           `ALTER TABLE ${g.tbl} ENABLE ALWAYS TRIGGER ${g.trigger}`,
         );
       await db.query("SET LOCAL session_replication_role = origin");
     }
+
     if (users.length > 0)
       await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
         users,
@@ -116,6 +125,7 @@ export async function leftovers(
   { tenants, users }: { tenants: string[]; users: string[] },
 ) {
   const counts: Record<string, number> = {};
+
   for (const table of [...(await tenantTables(db)), "public.tenants"]) {
     const n = (
       await db.query(
@@ -123,21 +133,27 @@ export async function leftovers(
         [tenants],
       )
     ).rows[0].n as number;
+
     if (n > 0) counts[table] = n;
   }
+
   const objects = (
     await db.query(
       "SELECT count(*)::int AS n FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
       [tenants],
     )
   ).rows[0].n as number;
+
   if (objects > 0) counts["storage.objects"] = objects;
+
   const logins = (
     await db.query(
       "SELECT count(*)::int AS n FROM auth.users WHERE id = ANY($1::uuid[])",
       [users],
     )
   ).rows[0].n as number;
+
   if (logins > 0) counts["auth.users"] = logins;
+
   return counts;
 }

@@ -1,14 +1,18 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { ESLint, type Linter } from "eslint";
+import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 import { oracleWorkspaces } from "../../../scripts/oracles/lib/oracle-source.mjs";
-import { baseConfig } from "../../../tooling/eslint-config/base.mjs";
 import { validateSuppressions } from "../../../tooling/eslint-config/lint.mjs";
 
 const root = process.cwd();
+
+const residualConfig = path.join(
+  root,
+  "tooling/quality/eslint-residual.config.mjs",
+);
 
 const RAW_CAMPAIGN = [
   'import fc from "fast-check";',
@@ -35,8 +39,8 @@ const NAMED_ORACLE_ELSEWHERE = [
 function linter(cwd: string) {
   return new ESLint({
     cwd,
-    overrideConfigFile: true,
-    overrideConfig: baseConfig as Linter.Config[],
+    overrideConfigFile: residualConfig,
+    allowInlineConfig: false,
   });
 }
 
@@ -44,6 +48,7 @@ async function oracleRules(file: string, source: string, cwd = root) {
   const [result] = await linter(cwd).lintText(source, {
     filePath: path.join(root, file),
   });
+
   return [
     ...new Set(
       (result?.messages ?? [])
@@ -61,7 +66,7 @@ describe("the oracle lint preset", () => {
     ).resolves.toEqual(["oracle/no-unit-test", "oracle/oracle-property-only"]);
   });
 
-  it("rejects it when lint runs from the workspace, as the package script does", async () => {
+  it("rejects it when lint runs from the workspace cwd", async () => {
     await expect(
       oracleRules(
         "packages/auth/tests/oracles/planted.oracle.ts",
@@ -76,6 +81,7 @@ describe("the oracle lint preset", () => {
       "packages/api/tests/oracles/planted.oracle.ts",
       SILENCED_CAMPAIGN,
     );
+
     expect(rules).toContain("oracle/oracle-property-only");
     expect(rules).toContain("oracle/no-unit-test");
     expect(rules).toContain("oracle/no-oracle-disable");
@@ -92,7 +98,9 @@ describe("the oracle lint preset", () => {
     const files = oracleWorkspaces(root).flatMap((workspace) =>
       workspace.oracleFiles.map((file) => path.join(workspace.dir, file)),
     );
+
     expect(files.length).toBeGreaterThan(0);
+
     for (const file of files)
       await expect(
         oracleRules(file, readFileSync(path.join(root, file), "utf8")),
@@ -127,9 +135,11 @@ describe("the bulk-suppression file", () => {
         "utf8",
       ),
     ) as Record<string, Record<string, unknown>>;
+
     const oracleEntries = Object.values(suppressions).flatMap((rules) =>
       Object.keys(rules).filter((rule) => rule.startsWith("oracle/")),
     );
+
     expect(oracleEntries).toEqual([]);
   });
 });

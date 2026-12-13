@@ -31,6 +31,7 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({
     profile: { id: "roster-menu-missionary" },
@@ -38,6 +39,7 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
@@ -120,6 +122,7 @@ async function menuGroup(trigger: string, name: string) {
   if (!screen.queryByRole("menu")) {
     fireEvent.click(screen.getByRole("button", { name: trigger }));
   }
+
   return screen.findByRole("group", { name });
 }
 

@@ -65,6 +65,7 @@ const findingRowSchema = z.object({
 
 function toConfig(row: unknown): EveEngineeringMonitorConfig {
   const value = configRowSchema.parse(row);
+
   return {
     id: value.id,
     tenantId: value.tenant_id,
@@ -90,6 +91,7 @@ function toConfig(row: unknown): EveEngineeringMonitorConfig {
 
 function toFinding(row: unknown): EveEngineeringFinding {
   const value = findingRowSchema.parse(row);
+
   return {
     id: value.id,
     tenantId: value.tenant_id,
@@ -143,6 +145,7 @@ export async function ensureEveEngineeringMonitorConfigs(input: {
       onConflict: "tenant_id,id",
       ignoreDuplicates: true,
     });
+
   if (error) throw new Error(error.message);
 }
 
@@ -162,7 +165,9 @@ export async function claimDueEveEngineeringMonitors(input: {
       p_lease_seconds: input.leaseSeconds,
     },
   );
+
   if (error) throw new Error(error.message);
+
   return z
     .array(configRowSchema)
     .parse(data ?? [])
@@ -179,6 +184,7 @@ export async function releaseEveEngineeringMonitorLease(input: {
   if (!input.config.leaseToken) {
     throw new Error("Engineering monitor lease token is missing.");
   }
+
   const { error } = await input.supabaseAdmin.rpc(
     "release_eve_engineering_monitor_lease",
     {
@@ -190,6 +196,7 @@ export async function releaseEveEngineeringMonitorLease(input: {
       p_error_summary: input.errorSummary ?? null,
     },
   );
+
   if (error) throw new Error(error.message);
 }
 
@@ -212,6 +219,7 @@ export async function createEveEngineeringMonitorRun(input: {
       finding_count: 0,
       started_at: input.startedAt,
     });
+
   if (error) throw new Error(error.message);
 }
 
@@ -234,6 +242,7 @@ export async function finishEveEngineeringMonitorRun(input: {
     })
     .eq("tenant_id", input.tenantId)
     .eq("id", input.runId);
+
   if (error) throw new Error(error.message);
 }
 
@@ -248,7 +257,9 @@ export async function loadEveEngineeringFindingByDedupe(input: {
     .eq("tenant_id", input.tenantId)
     .eq("dedupe_key", input.dedupeKey)
     .maybeSingle();
+
   if (error) throw new Error(error.message);
+
   return data ? toFinding(data) : undefined;
 }
 
@@ -257,6 +268,7 @@ export async function upsertEveEngineeringFinding(input: {
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<EveEngineeringFinding> {
   const value = input.finding;
+
   const { data, error } = await input.supabaseAdmin.rpc(
     "upsert_eve_engineering_finding",
     {
@@ -276,8 +288,10 @@ export async function upsertEveEngineeringFinding(input: {
       p_decision_summary: value.decisionSummary,
     },
   );
+
   if (error || !data)
     throw new Error(error?.message ?? "Finding was not saved.");
+
   return toFinding(data);
 }
 
@@ -295,6 +309,7 @@ export async function recordEveEngineeringFindingDownstreamOutcome(input: {
     })
     .eq("tenant_id", input.tenantId)
     .eq("id", input.findingId);
+
   if (error) throw new Error(error.message);
 }
 
@@ -310,7 +325,9 @@ export async function listDueEveEngineeringMonitorsForWorker(input: {
       p_limit: input.limit,
     },
   );
+
   if (error) throw new Error(error.message);
+
   return z
     .array(z.object({ id: z.string(), tenant_id: z.string().uuid() }))
     .parse(data ?? [])
@@ -333,8 +350,11 @@ export async function claimEveEngineeringMonitorForWorker(input: {
       p_lease_seconds: input.leaseSeconds,
     },
   );
+
   if (error) throw new Error(error.message);
+
   if (!data) return null;
+
   return toConfig(data);
 }
 
@@ -348,6 +368,7 @@ export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
   if (!input.config.leaseToken) {
     throw new Error("Engineering monitor lease token is missing.");
   }
+
   const { error } = await commandClient(input.supabaseAdmin).rpc(
     "release_eve_engineering_monitor_lease_for_worker",
     {
@@ -359,6 +380,7 @@ export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
       p_error_summary: input.errorSummary ?? null,
     },
   );
+
   if (error) throw new Error(error.message);
 }
 
@@ -380,6 +402,7 @@ export async function startEveEngineeringMonitorRunForWorker(input: {
       p_started_at: input.startedAt,
     },
   );
+
   if (error) throw new Error(error.message);
 }
 
@@ -401,6 +424,7 @@ export async function finishEveEngineeringMonitorRunForWorker(input: {
       p_reason: input.reason ?? null,
     },
   );
+
   if (error) throw new Error(error.message);
 }
 
@@ -416,6 +440,7 @@ export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(inpu
       p_outcome: input.outcome,
     },
   );
+
   if (error) throw new Error(error.message);
 }
 
@@ -425,9 +450,11 @@ export async function loadEveEngineeringMonitorAdminView(input: {
   tenantId: string;
 }): Promise<EveEngineeringMonitorAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve engineering monitor store client is unavailable.");
   }
+
   const [configs, findings, runs] = await Promise.all([
     client
       .from("eve_engineering_monitor_configs")
@@ -449,8 +476,11 @@ export async function loadEveEngineeringMonitorAdminView(input: {
       .order("started_at", { ascending: false })
       .limit(50),
   ]);
+
   const error = configs.error ?? findings.error ?? runs.error;
+
   if (error) throw new Error(error.message);
+
   return {
     configs: (configs.data ?? []).map(toConfig),
     findings: (findings.data ?? []).map(toFinding),

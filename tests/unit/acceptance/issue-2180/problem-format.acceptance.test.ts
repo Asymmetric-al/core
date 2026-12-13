@@ -18,6 +18,7 @@ import {
 import * as W from "../../helpers/workflow-yaml";
 
 const release = () => realTree()["release-source.yml"]!;
+
 /** One tree per rule family, each with several violations at once. */
 const CORPUS: [label: string, tree: () => Workflows, rules: string[]][] = [
   [
@@ -82,17 +83,21 @@ describe("#2180 criterion 6: problem string format", () => {
       const problems = g.selfHostedRunnerProblems(input);
       expect(problems.length).toBeGreaterThan(0);
       const seen = new Set<string>();
+
       for (const problem of problems) {
         const m = PROBLEM_FORMAT.exec(problem);
         expect(m, `format of ${JSON.stringify(problem)}`).not.toBeNull();
         const [, file, slot, rule] = m!;
         expect(Object.keys(input), `file in ${problem}`).toContain(file);
+
         const jobs = Object.keys(
           W.parseWorkflowSource(input[file!]!).jobs ?? {},
         );
+
         expect([...jobs, "on"], `job|on in ${problem}`).toContain(slot);
         seen.add(rule!);
       }
+
       for (const rule of rules) expect([...seen]).toContain(rule);
     });
   }

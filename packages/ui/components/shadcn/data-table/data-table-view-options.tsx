@@ -61,6 +61,7 @@ export function DataTableViewOptions<TData extends RowData>({
           <DropdownMenuSeparator />
           {columns.map((column) => {
             const columnMeta = column.columnDef.meta;
+
             return (
               <DropdownMenuCheckboxItem
                 key={column.id}

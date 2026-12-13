@@ -68,19 +68,24 @@ function client(
 ) {
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     const answer = answers[name];
+
     if (!answer)
       return { data: null, error: { message: `unexpected ${name}` } };
     const data = answer(args);
+
     if (data instanceof RpcFault)
       return { data: null, error: { message: data.message } };
+
     return { data, error: null };
   });
+
   const { from } = strictTableClient({
     eve_notification_records: [
       { id: R1, tenant_id: T1 },
       { id: R2, tenant_id: T2 },
     ],
   });
+
   return {
     rpc,
     supabaseAdmin: { from, rpc } as unknown as AdminSupabaseClient,
@@ -176,10 +181,12 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           new RpcFault("connection reset"),
           new RpcFault("connection reset"),
         );
+
         const r3 = sequence(new RpcFault("notification not found"), {
           outcome: "unknown_anchor",
           notification_id: R3,
         });
+
         return (args: Record<string, unknown>) =>
           args.p_notification_id === R1
             ? {
@@ -232,10 +239,12 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           ),
           { outcome: "unknown_anchor", notification_id: R1 },
         );
+
         const r2 = sequence(
           new RpcFault("canceling statement due to lock timeout"),
           new RpcFault("canceling statement due to lock timeout"),
         );
+
         return (args: Record<string, unknown>) =>
           args.p_notification_id === R1
             ? r1()
@@ -358,13 +367,16 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           ],
           error: null,
         };
+
       if (args.p_notification_id === R1)
         return {
           data: { tenant_id: T1, notification_id: R1, expired: true },
           error: null,
         };
+
       if (args.p_notification_id === R2)
         return { data: null, error: { message: "connection reset" } };
+
       return {
         data: null,
         error: {
@@ -472,6 +484,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   it("AL-2681 late findings 3 and 20: on a controlled monotonic clock, a claim keeps the seconds the database answered as left, the time its ask was sent (the countdown's start) and the time its answer came (when the deadline has surely passed), for one claim and for the claims of a run", async () => {
     let clock = 1_000;
     const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+
     const answer = {
       tenant_id: T1,
       notification_id: R1,
@@ -479,18 +492,23 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       delivery_seconds_left: 2,
       record: row(R1, T1),
     };
+
     const rpc = vi.fn(async (name: string) => {
       if (name === "due_eve_notification_records")
         return { data: [{ id: R1, tenant_id: T1 }], error: null };
       clock += 3_000;
+
       return { data: answer, error: null };
     });
+
     const supabaseAdmin = { rpc } as unknown as AdminSupabaseClient;
+
     try {
       const record = await claimEveNotificationRecord({
         notificationId: R1,
         supabaseAdmin,
       });
+
       const run = await claimDueEveNotificationRecords({
         limit: 10,
         supabaseAdmin,
@@ -675,6 +693,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         notification_id: R1,
       }),
     });
+
     await expect(
       completeEveNotificationAttempt({
         providerResponseClass: "accepted",
@@ -741,6 +760,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         expired: true,
       }),
     });
+
     const times = [0, 400, 1_000, 1_200];
 
     await expect(
@@ -835,6 +855,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   });
   it("the enqueue goes through the guarded commands by its finding: the channel defaults by the finding alone, the record with the finding and its delivery seconds, and no organization; a deduplicated record answers created false", async () => {
     const envelope = row(R1, T1).safe_envelope;
+
     const { rpc, supabaseAdmin } = client({
       ensure_eve_notification_channels: (args) => ({
         tenant_id: T1,
@@ -853,6 +874,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       tenantId: T1,
       supabaseAdmin,
     });
+
     const created = await enqueueEveNotificationRecord({
       channel: "discord",
       dedupeKey: "a".repeat(64),
@@ -864,6 +886,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       supabaseAdmin,
       tenantId: T1,
     });
+
     const again = await enqueueEveNotificationRecord({
       channel: "email",
       dedupeKey: "b".repeat(64),
@@ -906,6 +929,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
   it("an enqueue answered for another organization than its finding's, or for a finding that is gone, is refused, and so is an ensure answered for another organization", async () => {
     const envelope = row(R1, T1).safe_envelope;
+
     const request = (supabaseAdmin: AdminSupabaseClient) =>
       enqueueEveNotificationRecord({
         channel: "discord",
@@ -918,6 +942,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         supabaseAdmin,
         tenantId: T1,
       });
+
     const foreign = client({
       enqueue_eve_notification_record: (args) => ({
         tenant_id: T2,
@@ -930,6 +955,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         finding_id: args.p_finding_id,
       }),
     });
+
     const gone = client({
       enqueue_eve_notification_record: (args) => ({
         outcome: "unknown_anchor",
@@ -953,6 +979,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   });
   it("late item 6: the expiry starts no call, first or repeat, once its time budget has passed: an item whose first call failed past the budget is not asked again, is counted failed, and records remain", async () => {
     let clock = 0;
+
     const rpc = vi.fn(async (name: string) => {
       if (name === "expired_eve_notification_records")
         return {
@@ -963,6 +990,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           error: null,
         };
       clock += 25_000;
+
       return { data: null, error: { message: "connection reset" } };
     });
 

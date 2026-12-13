@@ -154,6 +154,7 @@ export function createCorePdfStudioAdapter(
     render: {
       async render(input) {
         const runtime = resolvePdfStudioDocRaptorRuntime(options.env);
+
         const docraptorClient =
           input.docraptorClient ??
           (await getPdfStudioDocRaptorClient({ env: options.env }));
@@ -178,6 +179,7 @@ export function createCorePdfStudioAdapter(
         }
 
         const startedAt = Date.now();
+
         const serialized = composePdfDocumentHtml({
           assetReferences: input.template.assets,
           assetRenderMode: "production_render",
@@ -188,6 +190,7 @@ export function createCorePdfStudioAdapter(
           summaryBlockBindings: input.template.summaryBlockBindings,
           tableBindings: input.template.tableBindings,
         });
+
         const printDocument = composePrintDocumentHtml({
           document: serialized,
           metadata: input.template.pdfSettings.metadata,
@@ -195,6 +198,7 @@ export function createCorePdfStudioAdapter(
           theme: input.template.theme,
           title: input.template.name,
         });
+
         const result = await docraptorClient.renderSync({
           baseUrl: runtime.renderBaseUrl,
           html: printDocument.html,
@@ -232,6 +236,7 @@ export function createCorePdfStudioAdapter(
           input.tenantId,
           input.templateId,
         );
+
         if (!row) {
           throw new Error("PDF template not found.");
         }
@@ -241,12 +246,15 @@ export function createCorePdfStudioAdapter(
       async saveTemplate(input) {
         const template = DocumentTemplateV1Schema.parse(input.template);
         const tenantId = options.auth.tenantId;
+
         const existing = await readPdfTemplate(
           options.client,
           tenantId,
           template.id,
         );
+
         const category = mapNativeCategoryToCoreCategory(template.category);
+
         const patch = {
           category,
           design: template,

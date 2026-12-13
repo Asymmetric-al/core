@@ -15,9 +15,12 @@ import {
 import * as concepts from "../../../../packages/api/src/crm/identity/concepts";
 
 const NEW = "_crm_link_entity_type_party_values.sql";
+
 const get = (id: string) =>
   concepts.getCrmIdentityConcept(id as concepts.CrmIdentityConceptId);
+
 const ids = () => concepts.CRM_IDENTITY_CONCEPTS.map((c) => c.id as string);
+
 const core = (c: concepts.CrmIdentityConcept) => [
   c.id,
   c.label,
@@ -33,18 +36,23 @@ describe("#2257 criteria 1, 7: party-values migration", () => {
       true,
     );
     const sql = read(`${MIG}/${found[0]}`);
+
     const adds = [
       ...sql.matchAll(
         /ALTER TYPE public\.crm_link_entity_type ADD VALUE IF NOT EXISTS '(\w+)'/g,
       ),
     ];
+
     expect(adds.map((m) => m[1])).toEqual(["household", "organization"]);
     expect(sql.match(/ADD VALUE/g)).toHaveLength(2);
     expect(sql).not.toMatch(/RENAME|DROP|BEFORE '|AFTER '/i);
+
     const block = sql
       .slice(sql.lastIndexOf("ADD VALUE"))
       .replace(/^[\s\S]*?(?=\bDO\s+\$)/, "");
+
     expect(block, "DO block after the ADD VALUEs").toMatch(/^DO\s+\$/);
+
     for (const re of [
       /pg_enum/,
       /ORDER BY[^;]*enumsortorder/i,
@@ -108,6 +116,7 @@ describe("#2257 criterion 3: crm_person is the person party", () => {
       "asym",
       "direct_link",
     ]);
+
     const prior = [
       "supabase_auth_user",
       "asym_profile",
@@ -115,6 +124,7 @@ describe("#2257 criterion 3: crm_person is the person party", () => {
       "missionary_profile",
       "stripe_customer",
     ];
+
     expect(c.notSameAs).toEqual([...prior, "household", "organization"]);
     expect(c.description).toContain("persons.id = parties.id");
   });
@@ -124,6 +134,7 @@ describe("#2257 criterion 9: widening is inert", () => {
   it("no other enum-typed migration or package/app code references the new values", () => {
     const pattern =
       "crm_link_entity_type|CrmIdentityConceptId|CRM_IDENTITY_CONCEPTS|_entity_type|crm_record_links";
+
     const files = execFileSync(
       "git",
       ["grep", "-lE", pattern, "--", MIG, "packages", "apps"],
@@ -131,6 +142,7 @@ describe("#2257 criterion 9: widening is inert", () => {
     )
       .split("\n")
       .filter((f) => f && f !== CONCEPTS && !f.endsWith(NEW));
+
     expect(
       files.filter((f) => /["'](household|organization)["']/.test(read(f))),
     ).toEqual([]);

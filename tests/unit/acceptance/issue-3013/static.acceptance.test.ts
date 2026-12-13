@@ -15,6 +15,7 @@ const migration = () => {
   const names = readdirSync(MIGRATIONS).filter((name) =>
     name.endsWith("_al2973_dispatch_outcome_command.sql"),
   );
+
   return {
     names,
     text: readFileSync(join(MIGRATIONS, names[0] ?? ""), "utf8"),

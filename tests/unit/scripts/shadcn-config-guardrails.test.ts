@@ -119,6 +119,7 @@ describe("shadcn config guardrails", () => {
       appGlobals: validGlobals,
       env: {},
     });
+
     const withOverride = validateShadcnConfigGuardrails({
       ...validMissionaryFacade,
       componentsConfig: {
@@ -234,6 +235,7 @@ describe("shadcn config guardrails", () => {
         appGlobals: validGlobals,
         env: {},
       });
+
       expect(failures).toContainEqual(
         expect.objectContaining({ path: "packages/missionary/styles.css" }),
       );
@@ -255,6 +257,7 @@ describe("shadcn config guardrails", () => {
       },
       env: {},
     });
+
     expect(failures).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -275,6 +278,7 @@ describe("shadcn config guardrails", () => {
       appGlobals: validGlobals,
       env: {},
     });
+
     expect(failures).toEqual([]);
   });
 

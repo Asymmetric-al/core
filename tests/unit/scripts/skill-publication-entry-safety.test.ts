@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const repo = process.cwd();
 const roots: string[] = [];
+
 async function fixture(script: string) {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
   const root = await mkdtemp(path.join(repo, ".tmp", "skill-entry-safety-"));
@@ -29,19 +30,23 @@ async function fixture(script: string) {
   await cp(path.join(repo, "scripts/lib"), path.join(root, "scripts/lib"), {
     recursive: true,
   });
+
   return root;
 }
+
 async function put(root: string, file: string, text: string) {
   const target = path.join(root, file);
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, text);
 }
+
 function run(root: string, script: string, args: string[] = []) {
   return spawnSync(process.execPath, [`scripts/${script}`, ...args], {
     cwd: root,
     encoding: "utf8",
   });
 }
+
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
@@ -89,9 +94,11 @@ async function rename(from,to) {
         "utf8",
       ),
     ).toBe("competing entry");
+
     const backup = (await readdir(path.join(root, ".cursor/skills"))).find(
       (name) => name.startsWith(".ecosystem.backup-"),
     );
+
     expect(backup).toBeDefined();
     expect(
       await readFile(
@@ -111,9 +118,11 @@ async function rename(from,to) {
     "preserves a %s canonical symlink and earlier source-group originals",
     async (kind) => {
       const root = await fixture("refresh-upstream-skills.mjs");
+
       for (const name of ["supabase", "supabase-postgres-best-practices"]) {
         await put(root, `.agents/skills/${name}/SKILL.md`, `# New ${name}\n`);
       }
+
       await put(
         root,
         "docs/ai/skills/supabase/SKILL.md",
@@ -124,11 +133,14 @@ async function rename(from,to) {
         "docs/ai/skills/supabase/keep.txt",
         "original companion\n",
       );
+
       const target = path.join(
         root,
         "docs/ai/skills/supabase-postgres-best-practices",
       );
+
       const linked = path.join(root, "unexpected-target");
+
       if (kind === "live")
         await put(
           root,
@@ -136,9 +148,11 @@ async function rename(from,to) {
           "do not follow or edit\n",
         );
       await symlink(linked, target, "dir");
+
       const result = run(root, "refresh-upstream-skills.mjs", [
         "--only=supabase/agent-skills",
       ]);
+
       expect(result.status).not.toBe(0);
       expect((await lstat(target)).isSymbolicLink()).toBe(true);
       expect(await readlink(target)).toBe(linked);
@@ -154,6 +168,7 @@ async function rename(from,to) {
           "utf8",
         ),
       ).toBe("original companion\n");
+
       if (kind === "live")
         expect(await readFile(path.join(linked, "keep.txt"), "utf8")).toBe(
           "do not follow or edit\n",
@@ -165,6 +180,7 @@ async function rename(from,to) {
     "preserves a competing symlink created during %s publication",
     async (fault) => {
       const root = await fixture("refresh-upstream-skills.mjs");
+
       for (const name of ["supabase", "supabase-postgres-best-practices"]) {
         await put(root, `.agents/skills/${name}/SKILL.md`, `# New ${name}\n`);
         await put(
@@ -173,6 +189,7 @@ async function rename(from,to) {
           `# Original ${name}\n`,
         );
       }
+
       const script = path.join(root, "scripts/refresh-upstream-skills.mjs");
       let source = await readFile(script, "utf8");
       expect(source).toContain("  rename,\n");
@@ -191,9 +208,11 @@ async function rename(from,to) {
 }
 `;
       await writeFile(script, source);
+
       const result = run(root, "refresh-upstream-skills.mjs", [
         "--only=supabase/agent-skills",
       ]);
+
       expect(result.stderr).toContain("REACHED_COMPETING_SYMLINK");
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain("rollback was incomplete");
@@ -201,9 +220,11 @@ async function rename(from,to) {
       const destination = path.join(root, "docs/ai/skills/supabase");
       expect((await lstat(destination)).isSymbolicLink()).toBe(true);
       expect(await readlink(destination)).toBe("missing-competing-target");
+
       const backup = (await readdir(path.dirname(destination))).find((name) =>
         name.startsWith(".supabase.refresh-backup-"),
       );
+
       expect(backup).toBeDefined();
       expect(
         await readFile(

@@ -261,6 +261,7 @@ export function isTileAllowed(
   if (tile.requiredCapability) {
     return Boolean(capabilities?.includes(tile.requiredCapability));
   }
+
   return tile.roles.includes(role);
 }
 
@@ -286,5 +287,6 @@ export function insideForRole(tile: Tile, role: Role): string {
   const limited = (tile.roleInside ?? [])
     .filter((feature) => feature.roles.includes(role))
     .map((feature) => feature.label);
+
   return [tile.inside, ...limited].join(FEATURE_SEPARATOR);
 }

@@ -44,7 +44,7 @@ import {
 } from "../../packages/env/src/database-url.mjs";
 
 /** Whether a Postgres URL names a database on this machine (packages/env/src/database-url.mjs). */
-export { isLoopbackDatabaseUrl };
+export { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 
 /** Hostnames, as `URL#hostname` reports them, that name this machine. */
 export const LOOPBACK_HOSTS = new Set(LOOPBACK_DATABASE_HOSTS);
@@ -80,21 +80,26 @@ const conninfoValue = (value) =>
  */
 export function psqlConnection(databaseUrl, baseEnv = process.env) {
   let url;
+
   try {
     url = new URL(databaseUrl);
   } catch {
     throw new Error("the database URL is not a valid Postgres URL");
   }
+
   if (!["postgres:", "postgresql:"].includes(url.protocol))
     throw new Error("the database URL must use postgres:// or postgresql://");
   const mismatch = libpqUrlMismatch(databaseUrl);
+
   if (mismatch !== null)
     throw new Error(
       `the database URL is refused because libpq would read it differently: ${mismatch}`,
     );
   const problem = databaseUrlProblem(databaseUrl, { forPsql: true });
+
   if (problem !== null)
     throw new Error(`the database URL is refused for psql: ${problem}`);
+
   // Reviews M3 and N5: of the shared list, PGPASSWORD alone. No caller needs
   // the CA from the environment: the release job's addresses name their CA
   // file as sslrootcert (release-database.mjs, withDatabaseCaFile), and the
@@ -108,15 +113,20 @@ export function psqlConnection(databaseUrl, baseEnv = process.env) {
       ([key]) => !/^PG/i.test(key) || key === "PGPASSWORD",
     ),
   );
+
   const query = libpqQueryEntries(databaseUrl);
   const settings = query.filter(([key]) => key !== "password");
   const queryPassword = query.find(([key]) => key === "password");
+
   if (url.password) env.PGPASSWORD = decodeURIComponent(url.password);
+
   if (queryPassword) env.PGPASSWORD = queryPassword[1];
+
   if (!isLoopbackDatabaseUrl(url)) {
     assertHostedDatabaseTls(url);
     Object.assign(env, HOSTED_LIBPQ_ENV);
   }
+
   const keywords = [
     ["host", url.hostname.replace(/^\[(.*)\]$/, "$1")],
     ["port", url.port],
@@ -124,6 +134,7 @@ export function psqlConnection(databaseUrl, baseEnv = process.env) {
     ["user", decodeURIComponent(url.username)],
     ...settings,
   ].filter(([, value]) => value !== "");
+
   return {
     connection: keywords
       .map(([key, value]) => `${key}=${conninfoValue(value)}`)
@@ -157,17 +168,21 @@ export function requirePsqlHonoursRequireAuth({
     shell: false,
     env,
   });
+
   if (result.error)
     throw new Error(
       `psql version check: could not run psql (${result.error.code ?? "error"}).`,
     );
+
   const version = /PostgreSQL\)\s+(\d+)((?:\.\d+)*)/.exec(
     String(result.stdout ?? ""),
   );
+
   if (result.status !== 0 || !version)
     throw new Error(
       `could not read the version of psql (psql --version); a hosted connection needs psql ${MIN_PSQL_MAJOR} or later.`,
     );
+
   if (Number(version[1]) < MIN_PSQL_MAJOR)
     throw new Error(
       `found psql ${version[1]}${version[2]}; a hosted connection needs psql ${MIN_PSQL_MAJOR} or later, whose libpq honours PGREQUIREAUTH. An older libpq ignores it, and a server could then ask for the password in clear text. Install postgresql-client ${MIN_PSQL_MAJOR} or later.`,
@@ -188,12 +203,14 @@ export function spawnPsql({
   baseEnv = process.env,
 }) {
   const { connection, env } = psqlConnection(databaseUrl, baseEnv);
+
   if (env.PGREQUIREAUTH)
     requirePsqlHonoursRequireAuth({
       psqlBin,
       cwd,
       env: keptAmbientLibpqEnv(env, []),
     });
+
   // -X: a ~/.psqlrc or a PSQLRC file could otherwise \connect elsewhere (H11).
   return spawnSync(psqlBin, [connection, "-X", ...args], {
     cwd,
@@ -227,6 +244,7 @@ export function buildPsqlQueryInvocation({
       input: sql,
     };
   }
+
   return {
     args: [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
     input: undefined,
@@ -239,6 +257,7 @@ export function buildPsqlQueryInvocation({
  */
 export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
   const { connection, env } = psqlConnection(databaseUrl);
+
   if (env.PGREQUIREAUTH)
     requirePsqlHonoursRequireAuth({
       psqlBin,
@@ -246,6 +265,7 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
       env: keptAmbientLibpqEnv(env, []),
     });
   const invocation = buildPsqlQueryInvocation({ connection, sql });
+
   const result = spawnSync(psqlBin, invocation.args, {
     cwd,
     env,
@@ -254,11 +274,14 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
     maxBuffer: 256 * 1024 * 1024,
     ...(invocation.input === undefined ? {} : { input: invocation.input }),
   });
+
   if (result.error)
     throw new Error(`could not run psql: ${result.error.message}`);
+
   if (result.status !== 0)
     throw new Error(
       (result.stderr ?? "").trim() || `psql exited ${result.status}`,
     );
+
   return result.stdout;
 }

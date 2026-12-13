@@ -20,9 +20,11 @@ import * as H from "../issue-492/harness";
 /** sha256 of JSON.stringify(capabilityRegistryRows()) after AL-2910, eve.manage held by no bundle (30 capabilities, 75 grants). */
 const ROWS_SHA =
   "c9616624a5a5d6114bb30d17c18fb067f2b0caa33fc7566efaf2289f236d2eb4";
+
 const UNIT = "tests/unit/auth/capabilities/effective-capabilities.test.ts";
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const file = (m: string) => `${H.CAP_DIR}/${m}.ts`;
+
 /** Table -> [module, the `as const satisfies` type text kept inside the call, if any]. */
 const FIVE: Record<string, [string, string?]> = {
   CAPABILITY_REGISTRY: ["registry", "Record<string, CapabilityMeta>"],
@@ -31,6 +33,7 @@ const FIVE: Record<string, [string, string?]> = {
   UNSPECIALIZED_ASSIGNMENT_BUNDLES: ["effective-capabilities"],
   NAMED_SUBJECTS: ["effective-capabilities"],
 };
+
 const EXPORTED = [
   "CAPABILITY_REGISTRY",
   "CAPABILITY_BUNDLES",
@@ -45,6 +48,7 @@ function unfrozen(
 ): string[] {
   if (typeof value !== "object" || value === null || seen.has(value)) return [];
   seen.add(value);
+
   const own: string[] = Reflect.ownKeys(value).flatMap((k) =>
     unfrozen(
       (value as Record<PropertyKey, unknown>)[k],
@@ -52,19 +56,22 @@ function unfrozen(
       seen,
     ),
   );
+
   return Object.isFrozen(value) ? own : [path, ...own];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- tables are imported lazily while #2303 is unbuilt; writes are deliberate -- TODO(#2303)
+// oxlint-disable-next-line typescript/no-explicit-any -- tables are imported lazily while unbuilt; writes are deliberate (AL-2303)
 type Tables = Record<"REG" | "B" | "RDB", any> & {
   resolve: (...args: unknown[]) => unknown;
 };
+
 /** A fresh module graph, so a write that succeeds cannot leak into another case. */
 async function fresh(): Promise<Tables> {
   vi.resetModules();
   const registry = await H.load("registry");
   const bundles = await H.load("bundles");
   const eff = await H.load("effective-capabilities");
+
   return {
     REG: registry.CAPABILITY_REGISTRY,
     B: bundles.CAPABILITY_BUNDLES,
@@ -78,10 +85,12 @@ const PROBES: [string, object][] = [
   ...H.SUBJECTS.map((s): [string, object] => [s, H.sourceFor(s)]),
   ["staff, no subrole", H.assignment("staff", null)],
 ];
+
 const WANT = Object.fromEntries([
   ...H.SUBJECTS.map((s) => [s, H.expected(s)]),
   ["staff, no subrole", H.sorted(H.BUNDLES.donor_care!)],
 ]);
+
 function resolutions(resolve: Tables["resolve"]) {
   return Object.fromEntries(
     PROBES.map(([label, source]) => {
@@ -102,19 +111,23 @@ function declaration(module: string, name: string) {
     ts.ScriptTarget.Latest,
     true,
   );
+
   const init = sf.statements
     .filter(ts.isVariableStatement)
     .flatMap((s) => [...s.declarationList.declarations])
     .find((d) => ts.isIdentifier(d.name) && d.name.text === name)?.initializer;
+
   const fromFreeze = sf.statements
     .filter(ts.isImportDeclaration)
     .filter((d) => (d.moduleSpecifier as ts.StringLiteral).text === "./freeze")
     .flatMap((d) => {
       const b = d.importClause?.namedBindings;
+
       return b && ts.isNamedImports(b)
         ? b.elements.map((e) => e.name.text)
         : [];
     });
+
   return { sf, init, fromFreeze };
 }
 
@@ -142,11 +155,13 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
         "deepFreeze",
       );
       expect(call?.arguments).toHaveLength(1);
+
       if (!satisfied || !call) return;
       const arg = call.arguments[0]!;
       expect(ts.isSatisfiesExpression(arg), "as const satisfies kept").toBe(
         true,
       );
+
       if (!ts.isSatisfiesExpression(arg)) return;
       expect(arg.type.getText(sf)).toBe(satisfied);
       expect(
@@ -158,6 +173,7 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
   it("criterion 4: the capability files compile clean and Capability, BundleKey and GrantSubjectKey are unchanged", () => {
     const union = (xs: string[]) =>
       xs.map((x) => JSON.stringify(x)).join(" | ");
+
     const probe = [
       'import type { Capability } from "./registry";',
       'import type { BundleKey, GrantSubjectKey } from "./bundles";',
@@ -166,6 +182,7 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
       `export const b: Eq<BundleKey, ${union(Object.keys(H.BUNDLES))}> = true;`,
       `export const s: Eq<GrantSubjectKey, ${union(H.SUBJECTS)}> = true;`,
     ].join("\n");
+
     const diags = H.typecheck({ "acc2303-types.ts": probe });
     expect(diags.filter(H.inCapDir)).toEqual([]);
   });
@@ -177,6 +194,7 @@ describe("#2303 criterion 5: freezing changes no output", () => {
     expect(H.sorted(Object.keys(ROLE_DEFAULT_BUNDLES))).toEqual(
       H.sorted(H.SUBJECTS),
     );
+
     for (const s of H.SUBJECTS)
       expect(await H.resolveFor(s), s).toEqual(H.expected(s));
     const { capabilityRegistryRows } = await H.load("rows");
@@ -185,6 +203,7 @@ describe("#2303 criterion 5: freezing changes no output", () => {
 
   it("criterion 5: the Builder unit file carries the §2.4 freeze tests", () => {
     const unit = H.read(UNIT);
+
     for (const name of EXPORTED) expect(unit, name).toContain(name);
     expect(unit).toMatch(/Object\.isFrozen\(/);
     expect(unit).toMatch(/toThrow\(TypeError\)/);
@@ -197,11 +216,13 @@ describe("#2303 criterion 9: the exported tables are deep-frozen at module load"
     "criterion 9: a recursive walk finds every object and array node of %s frozen",
     async (name) => {
       const t = await fresh();
+
       const table = {
         CAPABILITY_REGISTRY: t.REG,
         CAPABILITY_BUNDLES: t.B,
         ROLE_DEFAULT_BUNDLES: t.RDB,
       }[name];
+
       expect(Object.keys(table ?? {}).length).toBeGreaterThan(0);
       expect(unfrozen(table, name)).toEqual([]);
     },
@@ -231,12 +252,14 @@ describe("#2303 criterion 9: the exported tables are deep-frozen at module load"
     ["delete a subject", (t) => delete t.RDB.tenant_admin],
     ["truncate a subject's bundles", (t) => (t.RDB.tenant_admin.length = 0)],
   ];
+
   it.each(MUTATIONS)(
     "criterion 9: a strict-mode attempt to %s throws TypeError and leaves tables and resolution unchanged",
     async (_label, mutate) => {
       const strict = (function (this: unknown) {
         return this === undefined;
       })();
+
       expect(strict, "test code runs in strict mode").toBe(true);
       const t = await fresh();
       const before = JSON.stringify([t.REG, t.B, t.RDB]);

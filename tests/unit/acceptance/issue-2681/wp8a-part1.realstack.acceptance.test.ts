@@ -19,20 +19,24 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
+
 const LEGAL_ENTITIES_MIGRATION = path.join(
   REPO_ROOT,
   "supabase/migrations/20261123030100_wp8a_legal_entities_and_funds_field_policies.sql",
 );
+
 const DEMO_TENANT_A = "00000000-0000-0000-0000-000000000001";
 const DEMO_TENANT_B = "00000000-0000-0000-0000-000000000002";
 
 const readJson = (relativePath: string) =>
   JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf8"));
+
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const account = () => `acct_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
 const stripeEventId = () => `evt_${randomUUID().replaceAll("-", "")}`;
 
 type Row = Record<string, unknown>;
+
 type Outcome = Record<string, unknown>;
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -45,6 +49,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const sessions: pg.Client[] = [];
+
     const created = {
       tenantlessConnectEvents: [] as string[],
       legacyEvents: [] as string[],
@@ -61,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
       client.on("error", () => {});
       await client.connect();
       sessions.push(client);
+
       return client;
     }
 
@@ -74,10 +80,12 @@ describe.skipIf(!ADMIN_URL)(
       fn: () => Promise<T>,
     ): Promise<T> {
       await client.query("BEGIN");
+
       try {
         await client.query("SET LOCAL ROLE service_role");
         const result = await fn();
         await client.query("COMMIT");
+
         return result;
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
@@ -93,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(
       fn: () => Promise<T>,
     ): Promise<T> {
       await client.query("BEGIN");
+
       try {
         const sessionId = await fixtureSessionId(
           client,
@@ -100,6 +109,7 @@ describe.skipIf(!ADMIN_URL)(
           userId,
           tenantId,
         );
+
         await client.query("SET LOCAL ROLE authenticated");
         await client.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -118,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const result = await fn();
         await client.query("COMMIT");
+
         return result;
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
@@ -127,6 +138,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const svc = async (sql: string, params: unknown[] = [], client = db) =>
       (await asService(client, () => client.query(sql, params))).rows as Row[];
+
     const svcValue = async (sql: string, params: unknown[] = [], client = db) =>
       (await svc(sql, params, client))[0]?.res as Outcome;
 
@@ -147,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO auth.users(id) VALUES ($1), ($2), ($3), ($4)",
         [adminA, financeA, donorA, adminB],
       );
+
       const memberships = await db.query(
         `INSERT INTO authz.memberships(user_id, tenant_id, role, staff_role, is_tenant_admin, is_active)
          VALUES ($1, $5, 'staff', 'finance', true, true),
@@ -156,14 +169,17 @@ describe.skipIf(!ADMIN_URL)(
          RETURNING id, user_id`,
         [adminA, financeA, donorA, adminB, tenantA, tenantB],
       );
+
       const assignmentOf = (userId: string) =>
         memberships.rows.find((row) => row.user_id === userId)!.id as string;
+
       await db.query(
         `INSERT INTO public.legal_entities(id, tenant_id, name, country_code, currency, legal_name, tax_id)
          VALUES ($1, $3, 'Alpha Entity', 'US', 'usd', 'Alpha Legal Inc.', '12-3456789'),
                 ($2, $4, 'Beta Entity', 'US', 'usd', 'Beta Legal Inc.', NULL)`,
         [entityA, entityB, tenantA, tenantB],
       );
+
       return {
         tenantA,
         tenantB,
@@ -185,6 +201,7 @@ describe.skipIf(!ADMIN_URL)(
     async function removeFixture(fx: Fixture) {
       const tenants = [fx.tenantA, fx.tenantB];
       const users = [fx.adminA, fx.financeA, fx.donorA, fx.adminB];
+
       const byTenant = [
         "public.mission_control_task_links",
         "public.mission_control_tasks",
@@ -199,18 +216,21 @@ describe.skipIf(!ADMIN_URL)(
         "public.legal_entities",
         "authz.memberships",
       ];
+
       const present = async (table: string) =>
         (
           await db.query("SELECT to_regclass($1) IS NOT NULL AS present", [
             table,
           ])
         ).rows[0].present as boolean;
+
       if (await present("public.stripe_connect_events"))
         await db.query(
           "DELETE FROM public.stripe_connect_events WHERE id = ANY($1::uuid[])",
           [created.tenantlessConnectEvents],
         );
       await db.query("SET session_replication_role = replica");
+
       try {
         await db.query(
           "DELETE FROM public.stripe_raw_events WHERE id = ANY($1::uuid[]) OR tenant_id = ANY($2::uuid[])",
@@ -219,6 +239,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("SET session_replication_role = origin");
       }
+
       for (const table of byTenant)
         if (await present(table))
           await db.query(
@@ -237,6 +258,7 @@ describe.skipIf(!ADMIN_URL)(
       fn: (fx: Fixture) => Promise<T>,
     ): Promise<T> {
       const fx = await seedTwoTenants();
+
       try {
         return await fn(fx);
       } finally {
@@ -248,6 +270,7 @@ describe.skipIf(!ADMIN_URL)(
       asUser(db, fx.adminA, fx.tenantA, fx.adminAssignA, () =>
         db.query(sql, params),
       );
+
     const adminB = (fx: Fixture, sql: string, params: unknown[] = []) =>
       asUser(db, fx.adminB, fx.tenantB, fx.adminAssignB, () =>
         db.query(sql, params),
@@ -300,10 +323,13 @@ describe.skipIf(!ADMIN_URL)(
         side === "A" ? fx.tenantA : fx.tenantB,
         side === "A" ? fx.entityA : fx.entityB,
       );
+
       const confirmed = await confirm(
         snapshot(accountId, intent.intent_id as string, card),
       );
+
       expect(confirmed).toMatchObject({ outcome: "confirmed" });
+
       return { intent, confirmed };
     }
 
@@ -317,10 +343,13 @@ describe.skipIf(!ADMIN_URL)(
       createdAt?: string;
     }) {
       const id = opts.eventId ?? stripeEventId();
+
       const type =
         opts.type ??
         "v2.core.account[configuration.merchant].capability_status_updated";
+
       const livemode = opts.livemode ?? false;
+
       const payload = {
         id,
         object: "v2.core.event",
@@ -335,7 +364,9 @@ describe.skipIf(!ADMIN_URL)(
             }
           : null,
       };
+
       const raw = JSON.stringify(payload);
+
       const row = (
         await svc(
           `INSERT INTO public.stripe_connect_events (
@@ -358,8 +389,10 @@ describe.skipIf(!ADMIN_URL)(
           ],
         )
       )[0];
+
       if (!opts.tenantId)
         created.tenantlessConnectEvents.push(row.id as string);
+
       return { id: row.id as string, stripeEventId: id };
     }
 
@@ -369,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
         [eventId, lease],
         client,
       );
+
     const applyEvent = (
       eventId: string,
       attempt: number,
@@ -380,6 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         [eventId, attempt, snap === null ? null : JSON.stringify(snap)],
         client,
       );
+
     const failEvent = (eventId: string, attempt: number, client = db) =>
       svcValue(
         "SELECT public.record_provider_event_failure($1, $2, 'test_error', 'worker failed', true, 0) AS res",
@@ -396,6 +431,7 @@ describe.skipIf(!ADMIN_URL)(
       const event = await storeConnectEvent({ tenantId, accountId, type });
       const claimed = await claim(event.id);
       expect(claimed).toMatchObject({ claimed: true, attempt: 1 });
+
       return applyEvent(event.id, 1, snap);
     }
 
@@ -427,9 +463,11 @@ describe.skipIf(!ADMIN_URL)(
             [id],
           )
         ).rows[0];
+
         if (row?.expired) return;
         await sleep(100);
       }
+
       throw new Error(`lease on ${table} ${id} did not expire`);
     }
 
@@ -439,10 +477,13 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       const claimant = await openSession();
       const pid = await backendPid(claimant);
+
       const result = (
         await asService(claimant, () => claimant.query(sql, params))
       ).rows[0].res as Outcome;
+
       await db.query("SELECT pg_terminate_backend($1)", [pid]);
+
       return result;
     }
 
@@ -459,14 +500,17 @@ describe.skipIf(!ADMIN_URL)(
       await holder.query("BEGIN");
       await holder.query(opts.holderSql, opts.holderParams);
       let settled = false;
+
       const pending = opts.run(caller).then(
         (value) => ({ ok: true as const, value }),
         (error: { code?: string }) => ({ ok: false as const, error }),
       );
+
       void pending.finally(() => {
         settled = true;
       });
       let blocked = false;
+
       for (let i = 0; i < 100 && !settled; i += 1) {
         const row = (
           await db.query(
@@ -474,15 +518,19 @@ describe.skipIf(!ADMIN_URL)(
             [callerPid],
           )
         ).rows[0];
+
         if (row.blocked) {
           blocked = true;
           break;
         }
+
         await sleep(50);
       }
+
       await holder.query("COMMIT");
       const result = await pending;
       await db.query(opts.restoreSql, opts.restoreParams);
+
       return { blocked, result };
     }
 
@@ -492,13 +540,16 @@ describe.skipIf(!ADMIN_URL)(
       const end = sql.indexOf("END $$;", start) + "END $$;".length;
       expect(start).toBeGreaterThan(-1);
       const schema = `acc2681_pf_${randomUUID().slice(0, 8)}`;
+
       const preflight = sql
         .slice(start, end)
         .replaceAll("public.", `${schema}.`);
+
       const tenantName = {
         [DEMO_TENANT_A]: "Demo A",
         [DEMO_TENANT_B]: "Demo B",
       };
+
       const seedId = (tenant: string) =>
         createHash("md5").update(`${tenant}:legal`).digest("hex");
 
@@ -512,6 +563,7 @@ describe.skipIf(!ADMIN_URL)(
         bindings = 0,
       ) => {
         await db.query("BEGIN");
+
         try {
           await db.query(`CREATE SCHEMA ${schema}`);
           await db.query(
@@ -520,11 +572,13 @@ describe.skipIf(!ADMIN_URL)(
              CREATE TABLE ${schema}.payment_account_bindings(id uuid PRIMARY KEY DEFAULT gen_random_uuid());`,
           );
           const tenants = new Set(entities.map((e) => e.tenant));
+
           for (const tenant of tenants)
             await db.query(
               `INSERT INTO ${schema}.tenants(id, name) VALUES ($1, $2)`,
               [tenant, tenantName[tenant] ?? "Other"],
             );
+
           for (const e of entities)
             await db.query(
               `INSERT INTO ${schema}.legal_entities(id, tenant_id, name, created_at) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, COALESCE($4::timestamptz, now()))`,
@@ -535,10 +589,12 @@ describe.skipIf(!ADMIN_URL)(
                 e.created ?? null,
               ],
             );
+
           for (let i = 0; i < bindings; i += 1)
             await db.query(
               `INSERT INTO ${schema}.payment_account_bindings DEFAULT VALUES`,
             );
+
           return await db.query(preflight).then(
             () => null,
             (error: { code?: string; message?: string }) => error,
@@ -564,6 +620,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await scenario([])).toBeNull();
 
       const outsider = randomUUID();
+
       const refusals = [
         await scenario([
           { tenant: DEMO_TENANT_A, created: batch },
@@ -585,6 +642,7 @@ describe.skipIf(!ADMIN_URL)(
           1,
         ),
       ];
+
       expect(refusals.map((e) => e?.code)).toEqual([
         "22023",
         "22023",
@@ -601,6 +659,7 @@ describe.skipIf(!ADMIN_URL)(
         "issuers outside the demonstration tenants=1, demonstration-tenant issuers not identified as the demonstration rows=0, payment account bindings=0",
         "issuers outside the demonstration tenants=0, demonstration-tenant issuers not identified as the demonstration rows=0, payment account bindings=1",
       ]);
+
       for (const refusal of refusals) {
         expect(refusal?.message).not.toContain(outsider);
         expect(refusal?.message).not.toContain(DEMO_TENANT_A);
@@ -608,6 +667,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const tenant = randomUUID();
       await db.query("BEGIN");
+
       try {
         await db.query(
           "INSERT INTO public.tenants(id, name, slug) VALUES ($1, 'Explicit', $1::uuid::text)",
@@ -633,13 +693,17 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("ROLLBACK");
       }
+
       const keys = await db.query(
         "SELECT conname FROM pg_constraint WHERE conrelid = 'public.legal_entities'::regclass AND conname = 'legal_entities_tenant_id_id_currency_key'",
       );
+
       expect(keys.rowCount).toBe(1);
+
       const funds = await db.query(
         "SELECT count(*)::int AS n FROM public.field_policies WHERE record_type = 'funds' AND field_key IN ('legal_entity_id', 'system_purpose')",
       );
+
       expect(funds.rows[0].n).toBe(10);
     });
 
@@ -658,6 +722,7 @@ describe.skipIf(!ADMIN_URL)(
             db.query("SELECT tax_id FROM public.legal_entities"),
           ),
         ).rejects.toMatchObject({ code: "42501" });
+
         const staffRows = await asUser(
           db,
           fx.financeA,
@@ -668,6 +733,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT id, legal_name, country_code, currency FROM public.legal_entities",
             ),
         );
+
         expect(staffRows.rows).toEqual([
           {
             id: fx.entityA,
@@ -684,6 +750,7 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           ),
         ).rejects.toMatchObject({ code: "42501" });
+
         const listed = (
           await adminA(
             fx,
@@ -691,6 +758,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA],
           )
         ).rows[0].res as Row[];
+
         expect(listed).toEqual([
           expect.objectContaining({
             id: fx.entityA,
@@ -713,6 +781,7 @@ describe.skipIf(!ADMIN_URL)(
                              AND (p.proargmodes IS NULL OR p.proargmodes[a.ord] IN ('i', 'b', 'v')))
             ORDER BY 1`,
         );
+
         expect(accountArgs.rows).toEqual([]);
         expect(
           (
@@ -742,6 +811,7 @@ describe.skipIf(!ADMIN_URL)(
                has_function_privilege('service_role', 'public.confirm_payment_account_onboarding(text, boolean, jsonb)', 'EXECUTE') AS service_confirm`,
           )
         ).rows[0];
+
         expect(privileges).toEqual({
           auth_mapping: false,
           auth_bindings: false,
@@ -784,6 +854,7 @@ describe.skipIf(!ADMIN_URL)(
           provider_account_id: null,
           binding_id: null,
         });
+
         const second = await beginOnboarding(
           adminA,
           fx,
@@ -791,15 +862,18 @@ describe.skipIf(!ADMIN_URL)(
           fx.entityA,
           "A second click with another reason",
         );
+
         expect(second).toMatchObject({
           intent_id: first.intent_id,
           status: "open",
           replayed: true,
         });
+
         const audits = await db.query(
           "SELECT action, user_id, details->>'reason' AS reason FROM public.audit_logs WHERE tenant_id = $1 AND resource_id = $2",
           [fx.tenantA, first.intent_id],
         );
+
         expect(audits.rows).toEqual([
           {
             action: "payment_account_onboarding_intent_recorded",
@@ -820,12 +894,14 @@ describe.skipIf(!ADMIN_URL)(
     it("R31: only the service-role confirmation writes the mapping, once; a refusal leaves the intent open so a retry reuses it", () =>
       withTwoTenants(async (fx) => {
         const acct = account();
+
         const intent = await beginOnboarding(
           adminA,
           fx,
           fx.tenantA,
           fx.entityA,
         );
+
         const intentId = intent.intent_id as string;
 
         expect(
@@ -863,6 +939,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA, intentId],
           )
         ).rows[0];
+
         expect(counts).toEqual({
           accounts: 1,
           bindings: 1,
@@ -884,15 +961,18 @@ describe.skipIf(!ADMIN_URL)(
           fx.tenantB,
           fx.entityB,
         );
+
         expect(
           await confirm(snapshot(acct, intentB.intent_id as string, null)),
         ).toMatchObject({ outcome: "account_already_mapped" });
+
         const retryB = await beginOnboarding(
           adminB,
           fx,
           fx.tenantB,
           fx.entityB,
         );
+
         expect(retryB).toMatchObject({
           intent_id: intentB.intent_id,
           status: "open",
@@ -917,6 +997,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT provider_account_ref, status, version FROM public.payment_account_bindings",
             ),
         );
+
         expect(staffView.rows).toEqual([
           { provider_account_ref: acct, status: "pending", version: 1 },
         ]);
@@ -955,6 +1036,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.tenantA],
             )
           ).rows[0].res as Outcome;
+
           const commands: Array<[string, string, unknown[]]> = [
             [
               "begin_payment_account_onboarding",
@@ -972,8 +1054,10 @@ describe.skipIf(!ADMIN_URL)(
               [fx.tenantA, code.source_code_id],
             ],
           ];
+
           const target = holderArg === "tenant" ? fx.tenantA : fx.adminAssignA;
           const results: Array<[string, boolean, string | undefined]> = [];
+
           for (const [name, sql, params] of commands) {
             const { blocked, result } = await underContention({
               holderSql: holder,
@@ -985,17 +1069,20 @@ describe.skipIf(!ADMIN_URL)(
               restoreSql: restore,
               restoreParams: [target],
             });
+
             results.push([
               name,
               blocked,
               result.ok ? "committed" : result.error.code,
             ]);
           }
+
           expect(results).toEqual([
             ["begin_payment_account_onboarding", true, "42501"],
             ["create_giving_source_code", true, "42501"],
             ["update_giving_source_code", true, "42501"],
           ]);
+
           const writes = (
             await db.query(
               `SELECT (SELECT count(*)::int FROM public.payment_onboarding_intents WHERE tenant_id = $1) AS intents,
@@ -1004,6 +1091,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.tenantA, code.source_code_id],
             )
           ).rows[0];
+
           expect(writes).toEqual({
             intents: 0,
             late_codes: 0,
@@ -1019,6 +1107,7 @@ describe.skipIf(!ADMIN_URL)(
          ) VALUES ($1, NULL, $2, 'payment_intent.succeeded', '2026-05-27.dahlia', false, $3,
            'pi_legacy', NULL, $4, true, $4, $5::jsonb, 'received')
          RETURNING *`;
+
     const legacyParams = (
       tenantId: string,
       accountId: string | null,
@@ -1030,24 +1119,29 @@ describe.skipIf(!ADMIN_URL)(
       createHash("sha256").update(id).digest("hex"),
       JSON.stringify({ id, object: "event", account: accountId }),
     ];
+
     async function asOwnerInReplica(sql: string, params: unknown[]) {
       await db.query("BEGIN");
+
       try {
         await db.query("SET LOCAL session_replication_role = replica");
         const rows = (await db.query(sql, params)).rows as Row[];
         await db.query("COMMIT");
+
         return rows;
       } catch (error) {
         await db.query("ROLLBACK").catch(() => {});
         throw error;
       }
     }
+
     const plantLegacy = (
       tenantId: string,
       accountId: string | null,
       id: string,
     ) =>
       asOwnerInReplica(legacyInsertSql, legacyParams(tenantId, accountId, id));
+
     const svcCode = (sql: string, params: unknown[] = []) =>
       svc(sql, params).then(
         () => "ok",
@@ -1085,6 +1179,7 @@ describe.skipIf(!ADMIN_URL)(
         const legacy = (
           await plantLegacy(fx.tenantA, null, stripeEventId())
         )[0]!;
+
         expect(
           await svcCode("SELECT public.claim_stripe_raw_event($1, $2) AS res", [
             legacy.id,
@@ -1121,9 +1216,11 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT string_agg(column_name, ',' ORDER BY ordinal_position) AS cols FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'stripe_raw_events'",
           )
         ).rows[0].cols as string;
+
         expect(legacyColumns).not.toMatch(
           /lease_expires_at|max_attempts|endpoint_kind/,
         );
+
         const legacyObjects = (
           await db.query(
             `SELECT
@@ -1136,6 +1233,7 @@ describe.skipIf(!ADMIN_URL)(
                (SELECT count(*)::int FROM pg_trigger WHERE tgrelid = 'public.workflow_dispatch_requests'::regclass AND NOT tgisinternal AND tgname LIKE '%monotonic%') AS dispatch_triggers`,
           )
         ).rows[0];
+
         expect(legacyObjects).toEqual({
           fks: 0,
           triggers: 2,
@@ -1150,17 +1248,21 @@ describe.skipIf(!ADMIN_URL)(
 
         const sharedId = stripeEventId();
         const legacyFirst = (await plantLegacy(fx.tenantA, acct, sharedId))[0]!;
+
         const connectSecond = await storeConnectEvent({
           tenantId: fx.tenantA,
           accountId: acct,
           eventId: sharedId,
         });
+
         const otherId = stripeEventId();
+
         const connectFirst = await storeConnectEvent({
           tenantId: fx.tenantA,
           accountId: acct,
           eventId: otherId,
         });
+
         const legacySecond = (await plantLegacy(fx.tenantA, acct, otherId))[0]!;
         await asOwnerInReplica(
           "UPDATE public.stripe_raw_events SET processing_status = 'failed', next_attempt_at = now() - interval '1 minute' WHERE id = ANY($1::uuid[])",
@@ -1177,6 +1279,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY next_attempt_at ASC LIMIT 25`,
           [new Date(Date.now() + 1000).toISOString()],
         );
+
         const dueIds = due.map((row) => row.id);
         expect(dueIds).toEqual(
           expect.arrayContaining([legacyFirst.id, legacySecond.id]),
@@ -1190,17 +1293,21 @@ describe.skipIf(!ADMIN_URL)(
             randomUUID(),
           ]),
         ).toBe("42883");
+
         const legacyLookup = await svc(
           "SELECT id FROM public.stripe_raw_events WHERE stripe_event_id = $1",
           [sharedId],
         );
+
         expect(legacyLookup.map((row) => row.id)).toEqual([legacyFirst.id]);
+
         const legacyStill = (
           await db.query(
             "SELECT processing_status, process_attempts FROM public.stripe_raw_events WHERE id = ANY($1::uuid[]) ORDER BY id",
             [[legacyFirst.id, legacySecond.id]],
           )
         ).rows;
+
         expect(legacyStill).toEqual([
           { processing_status: "failed", process_attempts: 0 },
           { processing_status: "failed", process_attempts: 0 },
@@ -1215,16 +1322,19 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA, randomUUID(), randomUUID()],
           )
         )[0].id as string;
+
         expect(
           await svcValue(
             "SELECT public.claim_workflow_dispatch_request($1, 60) AS res",
             [dispatchId],
           ),
         ).toMatchObject({ claimed: true, attempt: 1 });
+
         const scan = await svc(
           "SELECT id FROM public.workflow_dispatch_requests WHERE tenant_id = $1 AND status IN ('pending', 'failed')",
           [fx.tenantA],
         );
+
         expect(scan.map((row) => row.id)).not.toContain(dispatchId);
         await svcValue(
           "SELECT public.record_workflow_dispatch_failure($1, 1, 'e', 'm', true, 0) AS res",
@@ -1261,6 +1371,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'Legacy service task', 'contributions', 'legacy_check') RETURNING id`,
           [fx.tenantA],
         );
+
         await svc(
           `INSERT INTO public.mission_control_task_links(tenant_id, task_id, record_type, record_id)
            VALUES ($1, $2, 'donation', $3)`,
@@ -1297,10 +1408,12 @@ describe.skipIf(!ADMIN_URL)(
           code: "23503",
           constraint: "stripe_connect_events_account_same_tenant_fk",
         });
+
         const unknown = await storeConnectEvent({
           tenantId: null,
           accountId: account(),
         });
+
         expect(await claim(unknown.id)).toMatchObject({
           outcome: "unknown_anchor",
           terminal: true,
@@ -1327,6 +1440,7 @@ describe.skipIf(!ADMIN_URL)(
           acctB,
           snapshot(acctB, intent.intent_id as string, "restricted"),
         );
+
         expect(foreign).toMatchObject({
           status: "pending",
           tenant_id: fx.tenantB,
@@ -1337,6 +1451,7 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: fx.tenantA,
           accountId: acctA,
         });
+
         expect(await claim(mismatched.id)).toMatchObject({ claimed: true });
         await expect(
           applyEvent(mismatched.id, 1, snapshot(acctB, null, "active")),
@@ -1403,10 +1518,12 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: fx.tenantA,
           accountId: acct,
         });
+
         const second = await storeConnectEvent({
           tenantId: fx.tenantA,
           accountId: acct,
         });
+
         expect(await claim(first.id, 60)).toMatchObject({
           claimed: true,
           attempt: 1,
@@ -1421,11 +1538,13 @@ describe.skipIf(!ADMIN_URL)(
           terminal: false,
           outcome: "lease_active",
         });
+
         const won = await applyEvent(
           first.id,
           1,
           snapshot(acct, null, "active"),
         );
+
         expect(won).toMatchObject({ status: "active", replayed: false });
         expect(
           await applyEvent(first.id, 1, snapshot(acct, null, "active")),
@@ -1445,6 +1564,7 @@ describe.skipIf(!ADMIN_URL)(
         const sameSecond = new Date().toISOString();
         const stripeSays = "restricted";
         const finalStatuses: string[] = [];
+
         for (const order of [
           ["reported_enabled", "reported_restricted"],
           ["reported_restricted", "reported_enabled"],
@@ -1456,11 +1576,14 @@ describe.skipIf(!ADMIN_URL)(
               createdAt: sameSecond,
               eventId: `${stripeEventId()}_${label}`,
             });
+
             expect(await claim(event.id)).toMatchObject({ claimed: true });
             await applyEvent(event.id, 1, snapshot(acct, null, stripeSays));
           }
+
           finalStatuses.push(String((await bindingFor(acct)).status));
         }
+
         expect(finalStatuses).toEqual(["restricted", "restricted"]);
         expect(
           await cycle(fx.tenantA, acct, snapshot(acct, null, "active")),
@@ -1476,6 +1599,7 @@ describe.skipIf(!ADMIN_URL)(
           tenantId: fx.tenantA,
           accountId: acct,
         });
+
         expect(
           await claimThenKill(
             "SELECT public.claim_provider_event($1, 1) AS res",
@@ -1516,6 +1640,7 @@ describe.skipIf(!ADMIN_URL)(
           accountId: acct,
           maxAttempts: 2,
         });
+
         for (const attempt of [1, 2]) {
           expect(
             await claimThenKill(
@@ -1525,6 +1650,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toMatchObject({ claimed: true, attempt });
           await waitForExpiry("public.stripe_connect_events", doomed.id);
         }
+
         expect(await claim(doomed.id)).toMatchObject({
           terminal: true,
           outcome: "dead_letter",
@@ -1554,6 +1680,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA, randomUUID(), randomUUID()],
           )
         )[0].id as string;
+
         expect(
           await claimThenKill(
             "SELECT public.claim_workflow_dispatch_request($1, 1) AS res",
@@ -1599,6 +1726,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA, randomUUID(), randomUUID()],
           )
         )[0].id as string;
+
         for (const attempt of [1, 2]) {
           expect(
             await claimThenKill(
@@ -1611,6 +1739,7 @@ describe.skipIf(!ADMIN_URL)(
             doomedDispatch,
           );
         }
+
         expect(
           await svcValue(
             "SELECT public.claim_workflow_dispatch_request($1, 60) AS res",
@@ -1651,6 +1780,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA],
           ),
         ).rejects.toMatchObject({ code: "22023" });
+
         const createdCode = (
           await adminA(
             fx,
@@ -1658,6 +1788,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA],
           )
         ).rows[0].res as Outcome;
+
         expect(createdCode).toMatchObject({
           tenant_id: fx.tenantA,
           code: "spring_2026",
@@ -1671,6 +1802,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantA],
           ),
         ).rejects.toMatchObject({ code: "23505" });
+
         const createdB = (
           await adminB(
             fx,
@@ -1678,6 +1810,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantB],
           )
         ).rows[0].res as Outcome;
+
         expect(createdB.code).toBe("spring_2026");
         expect(
           (
@@ -1717,6 +1850,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.tenantB, createdCode.source_code_id],
           ),
         ).rejects.toMatchObject({ code: "P0002" });
+
         const staffRead = await asUser(
           db,
           fx.financeA,
@@ -1727,6 +1861,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT id, code, label, is_active FROM public.giving_source_codes WHERE code = 'spring_2026'",
             ),
         );
+
         expect(staffRead.rows).toEqual([
           {
             id: createdCode.source_code_id,
@@ -1743,9 +1878,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(clean.ok).toBe(true);
 
       await db.query("BEGIN");
+
       try {
         const suffix = randomUUID().replaceAll("-", "");
         const name = (kind: string) => `public.acc2681_${kind}_${suffix}`;
+
         const plant = async (kind: string, args: string, body: string) => {
           await db.query(
             `CREATE FUNCTION ${name(kind)}(${args}) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $f$ ${body} $f$`,
@@ -1754,8 +1891,10 @@ describe.skipIf(!ADMIN_URL)(
             `REVOKE ALL ON FUNCTION ${name(kind)} FROM PUBLIC, anon, authenticated, service_role; GRANT EXECUTE ON FUNCTION ${name(kind)} TO service_role`,
           );
         };
+
         const stored =
           "SELECT e.tenant_id INTO v_tenant FROM public.stripe_connect_events AS e WHERE e.id = p_event_id;";
+
         await plant(
           "arg",
           "p_tenant_id uuid, p_event_id uuid",
@@ -1786,9 +1925,11 @@ describe.skipIf(!ADMIN_URL)(
           "p_event_id uuid",
           `DECLARE v_tenant uuid; BEGIN ${stored} PERFORM public.acc2681_rebuild(p_event_id); RETURN tenant_guard.apply_account_event(v_tenant, p_event_id, 1, NULL); END`,
         );
+
         const snap = JSON.parse(
           (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
         );
+
         const evaluated = evaluateTenantRlsCatalog(
           snap,
           readJson(TENANT_RLS_EXCEPTIONS_PATH),
@@ -1800,6 +1941,7 @@ describe.skipIf(!ADMIN_URL)(
           undefined,
           readJson(SESSION_CLAIM_REVIEW_PATH),
         );
+
         const planted = evaluated.failures
           .filter((f: { function?: string }) =>
             String(f.function ?? "").includes(suffix),
@@ -1809,6 +1951,7 @@ describe.skipIf(!ADMIN_URL)(
               `${f.code} ${String(f.function).replace(`_${suffix}`, "").replace(/\(.*$/, "")}`,
           )
           .sort();
+
         expect(planted).toEqual([
           "WORKER_WRAPPER_TENANT_ARGUMENT public.acc2681_arg",
           "WORKER_WRAPPER_TENANT_ARGUMENT public.acc2681_copied",

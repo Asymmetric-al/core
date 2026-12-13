@@ -13,10 +13,8 @@ import { checkPattern, setPlatform } from "@ui-sdk/core/testing";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the composer's public boundary.
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type {
   SupportAssignee,
   SupportCannedResponse,
@@ -39,22 +37,26 @@ vi.mock(
     useSupportCannedResponses: () => ({ data: state.responses }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
     useSupportAgents: () => ({ data: state.agents }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
   () => ({ logSupportActivity: state.log }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/use-conversation-composer",
   () => ({
     useConversationComposer: () => {
       const [mode, setMode] = React.useState<"reply" | "note">("reply");
       const [drafts, setDrafts] = React.useState({ reply: "", note: "" });
+
       return {
         mode,
         setMode,
@@ -76,11 +78,13 @@ vi.mock(
     },
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
   async () => {
     const { useEditorContext } =
       await import("@asym/ui/components/shadcn/rich-text-editor");
+
     return {
       MacroLauncher: ({
         onCannedResponseInsert,
@@ -96,6 +100,7 @@ vi.mock(
         React.useEffect(() => {
           state.editor = editor;
         }, [editor]);
+
         return (
           <button
             type="button"
@@ -120,6 +125,7 @@ const conversation = {
   externalContactName: "Maria",
   externalContactEmail: "maria@example.test",
 } as SupportConversation;
+
 const agent: SupportAssignee = {
   id: "agent-1",
   name: "Morgan",
@@ -127,6 +133,7 @@ const agent: SupportAssignee = {
   title: null,
   avatarUrl: null,
 };
+
 const response = {
   id: "response-1",
   title: "Receipt",
@@ -152,6 +159,7 @@ beforeEach(() => {
     value: () => document.createElement("span").getClientRects(),
   });
 });
+
 afterEach(async () => {
   cleanup();
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
@@ -161,6 +169,7 @@ afterEach(async () => {
 
 async function editorInstance() {
   await waitFor(() => expect(state.editor).not.toBeNull());
+
   return state.editor!;
 }
 
@@ -175,6 +184,7 @@ async function focusedEditorWith(name: string, html: string) {
   });
   expect(editor.isEditable).toBe(true);
   expect(document.activeElement).toBe(textbox);
+
   return editor;
 }
 
@@ -293,12 +303,15 @@ describe("Support composer editor", () => {
   it("names the composer and lets the Message type tabs control the editor panel", async () => {
     render(<ConversationComposer conversation={conversation} />);
     await editorInstance();
+
     const composer = screen.getByRole("group", {
       name: "Conversation composer",
     });
+
     const list = within(composer).getByRole("tablist", {
       name: "Message type",
     });
+
     const panel = within(composer).getByRole("tabpanel", { name: "Reply" });
     expect(
       within(list)
@@ -313,9 +326,11 @@ describe("Support composer editor", () => {
     expect(panel.getAttribute("tabindex")).toBe("-1");
 
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }));
+
     const notePanel = await screen.findByRole("tabpanel", {
       name: "Internal note",
     });
+
     expect(
       within(notePanel).getByRole("textbox", { name: "Internal note" }),
     ).toBeTruthy();
@@ -335,9 +350,11 @@ describe("Support composer editor", () => {
     noteTab.focus();
     // Enter or Space on a button clicks it with detail 0.
     fireEvent.click(noteTab, { detail: 0 });
+
     const noteEditor = await screen.findByRole("textbox", {
       name: "Internal note",
     });
+
     await act(async () => {});
     expect(document.activeElement).toBe(noteTab);
 
@@ -423,9 +440,11 @@ describe("Support composer editor", () => {
     );
     const linkInput = await screen.findByRole("textbox", { name: "Link URL" });
     const linkForm = linkInput.closest("form");
+
     if (!linkForm) {
       throw new Error("Link editor form is missing");
     }
+
     fireEvent.click(
       within(linkForm).getByRole("button", { name: "Remove link" }),
     );
@@ -472,9 +491,11 @@ describe("Support composer send shortcut", () => {
     "sends once from the $textbox editor with Ctrl+Enter, adding no line break",
     async ({ tab, textbox }) => {
       render(<ConversationComposer conversation={conversation} />);
+
       if (tab !== "Reply") {
         fireEvent.click(screen.getByRole("tab", { name: tab }), { detail: 1 });
       }
+
       const editor = await focusedEditorWith(textbox, "<p>Ready to send.</p>");
 
       const notTaken = fireEvent.keyDown(editor.view.dom, {
@@ -492,6 +513,7 @@ describe("Support composer send shortcut", () => {
 
   it("keeps Shift+Enter as a line break and Enter as a new paragraph", async () => {
     render(<ConversationComposer conversation={conversation} />);
+
     const editor = await focusedEditorWith(
       "Reply message",
       "<p>First line</p>",

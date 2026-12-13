@@ -12,12 +12,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   invoke,
+  policyFiles,
   removeFixture,
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
 
 const fixtures = join(root, "tests/fixtures/quality/query");
+
 const oxlintRules = [
   "exhaustive-deps",
   "no-unstable-deps",
@@ -25,6 +27,7 @@ const oxlintRules = [
   "infinite-query-property-order",
   "mutation-property-order",
 ];
+
 const bridgeCases = [
   { file: "imported-void.ts", rule: "no-void-query-fn" },
   { file: "inline-void.ts", rule: "no-void-query-fn" },
@@ -35,6 +38,7 @@ const bridgeCases = [
 ];
 
 let directory: string;
+
 beforeAll(() => {
   directory = mkdtempSync(join(tmpdir(), "quality-query-"));
   symlinkSync(
@@ -42,18 +46,14 @@ beforeAll(() => {
     join(directory, "node_modules"),
     "junction",
   );
+
   // Exercise the public launcher with the full policy, including rules that still have pending repairs.
-  for (const file of [
-    "oxlint.config.mts",
-    "tooling/quality/lint.mts",
-    "tooling/quality/eslint-parity.json",
-    "scripts/verify/lint-pending.mts",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
-  ]) {
+  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
     mkdirSync(dirname(join(directory, file)), { recursive: true });
     copyFileSync(join(root, file), join(directory, file));
   }
 });
+
 afterAll(() => removeFixture(tmpdir(), directory));
 
 describe.each(["fail", "clean"])("%s Query controls", (tree) => {
@@ -63,19 +63,23 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
     () => {
       const scope = "oxlint-" + tree;
       mkdirSync(join(directory, scope));
+
       for (const rule of oxlintRules) {
         copyFileSync(
           join(fixtures, tree, rule + ".ts.txt"),
           join(directory, scope, rule + ".ts"),
         );
       }
+
       const result = invoke(
         ["--format", "json", scope],
         directory,
         join(directory, "tooling/quality/lint.mts"),
       );
+
       expect(result.status, result.output).toBe(tree === "fail" ? 1 : 0);
       const report: unknown = JSON.parse(result.stdout);
+
       const diagnostics =
         tree === "fail"
           ? oxlintRules.map((rule) =>
@@ -88,6 +92,7 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
               }),
             )
           : [];
+
       expect(report).toMatchObject({
         number_of_files: oxlintRules.length,
         diagnostics: expect.arrayContaining(diagnostics),
@@ -126,12 +131,14 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
         join(fixtures, "loaders.ts.txt"),
         join(workspace, "loaders.ts"),
       );
+
       for (const { file } of bridgeCases) {
         copyFileSync(
           join(fixtures, tree, file + ".txt"),
           join(workspace, file),
         );
       }
+
       const result = invoke(
         [
           "--config",
@@ -147,8 +154,10 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
         workspace,
         join(root, "node_modules/eslint/bin/eslint.js"),
       );
+
       expect(result.status, result.output).toBe(tree === "fail" ? 1 : 0);
       const report: unknown = JSON.parse(result.stdout);
+
       const expected = bridgeCases.map(({ file, rule }) =>
         expect.objectContaining({
           filePath: join(workspace, file),
@@ -163,6 +172,7 @@ describe.each(["fail", "clean"])("%s Query controls", (tree) => {
               : [],
         }),
       );
+
       expected.push(
         expect.objectContaining({
           filePath: join(workspace, "loaders.ts"),

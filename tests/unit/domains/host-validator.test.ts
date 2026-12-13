@@ -25,14 +25,18 @@ function extractSeededReservedHostsFromMigration(): {
     process.cwd(),
     "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
   );
+
   const sql = readFileSync(migrationPath, "utf8");
+
   const blockMatch =
     /INSERT INTO private\.reserved_domain_hosts\s*\(\s*host\s*,\s*reason\s*,\s*block_descendants\s*,\s*seeded\s*\)\s*VALUES([\s\S]*?);/i.exec(
       sql,
     );
+
   if (!blockMatch) return { suffixes: [], publicSuffixOnly: [] };
   const suffixes: string[] = [];
   const publicSuffixOnly: string[] = [];
+
   for (const match of blockMatch[1]!.matchAll(
     /\(\s*'([^']+)'\s*,\s*'[^']*'\s*,\s*(true|false)\s*,\s*true\s*\)/gi,
   )) {
@@ -42,6 +46,7 @@ function extractSeededReservedHostsFromMigration(): {
       publicSuffixOnly.push(match[1]!);
     }
   }
+
   return { suffixes, publicSuffixOnly };
 }
 
@@ -50,6 +55,7 @@ function missingMigrationReservedSuffixes(
   migrationHosts: readonly string[],
 ): string[] {
   const seeded = new Set(migrationHosts);
+
   return appSuffixes.filter((suffix) => !seeded.has(suffix));
 }
 
@@ -123,6 +129,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       "a.arpa",
       "1.0.0.127.in-addr.arpa",
     ];
+
     for (const host of reserved) {
       expect(isReservedDomainHost(host), host).toBe(true);
       expect(validateDomainHostForOnboarding(host).ok, host).toBe(false);
@@ -132,9 +139,12 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       OPERATIONS_NAMES:
         "ops.asymmetric.al,admin-ops.custom-ops.org:443,localhost:3130",
     };
+
     const parsedOps = parseOperationsNames(customOpsEnv.OPERATIONS_NAMES);
+
     for (const entry of parsedOps.names) {
       const bareHost = entry.replace(/:\d+$/, "");
+
       if (bareHost.includes(".")) {
         expect(
           validateDomainHostForOnboarding(bareHost, customOpsEnv).ok,
@@ -153,6 +163,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       "core-admin.vercel.app",
       "ops.localhost",
     ];
+
     for (const opsHost of defaultOpsHosts) {
       expect(isReservedDomainHost(opsHost), opsHost).toBe(true);
     }
@@ -186,6 +197,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     ]) {
       expect(isBlankDomainReason(blank), JSON.stringify(blank)).toBe(true);
     }
+
     expect(isBlankDomainReason("Manual attachment on Vercel")).toBe(false);
     expect(isBlankDomainReason("\u200BFirst setup")).toBe(false);
   });
@@ -194,6 +206,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     const fromScript = Object.fromEntries(
       EXPECTED_PROJECTS.map((project) => [project.key, project.projectId]),
     );
+
     expect(EXPECTED_PROJECT_IDS).toEqual(fromScript);
   });
 
@@ -204,6 +217,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
 
     const { suffixes: migrationHosts, publicSuffixOnly } =
       extractSeededReservedHostsFromMigration();
+
     expect(migrationHosts.length).toBeGreaterThan(0);
     expect(
       missingMigrationReservedSuffixes(
@@ -256,15 +270,18 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
   it("A9: DNS pointing instructions show full record names without guessing zone boundaries and public-suffix-only names are refused while descendants are admitted", () => {
     const multiLabelApex = expectedPointingRecords("hope.co.uk");
     expect(multiLabelApex.length).toBeGreaterThan(0);
+
     for (const record of multiLabelApex) {
       expect(record.name).toBe("hope.co.uk");
       expect(record.name).not.toBe("hope");
       expect(record.name).not.toBe("@");
     }
+
     expect(multiLabelApex.some((r) => r.type === "A")).toBe(true);
 
     const subRecords = expectedPointingRecords("www.hope-missions.org");
     expect(subRecords.length).toBeGreaterThan(0);
+
     for (const record of subRecords) {
       expect(record.name).toBe("www.hope-missions.org");
     }
@@ -324,6 +341,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
     });
     const over = validateDomainHostForOnboarding(host241);
     expect(over.ok).toBe(false);
+
     if (!over.ok) {
       expect(over.code).toBe("INVALID_HOST");
     }
@@ -332,6 +350,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
   it("G1: refuses every host exempted by isLegacyPlatformHost while allowing custom 127.example.org", async () => {
     const { isLegacyPlatformHost } =
       await import("../../../packages/auth/verified-name");
+
     const env = {
       OPERATIONS_NAMES: "ops-custom.example.org",
       VERCEL_URL: "preview-123.custom-vercel.org",
@@ -374,6 +393,7 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
       "app.internal",
       "in-addr.arpa",
     ]);
+
     for (const host of exemptCandidates) {
       expect(isLegacyPlatformHost(host, env), `Core name: ${host}`).toBe(
         !NOT_CORE.has(host),

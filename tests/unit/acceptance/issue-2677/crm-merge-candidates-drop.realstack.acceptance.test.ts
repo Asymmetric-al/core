@@ -39,6 +39,7 @@ it("names the build that must be live before it applies, and the one it breaks",
     .map((line) => line.replace(/^--\s?/, ""))
     .join(" ")
     .replace(/\s+/g, " ");
+
   expect(header).toContain(
     "Precondition: the application build live when this migration applies must contain part 2a's read move, commit e4b7f1765 or later",
   );
@@ -72,18 +73,22 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
     const { rows } = await db.query(
       "select to_regclass('public.crm_merge_candidates')::text as retired, to_regclass('public.donor_merge_candidates')::text as kept",
     );
+
     expect(rows).toEqual([{ retired: null, kept: "donor_merge_candidates" }]);
   });
 
   async function attempt() {
     await db.query("savepoint drop_attempt");
+
     try {
       await db.query(BODY);
       await db.query("release savepoint drop_attempt");
+
       return { code: null, message: "" };
     } catch (error) {
       await db.query("rollback to savepoint drop_attempt");
       const failure = error as { code?: string; message?: string };
+
       return { code: failure.code ?? "?", message: failure.message ?? "" };
     }
   }
@@ -96,6 +101,7 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
     const reader = `public.wp4a2b_reader_${suffix}`;
     const view = `public.wp4a2b_view_${suffix}`;
     const guarded = `public.wp4a2b_guarded_${suffix}`;
+
     for (const [name, sql, drop] of [
       [
         `function ${reader}()`,
@@ -119,17 +125,21 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
       expect(refused.message, name).toContain(name);
       await db.query(drop);
     }
+
     expect(await attempt()).toEqual({ code: null, message: "" });
     expect(notices).toContain("crm_merge_candidates: dropping 3 row(s)");
+
     const { rows } = await db.query(
       "select to_regclass('public.crm_merge_candidates') as retired",
     );
+
     expect(rows).toEqual([{ retired: null }]);
   });
 
   it("refuses on any mention of the table in a function's raw text, comments and literals included", async () => {
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     await db.query("create table public.crm_merge_candidates (id integer)");
+
     for (const [shape, body] of [
       [
         "comments",
@@ -165,6 +175,7 @@ describe.skipIf(!ADMIN_URL)("crm_merge_candidates is retired", () => {
       expect(refused.message, shape).toContain(`function ${name}()`);
       await db.query(`drop function ${name}()`);
     }
+
     const longer = `public.wp4a2b_longer_${suffix}`;
     await db.query(
       `create function ${longer}() returns integer language plpgsql as $f$

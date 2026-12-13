@@ -26,6 +26,7 @@ export async function eveGithubRequest<T>(input: {
   path: string;
 }): Promise<EveGithubResponse<T>> {
   const token = await resolveEveGithubInstallationToken(input.installationId);
+
   const response = await fetch(`https://api.github.com${input.path}`, {
     method: input.method,
     headers: {
@@ -37,9 +38,12 @@ export async function eveGithubRequest<T>(input: {
     },
     body: input.body ? JSON.stringify(input.body) : undefined,
   });
+
   const body = response.status === 204 ? null : await response.json();
+
   if (!response.ok) {
     throw new EveGithubRequestError(response.status, input.method, input.path);
   }
+
   return { body: body as T, status: response.status };
 }

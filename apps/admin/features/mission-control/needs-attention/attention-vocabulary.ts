@@ -37,6 +37,7 @@ export function attentionUrgency(value: string): {
   if (isAttentionUrgency(value)) {
     return ATTENTION_URGENCY[value];
   }
+
   return {
     label: value.charAt(0).toUpperCase() + value.slice(1),
     variant: "outline",
@@ -60,11 +61,13 @@ export function followUpLink(item: {
       label: "Open contribution",
     };
   }
+
   if (item.donorId) {
     return {
       href: `/crm?donor=${encodeURIComponent(item.donorId)}`,
       label: "Open donor",
     };
   }
+
   return null;
 }

@@ -35,6 +35,7 @@ describe("DocumentReference", () => {
     const fetchMock = vi.fn(
       async () => new Response("forbidden", { status: 403 }),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     render(<DocumentReference data={{ id: 1, fundId: GRACE }} />);
 
@@ -51,9 +52,11 @@ describe("DocumentReference", () => {
   it("renders nothing for a document without a reference", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
+
     const { container } = render(
       <DocumentReference data={{ id: 1, title: "About us" }} />,
     );
+
     expect(container.textContent).toBe("");
     expect(fetchMock).not.toHaveBeenCalled();
   });

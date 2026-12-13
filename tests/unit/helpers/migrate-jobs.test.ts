@@ -10,8 +10,10 @@ import { MIGRATION_JOBS } from "./migrate-jobs";
 
 const suite =
   "tests/unit/acceptance/issue-2680/cms-publish-restore.realstack.acceptance.test.ts";
+
 const guard = "migrate supplies its database";
 const reports = mkdtempSync(join(tmpdir(), "migrate-job-reports-"));
+
 afterAll(() => rmSync(reports, { recursive: true, force: true }));
 
 it.each([...MIGRATION_JOBS, "test-unit"])(
@@ -23,8 +25,10 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
       GITHUB_ACTIONS: "true",
       GITHUB_JOB: job,
     };
+
     delete env.TENANT_GUARD_IT_ADMIN_DATABASE_URL;
     const reportFile = join(reports, job + ".json");
+
     const result = spawnSync(
       process.execPath,
       [
@@ -39,10 +43,13 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
       ],
       { encoding: "utf8", env },
     );
+
     const report = JSON.parse(readFileSync(reportFile, "utf8"));
+
     const assertion = report.testResults[0].assertionResults.find(
       (test: { title: string }) => test.title === guard,
     );
+
     if (MIGRATION_JOBS.includes(job)) {
       expect(assertion?.status).toBe("failed");
       expect(result.status).toBe(1);
@@ -57,10 +64,13 @@ it.each([...MIGRATION_JOBS, "test-unit"])(
 it("test files use the shared migration job guard", () => {
   const literal =
     /\bGITHUB_JOB\b(?:["']\])?\s*[!=]==?\s*["']migrate["']|["']migrate["']\s*[!=]==?\s*(?:process\.env(?:\.|\[["']))?GITHUB_JOB\b/;
+
   const shared = resolve("tests/unit/helpers/migrate-jobs.ts");
+
   const files = readdirSync("tests", { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
+
   expect(
     files.filter(
       (file) =>

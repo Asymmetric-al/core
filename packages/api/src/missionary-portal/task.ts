@@ -14,7 +14,9 @@ const taskStatusSchema = z.enum([
   "completed",
   "deferred",
 ]);
+
 const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
+
 const taskTypeSchema = z.enum([
   "call",
   "email",
@@ -45,18 +47,25 @@ function taskUpdateFromInput(input: z.infer<typeof updateTaskSchema>) {
   };
 
   if (input.title !== undefined) update.title = input.title;
+
   if (input.description !== undefined) {
     update.description = input.description ?? null;
   }
+
   if (input.task_type !== undefined) update.task_type = input.task_type;
+
   if (input.status !== undefined) {
     update.status = input.status;
     update.completed_at =
       input.status === "completed" ? new Date().toISOString() : null;
   }
+
   if (input.priority !== undefined) update.priority = input.priority;
+
   if (input.due_date !== undefined) update.due_date = input.due_date;
+
   if (input.donor_id !== undefined) update.donor_id = input.donor_id;
+
   if (input.sort_key !== undefined) update.sort_key = input.sort_key;
 
   return update;

@@ -327,10 +327,12 @@ interface UseSavedFiltersOptions {
 }
 
 const EMPTY_SAVED_FILTERS: SavedFilter[] = [];
+
 const savedFiltersCache = new Map<
   string,
   { raw: string | null; filters: SavedFilter[] }
 >();
+
 const savedFiltersListeners = new Map<string, Set<() => void>>();
 
 /**
@@ -345,6 +347,7 @@ const pageMemory = new Map<string, string>();
 
 function savedFiltersKey(storageKey: string): string {
   const base = `saved-filters-${storageKey}`;
+
   return documentStorageKey(base) ?? `${PAGE_MEMORY_PREFIX}${base}`;
 }
 
@@ -364,12 +367,16 @@ function createLocalStorageSubscribe(key: string) {
     const listeners = savedFiltersListeners.get(key) ?? new Set<() => void>();
     listeners.add(callback);
     savedFiltersListeners.set(key, listeners);
+
     const handler = (e: StorageEvent) => {
       if (e.key === key || e.key === null) callback();
     };
+
     window.addEventListener("storage", handler);
+
     return () => {
       listeners.delete(callback);
+
       if (listeners.size === 0) savedFiltersListeners.delete(key);
       window.removeEventListener("storage", handler);
     };
@@ -380,15 +387,20 @@ function getLocalStorageSnapshot(key: string): SavedFilter[] {
   try {
     const stored = readSaved(key);
     const cached = savedFiltersCache.get(key);
+
     if (cached?.raw === stored) return cached.filters;
     let filters = EMPTY_SAVED_FILTERS;
+
     try {
       const parsed: unknown = stored ? JSON.parse(stored) : null;
+
       if (Array.isArray(parsed)) filters = parsed as SavedFilter[];
     } catch {
       // An unreadable saved view does not prevent using the table.
     }
+
     savedFiltersCache.set(key, { raw: stored, filters });
+
     return filters;
   } catch {
     return EMPTY_SAVED_FILTERS;
@@ -425,6 +437,7 @@ export function useSavedFilters({
     (filters: SavedFilter[]) => {
       if (typeof window !== "undefined") {
         writeSaved(fullKey, JSON.stringify(filters));
+
         for (const listener of savedFiltersListeners.get(fullKey) ?? [])
           listener();
       }
@@ -447,6 +460,7 @@ export function useSavedFilters({
         createdAt: new Date(),
         updatedAt: new Date(),
       };
+
       persistFilters([...savedFilters, newFilter]);
     },
     [savedFilters, persistFilters],

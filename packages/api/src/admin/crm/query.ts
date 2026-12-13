@@ -12,6 +12,7 @@ export const SUPPORTED_CRM_SORT_FIELDS = [
 ] as const;
 
 export type CrmSortField = (typeof SUPPORTED_CRM_SORT_FIELDS)[number];
+
 export type CrmSortDirection = "asc" | "desc";
 
 export interface CrmCursor {
@@ -57,6 +58,7 @@ function getNormalizedValues(searchParams: URLSearchParams, key: string) {
 
 function parseLimit(value: string | null) {
   const parsed = Number.parseInt(value || "", 10);
+
   if (!Number.isFinite(parsed) || parsed <= 0) {
     return DEFAULT_LIMIT;
   }
@@ -83,6 +85,7 @@ function parseSort(
 
 function decodeBase64Url(value: string) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+
   const padded = normalized.padEnd(
     normalized.length + ((4 - (normalized.length % 4)) % 4),
     "=",
@@ -112,6 +115,7 @@ export function decodeCrmCursor(
 
   try {
     const parsed = JSON.parse(decodeBase64Url(value)) as Partial<CrmCursor>;
+
     if (
       !parsed ||
       typeof parsed.id !== "string" ||
@@ -144,7 +148,9 @@ export function decodeCrmCursor(
 
 function parseHasPortal(value: string | null): boolean | null {
   if (value === "true") return true;
+
   if (value === "false") return false;
+
   return null;
 }
 

@@ -24,6 +24,7 @@ import type {
 
 export const ROOT = process.cwd();
 export const WRAPPER = path.join(ROOT, "scripts/verify-e2e.mjs");
+
 /** PATH-shim subprocess cases are POSIX-only, like the #2223 harness. */
 export const itPosix = process.platform === "win32" ? it.skip : it;
 
@@ -43,6 +44,7 @@ process.exitCode = step.exit;
 `;
 
 const dirs: string[] = [];
+
 afterAll(() =>
   dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })),
 );
@@ -69,12 +71,14 @@ export function wrapper(report: unknown, exit: number): Run {
   fs.writeFileSync(path.join(fake, "fake-bun.mjs"), FAKE);
   const shim = `#!/bin/sh\nexec "${process.execPath}" "${fake}/fake-bun.mjs" "$@"\n`;
   fs.writeFileSync(path.join(bin, "bun"), shim, { mode: 0o755 });
+
   const r = spawnSync(process.execPath, [WRAPPER], {
     cwd,
     env: { PATH: bin, FAKE_BUN_DIR: fake },
     encoding: "utf8",
     timeout: 60_000,
   });
+
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, cwd };
 }
 
@@ -86,6 +90,7 @@ export type Entry = {
   tracePath?: string;
   videoPath?: string;
 };
+
 export type Summary = {
   ok: boolean;
   failed: Entry[];
@@ -99,6 +104,7 @@ export function summary(r: Run): Summary {
   expect(lines[1]).toBe("");
   const s = JSON.parse(lines[0]!) as Summary;
   expect(Object.keys(s).sort()).toEqual(["artifacts", "failed", "ok"]);
+
   return s;
 }
 
@@ -135,6 +141,7 @@ export function tcase(
   } = {},
 ): JSONReportTest {
   const project = o.project ?? "chromium";
+
   return {
     ...{ timeout: 90_000, annotations: [] },
     expectedStatus: o.expectedStatus ?? "passed",
@@ -151,6 +158,7 @@ export function spec(
   ...tests: JSONReportTest[]
 ): JSONReportSpec {
   const ok = tests.every((t) => t.status !== "unexpected");
+
   return {
     tags: [],
     title,
@@ -190,6 +198,7 @@ export type Counters = {
 /** A report with literal stats (no counting in the harness). */
 export function report(suites: JSONReportSuite[], stats: Counters): JSONReport {
   const config = { projects: [] } as unknown as JSONReport["config"];
+
   return {
     config,
     suites,

@@ -53,6 +53,7 @@ function authenticatedContext(): AuthContextShape {
 
 function assertElement(value: ReactNode): ReactElement {
   expect(isValidElement(value)).toBe(true);
+
   return value as ReactElement;
 }
 
@@ -90,6 +91,7 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
         default: unknown;
         metadata?: { title?: unknown };
       };
+
     Page = pageModule.default as PageComponent;
     pageMetadata = pageModule.metadata;
   });

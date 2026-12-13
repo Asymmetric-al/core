@@ -27,6 +27,7 @@ const ERROR_TUNNEL = "/api/monitoring";
 const IMAGE = readFileSync("tests/e2e/fixtures/test-image.png");
 const UNLAYER_SCRIPT = "https://editor.unlayer.com/embed.js*";
 const UNLAYER_FRAME = "https://editor.unlayer.com/content-policy-proof";
+
 const ANY_ORIGIN = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, PUT, POST, OPTIONS",
@@ -59,11 +60,13 @@ async function showsStorageImage(page: Page) {
   const loaded = await page.evaluate(async (source) => {
     const image = new Image();
     image.src = source;
+
     return image.decode().then(
       () => true,
       () => false,
     );
   }, `${STORAGE}/storage/v1/object/public/avatars/content-policy-proof.png`);
+
   expect(loaded).toBe(true);
 }
 
@@ -71,6 +74,7 @@ async function showsAvatar(page: Page) {
   const avatar = page
     .getByTestId("account-menu")
     .locator(`img[src^="${STORAGE}/storage/v1/object/public/"]`);
+
   await expect(avatar).toBeVisible({ timeout: 30_000 });
   expect(
     await avatar.evaluate((image: HTMLImageElement) => image.naturalWidth),
@@ -83,6 +87,7 @@ async function uploadsToStorage(page: Page) {
       method: "PUT",
       body: new Blob(["proof"], { type: "image/png" }),
     }).catch(() => null);
+
     return response?.status ?? 0;
   }, `${STORAGE}/storage/v1/object/upload/sign/media/content-policy-proof.png?token=proof`);
 }
@@ -95,11 +100,15 @@ async function readsDatabaseDirectly(page: Page) {
 
 function admittedEvidence(evidence: ReportEvidence, own: string): boolean {
   if (evidence.origin === "null") return evidence.site === "same-origin";
+
   if (evidence.origin !== null) return evidence.origin === own;
+
   if (evidence.site !== null && evidence.site !== "same-origin") return false;
+
   if (evidence.referer !== null) {
     return new URL(evidence.referer).origin === own;
   }
+
   return evidence.site === "same-origin";
 }
 
@@ -114,6 +123,7 @@ async function expectReportedOnly(
     .poll(
       async () => {
         seen.push(...(await contentPolicy.take()));
+
         return sortViolations(seen, directive, blockedOrigin).seenBy;
       },
       { timeout: 15_000 },
@@ -141,13 +151,16 @@ async function refusesReportsWithNoBody(
   baseURL: string,
 ) {
   const own = new URL(baseURL).origin;
+
   const body = JSON.stringify({
     "csp-report": {
       "effective-directive": "img-src",
       "blocked-uri": "https://cdn.example.test/x.png",
     },
   });
+
   const report = "application/csp-report";
+
   for (const [label, method, headers, data, status] of [
     [
       "another media type",
@@ -185,6 +198,7 @@ async function refusesReportsWithNoBody(
       data,
       maxRedirects: 0,
     });
+
     expect(response.status(), label).toBe(status);
     expect(await response.text(), label).toBe("");
   }
@@ -232,6 +246,7 @@ function watchesErrorTraffic(page: Page) {
   const elsewhere: string[] = [];
   page.on("request", (sent) => {
     const { origin, hostname } = new URL(sent.url());
+
     if (
       origin === ingest ||
       hostname === "sentry.io" ||
@@ -240,6 +255,7 @@ function watchesErrorTraffic(page: Page) {
       elsewhere.push(origin);
     }
   });
+
   return { ingest, elsewhere };
 }
 
@@ -250,9 +266,12 @@ async function capturesAnError(
 ) {
   const own = new URL(page.url()).origin;
   const marker = randomUUID();
+
   const receipts = async () =>
     (await (await request.get(`${ingest}/received`)).json()) as Received[];
+
   const before = (await receipts()).length;
+
   const tunnelled = page.waitForResponse(
     (response) =>
       response.url() === `${own}${ERROR_TUNNEL}` &&
@@ -260,6 +279,7 @@ async function capturesAnError(
       (response.request().postData() ?? "").includes(marker),
     { timeout: 30_000 },
   );
+
   await page.evaluate((proof) => {
     setTimeout(() => {
       throw new Error(`content policy proof ${proof}`);
@@ -293,8 +313,10 @@ async function tunnelRefusesWithNoBody(
   baseURL: string,
 ) {
   const own = new URL(baseURL).origin;
+
   const envelope = (dsn: string) =>
     `${JSON.stringify({ dsn })}\n{"type":"event"}\n{"message":"refused"}`;
+
   for (const [label, method, headers, data, status] of [
     [
       "another origin",
@@ -333,6 +355,7 @@ async function tunnelRefusesWithNoBody(
       data,
       maxRedirects: 0,
     });
+
     expect(response.status(), label).toBe(status);
     expect(await response.text(), label).toBe("");
     expect(response.headers()["cache-control"], label).toBe("no-store");
@@ -354,6 +377,7 @@ async function refusesServiceWorkerRequests(
     chunkMatch,
     `expected a built /_next/static JS chunk in ${entryPath}`,
   ).not.toBeNull();
+
   const staticChecks = [
     { path: chunkMatch![0], expectedBody: null },
     ...extraStaticPaths.map((item) =>
@@ -364,6 +388,7 @@ async function refusesServiceWorkerRequests(
   for (const { path: assetPath, expectedBody } of staticChecks) {
     const ordinary = await request.fetch(assetPath, { maxRedirects: 0 });
     expect(ordinary.status(), `ordinary ${assetPath}`).toBe(200);
+
     if (expectedBody !== null) {
       expect(await ordinary.text(), `ordinary body ${assetPath}`).toContain(
         expectedBody,
@@ -374,6 +399,7 @@ async function refusesServiceWorkerRequests(
       headers: { "Service-Worker": "script" },
       maxRedirects: 0,
     });
+
     expect(refused.status(), `Service-Worker ${assetPath}`).toBe(403);
     expect(await refused.text(), `Service-Worker body ${assetPath}`).toBe("");
     expect(refused.headers()["cache-control"], assetPath).toBe("no-store");
@@ -385,6 +411,7 @@ async function refusesServiceWorkerRequests(
   const ordinaryRedirect = await request.fetch(redirectPath, {
     maxRedirects: 0,
   });
+
   expect([307, 308], `ordinary redirect ${redirectPath}`).toContain(
     ordinaryRedirect.status(),
   );
@@ -393,6 +420,7 @@ async function refusesServiceWorkerRequests(
     headers: { "Service-Worker": "script" },
     maxRedirects: 0,
   });
+
   expect(refusedRedirect.status(), `Service-Worker ${redirectPath}`).toBe(403);
   expect(
     await refusedRedirect.text(),
@@ -419,6 +447,7 @@ function rawHttpGet(
   headers: Record<string, string> = {},
 ): Promise<RawHttpResult> {
   const target = new URL(baseURL);
+
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
@@ -443,6 +472,7 @@ function rawHttpGet(
         });
       },
     );
+
     req.on("error", reject);
     req.end();
   });
@@ -514,6 +544,7 @@ async function verifyNextTraversalOverRawHttp(
     const sw = await rawHttpGet(baseURL, inPlaceDot, {
       "Service-Worker": "script",
     });
+
     expect(sw.status, `Service-Worker ${inPlaceDot}`).toBe(403);
     expect(sw.body, `Service-Worker ${inPlaceDot}`).toBe("");
     expect(sw.headers["cache-control"], inPlaceDot).toBe("no-store");
@@ -529,13 +560,16 @@ test.describe("Mission Control on its production build", () => {
     baseURL,
   }) => {
     await signInAs(page, "admin", "demoAdmin", baseURL!);
+
     const style = page.waitForRequest(/basemaps\.cartocdn\.com/, {
       timeout: 60_000,
     });
+
     const worker = page.waitForEvent("worker", {
       predicate: (started) => /\/maplibre\//.test(started.url()),
       timeout: 60_000,
     });
+
     await page.goto(tenantPath(TENANTS.demo, "/mobilize/locations"));
     await expect(page.locator("canvas.maplibregl-canvas")).toBeVisible({
       timeout: 60_000,
@@ -587,6 +621,7 @@ test.describe("Mission Control on its production build", () => {
       "tests/e2e/fixtures/unlayer-document-provider.js",
       "utf8",
     );
+
     const frame = `const createEditor = window.unlayer.createEditor;
 window.unlayer.createEditor = (options) => {
   const frame = document.createElement("iframe");
@@ -595,6 +630,7 @@ window.unlayer.createEditor = (options) => {
   document.getElementById(options.id).append(frame);
   return createEditor(options);
 };`;
+
     await page.route(UNLAYER_SCRIPT, (route) =>
       route.fulfill({
         contentType: "application/javascript",
@@ -649,15 +685,19 @@ window.unlayer.createEditor = (options) => {
     await serveStorage(page);
     await signInAs(page, "admin", "demoAdmin", baseURL!);
     await page.goto(tenantPath(TENANTS.demo, "/pdf"));
+
     const moreActions = page.getByRole("button", {
       name: "More PDF template actions",
     });
+
     await expect(moreActions).toBeVisible({ timeout: 60_000 });
     await moreActions.click();
     await page.getByRole("menuitem", { name: "New native document" }).click();
+
     const sourceField = page.getByRole("textbox", {
       name: "PDF template source",
     });
+
     const templateJson = await sourceField.inputValue();
     await sourceField.fill(
       templateJson.replaceAll(
@@ -669,14 +709,18 @@ window.unlayer.createEditor = (options) => {
     await expect(page.getByText("Previewed with sample data")).toBeVisible({
       timeout: 60_000,
     });
+
     const nativeFrame = page.locator(
       'iframe[title="Native PDF authoring preview"]',
     );
+
     await expect(nativeFrame).toBeVisible();
     await expect(nativeFrame).toHaveAttribute("sandbox", "");
+
     const nativeBody = page
       .frameLocator('iframe[title="Native PDF authoring preview"]')
       .locator("body");
+
     await expect(nativeBody.getByText("Donation Receipt")).toBeVisible();
     await expect(nativeBody.getByText("Gift Summary")).toBeVisible();
   });
@@ -832,6 +876,7 @@ test.describe("the donor app on its production build", () => {
     page,
   }) => {
     await serveStorage(page);
+
     for (const path of ["/", "/checkout"]) {
       await page.goto(path);
       expect(new URL(page.url()).pathname, path).toBe("/login");
@@ -914,6 +959,7 @@ test.describe("the donor app on its production build", () => {
             },
           ]
         : ["/maplibre/maplibre-gl-worker.mjs"];
+
     await refusesServiceWorkerRequests(
       request,
       "/login",

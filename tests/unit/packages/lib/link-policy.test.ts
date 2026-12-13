@@ -45,6 +45,7 @@ describe("posts/link-policy", () => {
       normalizePostLinkHref("MAILTO:pat.lee+news@mission.example.org"),
     ).toBe("mailto:pat.lee+news@mission.example.org");
     expect(isAllowedPostLinkHref("mailto:pat@example.org")).toBe(true);
+
     for (const refused of [
       "mailto:pat@example.org?subject=Hello",
       "mailto:pat@example.org?cc=lee@example.org",
@@ -100,6 +101,7 @@ describe("a stored text node's null mark", () => {
 
   it("is dropped, and the other marks are kept in order", () => {
     const alone: unknown = JSON.parse(normalizeStoredPostContent(doc([null])));
+
     const mixed: unknown = JSON.parse(
       normalizeStoredPostContent(doc([null, { type: "bold" }, "x", 7])),
     );

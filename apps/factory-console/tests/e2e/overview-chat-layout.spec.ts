@@ -27,12 +27,14 @@ async function holdRead(page: Page, path: string) {
     },
     { times: 1 },
   );
+
   return { observed: observed.promise, release: held.resolve };
 }
 
 async function position(locator: Locator) {
   return locator.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
+
     return {
       x: bounds.x + window.scrollX,
       y: bounds.y + window.scrollY,
@@ -49,6 +51,7 @@ test("cold Factory overview places panels after the first observation", async ({
   const factory = page.getByRole("heading", { name: "Factory", exact: true });
   const needs = page.getByRole("heading", { name: "Needs you" });
   const running = page.getByRole("heading", { name: "Running now" });
+
   try {
     await snapshot.observed;
     await expect(factory).toBeVisible();
@@ -69,10 +72,12 @@ test("Factory control feedback keeps Overview controls and headings in place", a
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
   const pause = page.getByRole("button", { name: "Pause intake", exact: true });
+
   const resume = page.getByRole("button", {
     name: "Resume intake",
     exact: true,
   });
+
   const drain = page.getByRole("button", { name: "Drain the factory" });
   const stop = page.getByRole("button", { name: "Stop the factory" });
   const merge = page.getByRole("button", { name: "Hold merges" });
@@ -82,6 +87,7 @@ test("Factory control feedback keeps Overview controls and headings in place", a
   const measure = () => Promise.all(anchors.map(position));
   await expect(pause).toBeEnabled();
   const control = await holdRead(page, "controls");
+
   try {
     const before = await measure();
     const intake = await position(pause);
@@ -98,9 +104,11 @@ test("Factory control feedback keeps Overview controls and headings in place", a
     await page
       .getByRole("link", { name: "View control responses" })
       .press("Enter");
+
     const responses = page.getByRole("region", {
       name: "Factory control responses",
     });
+
     await expect(
       responses.getByText("the document records this request", {
         exact: false,
@@ -120,12 +128,15 @@ test("Samson's conversation list stays anchored through its first read", async (
 }) => {
   const chat = await holdRead(page, "chat");
   await page.goto("/#chat", { waitUntil: "domcontentloaded" });
+
   const panel = page.getByRole("region", {
     name: "Conversations",
     exact: true,
   });
+
   const list = panel.getByRole("region", { name: "Conversation list" });
   const create = panel.getByRole("button", { name: "New conversation" });
+
   try {
     await chat.observed;
     await expect(list).toBeVisible();
@@ -146,13 +157,16 @@ test("Samson's composer feedback stays in place when sending becomes waiting", a
   const composer = page.getByLabel("Message to Samson");
   const send = page.getByRole("button", { name: "Send to Samson" });
   const sending = page.getByText("Sending to Samson…", { exact: true });
+
   const waiting = page.getByText(
     "Waiting for Samson's recorded reply to the previous message.",
     { exact: true },
   );
+
   await composer.fill("Please hold #104 while I look at it");
   await expect(send).toBeEnabled();
   const request = await holdRead(page, "chat/ask");
+
   try {
     await send.click();
     await request.observed;

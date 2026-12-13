@@ -22,6 +22,7 @@ const sortedKeys = <K extends string>(record: Readonly<Record<K, unknown>>) =>
 export function capabilityRegistryRows(): CapabilityRegistryRows {
   const capabilities = sortedKeys(CAPABILITY_REGISTRY).map((key) => {
     const { label, description, domain, source } = CAPABILITY_REGISTRY[key];
+
     return { key, label, description, domain, source };
   });
 
@@ -29,6 +30,7 @@ export function capabilityRegistryRows(): CapabilityRegistryRows {
     const granted = ROLE_DEFAULT_BUNDLES[subject].flatMap(
       (bundle) => CAPABILITY_BUNDLES[bundle],
     );
+
     return [...new Set(granted)]
       .sort()
       .map((capability) => ({ subject, capability }));

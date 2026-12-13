@@ -16,14 +16,17 @@ describe("the step simulator keeps a step's outcome and its conclusion apart (AL
       run: "false",
       "continue-on-error": true,
     };
+
     const outcomeFailed = reads("steps.excused.outcome == 'failure'");
     const conclusionFailed = reads("steps.excused.conclusion == 'failure'");
     const conclusionPassed = reads("steps.excused.conclusion == 'success'");
     const afterwards = { name: "Runs only while nothing failed", run: "true" };
+
     const run = runJobSteps(
       [excused, outcomeFailed, conclusionFailed, conclusionPassed, afterwards],
       { failing: [excused] },
     );
+
     expect(run.outcomes.get(excused)).toBe("failure");
     expect(run.outcomes.get(outcomeFailed)).toBe("success");
     expect(run.outcomes.get(conclusionFailed)).toBe("skipped");
@@ -38,10 +41,12 @@ describe("the step simulator keeps a step's outcome and its conclusion apart (AL
     const outcomeFailed = reads("steps.strict.outcome == 'failure'");
     const conclusionFailed = reads("steps.strict.conclusion == 'failure'");
     const afterwards = { name: "Runs only while nothing failed", run: "true" };
+
     const run = runJobSteps(
       [strict, outcomeFailed, conclusionFailed, afterwards],
       { failing: [strict] },
     );
+
     expect(run.outcomes.get(strict)).toBe("failure");
     expect(run.conclusions.get(strict)).toBe("failure");
     expect(run.outcomes.get(outcomeFailed)).toBe("success");
@@ -58,10 +63,13 @@ describe("the step simulator keeps a step's outcome and its conclusion apart (AL
       run: "false",
       "continue-on-error": true,
     };
+
     const conclusionSkipped = reads("steps.skipped.conclusion == 'skipped'");
+
     const run = runJobSteps([skipped, conclusionSkipped], {
       failing: [skipped],
     });
+
     expect(run.outcomes.get(skipped)).toBe("skipped");
     expect(run.conclusions.get(skipped)).toBe("skipped");
     expect(run.outcomes.get(conclusionSkipped)).toBe("success");

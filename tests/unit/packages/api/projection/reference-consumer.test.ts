@@ -5,11 +5,13 @@ import { resolveProjection } from "../../../../../packages/api/src/projection/in
 
 it("drops refused split lines before enumeration, pagination and totals (synthetic reference consumer)", () => {
   const x = fixture();
+
   const lines = [
     { amount: 1250, related: true },
     { amount: 9000, related: false },
     { amount: 750, related: true },
   ];
+
   const admitted = lines.flatMap(({ amount, related }) => {
     const result = resolveProjection({
       ...x,
@@ -24,8 +26,10 @@ it("drops refused split lines before enumeration, pagination and totals (synthet
         },
       },
     });
+
     return result.kind === "allowed" ? [result.projection] : [];
   });
+
   expect({
     count: admitted.length,
     total: admitted.reduce((sum, row) => sum + (row.amount as number), 0),

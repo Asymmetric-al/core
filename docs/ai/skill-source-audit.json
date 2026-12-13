@@ -2802,7 +2802,7 @@
       "rawSkillHash": "d955dae4ba8ab2d994f4bb06b4bf412a1d9875433a8597939c391f4bae91dd7a",
       "lockHash": "d955dae4ba8ab2d994f4bb06b4bf412a1d9875433a8597939c391f4bae91dd7a",
       "entrypointHash": "8a9dc39069b9b73749c9da5cf1c55edd28292d9f4415d6136f1b84b04d38004b",
-      "treeHash": "2215981f4d963ac79bd3dde00b55249029b1426d7d905b0f226c5b9db506f0fe",
+      "treeHash": "166cabd8da14542142fb667a1d22055d0e538ac369285f7abed3dfaf1e0a9de0",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",
@@ -2902,14 +2902,14 @@
             "references/upstream.md": "f5f1f9f47322f792bc6d574f8566f3a0dd4e12c7b6a91306ecc57c036ac4cede",
             "scripts/assets.mjs": "028385e396effcfd892e03c3c4e607d771c9a8adb8c8e2754581ac56fc98880d",
             "scripts/draw.mjs": "13a5bd2a9776c451ffa2595be3edcba0d0893a1694648210757add34fabb728a",
-            "scripts/inspect.mjs": "4329113ce4d609788784e80865ce4a5a17b52ec0eb63d0a0bb4a8e1a17e279d2",
+            "scripts/inspect.mjs": "39d574c492b7765f7664218d40269104602ac2eff4bd22f4461c27c40dcd6c31",
             "scripts/lib/app-draw.mjs": "9b60be054bbc103cea5ec56f3395ff1fb48bc834a3c45e5a0dbb492a22322888",
             "scripts/lib/cdp.mjs": "dfbc9f429d2a330238703ea13f3003d31900822fd3c1cda4fa31d036653e6bea",
-            "scripts/lib/preview-boundary.mjs": "83a809f339119f7ea42398a7e007d91b16253e8c2f248fa00e7c750c99c7a303",
+            "scripts/lib/preview-boundary.mjs": "93d2599ef1d2eb3821390427f87eaf6bc4e3fc49dce6152aa5c2f99449c17343",
             "scripts/lib/probe.mjs": "2d5e8d9387d866b8b92429285227ad53f30e07f2e86b60ed9bc01ed408a01ee8",
             "scripts/lib/rules.mjs": "4d2682181d4992cc6c5e3c3d40a65167cdcd5e48c025a0053bb377a5040572c6",
             "scripts/lint.mjs": "f025e1c349da9b4b55f29988c793750ebe9b59df7a4abf6536dae3ced95809d0",
-            "scripts/scenes.mjs": "b0fb41436903e352e5cfe6039d4d2c360e83d092c737257b318e0880882f7d3c"
+            "scripts/scenes.mjs": "efaa1d99f26892432ee9abe26bd607568ead83a94f68a7c22a88d91ec5eadb69"
           },
           "claim": "Per-skill immutable source review and compatibility/import record; imported code was not executed by refresh."
         }

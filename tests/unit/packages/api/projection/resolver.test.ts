@@ -80,11 +80,13 @@ describe("static ceiling and immutable floors", () => {
   });
   it("uses exportable independently of visible for exact bulk export purpose", () => {
     const x = fixture("mission_control");
+
     const binding = {
       ...x.auth.binding,
       operation: "bulk_export" as const,
       purpose: "support_export",
     };
+
     expect(
       resolveProjection({
         ...x,
@@ -104,6 +106,7 @@ describe("static ceiling and immutable floors", () => {
       }),
     ).toEqual({ kind: "allowed", projection: { amount: 1250 } });
   });
+
   for (const surface of [
     "donor",
     "missionary",
@@ -150,6 +153,7 @@ describe("static ceiling and immutable floors", () => {
       },
     );
   }
+
   it.each([
     "receipts",
     "gift_receipt_records",
@@ -164,6 +168,7 @@ describe("static ceiling and immutable floors", () => {
 describe("value and authority preservation", () => {
   it("preserves null, false, zero, empty string, arrays and objects whole without defaults", () => {
     const x = fixture("future_surface");
+
     const values = {
       nullable: null,
       boolean: false,
@@ -172,6 +177,7 @@ describe("value and authority preservation", () => {
       address: { secret: "whole-column-classification" },
       items: ["a", "b"],
     };
+
     const keys = Object.keys(values);
     expect(
       resolveProjection({
@@ -231,10 +237,12 @@ describe("value and authority preservation", () => {
   });
   it("never exposes inherited row or policy properties", () => {
     const x = fixture();
+
     const row = Object.assign(
       Object.create({ inherited_secret: "hidden" }),
       x.row,
     );
+
     const positive = x.policies.get("amount")!;
     expect(
       resolveProjection({
@@ -266,10 +274,12 @@ describe("value and authority preservation", () => {
     "stripe_refund_ids",
   ])("Mission Control needs bound finance authority for %s", (key) => {
     const x = fixture("mission_control");
+
     const row = {
       ...x.row,
       [key]: key === "stripe_refund_ids" ? ["re_a", "re_b"] : "processor-a",
     };
+
     const input = {
       ...x,
       row,
@@ -283,16 +293,19 @@ describe("value and authority preservation", () => {
         },
       },
     };
+
     const finance = {
       kind: "processor_identifier_read" as const,
       contextRef: "context-a",
       contextRevision: "context-v1",
       purpose: "support_history",
     };
+
     const authorized = {
       ...input,
       auth: { ...input.auth, ceiling: { ...input.auth.ceiling, finance } },
     };
+
     expect([resolveProjection(input), resolveProjection(authorized)]).toEqual([
       { kind: "allowed", projection: {} },
       { kind: "allowed", projection: { [key]: row[key] } },
@@ -343,10 +356,12 @@ describe("value and authority preservation", () => {
 
 it("refuses inherited policy-set bindings rather than treating prototype metadata as a ceiling", () => {
   const x = fixture();
+
   const inherited = Object.assign(
     Object.create({ surface: x.surface, recordType: x.recordType }),
     { get: x.policies.get },
   );
+
   expect(resolveProjection({ ...x, policies: inherited })).toEqual({
     kind: "refused",
   });
@@ -354,10 +369,12 @@ it("refuses inherited policy-set bindings rather than treating prototype metadat
 
 it("refuses a non-data whole-container prototype instead of serializing inherited private content", () => {
   const x = fixture();
+
   const address = Object.assign(
     Object.create({ toJSON: () => ({ secret: "inherited" }) }),
     { city: "London" },
   );
+
   expect(
     resolveProjection({
       ...x,

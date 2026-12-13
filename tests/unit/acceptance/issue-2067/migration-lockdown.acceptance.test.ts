@@ -31,11 +31,13 @@ import { PHASE_18_PROTOTYPE_DOCUMENT_TABLES } from "../../../../packages/api/src
 const MIGRATIONS_DIR = path.join(REPO_ROOT, "supabase", "migrations");
 const READER = "document_cutover_reader";
 const REVOKED_ROLES = ["public", "anon", "authenticated", "service_role"];
+
 // Ruling 10 option (b) (Samson, 2026-10-20 11:15 PM PT): the per-schema
 // default-privilege revokes stay for the named roles only. A per-schema
 // `REVOKE ... FROM PUBLIC` is a no-op in Postgres; PUBLIC is handled by the
 // explicit per-function revokes instead.
 const DEFAULT_PRIVILEGE_ROLES = ["anon", "authenticated", "service_role"];
+
 const BOOTSTRAP_SQL = path.join(
   REPO_ROOT,
   "scripts",
@@ -48,26 +50,33 @@ function resultColumns(
   returnsClause: string,
 ): Array<{ name: string; type: string }> | null {
   const clause = returnsClause.trim().toLowerCase();
+
   if (/^setof\b/.test(clause)) return null;
+
   const table =
     /^table\s*\(([\s\S]*?)\)\s*(language|stable|immutable|volatile|security|set|strict|parallel|cost|leakproof|called|returns|$)/.exec(
       clause,
     );
+
   if (table) {
     return (table[1] as string).split(",").map((column) => {
       const [name, ...type] = column.trim().replace(/"/g, "").split(/\s+/);
+
       return { name: name ?? "", type: type.join(" ") };
     });
   }
+
   const scalar =
     /^([a-z_][a-z0-9_ ]*?)(\s+(language|stable|immutable|volatile|security|set|strict|parallel|cost|leakproof|called|returns)\b|$)/.exec(
       clause,
     );
+
   return scalar ? [{ name: "", type: (scalar[1] as string).trim() }] : null;
 }
 
 function argumentList(args: string): Array<{ name: string; type: string }> {
   if (!args.trim()) return [];
+
   return args.split(",").map((arg) => {
     const parts = arg
       .trim()
@@ -76,6 +85,7 @@ function argumentList(args: string): Array<{ name: string; type: string }> {
       .replace(/\s+default\s+[\s\S]*$/, "")
       .replace(/^in\s+/, "")
       .split(/\s+/);
+
     return parts.length > 1
       ? { name: parts[0] as string, type: parts.slice(1).join(" ") }
       : { name: "", type: parts[0] as string };
@@ -123,6 +133,7 @@ const FUNCTION_RE =
 
 function migrationFunctions(): MigrationFunction[] {
   const out: MigrationFunction[] = [];
+
   for (const { file, sql } of documentCutoverMigrations()) {
     for (const match of stripComments(sql).matchAll(FUNCTION_RE)) {
       out.push({
@@ -135,6 +146,7 @@ function migrationFunctions(): MigrationFunction[] {
       });
     }
   }
+
   return out;
 }
 
@@ -151,6 +163,7 @@ function granteeList(statement: string, keyword: "to" | "from"): string[] {
   const match = new RegExp(
     `\\s${keyword}\\s+(.+?)(\\s+(cascade|restrict|granted by .*))?$`,
   ).exec(statement);
+
   return (match?.[1] ?? "")
     .split(",")
     .map((role) => role.replace(/"/g, "").trim());
@@ -167,7 +180,9 @@ function functionsCovered(
   ) {
     return "all";
   }
+
   const names = new Set<string>();
+
   if (
     new RegExp(`^${verb}\\s.*\\son\\s+(function|routine)s?\\s`).test(statement)
   ) {
@@ -177,6 +192,7 @@ function functionsCovered(
       names.add(match[1] as string);
     }
   }
+
   return names;
 }
 
@@ -201,23 +217,31 @@ describe("issue #2067 addendum 4 — criterion 4: no schema exposure and no secr
       .split("\0")
       .filter(Boolean)
       .filter((file) => !/(^|\/)node_modules\//.test(file));
+
     const passwordLiteral =
       /document_cutover_reader[^;\n]*\bpassword\s+'(?!<[^'>]*>')[^']+'/i;
+
     const inlineUriPassword =
       /postgres(?:ql)?:\/\/document_cutover_reader(?:\.[a-z0-9]+)?:(?![<$[{])[^@\s'"`]+@/i;
+
     const hits: string[] = [];
+
     for (const file of files) {
       const full = path.join(REPO_ROOT, file);
       let size: number;
+
       try {
         const stat = statSync(full);
+
         if (!stat.isFile()) continue;
         size = stat.size;
       } catch {
         continue;
       }
+
       if (size > 2 * 1024 * 1024) continue;
       const text = readFileSync(full, "utf8");
+
       if (!text.includes("document_cutover_reader")) continue;
       text.split("\n").forEach((line, index) => {
         if (passwordLiteral.test(line) || inlineUriPassword.test(line)) {
@@ -225,6 +249,7 @@ describe("issue #2067 addendum 4 — criterion 4: no schema exposure and no secr
         }
       });
     }
+
     expect(hits).toEqual([]);
   });
 });
@@ -237,72 +262,89 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
 
   it("addendum 4 item 1: the functions cover the user census (auth.users), the schema version (supabase_migrations.schema_migrations), Storage (storage.objects) and every prototype detector table", () => {
     requireMigration();
+
     const bodies = migrationFunctions()
       .map(({ body }) => body.toLowerCase())
       .join("\n");
+
     const relations = [
       "auth.users",
       "supabase_migrations.schema_migrations",
       "storage.objects",
       ...PHASE_18_PROTOTYPE_DOCUMENT_TABLES.map((table) => `public.${table}`),
     ];
+
     // A table counts as covered when a body names it qualified
     // (`public.pdf_templates`) or, for a whitelisted dynamic census
     // (`format('select ... from public.%I', p_table)`), as a literal.
     const missing = relations.filter((relation) => {
       const [schema, table] = relation.split(".") as [string, string];
+
       const qualified = new RegExp(
         `"?${schema}"?\\s*\\.\\s*"?${table}"?\\b`,
       ).test(bodies);
+
       const literal =
         schema === "public" && new RegExp(`'${table}'`).test(bodies);
+
       return !qualified && !literal;
     });
+
     expect(missing).toEqual([]);
   });
 
   it("criterion 5: every document_cutover function is SECURITY DEFINER", () => {
     requireMigration();
+
     const bad = migrationFunctions()
       .filter(({ attributes }) => !/security\s+definer/i.test(attributes))
       .map(({ name }) => name);
+
     expect(bad).toEqual([]);
   });
 
   it("criterion 5: every document_cutover function sets search_path = ''", () => {
     requireMigration();
+
     const bad = migrationFunctions()
       .filter(
         ({ attributes }) =>
           !/\bset\s+search_path\s*(=|to)\s*''/i.test(attributes),
       )
       .map(({ name }) => name);
+
     expect(bad).toEqual([]);
   });
 
   it("criterion 5: every document_cutover function sets row_security = off", () => {
     requireMigration();
+
     const bad = migrationFunctions()
       .filter(
         ({ attributes }) =>
           !/\bset\s+row_security\s*(=|to)\s*'?off'?/i.test(attributes),
       )
       .map(({ name }) => name);
+
     expect(bad).toEqual([]);
   });
 
   it("criterion 5: no document_cutover function body writes (no DML, DDL, GRANT, COPY, sequence or config writes)", () => {
     requireMigration();
+
     const write =
       /\b(insert\s+into|update\s+[a-z_".]+\s+set|delete\s+from|truncate|merge\s+into|create\s|alter\s|drop\s|grant\s|revoke\s|copy\s|nextval\s*\(|setval\s*\(|set_config\s*\(|pg_advisory|lo_import|lo_unlink)/i;
+
     const bad = migrationFunctions()
       .filter(({ body }) => write.test(body))
       .map(({ name }) => name);
+
     expect(bad).toEqual([]);
   });
 
   it("criterion 5: no document_cutover function is handed to an owner other than postgres", () => {
     requireMigration();
+
     const bad = statements().filter(
       (statement) =>
         /^alter\s+(function|routine|schema)\s+"?document_cutover"?/.test(
@@ -311,15 +353,19 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
         /\sowner\s+to\s/.test(statement) &&
         !/\sowner\s+to\s+"?postgres"?$/.test(statement),
     );
+
     expect(bad).toEqual([]);
   });
 
   it("criterion 5: the schema-version function returns versions only and never the statements column", () => {
     requireMigration();
+
     const versionFunctions = migrationFunctions().filter(({ body }) =>
       /schema_migrations/i.test(body),
     );
+
     expect(versionFunctions.length).toBeGreaterThan(0);
+
     for (const fn of versionFunctions) {
       expect(fn.body, fn.name).not.toMatch(/\bstatements\b/i);
       expect(fn.body, fn.name).not.toMatch(/select\s+(distinct\s+)?\*|\.\*/i);
@@ -334,12 +380,14 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     "criterion 5 / ruling 10: REVOKE ALL (or USAGE) on schema document_cutover from %s",
     (role) => {
       requireMigration();
+
       const revoked = statements().some(
         (statement) =>
           /^revoke\s+(all(\s+privileges)?|([a-z]+\s*,\s*)*usage(\s*,\s*[a-z]+)*)\s+on\s+schema\s+"?document_cutover"?\s+from\s/.test(
             statement,
           ) && granteeList(statement, "from").includes(role),
       );
+
       expect(revoked).toBe(true);
     },
   );
@@ -355,6 +403,7 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
           /^create\s+(or\s+replace\s+)?function\s+"?document_cutover"?\s*\.\s*"?([a-z_][a-z0-9_]*)"?/.exec(
             statement,
           );
+
         if (match && !created.has(match[2] as string)) {
           created.set(match[2] as string, index);
         }
@@ -369,10 +418,13 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
         ) {
           return;
         }
+
         // Explicit per-function form only (ruling 10 (b)): `ON ALL FUNCTIONS
         // IN SCHEMA` is not matched by this regex.
         const scope = functionsCovered(statement, "revoke");
+
         if (scope === "all") return;
+
         for (const name of scope) {
           if (index > (created.get(name) ?? Infinity)) covered.add(name);
         }
@@ -385,6 +437,7 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
 
   it("ruling 10: GRANT EXECUTE on document_cutover functions goes only to document_cutover_reader", () => {
     requireMigration();
+
     const bad = statements().filter(
       (statement) =>
         /^grant\s/.test(statement) &&
@@ -394,22 +447,26 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
         ) &&
         granteeList(statement, "to").some((role) => role !== READER),
     );
+
     expect(bad).toEqual([]);
   });
 
   it("ruling 10: no GRANT on schema document_cutover (USAGE or otherwise) to any role but document_cutover_reader", () => {
     requireMigration();
+
     const bad = statements().filter(
       (statement) =>
         /^grant\s[^;]*\son\s+schema\s+[^;]*"?document_cutover"?(\s|,)/.test(
           `${statement} `,
         ) && granteeList(statement, "to").some((role) => role !== READER),
     );
+
     expect(bad).toEqual([]);
   });
 
   it("criterion 5: no GRANT on document_cutover objects to PUBLIC, anon, authenticated or service_role", () => {
     requireMigration();
+
     const bad = statements().filter(
       (statement) =>
         /^grant\s/.test(statement) &&
@@ -420,6 +477,7 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
           REVOKED_ROLES.includes(role),
         ),
     );
+
     expect(bad).toEqual([]);
   });
 
@@ -428,9 +486,11 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     // Searched in the full SQL, DO blocks included: roles are cluster-wide,
     // so an idempotent migration creates the role inside a DO block.
     const fullSql = allSql().replace(/\s+/g, " ").toLowerCase();
+
     const create = new RegExp(
       `create\\s+role\\s+"?${READER}"?(\\s[^;]*)?(?=;|\\s*end\\b)`,
     ).exec(fullSql)?.[0];
+
     expect(create, "no CREATE ROLE document_cutover_reader").toBeDefined();
     expect(create).toMatch(/\bnologin\b/);
     expect(create).not.toMatch(/(^|\s)login\b/);
@@ -438,11 +498,13 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     expect(create).not.toMatch(
       /(^|\s)(superuser|bypassrls|createrole|createdb|replication)\b/,
     );
+
     const alters = [
       ...fullSql.matchAll(
         new RegExp(`alter\\s+(role|user)\\s+"?${READER}"?\\s[^;]*`, "g"),
       ),
     ].map((match) => match[0]);
+
     for (const alter of alters) {
       expect(alter).not.toMatch(/(^|\s)(login|password|superuser|bypassrls)\b/);
     }
@@ -450,11 +512,13 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
 
   it("criterion 5: document_cutover_reader holds only USAGE on schema document_cutover and EXECUTE on its functions (no table, sequence, Storage or role grants)", () => {
     requireMigration();
+
     const toReader = statements().filter(
       (statement) =>
         /^grant\s/.test(statement) &&
         granteeList(statement, "to").includes(READER),
     );
+
     const allowed = toReader.filter(
       (statement) =>
         /^grant\s+usage\s+on\s+schema\s+"?document_cutover"?\s+to\s/.test(
@@ -468,6 +532,7 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
             statement,
           )),
     );
+
     expect(
       toReader.filter((statement) => !allowed.includes(statement)),
     ).toEqual([]);
@@ -478,12 +543,15 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     ).toBe(true);
     const names = migrationFunctions().map(({ name }) => name);
     const executable = new Set<string>();
+
     for (const statement of toReader) {
       if (!/^grant\s+execute\s/.test(statement)) continue;
       const scope = functionsCovered(statement, "grant");
+
       if (scope === "all") names.forEach((name) => executable.add(name));
       else scope.forEach((name) => executable.add(name));
     }
+
     expect(names.filter((name) => !executable.has(name))).toEqual([]);
   });
 
@@ -491,12 +559,14 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     "criterion 5 / ruling 10 (b): ALTER DEFAULT PRIVILEGES in schema document_cutover revokes from %s",
     (role) => {
       requireMigration();
+
       const hardened = statements().some(
         (statement) =>
           /^alter\s+default\s+privileges\s+(for\s+(role|user)\s+[^ ]+\s+)?in\s+schema\s+"?document_cutover"?\s+revoke\s/.test(
             statement,
           ) && granteeList(statement, "from").includes(role),
       );
+
       expect(hardened).toBe(true);
     },
   );
@@ -514,9 +584,11 @@ describe("issue #2067 addendum 4 — rulings 2 and 11: the functions match the p
     "ruling 2: document_cutover.%s has the contract's arguments and result columns",
     (_name, contract) => {
       requireMigration();
+
       const fn = migrationFunctions().find(
         ({ name }) => name === contract.name,
       );
+
       expect(
         fn,
         `no document_cutover.${contract.name} in the migration`,
@@ -526,6 +598,7 @@ describe("issue #2067 addendum 4 — rulings 2 and 11: the functions match the p
       );
       const columns = resultColumns(fn?.returnsClause ?? "");
       expect(columns, fn?.returnsClause).not.toBeNull();
+
       if (contract.columns.length === 1) {
         expect(columns?.map(({ type }) => type)).toEqual(["bigint"]);
       } else {
@@ -541,6 +614,7 @@ describe("issue #2067 addendum 4 — rulings 2 and 11: the functions match the p
 
   it("ruling 11: every document_cutover function returns numeric columns only (no SETOF, record, text, uuid, json or table rows)", () => {
     requireMigration();
+
     const bad = migrationFunctions()
       .map((fn) => ({ fn, columns: resultColumns(fn.returnsClause) }))
       .filter(
@@ -553,6 +627,7 @@ describe("issue #2067 addendum 4 — rulings 2 and 11: the functions match the p
         ({ fn }) =>
           `${fn.name}: returns ${fn.returnsClause.trim().split(/\s+language\b/i)[0]}`,
       );
+
     expect(bad).toEqual([]);
   });
 });
@@ -560,15 +635,19 @@ describe("issue #2067 addendum 4 — rulings 2 and 11: the functions match the p
 describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempotently and never dropped", () => {
   it("ruling 9: no file under supabase/ (migrations, rollbacks, seeds) drops document_cutover_reader", () => {
     const hits: string[] = [];
+
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
         const full = path.join(dir, name);
+
         if (statSync(full).isDirectory()) {
           walk(full);
           continue;
         }
+
         if (!name.endsWith(".sql")) continue;
         const sql = stripComments(readFileSync(full, "utf8"));
+
         if (
           new RegExp(
             `drop\\s+(role|user)\\s+(if\\s+exists\\s+)?[^;]*\\b${READER}\\b`,
@@ -582,6 +661,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
         }
       }
     };
+
     walk(path.join(REPO_ROOT, "supabase"));
     expect(hits).toEqual([]);
   });
@@ -589,18 +669,23 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
   it("ruling 9: CREATE ROLE document_cutover_reader appears only inside a DO block guarded by NOT EXISTS on pg_roles / pg_authid", () => {
     requireMigration();
     const sql = allSql();
+
     const creates = [
       ...sql.matchAll(new RegExp(`create\\s+role\\s+"?${READER}"?`, "gi")),
     ];
+
     expect(creates.length).toBeGreaterThan(0);
+
     const blocks = [...sql.matchAll(/\bdo\s+(\$[a-z_]*\$)([\s\S]*?)\1/gi)].map(
       (match) => (match[2] as string).replace(/\s+/g, " ").toLowerCase(),
     );
+
     const guarded = blocks.filter((body) =>
       new RegExp(
         `if\\s+not\\s+exists\\s*\\(\\s*select\\s[^)]*\\bfrom\\s+(pg_catalog\\.)?(pg_roles|pg_authid)\\b[^)]*rolname\\s*=\\s*'${READER}'[^)]*\\)\\s*then\\s+create\\s+role\\s+"?${READER}"?`,
       ).test(body),
     );
+
     const insideBlocks = blocks.reduce(
       (total, body) =>
         total +
@@ -608,6 +693,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
           .length,
       0,
     );
+
     expect(insideBlocks, "a CREATE ROLE outside a DO block").toBe(
       creates.length,
     );

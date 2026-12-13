@@ -20,18 +20,22 @@ function fakeDatabase(
         name === "missionary_workspace_record"
       )
         return this.from("missionaries").eq("tenant_id", TENANT);
+
       if (name === "missionary_own_partners")
         return this.from("donors").eq("tenant_id", TENANT);
+
       if (
         name === "missionary_own_tasks" ||
         name === "missionary_workspace_tasks"
       )
         return this.from("missionary_tasks").eq("tenant_id", TENANT);
+
       if (
         name === "missionary_posted_effective_lines" ||
         name === "posted_gift_effective_lines_for_tenant"
       )
         return this.from("posted_gift_effective_lines");
+
       if (name === "missionary_own_legacy_gifts")
         return this.from("donations").eq("tenant_id", TENANT);
       throw Error(`Unexpected RPC ${name}`);
@@ -40,6 +44,7 @@ function fakeDatabase(
       const filters: Array<(row: Row) => boolean> = [];
       const orders: Array<{ column: string; ascending: boolean }> = [];
       let window: [number, number] = [0, Number.POSITIVE_INFINITY];
+
       const rows = () =>
         (tables[table] ?? [])
           .filter((row) => filters.every((f) => f(row)))
@@ -47,51 +52,64 @@ function fakeDatabase(
             for (const { column, ascending } of orders) {
               const left = a[column] ?? null;
               const right = b[column] ?? null;
+
               if (left === right) continue;
+
               const comparison =
                 left === null
                   ? 1
                   : right === null
                     ? -1
                     : String(left).localeCompare(String(right));
+
               return ascending ? comparison : -comparison;
             }
+
             return 0;
           })
           .slice(window[0], window[1])
           .map((row) => ({ ...row }));
+
       const query = {
         select: () => query,
         eq: (column: string, value: unknown) => {
           filters.push((row) => row[column] === value);
+
           return query;
         },
         neq: (column: string, value: unknown) => {
           filters.push((row) => row[column] !== value);
+
           return query;
         },
         in: (column: string, values: unknown[]) => {
           filters.push((row) => values.includes(row[column]));
+
           return query;
         },
         gt: (column: string, value: string) => {
           filters.push((row) => String(row[column]) > value);
+
           return query;
         },
         order: (column: string, options: { ascending: boolean }) => {
           orders.push({ column, ascending: options.ascending });
+
           return query;
         },
         limit: (count: number) => {
           window = [0, count];
+
           return query;
         },
         range: (from: number, to: number) => {
           window = [from, to + 1];
+
           return query;
         },
         single: () => {
           const [first] = rows();
+
           return Promise.resolve(
             first
               ? { data: first, error: null }
@@ -102,9 +120,11 @@ function fakeDatabase(
           const data = rows();
           const result = resolve({ data, error: null });
           afterRead?.(table, data);
+
           return result;
         },
       };
+
       return query;
     },
   };
@@ -179,9 +199,11 @@ describe("missionary portal committed support", () => {
     expect(snapshot.support.recurringMonthlyCents).toBe(5_000);
     // One count for every page: partners giving monthly to this missionary.
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
+
     const monthly = snapshot.donorRelationships
       .filter((partner) => partner.hasActivePledge)
       .map((partner) => partner.id);
+
     expect(monthly).toEqual(["taylor"]);
   });
 
@@ -189,6 +211,7 @@ describe("missionary portal committed support", () => {
   // counts toward committed support.
   it("counts every active pledge, past one page of rows", async () => {
     const donors = Array.from({ length: 1_200 }, (_, i) => `partner-${i}`);
+
     const supabase = fakeDatabase({
       profiles: [{ id: PROFILE, tenant_id: TENANT, first_name: "Jordan" }],
       missionaries: [
@@ -230,12 +253,14 @@ describe("missionary portal committed support", () => {
         },
       ],
     });
+
     const snapshot = await getMissionaryPortalSnapshot({
       sessionClient: supabase as never,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     expect(snapshot.support.monthlyPartnerCount).toBe(1);
     expect(snapshot.support.recurringMonthlyCents).toBe(2_000);
   });
@@ -244,7 +269,9 @@ describe("missionary portal committed support", () => {
     const pledges = Array.from({ length: 1_001 }, (_, index) =>
       pledge(`partner-${String(index).padStart(4, "0")}`, MISSIONARY, 1_000),
     );
+
     let pageCount = 0;
+
     const supabase = fakeDatabase(
       {
         profiles: [{ id: PROFILE, tenant_id: TENANT, first_name: "Jordan" }],
@@ -256,6 +283,7 @@ describe("missionary portal committed support", () => {
       (table, rows) => {
         if (table !== "donor_pledges" || pageCount++ !== 0) return;
         const firstRead = pledges.find((row) => row.id === rows[0].id);
+
         if (firstRead) firstRead.status = "cancelled";
       },
     );

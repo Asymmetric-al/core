@@ -56,9 +56,11 @@ describe.skipIf(!ADMIN_URL)(
       paramsFor?: (operationId: string) => unknown,
     ) {
       const operationId = (columns.id as string) ?? randomUUID();
+
       const params = paramsFor
         ? paramsFor(operationId)
         : requestParams(operationId, intake.donationId, intake.amount);
+
       const base: Record<string, unknown> = {
         id: operationId,
         tenant_id: intake.side.tenant,
@@ -72,11 +74,13 @@ describe.skipIf(!ADMIN_URL)(
         livemode: false,
         request_params: JSON.stringify(params),
       };
+
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
       const values = names.map((n) => merged[n]);
       await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", intake.side.tenant);
+
       const r = await attempt(
         db,
         `INSERT INTO public.donation_saga_outbox (${names.join(", ")}, request_digest)
@@ -84,7 +88,9 @@ describe.skipIf(!ADMIN_URL)(
                  encode(sha256(convert_to($${names.indexOf("request_params") + 1}::jsonb::text, 'UTF8')), 'hex'))`,
         values,
       );
+
       await role(db, null);
+
       return r;
     }
 
@@ -93,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SET LOCAL session_replication_role = replica");
       const r = await attempt(db, sql, params);
       await db.query("SET LOCAL session_replication_role = origin");
+
       return r;
     }
 
@@ -106,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const checkOf = (a: Attempt) => `${a.code} ${a.constraint ?? a.message}`;
+
     type Attempt = Awaited<ReturnType<typeof attempt>>;
 
     it("C10: each parameter rule (Q2, amended) refuses its breach and admits card, ach, wallet and automatic methods", () =>
@@ -113,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
         const op = intake.operationId;
+
         const base = () =>
           requestParams(
             op,
@@ -121,6 +130,7 @@ describe.skipIf(!ADMIN_URL)(
             "usd",
             "card",
           ) as Record<string, unknown> & { metadata: Record<string, unknown> };
+
         const variants: [string, () => unknown][] = [
           ["an extra top-level key", () => ({ ...base(), description: "x" })],
           [
@@ -134,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.worker = "jane";
+
               return p;
             },
           ],
@@ -142,6 +153,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.cover_fees = true;
+
               return p;
             },
           ],
@@ -150,6 +162,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.gift_amount_cents = 100;
+
               return p;
             },
           ],
@@ -158,6 +171,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.estimated_fee_cents = null;
+
               return p;
             },
           ],
@@ -166,6 +180,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.asym_intake = randomUUID();
+
               return p;
             },
           ],
@@ -174,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.asym_operation = randomUUID();
+
               return p;
             },
           ],
@@ -182,6 +198,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               delete p.metadata.asym_operation;
+
               return p;
             },
           ],
@@ -190,6 +207,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.payment_method = "us_bank_account";
+
               return p;
             },
           ],
@@ -216,6 +234,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               delete p.payment_method_types;
+
               return p;
             },
           ],
@@ -224,6 +243,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               delete p.metadata.payment_method;
+
               return p;
             },
           ],
@@ -233,6 +253,7 @@ describe.skipIf(!ADMIN_URL)(
               const p = base();
               delete p.payment_method_types;
               delete p.metadata.payment_method;
+
               return { ...p, automatic_payment_methods: { enabled: false } };
             },
           ],
@@ -241,6 +262,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.gift_amount_cents = "0";
+
               return p;
             },
           ],
@@ -249,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.cover_amount_cents = "0300";
+
               return p;
             },
           ],
@@ -257,12 +280,15 @@ describe.skipIf(!ADMIN_URL)(
             () => {
               const p = base();
               p.metadata.cover_fees = "yes";
+
               return p;
             },
           ],
           ["not an object", () => [base()]],
         ];
+
         const got: string[] = [];
+
         for (const [label, make] of variants)
           got.push(`${label}: ${checkOf(await setParams(op, make()))}`);
         expect(got).toEqual(
@@ -272,6 +298,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         const admitted: string[] = [];
+
         for (const method of ["card", "ach", "wallet", undefined] as const) {
           const p = requestParams(
             op,
@@ -282,6 +309,7 @@ describe.skipIf(!ADMIN_URL)(
           ) as {
             metadata: Record<string, string>;
           };
+
           p.metadata.gift_amount_cents = "10000";
           p.metadata.cover_fees = "true";
           p.metadata.cover_amount_cents = "300";
@@ -291,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
             `${method ?? "automatic"}: ${r.ok ? "ok" : checkOf(r)}`,
           );
         }
+
         expect(admitted).toEqual([
           "card: ok",
           "ach: ok",
@@ -306,13 +335,17 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.donation_saga_outbox'::regclass AND conname = 'donation_saga_outbox_request_params_check'",
           )
         ).rows[0]?.def as string;
+
         expect(def).toBeTruthy();
+
         const arrays = [...def.matchAll(/ARRAY\[([^\]]+)\]/g)].map((m) =>
           [...m[1]!.matchAll(/'([^']+)'::text/g)].map((k) => k[1]!),
         );
+
         const metadataKeys = arrays.find((keys) =>
           keys.includes("asym_operation"),
         );
+
         expect([...(metadataKeys ?? [])].sort()).toEqual(
           [...FEE_METADATA_KEYS, "asym_operation", "asym_intake"].sort(),
         );
@@ -320,6 +353,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const op = intake.operationId;
         const got: string[] = [];
+
         for (const method of ["card", "ach", "wallet"] as const) {
           const fee: GiftProcessingFeeStripeMetadata = {
             gift_amount_cents: "10000",
@@ -328,6 +362,7 @@ describe.skipIf(!ADMIN_URL)(
             cover_amount_cents: "300",
             estimated_fee_cents: "300",
           };
+
           const p = {
             ...requestParams(op, intake.donationId, intake.amount),
             metadata: {
@@ -337,10 +372,12 @@ describe.skipIf(!ADMIN_URL)(
             },
             payment_method_types: METHOD_TYPES[method],
           } as Record<string, unknown>;
+
           delete p.automatic_payment_methods;
           const r = await setParams(op, p);
           got.push(`${method}: ${r.ok ? "ok" : checkOf(r)}`);
         }
+
         for (const [method, types] of [
           ["paypal", ["card"]],
           ["card", ["card", "us_bank_account"]],
@@ -356,11 +393,13 @@ describe.skipIf(!ADMIN_URL)(
             },
             payment_method_types: types,
           };
+
           const r = await setParams(op, p);
           got.push(
             `${method} ${JSON.stringify(types)}: ${r.ok ? "ok" : checkOf(r)}`,
           );
         }
+
         expect(got).toEqual([
           "card: ok",
           "ach: ok",
@@ -381,6 +420,7 @@ describe.skipIf(!ADMIN_URL)(
           "DELETE FROM public.donation_saga_outbox WHERE id = $1",
           [intake.operationId],
         );
+
         const cases: [string, Record<string, unknown>][] = [
           ["sending", { status: "sending" }],
           ["the default status", { status: "pending" }],
@@ -392,7 +432,9 @@ describe.skipIf(!ADMIN_URL)(
           ["parked_at", { parked_at: new Date().toISOString() }],
           ["outcome_unknown", { outcome_unknown: true }],
         ];
+
         const got: string[] = [];
+
         for (const [label, columns] of cases)
           got.push(
             `${label}: ${refusal(await guardInsertOutbox(intake, columns))}`,

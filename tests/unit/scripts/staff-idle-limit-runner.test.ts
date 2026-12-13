@@ -43,6 +43,7 @@ describe("the staff idle limit runner", () => {
       VERCEL_ENV: "preview",
       EXPOSE_TESTING_API: "1",
     });
+
     expect(env).not.toHaveProperty("VERCEL_ENV");
     expect(env).not.toHaveProperty("EXPOSE_TESTING_API");
   });
@@ -64,13 +65,17 @@ describe("the staff idle limit runner", () => {
     expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
       "node scripts/e2e/run-staff-idle-limit.mjs",
     );
+
     const steps =
       loadWorkflowJobs(".github/workflows/ci-integration.yml")["instant-nav"]!
         .steps ?? [];
+
     const guards = steps.find((s) => s.name === "Instant navigation guards");
+
     const idle = steps.find(
       (s) => s.run === "bun run test:e2e:staff-idle-limit:production",
     );
+
     expect(idle?.if).toContain("steps.scope.outputs.idle != 'false'");
     expect(idle?.if).not.toContain("steps.scope.outputs.run");
     expect(guards?.if).not.toContain("steps.scope.outputs.idle");
@@ -161,6 +166,7 @@ describe("stopping the runner's children", () => {
 describe("clearing Mission Control's build output", () => {
   it("removes the previous build and keeps a running dev server's .next/dev and its lock", () => {
     const root = mkdtempSync(path.join(tmpdir(), "staff-idle-runner-"));
+
     try {
       const next = path.join(root, ".next");
       mkdirSync(path.join(next, "dev"), { recursive: true });
@@ -179,6 +185,7 @@ describe("clearing Mission Control's build output", () => {
 
   it("does nothing where there is no build output", () => {
     const root = mkdtempSync(path.join(tmpdir(), "staff-idle-runner-"));
+
     try {
       expect(() => clearBuildOutput(path.join(root, ".next"))).not.toThrow();
     } finally {

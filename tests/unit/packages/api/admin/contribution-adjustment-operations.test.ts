@@ -8,12 +8,15 @@ const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
   }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
   readTenantEmailSettings: readTenantEmailSettingsMock,
 }));
+
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
@@ -89,17 +92,20 @@ class QueryBuilder {
   insert(payload: Record<string, unknown>) {
     this.operation = "insert";
     this.insertPayload = payload;
+
     return this;
   }
 
   update(payload: Record<string, unknown>) {
     this.operation = "update";
     this.updatePayload = payload;
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.eqs[column] = value;
+
     return this;
   }
 
@@ -113,11 +119,13 @@ class QueryBuilder {
 
   is(column: string, value: null) {
     this.ordinaryFundsOnly = column === "system_purpose" && value === null;
+
     return this;
   }
 
   in(_column: string, values: unknown[]) {
     this.inValues = values;
+
     return this;
   }
 
@@ -131,11 +139,13 @@ class QueryBuilder {
 
   single() {
     this.wantsSingle = true;
+
     return this;
   }
 
   maybeSingle() {
     this.wantsSingle = true;
+
     return this;
   }
 
@@ -146,19 +156,25 @@ class QueryBuilder {
     if (this.table === "donations") {
       return { data: this.state.donation ?? donationRow, error: null };
     }
+
     if (this.table === "staged_gifts") {
       if (this.operation === "update") {
         const updates = (this.state.stagedGiftUpdates ??= []);
         updates.push(this.updatePayload ?? {});
+
         return { data: null, error: null };
       }
+
       return { data: this.state.stagedGift ?? null, error: null };
     }
+
     if (this.table === "donors") {
       return { data: this.state.donor ?? null, error: null };
     }
+
     if (this.table === "funds") {
       const valid = this.state.funds ?? [];
+
       const rows = this.inValues
         .map((id) => {
           const fund = valid.find((item) =>
@@ -181,67 +197,90 @@ class QueryBuilder {
         .filter((row): row is { id: string; name: string | null } =>
           Boolean(row),
         );
+
       return { data: rows, error: null };
     }
+
     if (this.table === "missionaries") {
       const valid = this.state.missionaries ?? [];
+
       const rows = this.inValues
         .filter((id) => valid.includes(id as string))
         .map((id) => ({ id }));
+
       return { data: rows, error: null };
     }
+
     if (this.table === "contribution_operation_audit_events") {
       return { data: [], error: null };
     }
+
     if (this.table === "contribution_corrections") {
       return { data: [], error: null };
     }
+
     if (this.table === "contribution_receipt_delivery_policies") {
       return { data: this.state.policy ?? null, error: null };
     }
+
     if (this.table === "contribution_receipt_snapshots") {
       if (this.operation === "insert" && this.insertPayload) {
         const snapshots = (this.state.snapshots ??= []);
+
         const row = {
           id: `snap-${snapshots.length + 1}`,
           ...this.insertPayload,
         };
+
         snapshots.push(row);
+
         return { data: { id: row.id }, error: null };
       }
+
       return { data: null, error: null };
     }
+
     if (this.table === "email_suppressions") {
       return { data: this.state.suppressions ?? [], error: null };
     }
+
     if (this.table === "email_send_logs") {
       if (this.operation === "insert" && this.insertPayload) {
         const logs = (this.state.emailSendLogs ??= []);
         const key = this.insertPayload.idempotency_key;
+
         const duplicate =
           typeof key === "string" &&
           logs.some((row) => row.idempotency_key === key);
+
         if (duplicate) {
           return {
             data: null,
             error: { code: "23505", message: "duplicate idempotency key" },
           };
         }
+
         const row = {
           id: `send-log-${logs.length + 1}`,
           ...this.insertPayload,
         };
+
         logs.push(row);
+
         return { data: { id: row.id }, error: null };
       }
+
       return { data: [], error: null };
     }
+
     if (this.table === "contribution_adjustments") {
       if (this.operation === "insert") {
         const key = this.insertPayload?.idempotency_key;
+
         const duplicate =
           typeof key === "string" &&
           this.state.adjustments.some((row) => row.idempotency_key === key);
+
         if (duplicate) {
           return {
             data: null,
@@ -250,25 +289,32 @@ class QueryBuilder {
         }
 
         this.state.insertCount += 1;
+
         const row = {
           id: `adj-${this.state.insertCount}`,
           created_at: `2026-06-0${this.state.insertCount}T00:00:00.000Z`,
           ...this.insertPayload,
         };
+
         this.state.adjustments.push(row);
+
         return { data: { id: row.id }, error: null };
       }
 
       const key = this.eqs.idempotency_key;
+
       const rows =
         key === undefined
           ? this.state.adjustments
           : this.state.adjustments.filter((row) => row.idempotency_key === key);
+
       if (this.wantsSingle) {
         return { data: rows[0] ?? null, error: null };
       }
+
       return { data: rows, error: null };
     }
+
     return { data: null, error: null };
   }
 
@@ -293,6 +339,7 @@ function createStub(state: StubState): AdminSupabaseClient {
           ],
         }).from(table);
       }
+
       return new QueryBuilder(table, state);
     },
     async rpc(name: string, args: Record<string, unknown> = {}) {
@@ -314,13 +361,17 @@ function createStub(state: StubState): AdminSupabaseClient {
         name,
         args,
       );
+
       if (mail) return mail;
+
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
+
         const existing =
           typeof key === "string"
             ? state.adjustments.find((row) => row.idempotency_key === key)
             : undefined;
+
         if (existing) {
           return {
             data: [
@@ -337,7 +388,9 @@ function createStub(state: StubState): AdminSupabaseClient {
             error: null,
           };
         }
+
         state.insertCount += 1;
+
         const row = {
           id: `adj-${state.insertCount}`,
           tenant_id: args.p_tenant_id,
@@ -353,8 +406,10 @@ function createStub(state: StubState): AdminSupabaseClient {
           idempotency_key: args.p_idempotency_key ?? null,
           created_at: `2026-06-0${state.insertCount}T00:00:00.000Z`,
         };
+
         state.adjustments.push(row);
         state.afterApply?.(state);
+
         return {
           data: [
             {
@@ -370,13 +425,17 @@ function createStub(state: StubState): AdminSupabaseClient {
           error: null,
         };
       }
+
       if (name === "check_correction_receipt_claim_current") {
         return { data: true, error: null };
       }
+
       if (name !== "claim_correction_receipt_snapshot") {
         return { data: null, error: null };
       }
+
       state.snapshots ??= [];
+
       const row = {
         id: `snap-${state.snapshots.length + 1}`,
         tenant_id: args.p_tenant_id,
@@ -386,7 +445,9 @@ function createStub(state: StubState): AdminSupabaseClient {
         content: args.p_content ?? {},
         created_at: new Date().toISOString(),
       };
+
       state.snapshots.push(row);
+
       return {
         data: [
           {
@@ -475,6 +536,7 @@ describe("applyContributionCorrection", () => {
       ...baseInput(state),
       idempotencyKey: "key-retry",
     });
+
     const second = await applyContributionCorrection({
       ...baseInput(state),
       idempotencyKey: "key-retry",
@@ -496,6 +558,7 @@ describe("applyContributionCorrection", () => {
       ...baseInput(state),
       idempotencyKey: "key-replay",
     });
+
     expect(first.before.amount).toBe(25_000);
     expect(first.after.amount).toBe(20_000);
 
@@ -531,6 +594,7 @@ describe("applyContributionCorrection", () => {
       idempotencyKey: "key-stale-retry",
       expectedRevision: "stale-revision-from-before-first-save",
     });
+
     expect(replay.idempotentReplay).toBe(true);
 
     await expect(
@@ -557,6 +621,7 @@ describe("applyContributionCorrection", () => {
       ...baseInput(state),
       idempotencyKey: "key-first",
     });
+
     expect(first.before.amount).toBe(25_000);
     expect(first.after.amount).toBe(20_000);
 
@@ -594,6 +659,7 @@ describe("applyContributionCorrection", () => {
     "returns the WP8c boundary message with zero snapshots and zero mail for receipt-affecting corrections when receiptDelivery is $label",
     async ({ receiptDelivery }) => {
       sendEmailMock.mockReset();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -671,6 +737,7 @@ describe("applyContributionCorrection", () => {
       twenty_record_id: null,
       metadata: {},
     });
+
     const donor = {
       id: "donor-1",
       profile_id: null,
@@ -679,6 +746,7 @@ describe("applyContributionCorrection", () => {
       do_not_email: false,
       do_not_contact: false,
     };
+
     const connected = () => {
       sendEmailMock.mockReset();
       sendEmailMock.mockResolvedValue({
@@ -712,6 +780,7 @@ describe("applyContributionCorrection", () => {
       "while the first receipt reads $receiptStatus, a correction returns the WP8c boundary message with zero snapshots and zero mail",
       async ({ receiptStatus, receiptDelivery }) => {
         connected();
+
         const state: StubState = {
           adjustments: [],
           insertCount: 0,
@@ -745,6 +814,7 @@ describe("applyContributionCorrection", () => {
 
     it("while the payment is processing, a correction forces no receipt choice, makes no corrected receipt and mails nothing", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -770,6 +840,7 @@ describe("applyContributionCorrection", () => {
       "a payment-state correction from processing to completed, while the first receipt reads %s, asks for no receipt choice: it applies, makes no corrected receipt, and its keyed retry answers the same",
       async (receiptStatus) => {
         connected();
+
         const state: StubState = {
           adjustments: [],
           insertCount: 0,
@@ -777,6 +848,7 @@ describe("applyContributionCorrection", () => {
           stagedGift: unsentGift(receiptStatus),
           donor,
         };
+
         const correction = {
           ...baseInput(state),
           actionType: "payment_state_correction" as const,
@@ -808,6 +880,7 @@ describe("applyContributionCorrection", () => {
 
     it("replays the stored no-replacement decision after the ordinary receipt went", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -815,6 +888,7 @@ describe("applyContributionCorrection", () => {
         stagedGift: unsentGift("pending"),
         donor,
       };
+
       const input = {
         ...baseInput(state),
         actionType: "payment_state_correction" as const,
@@ -822,6 +896,7 @@ describe("applyContributionCorrection", () => {
         idempotencyKey: "complete-payment",
         actorCapabilities: ["contributions.manage_receipts"],
       };
+
       const first = await applyContributionCorrection(input);
       expect(first.receiptOutcome).toBeNull();
       state.stagedGift!.receipt_status = "sent";
@@ -836,6 +911,7 @@ describe("applyContributionCorrection", () => {
     });
     it("the same payment-state correction, applied as an approved correction request, asks for no receipt choice and makes no corrected receipt", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -868,6 +944,7 @@ describe("applyContributionCorrection", () => {
 
     it("a payment-state correction from completed to processing, while the first receipt has not gone, still asks for no receipt choice", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -890,6 +967,7 @@ describe("applyContributionCorrection", () => {
 
     it("a correction that sets the payment to refunded forces no receipt choice, makes no corrected receipt and mails nothing", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -913,6 +991,7 @@ describe("applyContributionCorrection", () => {
 
     it("a correction that sets the payment to refunded, while the first receipt has not gone, ignores an e-mail choice: no corrected receipt and nothing mailed", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
@@ -936,14 +1015,17 @@ describe("applyContributionCorrection", () => {
 
     it("answers 409 and leaves the approval unapplied when the original is accepted after preview", async () => {
       connected();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
         stagedGift: unsentGift("pending"),
         donor,
       };
+
       const input = baseInput(state);
       const previous = input.supabaseAdmin.rpc.bind(input.supabaseAdmin);
+
       const rpc = vi
         .spyOn(input.supabaseAdmin, "rpc")
         .mockImplementation((async (
@@ -955,11 +1037,13 @@ describe("applyContributionCorrection", () => {
           expect(args.p_expected_receipt_decision).toBe("replace_first");
           expect(args.p_correction_request_id).toBe("approval-id");
           state.stagedGift!.receipt_status = "sent";
+
           return {
             data: null,
             error: { code: "40001", message: "receipt_decision_changed" },
           };
         }) as never);
+
       const error = await applyContributionCorrection({
         ...input,
         payload: {
@@ -975,10 +1059,13 @@ describe("applyContributionCorrection", () => {
           decisionReason: null,
         },
       }).catch((caught: unknown) => caught);
+
       expect(error).toBeInstanceOf(Error);
+
       if (!(error instanceof Error)) {
         throw new Error("Expected receipt_decision_changed rejection");
       }
+
       expect(error).toMatchObject({
         status: 409,
         message:
@@ -1023,6 +1110,7 @@ describe("applyContributionCorrection", () => {
       "keyed retry ($label) returns the WP8c boundary outcome with zero snapshots and zero mail",
       async ({ decision, receiptDelivery }) => {
         connected();
+
         const state: StubState = {
           adjustments: [
             {
@@ -1085,6 +1173,7 @@ describe("applyContributionCorrection", () => {
 
     it("a keyed retry reads only its own tenant's corrections of its own gift: a payment completed for another tenant or on another gift, and another tenant's row under the same key, change nothing", async () => {
       connected();
+
       const completed = {
         adjustment_type: "payment_state_correction",
         status: "applied",
@@ -1094,6 +1183,7 @@ describe("applyContributionCorrection", () => {
         source_surface: "contribution_hub",
         created_at: "2026-05-31T00:00:00.000000Z",
       };
+
       const state: StubState = {
         adjustments: [
           {
@@ -1162,6 +1252,7 @@ describe("applyContributionCorrection", () => {
       "a gift whose receipt reads %s gets no corrected receipt from a correction",
       async (receiptStatus) => {
         connected();
+
         const state: StubState = {
           adjustments: [],
           insertCount: 0,
@@ -1257,6 +1348,7 @@ describe("applyContributionCorrection", () => {
       insertCount: 0,
       funds: [{ id: FUND_VALID, system_purpose: "fee_cover" }],
     };
+
     await expect(
       applyContributionCorrection({
         ...baseInput(state),

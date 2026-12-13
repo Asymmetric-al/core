@@ -44,6 +44,7 @@ export class TaskRouteRefused extends Error {
 
 async function refused(response: Response, fallback: string) {
   const { error, code } = await readRouteRefusal(response, fallback);
+
   return new TaskRouteRefused(error, response.status, code);
 }
 
@@ -65,14 +66,18 @@ export async function saveMissionaryTask(
       body: JSON.stringify(task),
     },
   );
+
   if (!response.ok) {
     throw await refused(
       response,
       taskId ? "Failed to update task" : "Failed to create task",
     );
   }
+
   const payload = (await response.json()) as { task?: Task };
+
   if (!payload.task) throw new Error("The task route returned no task");
+
   return payload.task;
 }
 
@@ -83,14 +88,17 @@ export async function listMissionaryTaskPartners(
   signal?: AbortSignal,
 ): Promise<TaskPartner[]> {
   const partners: TaskPartner[] = [];
+
   for (let offset = 0; ;) {
     const response = await ownApiFetch(
       `/api/missionary/donors?limit=${PARTNER_PAGE_SIZE}&offset=${offset}`,
       { headers: { Accept: "application/json" }, signal },
     );
+
     if (!response.ok) {
       throw await refused(response, "Failed to load partners");
     }
+
     const page = (await response.json()) as {
       donors?: Array<{
         id: string;
@@ -101,6 +109,7 @@ export async function listMissionaryTaskPartners(
       hasMore?: boolean;
       nextOffset?: number | null;
     };
+
     for (const donor of page.donors ?? []) {
       partners.push({
         id: donor.id,
@@ -109,6 +118,7 @@ export async function listMissionaryTaskPartners(
         avatar_url: donor.avatar_url ?? null,
       });
     }
+
     if (!page.hasMore || typeof page.nextOffset !== "number") return partners;
     offset = page.nextOffset;
   }

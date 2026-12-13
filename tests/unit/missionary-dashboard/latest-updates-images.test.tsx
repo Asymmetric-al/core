@@ -18,6 +18,7 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
     </a>
   ),
 }));
+
 vi.mock("next/image", () => ({
   default: ({
     src,
@@ -28,7 +29,6 @@ vi.mock("next/image", () => ({
     alt: string;
     unoptimized?: boolean;
   }) => (
-    // eslint-disable-next-line @next/next/no-img-element -- AL-2680: test double for next/image.
     <img src={src} alt={alt} data-unoptimized={String(Boolean(unoptimized))} />
   ),
 }));
@@ -71,6 +71,7 @@ it("WP7 2a: shows an update's custody picture at the missionary app's own addres
       formatDay={(value) => value}
     />,
   );
+
   const image = container.querySelector("img");
   expect(image?.getAttribute("src")).toBe(`/missionary/api/media/${PHOTO}`);
   expect(image?.getAttribute("data-unoptimized")).toBe("true");
@@ -83,6 +84,7 @@ it("WP7 2a: shows the update's opening lines, not an old web address", () => {
       formatDay={(value) => value}
     />,
   );
+
   expect(container.querySelector("img")).toBeNull();
   expect(screen.getByText("We opened the new classroom.")).toBeTruthy();
 });

@@ -24,6 +24,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
       transport: () => ({
         send: async (envelope: unknown) => {
           envelopes.push(envelope);
+
           return { statusCode: 200 };
         },
         flush: async () => true,
@@ -61,12 +62,15 @@ describe("Sentry request collection with Core's compatibility policy", () => {
         unknown,
         [Record<string, string>, { request?: Record<string, unknown> }][],
       ];
+
       return items
         .filter(([header]) => header.type === "event")
         .map(([, payload]) => payload);
     })[0];
+
     expect(event).toBeDefined();
     expect(fetch).not.toHaveBeenCalled();
+
     return event?.request;
   }
 
@@ -142,6 +146,7 @@ describe("Sentry request collection with Core's compatibility policy", () => {
       "x-asym-front-custom": stampSecret,
       "content-type": "application/json",
     });
+
     expect(request?.headers).toEqual({
       "x-asym-front-stamp": "[Filtered]",
       "x-asym-front-origin": "[Filtered]",

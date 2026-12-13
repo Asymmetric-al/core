@@ -9,9 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: the team editor is exercised at its public UI boundary.
 import { TeamForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/collaborators/TeamForm";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: the shared settings editor body is exercised at its public UI boundary.
 import { SettingsEditorForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsEditorSheet";
 
 const hooks = vi.hoisted(() => ({ saveTeam: vi.fn() }));
@@ -25,6 +23,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -32,6 +31,7 @@ vi.mock("sonner", () => ({
 beforeEach(() => {
   hooks.saveTeam.mockReset().mockResolvedValue({});
 });
+
 afterEach(cleanup);
 
 function Editor({
@@ -156,9 +156,11 @@ describe("Team editor", () => {
   it("creates the team when Enter is pressed in the name field", async () => {
     const onSaved = vi.fn();
     render(<TeamForm onSaved={onSaved} onCancel={vi.fn()} />);
+
     const name = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Name",
     });
+
     fireEvent.change(name, { target: { value: "Receipts" } });
     fireEvent.submit(name.form!);
 

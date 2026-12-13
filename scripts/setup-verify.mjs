@@ -26,20 +26,30 @@ function stripCrLf(value) {
 
 function isPlaceholder(value) {
   const v = stripCrLf(value);
+
   if (!v) return true;
+
   if (v === "your-anon-key") return true;
+
   if (v === "your_anon_key") return true;
+
   if (v === "your-anon-key-here") return true;
+
   if (v === "changeme") return true;
+
   if (v === "TODO") return true;
+
   if (v === "https://your-project.supabase.co") return true;
+
   if (v.includes("your-project.supabase.co")) return true;
+
   return false;
 }
 
 function looksLikeUrl(value) {
   try {
     const url = new URL(value);
+
     return (
       ["http:", "https:"].includes(url.protocol) &&
       !url.username &&
@@ -54,14 +64,18 @@ function looksLikeUrl(value) {
 
 function publicKeyType(value) {
   if (/^sb_publishable_\S+$/.test(value)) return "publishable";
+
   // This classification cannot authenticate a JWT. The Auth gateway validates
   // the actual API key below; decoding only rejects privileged public inputs.
   try {
     const parts = value.split(".");
+
     if (parts.length !== 3) return null;
+
     const claims = JSON.parse(
       Buffer.from(parts[1], "base64url").toString("utf8"),
     );
+
     return claims.role === "anon" ? "legacy-anon" : null;
   } catch {
     return null;
@@ -70,26 +84,33 @@ function publicKeyType(value) {
 
 function parseEnvLine(line) {
   const trimmed = line.trim();
+
   if (!trimmed || trimmed.startsWith("#")) return null;
   const idx = trimmed.indexOf("=");
+
   if (idx <= 0) return null;
   const key = trimmed.slice(0, idx).trim();
   let value = trimmed.slice(idx + 1).trim();
+
   if (
     (value.startsWith('"') && value.endsWith('"')) ||
     (value.startsWith("'") && value.endsWith("'"))
   ) {
     value = value.slice(1, -1);
   }
+
   return { key, value };
 }
 
 async function loadDotEnvLocal() {
   try {
     const raw = await fs.readFile(".env.local", "utf8");
+
     for (const line of raw.split(/\r?\n/)) {
       const parsed = parseEnvLine(line);
+
       if (!parsed) continue;
+
       if (process.env[parsed.key] === undefined) {
         process.env[parsed.key] = parsed.value;
       }
@@ -103,12 +124,14 @@ async function loadDotEnvLocal() {
 async function fetchStatus(url, options = {}) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8_000);
+
   try {
     const response = await fetch(url, {
       ...options,
       signal: controller.signal,
       redirect: "manual",
     });
+
     return response.status;
   } catch {
     return 0;
@@ -120,6 +143,7 @@ async function fetchStatus(url, options = {}) {
 await loadDotEnvLocal();
 
 const required = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"];
+
 for (const name of required) {
   if (!process.env[name]) {
     fail(`Missing required env var: ${name}`);
@@ -131,6 +155,7 @@ if (hasFailure) process.exit(1);
 const supabaseUrl = stripCrLf(
   (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, ""),
 );
+
 const supabaseAnonKey = stripCrLf(
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
 );
@@ -162,9 +187,11 @@ if (!publicKeyType(supabaseAnonKey)) {
 if (hasFailure) process.exit(1);
 
 log("Checking Supabase Auth health...");
+
 const healthCode = await fetchStatus(`${supabaseUrl}/auth/v1/health`, {
   headers: { apikey: supabaseAnonKey },
 });
+
 if (healthCode !== 200) {
   fail(
     healthCode === 0
@@ -174,11 +201,13 @@ if (healthCode !== 200) {
 }
 
 log("Checking the public API key through Supabase Auth...");
+
 const keyCode = await fetchStatus(`${supabaseUrl}/auth/v1/settings`, {
   // Publishable keys are API keys, not JWT user sessions. Legacy anon keys
   // also work in this header. Do not depend on REST's optional OpenAPI route.
   headers: { apikey: supabaseAnonKey },
 });
+
 if (keyCode !== 200) {
   fail(
     keyCode === 0

@@ -9,6 +9,7 @@ const migrationSql = readFileSync(
   ),
   "utf8",
 );
+
 const rollbackSql = readFileSync(
   new URL(
     "../../../supabase/migrations/rollback_20260704140000_donor_matching_merge_candidates.sql",
@@ -22,6 +23,7 @@ function scopedConstraintLookup(
   constraintName: string,
 ): RegExp {
   const escapedTableName = tableName.replace(".", "\\.");
+
   return new RegExp(
     `WHERE\\s+conname = '${constraintName}'\\s+AND conrelid = '${escapedTableName}'::regclass`,
   );
@@ -48,6 +50,7 @@ describe("donor matching merge candidate migration", () => {
 
   it("enforces that every donor reference belongs to the row tenant", () => {
     expect(migrationSql).toContain("donors_tenant_id_id_uidx");
+
     for (const donorIdColumn of [
       "existing_donor_id",
       "incoming_donor_id",

@@ -40,6 +40,7 @@ const LOCAL_WORKFLOW = /^\.\/\.github\/workflows\/([^/@]+\.ya?ml)$/;
 const EXPRESSION = /\$\{\{([\s\S]*?)\}\}/g;
 
 type Rule = 1 | 2 | 3;
+
 type Parsed = Record<string, WorkflowDocument>;
 
 function problem(file: string, slot: string, rule: Rule, reason: string) {
@@ -67,6 +68,7 @@ function parseAll(workflows: Workflows): Parsed {
 
 function jobsOf(doc: WorkflowDocument): [string, WorkflowJob][] {
   const jobs = doc.jobs && typeof doc.jobs === "object" ? doc.jobs : {};
+
   return Object.entries(jobs).filter(
     (entry): entry is [string, WorkflowJob] =>
       !!entry[1] && typeof entry[1] === "object",
@@ -85,6 +87,7 @@ function triggersOf(doc: WorkflowDocument): string[] {
 function isHostedJob(job: WorkflowJob): boolean {
   const runsOn = jobRunsOn(job) as unknown;
   const labels = Array.isArray(runsOn) ? runsOn : [runsOn];
+
   return (
     labels.every(
       (label) => typeof label === "string" && !label.includes("${{"),
@@ -104,16 +107,21 @@ function isRemoteCall(job: WorkflowJob): boolean {
 /** Workflow file name to whether it can reach a self-hosted runner (R1). */
 function reachability(parsed: Parsed): Map<string, boolean> {
   const reach = new Map(Object.keys(parsed).map((file) => [file, false]));
+
   const jobReaches = (job: WorkflowJob): boolean => {
     if (!jobCallsReusableWorkflow(job)) return !isHostedJob(job);
     const callee = localCallee(job);
+
     // Remote calls and unresolvable local calls fail closed.
     if (callee === undefined || !(callee in parsed)) return true;
+
     return reach.get(callee)!;
   };
+
   // Fixpoint over local calls, so call cycles terminate without losing reach.
   for (let changed = true; changed;) {
     changed = false;
+
     for (const [file, doc] of Object.entries(parsed)) {
       if (reach.get(file) || !jobsOf(doc).some(([, job]) => jobReaches(job)))
         continue;
@@ -121,12 +129,14 @@ function reachability(parsed: Parsed): Map<string, boolean> {
       changed = true;
     }
   }
+
   return reach;
 }
 
 /** Sorted names of the workflows that can reach a self-hosted runner. */
 export function reachableWorkflows(workflows: Workflows): string[] {
   const reach = reachability(parseAll(workflows));
+
   return [...reach]
     .filter(([, r]) => r)
     .map(([file]) => file)
@@ -135,6 +145,7 @@ export function reachableWorkflows(workflows: Workflows): string[] {
 
 function r1Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
   const problems: string[] = [];
+
   for (const [file, doc] of Object.entries(parsed)) {
     for (const [jobId, job] of jobsOf(doc)) {
       if (isRemoteCall(job)) {
@@ -148,6 +159,7 @@ function r1Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
         );
       } else if (jobCallsReusableWorkflow(job)) {
         const callee = localCallee(job);
+
         if (callee === undefined || !(callee in parsed) || reach.get(callee)) {
           problems.push(
             problem(
@@ -170,11 +182,13 @@ function r1Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
       }
     }
   }
+
   return problems;
 }
 
 function r2Problems(parsed: Parsed, reach: Map<string, boolean>): string[] {
   const modeled = new Set(MODELED_TRIGGER_EVENTS);
+
   return Object.entries(parsed)
     .filter(([file]) => reach.get(file))
     .flatMap(([file, doc]) =>
@@ -197,9 +211,12 @@ function expressions(text: string): string[] {
 
 function strings(value: unknown): string[] {
   if (typeof value === "string") return [value];
+
   if (Array.isArray(value)) return value.flatMap(strings);
+
   if (value && typeof value === "object")
     return Object.values(value).flatMap(strings);
+
   return [];
 }
 
@@ -212,6 +229,7 @@ function usesSecrets(value: unknown): boolean {
 
 function grantsWrite(permissions: unknown): boolean {
   if (typeof permissions === "string") return /write/i.test(permissions);
+
   return strings(permissions).some((scope) => /write/i.test(scope));
 }
 
@@ -227,16 +245,22 @@ function stepProblems(step: WorkflowStep): string[] {
   const uses = typeof step.uses === "string" ? step.uses : "";
   const run = typeof step.run === "string" ? step.run : "";
   const found: string[] = [];
+
   if (/^actions\/checkout(?:@|$)/.test(uses))
     found.push("(b) uses actions/checkout");
+
   if (uses.startsWith("./")) found.push(`(b) uses local ${uses}`);
+
   if (/^actions\/download-artifact(?:@|$)/.test(uses))
     found.push("(b) uses actions/download-artifact");
+
   if (/\bgh\s+run\s+download\b/.test(run))
     found.push("(b) runs gh run download");
+
   if (/^actions\/cache(?:[/@]|$)/.test(uses))
     found.push("(c) uses actions/cache");
   const cache = (step.with as Record<string, unknown> | undefined)?.cache;
+
   if (
     /\/setup-[^@]+/.test(uses) &&
     cache !== undefined &&
@@ -245,38 +269,49 @@ function stepProblems(step: WorkflowStep): string[] {
   ) {
     found.push(`(c) ${uses.split("@")[0]} with cache:`);
   }
+
   if (expressions(run).some((e) => UNTRUSTED_IN_RUN.test(e))) {
     found.push(
       "(f) interpolates github.event, github.head_ref, inputs or a whole github/inputs context into run:; pass it through env:",
     );
   }
+
   if (usesSecrets(step)) found.push("(e) references secrets");
+
   return found;
 }
 
 function jobProblems(job: WorkflowJob): string[] {
   const found: string[] = [];
+
   if (jobCallsReusableWorkflow(job))
     found.push(`(b) calls reusable workflow ${String(job.uses)}`);
   else if (!isHostedJob(job)) found.push("(a) is not hosted-only");
+
   if ("permissions" in job && grantsWrite(job.permissions))
     found.push("(d) job-level permissions grant write");
   const { steps, ...jobLevel } = job;
+
   if (job.secrets !== undefined || usesSecrets(jobLevel))
     found.push("(e) references secrets");
+
   for (const step of Array.isArray(steps) ? steps : []) {
     if (step && typeof step === "object") found.push(...stepProblems(step));
   }
+
   return [...new Set(found)];
 }
 
 function r3Problems(parsed: Parsed): string[] {
   const problems: string[] = [];
+
   for (const [file, doc] of Object.entries(parsed)) {
     const privileged = triggersOf(doc).filter((e) =>
       PRIVILEGED_TRIGGER_EVENTS.includes(e),
     );
+
     if (privileged.length === 0) continue;
+
     const add = (slot: string, reason: string) =>
       problems.push(
         problem(
@@ -286,16 +321,20 @@ function r3Problems(parsed: Parsed): string[] {
           `${reason} under privileged trigger ${privileged.join(", ")}`,
         ),
       );
+
     if (!("permissions" in doc) || doc.permissions === null)
       add("on", "(d) missing explicit top-level permissions");
     else if (grantsWrite(doc.permissions))
       add("on", "(d) top-level permissions grant write");
+
     if (usesSecrets(doc.env))
       add("on", "(e) workflow-level env references secrets");
+
     for (const [jobId, job] of jobsOf(doc)) {
       for (const reason of jobProblems(job)) add(jobId, reason);
     }
   }
+
   return problems;
 }
 
@@ -303,6 +342,7 @@ function r3Problems(parsed: Parsed): string[] {
 export function selfHostedRunnerProblems(workflows: Workflows): string[] {
   const parsed = parseAll(workflows);
   const reach = reachability(parsed);
+
   return [
     ...r1Problems(parsed, reach),
     ...r2Problems(parsed, reach),

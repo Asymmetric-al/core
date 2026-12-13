@@ -13,6 +13,7 @@ const repoRoot = process.cwd();
 const BUN = readFileSync(path.join(repoRoot, ".bun-version"), "utf8").trim();
 
 type Rewrite = Record<string, unknown>;
+
 type VercelConfig = Record<string, unknown> & { rewrites?: Rewrite[] };
 
 const readConfig = (app: string): VercelConfig =>
@@ -51,6 +52,7 @@ const rewritesOf = (app: string) => {
   const { rewrites } = readConfig(app);
   expect(Array.isArray(rewrites), `${app} has a rewrites array`).toBe(true);
   expect(rewrites!.length, `${app} rewrites`).toBeGreaterThan(0);
+
   return rewrites!;
 };
 
@@ -83,6 +85,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
         const destination = String(rule.destination);
         expect(destination).toBe(`${APP_BASE_PATHS[app]}${source}`);
         expect(APP_BASE_PATHS[app]).not.toBe("");
+
         for (const value of [source, destination]) {
           expect(value, value).toMatch(/^(?:\/[a-z0-9-]+)+$/);
           expect(value, value).not.toMatch(/[:(*?#[A-Z]|\/$/);
@@ -96,6 +99,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
     (app) => {
       const rewrites = rewritesOf(app);
       expect(Array.isArray(rewrites) && rewrites.length > 0).toBe(true);
+
       for (const rule of rewrites) {
         const sourceRoute = path.join(
           repoRoot,
@@ -104,6 +108,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
           `app${String(rule.source)}`,
           "route.ts",
         );
+
         const destinationRoute = path.join(
           repoRoot,
           "apps",
@@ -111,6 +116,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
           `app${String(rule.destination)}`,
           "route.ts",
         );
+
         expect(existsSync(sourceRoute), sourceRoute).toBe(true);
         expect(existsSync(destinationRoute), destinationRoute).toBe(false);
       }
@@ -133,10 +139,12 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
     "%s: no rule touches /eve/ and the file has no routes, redirects, headers, cleanUrls or trailingSlash",
     (app) => {
       const config = readConfig(app);
+
       for (const rule of config.rewrites ?? []) {
         expect(String(rule.source)).not.toContain("/eve/");
         expect(String(rule.destination)).not.toContain("/eve/");
       }
+
       for (const key of [
         "routes",
         "redirects",
@@ -146,6 +154,7 @@ describe("the dashboards' vercel.json rewrite providers' root paths under the ba
       ]) {
         expect(Object.hasOwn(config, key), `${app} ${key}`).toBe(false);
       }
+
       expect(without(config, "rewrites")).toEqual(today(app));
     },
   );

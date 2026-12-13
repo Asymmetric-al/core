@@ -3,7 +3,6 @@
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the teams report's public UI boundary.
 import { TeamsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/TeamsReport";
 
 const filterProps = vi.hoisted(() => ({
@@ -16,6 +15,7 @@ vi.mock(
   () => ({
     useSupportReport: (request: unknown) => {
       filterProps.request(request);
+
       return {
         data: { total: 0, buckets: [], unit: "count" },
         isLoading: false,
@@ -30,10 +30,12 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
   () => ({ useSupportConversations: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportTeams: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/report-state",
   () => ({
@@ -47,23 +49,28 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
   () => ({
     ReportFilters: (props: Record<string, unknown>) => {
       filterProps.last = props;
+
       return null;
     },
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
   () => ({ ReportExportMenu: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
   () => ({ ReportBarChart: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportTable",
   () => ({ ReportTable: () => null }),

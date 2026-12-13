@@ -143,6 +143,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
         capabilities?: readonly string[],
       ) => ReturnType<typeof getNavItemsByRole>
     )("admin", ["admin.dashboard.access"]).map((item) => item.id);
+
     expect(adminIds).not.toContain("care");
 
     const careWorkerIds = (
@@ -153,6 +154,7 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
     )("staff", ["admin.dashboard.access", "care.access"]).flatMap((group) =>
       group.items.map((item) => item.id),
     );
+
     expect(careWorkerIds).toContain("care");
   });
 
@@ -170,14 +172,17 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
         onNavigate={vi.fn()}
       />,
     );
+
     fireEvent.click(
       adminView.getAllByRole("button", {
         name: "Open Mission Control search",
       })[0]!,
     );
+
     const adminInput = await adminView.findByRole("combobox", {
       name: "Search Mission Control pages",
     });
+
     fireEvent.change(adminInput, { target: { value: "Member Care" } });
     expect(adminView.queryByRole("option", { name: /Member Care/ })).toBeNull();
     cleanup();
@@ -189,14 +194,17 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
         onNavigate={vi.fn()}
       />,
     );
+
     fireEvent.click(
       careView.getAllByRole("button", {
         name: "Open Mission Control search",
       })[0]!,
     );
+
     const careInput = await careView.findByRole("combobox", {
       name: "Search Mission Control pages",
     });
+
     fireEvent.change(careInput, { target: { value: "Member Care" } });
     expect(
       await careView.findByRole("option", { name: "Member Care" }),
@@ -208,9 +216,11 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
       role: "admin",
       capabilities: ["admin.dashboard.access"],
     });
+
     const adminModules = screen.getByRole("list", {
       name: "Workspace modules",
     });
+
     expect(
       within(adminModules).queryByRole("link", { name: /Member Care/ }),
     ).toBeNull();
@@ -223,18 +233,22 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
       role: "staff",
       capabilities: ["admin.dashboard.access", "care.access"],
     });
+
     const staffModules = screen.getByRole("list", {
       name: "Workspace modules",
     });
+
     expect(
       within(staffModules).getByRole("link", { name: /Open Member Care/ }),
     ).toBeTruthy();
     expect(
       screen.getByRole("link", { name: /Follow up on member care/ }),
     ).toBeTruthy();
+
     const quickSection = screen
       .getByRole("heading", { name: "Quick actions" })
       .closest("section")!;
+
     expect(
       within(quickSection).getByRole("link", { name: "Open Member Care" }),
     ).toBeTruthy();

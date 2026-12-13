@@ -8,6 +8,7 @@ export async function GET(request: Request) {
   return withSupportHubAccess(request, async () => {
     try {
       const inboxes = await listSupportInboxes();
+
       return Response.json({ inboxes });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to list inboxes.");

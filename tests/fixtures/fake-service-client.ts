@@ -47,32 +47,41 @@ export function fakeServiceClient(
   options: { maxRows?: number; capFromReads?: boolean } = {},
 ) {
   const maxRows = options.maxRows ?? DATA_API_MAX_ROWS;
+
   const tables = strictTableClient(data.tables, {
     cap: options.capFromReads ? maxRows : null,
   });
+
   const calls = tables.calls;
+
   const client = {
     calls,
     from: tables.from,
     rpc(fn: string, args: Record<string, unknown>) {
       calls.push(`rpc:${fn}`);
+
       if (fn === "tenant_member_directory")
         return new StrictTableQuery(
           "tenant_member_directory",
           directoryRows(data, args.p_tenant_id as string),
         );
+
       if (fn === "support_member_names") {
         const profileIds = (args.p_profile_ids as string[] | null) ?? [];
         const profiles = data.tables.profiles ?? [];
         const seen = new Set<string>();
+
         const rows = data.memberships
           .filter((m) => m.tenant_id === args.p_tenant_id)
           .flatMap((m) => {
             const profile = profiles.find((p) => p.user_id === m.user_id);
+
             if (!profile) return [];
             const id = profile.id as string;
+
             if (!profileIds.includes(id) || seen.has(id)) return [];
             seen.add(id);
+
             return [
               {
                 profile_id: id,
@@ -81,8 +90,10 @@ export function fakeServiceClient(
               },
             ];
           });
+
         return Promise.resolve({ data: rows, error: null });
       }
+
       if (fn !== "tenant_member_profiles")
         return Promise.resolve({
           data: null,
@@ -95,6 +106,7 @@ export function fakeServiceClient(
       const after = (args.p_after_membership_id ?? null) as string | null;
       const limit = Math.min(Math.max(Number(args.p_limit ?? 1000), 1), 1000);
       const profiles = data.tables.profiles ?? [];
+
       const rows = [...data.memberships]
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .filter(
@@ -107,10 +119,14 @@ export function fakeServiceClient(
         )
         .flatMap((m) => {
           const profile = profiles.find((p) => p.user_id === m.user_id);
+
           if (!profile) return [];
+
           if (profileIds && !profileIds.includes(profile.id as string))
             return [];
+
           if (userIds && !userIds.includes(m.user_id)) return [];
+
           return [
             {
               membership_id: m.id,
@@ -123,12 +139,14 @@ export function fakeServiceClient(
             },
           ];
         });
+
       return Promise.resolve({
         data: rows.slice(0, Math.min(limit, maxRows)),
         error: null,
       });
     },
   };
+
   return client;
 }
 
@@ -140,12 +158,15 @@ export function fakeServiceClient(
  */
 function directoryRows(data: FakeServiceData, tenantId: string) {
   const profiles = data.tables.profiles ?? [];
+
   const text = (value: unknown) =>
     typeof value === "string" && value.trim() ? value.trim() : null;
+
   return data.memberships
     .filter((m) => m.tenant_id === tenantId && m.is_active)
     .map((m) => {
       const profile = profiles.find((p) => p.user_id === m.user_id);
+
       return {
         membership_id: m.id,
         user_id: m.user_id,

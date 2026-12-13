@@ -50,6 +50,7 @@ function fakeAuthFetch(
 ) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
+
     if (url.includes("/auth/v1/token")) {
       return Response.json(
         options.rejectExchange
@@ -64,7 +65,9 @@ function fakeAuthFetch(
         { status: options.rejectExchange ? 400 : 200 },
       );
     }
+
     if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+
     if (url.includes("/rest/v1/rpc/current_user_assignments")) {
       return Response.json(
         (options.classes ?? ["donor"]).map((role, index) => ({
@@ -78,10 +81,12 @@ function fakeAuthFetch(
         })),
       );
     }
+
     if (url.includes("/rest/v1/account_links?"))
       return Response.json([
         { party_id: "00000000-0000-4000-8000-000000000101" },
       ]);
+
     if (url.includes("/rest/v1/donors?"))
       return Response.json([{ id: "00000000-0000-4000-8000-000000000102" }]);
     throw new Error(`Unexpected fake auth request: ${url}`);
@@ -154,6 +159,7 @@ describe("Supabase auth callback redirects", () => {
 
   it("lands on the app's own class when the person holds it, else the first by precedence (AL-2675)", async () => {
     vi.stubGlobal("fetch", fakeAuthFetch({ classes: ["staff", "donor"] }));
+
     const own = await GET(
       new Request(
         "https://give.asymmetric.al/auth/callback?code=fixture-code",
@@ -162,15 +168,18 @@ describe("Supabase auth callback redirects", () => {
         },
       ),
     );
+
     expect(own.headers.get("location")).toBe("/donor-dashboard");
 
     fixture.cookies.set(
       "sb-callback-fixture-auth-token-code-verifier",
       JSON.stringify("fixture-code-verifier"),
     );
+
     const fallback = await GET(
       new Request("https://give.asymmetric.al/auth/callback?code=fixture-code"),
     );
+
     expect(fallback.headers.get("location")).toBe("/");
   });
 

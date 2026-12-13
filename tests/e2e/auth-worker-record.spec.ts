@@ -34,8 +34,10 @@ const workerId = randomUUID();
 const workerName = `Worker Wren ${runTag}`;
 const legalName = `Legal Placeholder ${runTag}`;
 const alias = `Alias ${runTag}`;
+
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
+
 const PAGE_CONTENT = ':has(> [data-slot="page-shell-header"])';
 let careStaff: Person | null = null;
 const ZERO_REASON = `Reviewed for the zero count ${runTag}`;
@@ -48,6 +50,7 @@ const donorParty = randomUUID();
 const noContact = uniqueTestEmail(`wr-no-contact-${runTag}`);
 const bounced = uniqueTestEmail(`wr-bounced-${runTag}`);
 const failing = uniqueTestEmail(`wr-failing-${runTag}`);
+
 const NOT_MAILED = {
   do_not_contact:
     "The invitation was created, but no email was sent: a donor with this address asked your organization not to contact them. Revoke it, and invite again once that request is lifted.",
@@ -56,6 +59,7 @@ const NOT_MAILED = {
   unavailable:
     "The invitation was created, but we couldn’t confirm its email was sent. Revoke it and invite again in a few minutes.",
 } as const;
+
 const NOT_MAILED_TITLE = {
   do_not_contact: "Invitation not sent",
   suppressed: "Invitation not sent",
@@ -69,11 +73,14 @@ async function expectAccessible(page: Page, scope?: string) {
     "wcag21a",
     "wcag21aa",
   ]);
+
   const results = await (scope ? builder.include(scope) : builder).analyze();
+
   const serious = results.violations.filter(
     (violation) =>
       violation.impact === "critical" || violation.impact === "serious",
   );
+
   expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
 }
 
@@ -100,19 +107,23 @@ async function unreviewedCount(page: Page) {
   await expect(unreviewedSummary(page)).toHaveText(
     `Security level unreviewed: ${count === 1 ? "1 worker" : `${count} workers`}`,
   );
+
   return count;
 }
 
 async function backHomeAtZero(page: Page) {
   let answer = () => {};
+
   const held = new Promise<void>((resolve) => {
     answer = resolve;
   });
+
   const countRead = (url: URL) => COUNT_READ.test(url.pathname);
   await page.route(countRead, async (route) => {
     await held;
     await route.continue();
   });
+
   try {
     const read = await nextRead(page, COUNT_READ, async () => {
       await page
@@ -128,6 +139,7 @@ async function backHomeAtZero(page: Page) {
       ).toHaveText("Security level unreviewed: 1 worker");
       answer();
     });
+
     expect(read.status, "the count Home asked for again").toBe(200);
     expect(read.json, "the count Home asked for again").toEqual({ count: 0 });
     await expect(
@@ -158,6 +170,7 @@ function sameOrigin(page: Page) {
 
 async function submitDialog(page: Page, action: string, submit: string) {
   const dialog = page.getByRole("dialog");
+
   const [reply] = await Promise.all([
     page.waitForResponse(
       (response) =>
@@ -167,6 +180,7 @@ async function submitDialog(page: Page, action: string, submit: string) {
     ),
     dialog.getByRole("button", { name: submit }).click(),
   ]);
+
   return reply;
 }
 
@@ -176,6 +190,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       test.info().project.name !== "auth-mail-admin",
       "Real local admin sessions only.",
     );
+
     if (!env?.dbUrl)
       throw new Error("The worker journeys need the local stack's database");
     await withOwner(env, async (db) => {
@@ -213,6 +228,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
 
   test.afterAll(async () => {
     if (!env?.dbUrl) return;
+
     try {
       await withOwner(env, async (db) => {
         await db.query(
@@ -245,12 +261,14 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
           "delete from public.audit_logs where tenant_id = $1 and resource_type = 'party' and details->>'reason' = $2",
           [DEMO, ZERO_REASON],
         );
+
         const added = (
           await db.query(
             "select id from public.parties where tenant_id = $1 and display_name = $2",
             [DEMO, addedName],
           )
         ).rows.map((row) => String(row.id));
+
         await db.query(
           "delete from public.audit_logs where resource_type = 'party' and resource_id = any($1::text[])",
           [added],
@@ -383,6 +401,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
         [partyId],
       ),
     );
+
     expect(audit.rows.map((r) => r.action)).toEqual([
       "worker_publication_restricted",
       "worker_publication_restricted",
@@ -397,9 +416,11 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
   }) => {
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
     await openRecord(page);
+
     const opener = page.getByRole("button", {
       name: `Restrict ${workerName}`,
     });
+
     for (let step = 0; step < 80; step += 1) {
       if (
         await opener.evaluate((element) => element === document.activeElement)
@@ -407,6 +428,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
         break;
       await page.keyboard.press("Tab");
     }
+
     await expect(opener).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -417,6 +439,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     const reason = dialog.getByLabel("Reason");
+
     for (let step = 0; step < 40; step += 1) {
       if (
         await reason.evaluate((element) => element === document.activeElement)
@@ -424,9 +447,11 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
         break;
       await page.keyboard.press("Tab");
     }
+
     await expect(reason).toBeFocused();
     await page.keyboard.type("Keyboard only");
     const submit = dialog.getByRole("button", { name: "Restrict" });
+
     for (let step = 0; step < 40; step += 1) {
       if (
         await submit.evaluate((element) => element === document.activeElement)
@@ -434,7 +459,9 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
         break;
       await page.keyboard.press("Tab");
     }
+
     await expect(submit).toBeFocused();
+
     const [reply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -444,6 +471,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       ),
       page.keyboard.press("Enter"),
     ]);
+
     expect(reply.status()).toBe(400);
     await expect(dialog.getByRole("alert")).toHaveText(
       "Choose what to change.",
@@ -467,6 +495,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       }),
     ).toHaveCount(0);
     const headers = await documentScopeHeaders(page);
+
     const refused = await page.request.post(
       `/api/admin/workers/${workerId}/reveal`,
       {
@@ -474,6 +503,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
         data: { reason: "Curious" },
       },
     );
+
     expect(refused.status()).toBe(403);
     expect(await refused.json()).toMatchObject({
       error: NOT_PERMITTED,
@@ -492,14 +522,18 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(table.getByText(workerName)).toHaveCount(0);
     await expect(table.getByText("Jordan Hale")).toHaveCount(0);
     const headers = await documentScopeHeaders(page);
+
     const record = await page.request.get(`/api/admin/workers/${workerId}`, {
       headers,
     });
+
     expect(record.status()).toBe(404);
+
     const reveal = await page.request.post(
       `/api/admin/workers/${workerId}/reveal`,
       { headers: { ...headers, ...sameOrigin(page) }, data: { reason: "x" } },
     );
+
     expect(reveal.status()).toBe(404);
     await page.goto(`/${SECOND}/workers/${workerId}`);
     await expect(
@@ -510,6 +544,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     page,
   }) => {
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+
     const waiting = (
       await withOwner(env!, (db) =>
         db.query(
@@ -528,20 +563,25 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       security_level: string;
       updated_at: string;
     }[];
+
     expect(
       waiting.length,
       "the zero is reached from a Home that shows the summary",
     ).toBeGreaterThan(0);
     expect(await unreviewedCount(page)).toBe(waiting.length);
     const headers = await documentScopeHeaders(page);
+
     const confirmed = (row: (typeof waiting)[number]) =>
       confirmedParties.push({
         partyId: row.party_id,
         updatedAt: row.updated_at,
       });
+
     const last = waiting.at(-1)!;
+
     for (const row of waiting.slice(0, -1)) {
       confirmed(row);
+
       const reply = await page.request.post(
         `/api/admin/workers/${row.assignment_id}/confirm`,
         {
@@ -549,8 +589,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
           data: { level: row.security_level, reason: ZERO_REASON },
         },
       );
+
       expect(reply.status()).toBe(200);
     }
+
     expect(await unreviewedCount(page)).toBe(1);
 
     await unreviewedSummary(page).click();
@@ -573,6 +615,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     const review = page.getByRole("dialog");
     await review.getByLabel("Reason").fill(ZERO_REASON);
     confirmed(last);
+
     const [reviewed] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -582,6 +625,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       ),
       review.getByRole("button", { name: "Confirm level" }).click(),
     ]);
+
     expect(reviewed.status()).toBe(200);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await backHomeAtZero(page);
@@ -601,14 +645,17 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     await expect(
       dialog.getByRole("button", { name: "Load the legal entities again" }),
     ).toHaveCount(0);
+
     const entityChoice = dialog.getByRole("radiogroup", {
       name: "Legal entity",
     });
+
     if (await entityChoice.isVisible()) {
       await entityChoice
         .getByRole("radio", { name: "GiveHope Demo Organization" })
         .check();
     }
+
     const [reply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -617,6 +664,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       ),
       dialog.getByRole("button", { name: "Add worker" }).click(),
     ]);
+
     expect(reply.status()).toBe(201);
     expect(JSON.stringify(await reply.json())).not.toContain(addedLegal);
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -670,6 +718,7 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       await dialog.getByRole("button", { name: "Done" }).click();
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
+
     expect(
       mail
         .stub()

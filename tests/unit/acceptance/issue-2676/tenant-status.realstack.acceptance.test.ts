@@ -24,8 +24,10 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
     "%s: the Storage policies, under privileges this fixture grants (plain Postgres has no Storage API; tenant-status-storage.localstack.test.ts runs the migrated grants), admit the owner's folder only in an active organization, and the delete predicate alone does too (D-18, ADR 0012)",
     async (status) => {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
+
         const policies = (
           await db.query(
             `select permissive, qual from pg_policies
@@ -34,16 +36,20 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
                 and roles && array['authenticated', 'public']::name[]`,
           )
         ).rows as Array<{ permissive: string; qual: string }>;
+
         const permissive = policies
           .filter((policy) => policy.permissive === "PERMISSIVE")
           .map((policy) => `(${policy.qual})`);
+
         expect(permissive.length).toBeGreaterThan(0);
+
         const deletePredicate = [
           `(${permissive.join(" or ")})`,
           ...policies
             .filter((policy) => policy.permissive === "RESTRICTIVE")
             .map((policy) => `(${policy.qual})`),
         ].join(" and ");
+
         await db.query(`grant usage on schema storage to authenticated;
           grant select, insert, delete on storage.objects to authenticated;
           insert into storage.objects(bucket_id,name,owner) values
@@ -53,49 +59,59 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
           status,
           id.TA,
         ]);
+
         for (const [label, tenant, live] of [
           ["TA", id.TA!, status === "active"],
           ["TB", id.TB!, true],
         ] as const) {
           const folder = `avatars/${tenant}/${id.UDON}`;
           const storageCaller = { sub: "UDON" };
+
           const synthetic = JSON.stringify({
             bucket_id: "profiles",
             name: `${folder}/synthetic.png`,
             owner: id.UDON,
           });
+
           const mayDelete = await queryAs(
             "authenticated",
             storageCaller,
             `select (${deletePredicate}) as may_delete
                from jsonb_populate_record(null::storage.objects, '${synthetic}'::jsonb) as objects`,
           );
+
           expect(mayDelete.code, mayDelete.message).toBeNull();
           expect(mayDelete.rows, `delete predicate alone in ${label}`).toEqual([
             { may_delete: live },
           ]);
+
           const read = await queryAs(
             "authenticated",
             storageCaller,
             `select name from storage.objects where bucket_id='profiles' and name='${folder}/kept.png'`,
           );
+
           expect(read.code, read.message).toBeNull();
           expect(read.rows, `Storage read in ${label}`).toEqual(
             live ? [{ name: `${folder}/kept.png` }] : [],
           );
+
           const upload = await queryAs(
             "authenticated",
             storageCaller,
             `insert into storage.objects(bucket_id,name,owner) values ('profiles','${folder}/new.png','${id.UDON}')`,
           );
+
           expect(upload.code, `Storage upload in ${label}`).toBe(
             live ? null : "42501",
           );
+
           const removal = await queryAs(
             "authenticated",
             storageCaller,
             `delete from storage.objects where bucket_id='profiles' and name='${folder}/kept.png' returning name`,
           );
+
           expect(removal.code, removal.message).toBeNull();
           expect(removal.rows, `Storage delete in ${label}`).toEqual(
             live ? [{ name: `${folder}/kept.png` }] : [],
@@ -111,6 +127,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
     "applies %s across assignment, chooser, Web Studio and preamble (D-18, AL-2678: the donor is linked to its Party as the migration backfills a donor that names a profile; AL-2680: the fixture's post is approved, and post_comment_authors answers no row at all outside an active request organization)",
     async (status) => {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query(`insert into public.posts(id,tenant_id,content,status,visibility) values ('${id.TA}','${id.TA}','Fixture','published','public');
@@ -123,10 +140,12 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
           status,
           id.TA,
         ]);
+
         const caller = {
           sub: "UDON",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
         };
+
         for (const sql of [
           "select tenant_id from public.current_user_assignments()",
           "select tenant_id from public.current_user_organizations()",
@@ -138,57 +157,70 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
             (status === "active" ? [id.TA, id.TB] : [id.TB]).sort(),
           );
         }
+
         const assignment = await queryAs(
           "authenticated",
           caller,
           "select membership_id from authz.request_assignment()",
         );
+
         expect(assignment.rows).toEqual([
           { membership_id: status === "active" ? id.mDonA : null },
         ]);
+
         const internal = await queryAs(
           "postgres",
           caller,
           `select authz.caller_assignment('${id.TA}','donor') as assignment`,
         );
+
         expect(internal.rows).toEqual([
           { assignment: status === "active" ? id.mDonA : null },
         ]);
+
         const admin = {
           sub: "UADM",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
         };
+
         const command = await queryAs(
           "tenant_guard",
           admin,
           `select (tenant_guard.begin_human_command('${id.TA}','people.manage_members')).assignment_id`,
         );
+
         expect(command.code).toBe(status === "active" ? null : "42501");
+
         for (const principal of [admin, caller]) {
           const gifts = await queryAs(
             "authenticated",
             principal,
             `select id from public.donations where id='${id.TA}'`,
           );
+
           expect(gifts.code, gifts.message).toBeNull();
           expect(gifts.rows).toEqual(
             status === "active" ? [{ id: id.TA }] : [],
           );
         }
+
         const memberships = await queryAs(
           "authenticated",
           caller,
           `select tenant_id from public.current_user_memberships('${id.TA}')`,
         );
+
         expect(memberships.code, memberships.message).toBeNull();
         expect
           .soft(memberships.rows)
           .toEqual(status === "active" ? [{ tenant_id: id.TA }] : []);
+
         const authors = await queryAs(
           "authenticated",
           caller,
           `select display_name from public.post_comment_authors('${id.TA}')`,
         );
+
         expect(authors.code, authors.message).toBeNull();
         expect(authors.rows).toEqual(
           status === "active" ? [{ display_name: "Blair Admin" }] : [],
@@ -201,18 +233,22 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
   it("current_user_memberships answers nothing for a revoked row", async () => {
     await db.query("begin");
+
     try {
       await db.query(fixtureSql(id));
+
       const caller = {
         sub: "UDON",
         headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
       };
+
       const read = () =>
         queryAs(
           "authenticated",
           caller,
           `select tenant_id from public.current_user_memberships('${id.TA}')`,
         );
+
       expect((await read()).rows).toEqual([{ tenant_id: id.TA }]);
       await db.query(
         "update authz.memberships set revoked_at = now() where id = $1",
@@ -233,18 +269,22 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
     "current_user_memberships leaves out a %s row of a caller who still holds a live row in that organization",
     async (_state, change) => {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
+
         const caller = {
           sub: "UFC",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mFin! },
         };
+
         const read = () =>
           queryAs(
             "authenticated",
             caller,
             `select staff_role from public.current_user_memberships('${id.TA}') order by staff_role`,
           );
+
         const before = await read();
         expect(before.code, before.message).toBeNull();
         expect(before.rows).toEqual([

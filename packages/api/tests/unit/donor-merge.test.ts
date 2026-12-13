@@ -25,6 +25,7 @@ describe("buildMergeCandidate — opens a reviewable candidate, never an auto-me
       signals: ["name_exact", "address_similar"],
       createdAt: "2026-07-04T00:00:00Z",
     });
+
     expect(mc.status).toBe("open");
     expect(mc.confidence).toBe("possible");
     expect(mc.signals).toContain("name_exact");
@@ -80,6 +81,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
       ...base,
       confidenceSignals: [...base.confidenceSignals],
     });
+
     expect(plan.audit.survivingDonorId).toBe("donor-1"); // canonical / surviving
     expect(plan.audit.mergedDonorId).toBe("donor-2"); // duplicate / secondary
     expect(plan.audit.actorId).toBe("user-9");
@@ -96,6 +98,7 @@ describe("planDonorMerge — auditable, marks duplicate merged/redirected not de
       ...base,
       confidenceSignals: [...base.confidenceSignals],
     });
+
     expect(plan.redirectRecord.tenantId).toBe("tenant-a");
     expect(plan.redirectRecord.mergedDonorId).toBe("donor-2");
     expect(plan.redirectRecord.survivingDonorId).toBe("donor-1");
@@ -156,6 +159,7 @@ describe("deriveReceiptCorrectionsForMerge — receipt truth preserved, not sile
       mergedDonorReceipts: receipts,
       decidedAt: "2026-07-04T12:00:00Z",
     });
+
     // snapshots unchanged
     expect(out.preservedReceipts).toEqual(receipts);
     // a correction per receipt, pointing to the canonical donor, WITHOUT mutating the snapshot

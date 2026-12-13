@@ -103,6 +103,7 @@ describe("qa smoke preview deployment workflow", () => {
     expect(
       workflow.match(/node scripts\/qa\/deploy-hosted-preview\.mjs /g),
     ).toHaveLength(4);
+
     for (const app of ["admin", "donor", "missionary"]) {
       expect(workflow).not.toContain(`--cwd apps/${app} deploy`);
     }
@@ -168,6 +169,7 @@ describe("qa smoke preview deployment workflow", () => {
         packageManager: string;
       }
     ).packageManager;
+
     const bunVersion = packageManager.replace(/^bun@/, "");
     expect(workflow).toContain(`BUN_VERSION: "${bunVersion}"`);
     expect(workflow).toContain("bun-version: ${{ env.BUN_VERSION }}");
@@ -180,6 +182,7 @@ describe("qa smoke preview deployment workflow", () => {
     const upload = workflow
       .split("- name: Upload Playwright smoke artifacts")[1]
       ?.split("- name: Comment headless smoke QA result")[0];
+
     expect(upload).toContain(
       "playwright-report/pr-preview-smoke-*/sanitized/index.html",
     );
@@ -188,12 +191,14 @@ describe("qa smoke preview deployment workflow", () => {
     );
     expect(upload).toContain("if-no-files-found: error");
     expect(upload).not.toContain("test-results");
+
     const paths = upload
       ?.split("path: |\n")[1]
       ?.split("if-no-files-found:")[0]
       ?.trim()
       .split("\n")
       .map((line) => line.trim());
+
     expect(paths).toEqual([
       "playwright-report/pr-preview-smoke-*/sanitized/index.html",
       "playwright-report/pr-preview-smoke-*/sanitized/results.json",
@@ -220,6 +225,7 @@ describe("qa smoke preview deployment workflow", () => {
       /concurrency:\n\s+group: preview-database\n\s+cancel-in-progress: false\n\s+queue: max/,
     );
     expect(job).toContain("environment: release-preview");
+
     // Amended for WP1.6 (record D-18): the first hosted run stopped at the
     // fingerprint, because hosted Supabase gives `postgres` default privileges
     // in `public` that a plain replay lacks. The preview replay applies them
@@ -235,6 +241,7 @@ describe("qa smoke preview deployment workflow", () => {
       "playwright.development-smoke.config.ts",
       "<!-- preview-database-smoke -->",
     ].map((marker) => job.indexOf(marker));
+
     expect(order.every((index) => index > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(job).toContain("CORE_PREVIEW_CUSTOM_ENVIRONMENT: preview-database");
@@ -245,9 +252,11 @@ describe("qa smoke preview deployment workflow", () => {
   // seed's published login password, and Payload verifies the pooler.
   it("hands the preview rebuild the seeded-login password and the project's CA", () => {
     const job = workflow.split("\n  preview-database:")[1]!;
+
     const rebuild = job
       .split("\n      - ")
       .find((step) => step.includes("release-database.mjs preview-rebuild"))!;
+
     expect(rebuild).toContain(
       "RELEASE_SEED_LOGIN_PASSWORD: ${{ secrets.RELEASE_SEED_LOGIN_PASSWORD }}",
     );
@@ -264,9 +273,11 @@ describe("qa smoke preview deployment workflow", () => {
     const job = workflow
       .split("\n  preview-database:")[1]!
       .split(/\n  [a-z-]+:\n/)[0]!;
+
     const pinned = /^const PINNED_SUPABASE_CLI_VERSION = "([0-9.]*)";$/m.exec(
       readFileSync("scripts/supabase-cli.mjs", "utf8"),
     )?.[1];
+
     expect(pinned).toMatch(/^\d+\.\d+\.\d+$/);
     expect(job).toContain(
       String.raw`version="$(sed -n 's/^const PINNED_SUPABASE_CLI_VERSION = "\([0-9.]*\)";$/\1/p' scripts/supabase-cli.mjs)"`,
@@ -294,10 +305,13 @@ describe("the project's CA in qa-smoke-preview-deploy.yml", () => {
       ".github/workflows/qa-smoke-preview-deploy.yml",
       "utf8",
     );
+
     const steps = text
       .split("\n      - ")
       .filter((step) => step.includes("scripts/release/release-database.mjs"));
+
     expect(steps.length).toBeGreaterThan(0);
+
     for (const step of steps)
       expect(step, step.split("\n")[0]).toContain(
         "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
@@ -337,6 +351,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     for (const step of gated) {
       expect(step.if, step.name).toBeTruthy();
       expect(String(step.if), step.name).toContain(`vars.${VERCEL_READY_VAR}`);
+
       for (const vars of [
         { [VERCEL_READY_VAR]: null },
         { [VERCEL_READY_VAR]: "" },
@@ -351,6 +366,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
           `${step.name} ${JSON.stringify(vars)}`,
         ).toBe(false);
       }
+
       for (const truthy of ["true", "TRUE", "True"]) {
         expect(
           evalStep(step, { [VERCEL_READY_VAR]: truthy }, true),
@@ -366,6 +382,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     const otherSteps = previewSteps.filter(
       (step) => !isVercelOrSmokeStep(step),
     );
+
     for (const step of otherSteps) {
       expect(
         `${step.run ?? ""}\n${JSON.stringify(step.env ?? {})}`,
@@ -376,6 +393,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
 
   it("keeps every replay, setup, and database step unconditional and blocking, and wires all outcomes into the summary", () => {
     expect(previewJob["continue-on-error"]).toBeUndefined();
+
     const requiredSteps = [
       ["Replay every migration on a fresh database", "replay_migrations"],
       ["Replay Payload migrations on the fresh database", "replay_payload"],
@@ -399,7 +417,9 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     const commentStep = previewStepByName(
       "Comment preview database smoke result",
     );
+
     expect(commentStep?.if).toBe("always()");
+
     const expectedEnv: Record<string, string> = {
       JOB_STATUS: "${{ job.status }}",
       VERCEL_ENV_READY: `\${{ vars.${VERCEL_READY_VAR} }}`,
@@ -423,6 +443,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
           candidate.name === matcher ||
           String(candidate.uses ?? "").startsWith(matcher),
       );
+
       expect(step, matcher).toBeDefined();
       expect(step?.id, matcher).toBe(id);
       expect(step?.if, matcher).toBeUndefined();
@@ -435,6 +456,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     const smokeStep = previewStepByName(
       "Run headless preview smoke QA on the preview database",
     );
+
     expect(smokeStep?.env).toMatchObject({
       QA_ADMIN_BASE_URL: "${{ steps.deploy_database.outputs.admin }}",
       QA_DONOR_BASE_URL: "${{ steps.deploy_database.outputs.donor }}",
@@ -460,6 +482,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
         inputs?: Record<string, { required?: boolean; type?: string }>;
       };
     };
+
     expect(on.workflow_dispatch?.inputs?.commit_sha).toMatchObject({
       required: false,
       type: "string",
@@ -593,6 +616,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
   it("never runs any Vercel or Playwright step when commit_sha is set, even if PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY is true", () => {
     const gated = previewSteps.filter(isVercelOrSmokeStep);
     expect(gated).toHaveLength(3);
+
     for (const step of gated) {
       for (const flag of [null, "", "false", "true", "TRUE", "True"]) {
         expect(
@@ -607,6 +631,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
           `${step.name} commit_sha with ${String(flag)}`,
         ).toBe(false);
       }
+
       expect(
         evaluateIfCondition(step.if, {
           contexts: {
@@ -625,15 +650,19 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
     const targetIdx = previewSteps.findIndex(
       (step) => step.name === "Resolve rehearsal target",
     );
+
     const checkoutIdx = previewSteps.findIndex((step) =>
       String(step.uses ?? "").startsWith("actions/checkout@"),
     );
+
     const verifyIdx = previewSteps.findIndex(
       (step) => step.name === "Verify checked-out commit and bind PR branch",
     );
+
     const commentIdx = previewSteps.findIndex(
       (step) => step.name === "Comment preview database smoke result",
     );
+
     expect(targetIdx).toBe(0);
     expect(checkoutIdx).toBe(1);
     expect(verifyIdx).toBe(2);
@@ -665,6 +694,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
       if (step.if === undefined) {
         continue;
       }
+
       expect(
         evaluateIfCondition(step.if, {
           contexts: {
@@ -687,6 +717,7 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
       /\b(?:mapfile|readarray)\b/,
       /\|&|&>>/,
     ];
+
     const checkedSteps: Array<[string, WorkflowStep | undefined]> = [
       ["Gate PR", deployStepByName("Gate PR")],
       ...previewSteps
@@ -696,10 +727,13 @@ describe("preview-database Vercel gate, setup-step wiring and routing (AL-2671)"
           step,
         ]),
     ];
+
     expect(checkedSteps.length).toBeGreaterThanOrEqual(5);
+
     for (const [name, step] of checkedSteps) {
       expect(step?.run, name).toBeTruthy();
       const script = String(step!.run);
+
       for (const pattern of bash4Patterns) {
         expect(script, `${name} must not match ${pattern}`).not.toMatch(
           pattern,

@@ -98,10 +98,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(await laneRow(db, recordB)).toEqual(before);
       const unknown = randomUUID();
+
       const viaWrapper = await service(
         "SELECT public.claim_eve_notification_record($1, 120) AS res",
         [unknown],
       );
+
       expect(viaWrapper.error).toBeNull();
       expect(viaWrapper.rows[0]?.res).toEqual({
         outcome: "unknown_anchor",
@@ -112,14 +114,17 @@ describe.skipIf(!ADMIN_URL)(
     it("complete through an anchor of A cannot complete B's record or use B's claim, and answers for B's record as for one that does not exist", async () => {
       const leaseA = randomUUID();
       const leaseB = randomUUID();
+
       const recordA = await laneRecord(db, a.tenant, {
         status: "sending",
         leaseToken: leaseA,
       });
+
       const recordB = await laneRecord(db, b.tenant, {
         status: "sending",
         leaseToken: leaseB,
       });
+
       const beforeA = await laneRow(db, recordA);
       const beforeB = await laneRow(db, recordB);
 
@@ -128,10 +133,12 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, recordB, leaseB],
         [a.tenant, randomUUID(), leaseB],
       );
+
       const withForeignClaim = await service(
         "SELECT public.complete_eve_notification_attempt($1, $2, 'delivered', 'msg', 'accepted', NULL, NULL) AS res",
         [recordA, leaseB],
       );
+
       expect(withForeignClaim.error?.code).toBe("55000");
       expect(withForeignClaim.error?.message).toContain(
         "stale_eve_notification_lease",
@@ -146,14 +153,17 @@ describe.skipIf(!ADMIN_URL)(
     it("defer through an anchor of A cannot defer B's record or use B's claim, and answers for B's record as for one that does not exist", async () => {
       const leaseA = randomUUID();
       const leaseB = randomUUID();
+
       const recordA = await laneRecord(db, a.tenant, {
         status: "sending",
         leaseToken: leaseA,
       });
+
       const recordB = await laneRecord(db, b.tenant, {
         status: "sending",
         leaseToken: leaseB,
       });
+
       const beforeA = await laneRow(db, recordA);
       const beforeB = await laneRow(db, recordB);
       const later = 3_600;
@@ -163,10 +173,12 @@ describe.skipIf(!ADMIN_URL)(
         [a.tenant, recordB, leaseB, later],
         [a.tenant, randomUUID(), leaseB, later],
       );
+
       const withForeignClaim = await service(
         "SELECT public.defer_eve_notification_attempt($1, $2, $3, 'rate_limited') AS res",
         [recordA, leaseB, later],
       );
+
       expect(withForeignClaim.error?.code).toBe("55000");
       expect(withForeignClaim.error?.message).toContain(
         "stale_eve_notification_lease",
@@ -182,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
         deliveryIn: -2 * 86_400,
         retentionIn: -86_400,
       });
+
       const before = await laneRow(db, recordB);
 
       await sameRefusal(
@@ -208,11 +221,13 @@ describe.skipIf(!ADMIN_URL)(
               );
 
         const lease = randomUUID();
+
         const lapsed = await laneRecord(db, a.tenant, {
           status: "sending",
           leaseToken: lease,
           leaseIn: -1,
         });
+
         const accepted = await report(lapsed, lease);
         expect(accepted.error).toBeNull();
         expect(accepted.rows[0]?.res).toMatchObject({
@@ -226,15 +241,19 @@ describe.skipIf(!ADMIN_URL)(
           leaseToken: lease,
           leaseIn: -1,
         });
+
         const claim = await service(
           "SELECT public.claim_eve_notification_record($1, 120) AS res",
           [reclaimed],
         );
+
         expect(claim.error).toBeNull();
+
         const claimed = claim.rows[0]?.res as {
           claimed: boolean;
           record: { lease_token: string };
         };
+
         expect(claimed.claimed).toBe(true);
         expect(claimed.record.lease_token).not.toBe(lease);
         const before = await laneRow(db, reclaimed);
@@ -257,6 +276,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.claim_eve_notification_record($1, 120) AS res",
         [notYet],
       );
+
       expect(later.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
         notification_id: notYet,
@@ -267,16 +287,21 @@ describe.skipIf(!ADMIN_URL)(
         new Date(
           (await db.query("SELECT clock_timestamp() AS at")).rows[0].at,
         ).getTime();
+
       const before = await clock();
+
       const due = await service(
         "SELECT public.claim_eve_notification_record($1, 120) AS res",
         [record],
       );
+
       const after = await clock();
+
       const answer = due.rows[0]?.res as {
         claimed: boolean;
         record: { status: string; lease_expires_at: string };
       };
+
       expect(answer.claimed).toBe(true);
       expect(answer.record.status).toBe("sending");
       const leaseEnds = Date.parse(answer.record.lease_expires_at);
@@ -303,6 +328,7 @@ describe.skipIf(!ADMIN_URL)(
           ORDER BY s.sig`,
         [LANE],
       );
+
       expect(catalog.rows).toEqual(
         [...LANE].sort().map((sig) => ({
           sig,
@@ -316,6 +342,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const record = await laneRecord(db, a.tenant);
       const token = randomUUID();
+
       const calls: Array<[string, unknown[]]> = [
         [
           "SELECT tenant_guard.claim_eve_notification_record($1, $2, 120)",
@@ -346,6 +373,7 @@ describe.skipIf(!ADMIN_URL)(
         ["SELECT public.due_eve_notification_records(10)", []],
         ["SELECT public.expired_eve_notification_records(10)", []],
       ];
+
       for (const role of ["anon", "authenticated"] as const) {
         for (const [call, params] of calls) {
           const answer = await asRole(db, role, call, params);
@@ -356,6 +384,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
       }
+
       expect(await laneRow(db, record)).toMatchObject({
         status: "pending",
         lease_token: null,
@@ -368,7 +397,9 @@ describe.skipIf(!ADMIN_URL)(
            FROM pg_proc AS p JOIN pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname = 'public' AND p.proname LIKE '%eve_notification%'`,
       );
+
       expect(publicLane.rows.length).toBeGreaterThan(0);
+
       for (const row of publicLane.rows as Array<{
         sig: string;
         names: string[];
@@ -383,14 +414,17 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT s.sig, to_regprocedure(s.sig) IS NULL AS gone FROM unnest($1::text[]) AS s(sig) ORDER BY s.sig",
         [RETIRED],
       );
+
       expect(retired.rows.every((row) => row.gone === true)).toBe(true);
 
       const recordA = await laneRecord(db, a.tenant);
       const before = await laneRow(db, recordA);
+
       const otherOrg = await service(
         "SELECT tenant_guard.claim_eve_notification_record($1, $2, 120) AS res",
         [b.tenant, recordA],
       );
+
       expect(otherOrg.error?.code).toBe("42501");
       expect(await laneRow(db, recordA)).toEqual(before);
     });
@@ -406,6 +440,7 @@ describe.skipIf(!ADMIN_URL)(
           [LANE],
         )
       ).rows;
+
       expect(rows).toEqual(
         [...LANE].sort().map((sig) => ({
           sig,

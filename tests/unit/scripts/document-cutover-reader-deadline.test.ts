@@ -57,9 +57,11 @@ vi.mock("pg", () => {
     async connect() {}
     query(text: string) {
       fakePg.queries.push(text);
+
       if (fakePg.stallOn?.test(text)) {
         return new Promise(() => undefined);
       }
+
       if (/\bsession_user\b/.test(text) && /\brolsuper\b/.test(text)) {
         return Promise.resolve({
           rows: [
@@ -72,10 +74,13 @@ vi.mock("pg", () => {
           ],
         });
       }
+
       if (/\bpg_has_role\b/.test(text)) return Promise.resolve({ rows: [] });
+
       if (/^set default_transaction_read_only/.test(text)) {
         return Promise.resolve({ rows: [] });
       }
+
       return Promise.reject(
         Object.assign(new Error("no target data in this test"), {
           code: "42501",
@@ -86,12 +91,15 @@ vi.mock("pg", () => {
       fakePg.ended += 1;
     }
   }
+
   const api = { Client };
+
   return { ...api, default: api };
 });
 
 /** Obviously fake, built at runtime; never a real credential. */
 const PASSWORD = ["reader", "deadline", "2067", "not", "a", "pw"].join("-");
+
 const LOCAL_ENV = {
   SUPABASE_URL: "http://127.0.0.1:54321",
   DOCUMENT_CUTOVER_DATABASE_URL: `postgresql://${READER}:${PASSWORD}@127.0.0.1:54322/postgres`,
@@ -111,15 +119,18 @@ beforeEach(() => {
   fakePg.configs = [];
   fakePg.ended = 0;
   output = [];
+
   const capture = (...args: unknown[]) => {
     output.push(args.map(String).join(" "));
   };
+
   vi.spyOn(console, "log").mockImplementation(capture);
   vi.spyOn(console, "error").mockImplementation(capture);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+
   if (scratchDir) rmSync(scratchDir, { recursive: true, force: true });
   scratchDir = null;
 });
@@ -129,6 +140,7 @@ async function timed(
 ): Promise<{ exitCode: number; elapsedMs: number }> {
   const started = performance.now();
   const exitCode = await run;
+
   return { exitCode, elapsedMs: performance.now() - started };
 }
 
@@ -137,6 +149,7 @@ async function cleanProofOnDisk(): Promise<string> {
   const assessment = await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture()),
   );
+
   const proof = await recordDocumentCutoverApproval({
     assessment,
     owner: { ownerId: "owner-blake", ownerRole: "platform_owner" },
@@ -147,6 +160,7 @@ async function cleanProofOnDisk(): Promise<string> {
     authorization: { owners: [{ id: "owner-blake", role: "platform_owner" }] },
     store: new InMemoryDocumentCutoverProofStore(),
   });
+
   const relativeDir = `${DOCUMENT_CUTOVER_PROOFS_DIR}/__unit-2169-deadline-${randomBytes(6).toString("hex")}`;
   scratchDir = path.join(REPO_ROOT, relativeDir);
   mkdirSync(scratchDir, { recursive: true });
@@ -154,6 +168,7 @@ async function cleanProofOnDisk(): Promise<string> {
     path.join(scratchDir, "clean-proof.json"),
     `${JSON.stringify(proof, null, 2)}\n`,
   );
+
   return `${relativeDir}/clean-proof.json`;
 }
 
@@ -169,6 +184,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
 
   it("assess: a read-only setup query that never replies stops the line at the deadline and closes the reader", async () => {
     fakePg.stallOn = /^set default_transaction_read_only/;
+
     const run = await timed(
       runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV }),
     );
@@ -187,6 +203,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
   it("--verify: a read-only setup query that never replies is rejected at the deadline and closes the reader", async () => {
     const proofPath = await cleanProofOnDisk();
     fakePg.stallOn = /^set default_transaction_read_only/;
+
     const run = await timed(
       runDocumentCutoverCommand({
         argv: ["--verify", proofPath],
@@ -204,6 +221,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
 
   it("assess: a target read that never replies is rejected through the serial reader at the deadline, not the library's 30s", async () => {
     fakePg.stallOn = /document_cutover\.schema_version/;
+
     const run = await timed(
       runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV }),
     );

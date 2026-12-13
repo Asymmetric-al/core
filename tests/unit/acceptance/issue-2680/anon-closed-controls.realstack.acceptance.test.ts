@@ -34,6 +34,7 @@ describe.skipIf(!ADMIN_URL)(
         {},
         `select ${CURRENCY_COLUMNS} from public.currency_metadata where code = 'usd'`,
       );
+
       expect(read.code, read.message).toBeNull();
       expect(read.rows).toEqual([
         expect.objectContaining({ code: "usd", exponent: 2 }),

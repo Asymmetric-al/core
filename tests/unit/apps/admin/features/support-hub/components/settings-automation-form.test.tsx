@@ -3,10 +3,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: regression test at the inbox rule editor's public UI boundary.
 import { AutomationRuleForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: fixtures use the app's public wire-format types.
 import type { SupportAutomationRule } from "../../../../../../../apps/admin/features/support-hub/types";
 
 const hooks = vi.hoisted(() => ({ save: vi.fn(), toastError: vi.fn() }));
@@ -20,6 +18,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({
@@ -28,10 +27,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -39,14 +40,17 @@ vi.mock(
     useSupportTeams: () => ({ data: [] }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
   () => ({ useSupportMacros: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview",
   () => ({ AutomationDryRunPreview: () => null }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: hooks.toastError, info: vi.fn() },
 }));
@@ -79,6 +83,7 @@ beforeEach(() => {
   hooks.save.mockReset().mockResolvedValue({});
   hooks.toastError.mockReset();
 });
+
 afterEach(cleanup);
 
 describe("Inbox rule editor", () => {
@@ -96,6 +101,7 @@ describe("Inbox rule editor", () => {
     const phrase = screen.getByRole("textbox", {
       name: "Condition 2 word or phrase",
     });
+
     expect(phrase.getAttribute("aria-invalid")).toBe("true");
     expect(describedText(phrase)).toContain("Enter a word or phrase.");
     expect(
@@ -173,6 +179,7 @@ describe("Inbox rule editor", () => {
     render(
       <AutomationRuleForm rule={rule} onSaved={vi.fn()} onCancel={vi.fn()} />,
     );
+
     const remove = (name: RegExp) => {
       const button = screen.getByRole("button", { name });
       button.focus();
@@ -182,6 +189,7 @@ describe("Inbox rule editor", () => {
     const nextCondition = screen.getByRole("combobox", {
       name: "Condition 2 type",
     });
+
     remove(/^Remove condition 1:/);
     expect(document.activeElement).toBe(nextCondition);
     remove(/^Remove condition 1:/);
@@ -192,6 +200,7 @@ describe("Inbox rule editor", () => {
     const previousAction = screen.getByRole("combobox", {
       name: "Action 1 type",
     });
+
     remove(/^Remove action 2:/);
     expect(document.activeElement).toBe(previousAction);
     remove(/^Remove action 1:/);

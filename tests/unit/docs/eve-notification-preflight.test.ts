@@ -5,6 +5,7 @@ const section =
   readFileSync("docs/ops/release-job.md", "utf8")
     .split("### Eve answers only a verified operator")[1]
     ?.split("\n### ")[0] ?? "";
+
 const commands = section.match(/^ *psql .* -f eve-channels\.sql$/gm) ?? [];
 const query = section.split("```sql\n")[1]?.split("```")[0] ?? "";
 const laterOnly = /^ *\\if :release11 *$([\s\S]*?)^ *\\endif *$/gm;
@@ -14,6 +15,7 @@ describe("Eve release evidence", () => {
     expect(commands).toHaveLength(2);
     expect(commands[0]).toContain("-v release11=false");
     expect(commands[1]).toContain("-v release11=true");
+
     for (const command of commands)
       expect(command).toContain("-v ON_ERROR_STOP=1");
     expect(query).toContain(":'release11'::boolean as release11 \\gset");
@@ -43,6 +45,7 @@ describe("Eve release evidence", () => {
       .map((match) => match[1])
       .join(" ")
       .replace(/\s+/g, " ");
+
     expect(filter).toContain(
       "public.mail_suppression_key(p.email) is not null",
     );

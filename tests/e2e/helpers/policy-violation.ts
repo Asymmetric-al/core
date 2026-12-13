@@ -10,6 +10,7 @@ const NETWORK_SCHEMES = new Set(["http:", "https:", "ws:", "wss:"]);
 export function redactAddress(value: string): string {
   try {
     const url = new URL(value);
+
     return NETWORK_SCHEMES.has(url.protocol)
       ? `${url.origin}${url.pathname}`
       : url.protocol;
@@ -40,6 +41,7 @@ function redactViolation(violation: PolicyViolation): PolicyViolation {
 
 export function violationLog() {
   const held: PolicyViolation[] = [];
+
   return {
     add(...seen: PolicyViolation[]) {
       held.push(...seen.map(redactViolation));
@@ -63,6 +65,7 @@ export function sortViolations(
       violation.directive === directive &&
       originOf(violation.blocked) === blockedOrigin,
   );
+
   return {
     seenBy: [...new Set(meant.map((violation) => violation.seenBy))].sort(),
     others: seen.filter((violation) => !meant.includes(violation)),

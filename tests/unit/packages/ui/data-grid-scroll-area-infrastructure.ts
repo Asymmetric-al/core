@@ -4,10 +4,12 @@ import { vi } from "vitest";
 export function installDomInfrastructure() {
   const nativeMutationObserver = window.MutationObserver;
   const nativeRect = HTMLElement.prototype.getBoundingClientRect;
+
   const animationDescriptor = Object.getOwnPropertyDescriptor(
     Element.prototype,
     "getAnimations",
   );
+
   const descriptors = new Map<string, PropertyDescriptor | undefined>();
   const frames = new Map<number, FrameRequestCallback>();
   const executedFrames: number[] = [];
@@ -40,15 +42,19 @@ export function installDomInfrastructure() {
       HTMLElement.prototype,
       property,
     );
+
     descriptors.set(property, original);
     Object.defineProperty(HTMLElement.prototype, property, {
       configurable: true,
       get(this: HTMLElement) {
         if (!this.isConnected) return original?.get?.call(this) ?? 0;
+
         if (viewport(this)) return value;
+
         if (this.dataset.slot === "scroll-area-content") {
           return property.endsWith("Height") ? 600 : 320;
         }
+
         return original?.get?.call(this) ?? 0;
       },
     });
@@ -57,10 +63,14 @@ export function installDomInfrastructure() {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       if (!this.isConnected) return nativeRect.call(this);
+
       if (this.dataset.testHeight)
         return rectangle(Number(this.dataset.testHeight));
+
       if (viewport(this)) return rectangle(200);
+
       if (this.dataset.slot === "scroll-area-content") return rectangle(600);
+
       return nativeRect.call(this);
     },
   );
@@ -113,6 +123,7 @@ export function installDomInfrastructure() {
         ],
         this,
       );
+
       return true;
     }
   }
@@ -152,6 +163,7 @@ export function installDomInfrastructure() {
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     const frame = nextFrame++;
     frames.set(frame, callback);
+
     return frame;
   });
   vi.stubGlobal("cancelAnimationFrame", (frame: number) =>
@@ -159,6 +171,7 @@ export function installDomInfrastructure() {
   );
 
   const addedListeners = vi.spyOn(EventTarget.prototype, "addEventListener");
+
   const removedListeners = vi.spyOn(
     EventTarget.prototype,
     "removeEventListener",
@@ -169,6 +182,7 @@ export function installDomInfrastructure() {
       await act(async () => {
         await Promise.resolve();
       });
+
       if (frames.size === 0) return;
       const batch = [...frames];
       await act(async () => {
@@ -179,6 +193,7 @@ export function installDomInfrastructure() {
         }
       });
     }
+
     throw new Error("Infrastructure did not settle within the 12-frame bound.");
   }
 
@@ -206,10 +221,12 @@ export function installDomInfrastructure() {
 
   function restore() {
     for (const observer of resizeObservers) observer.disconnect();
+
     for (const observer of mutationObservers) observer.disconnect();
     frames.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+
     if (animationDescriptor)
       Object.defineProperty(
         Element.prototype,
@@ -217,6 +234,7 @@ export function installDomInfrastructure() {
         animationDescriptor,
       );
     else Reflect.deleteProperty(Element.prototype, "getAnimations");
+
     for (const [property, descriptor] of descriptors) {
       if (descriptor)
         Object.defineProperty(HTMLElement.prototype, property, descriptor);

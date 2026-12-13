@@ -26,6 +26,7 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites).toEqual([
       {
         file: "pkg/file.ts",
@@ -49,6 +50,7 @@ describe("inventorySelectsInSource", () => {
         'const read = (c) => c.from("missionary_tasks").select(TASK_SELECT);',
       ].join("\n"),
     );
+
     expect(sites).toHaveLength(1);
     expect(sites[0]).toMatchObject({
       table: "missionary_tasks",
@@ -66,6 +68,7 @@ describe("inventorySelectsInSource", () => {
         'export const load = (c) => c.from("pdf_templates").select(COLUMNS).limit(5);',
       ].join("\n"),
     );
+
     expect(sites[0]).toMatchObject({
       table: "pdf_templates",
       select: "id, tenant_id, name",
@@ -82,6 +85,7 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites).toEqual([
       expect.objectContaining({
         line: 2,
@@ -110,11 +114,13 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites.map((s) => [s.line, s.table, s.select])).toEqual([
       [2, null, "id"],
       [3, "donors", null],
       [4, null, "id"],
     ]);
+
     for (const site of sites) expect(site.unresolved).toMatch(/\S/);
   });
 
@@ -128,6 +134,7 @@ describe("inventorySelectsInSource", () => {
         "}",
       ].join("\n"),
     );
+
     expect(sites).toEqual([]);
   });
 });
@@ -175,12 +182,15 @@ describe("the real packages/api inventory", () => {
         s.table === "post_comments" &&
         s.select?.includes("posts!post_comments_same_tenant_post_fkey"),
     );
+
     expect(disambiguated.length).toBeGreaterThan(0);
+
     const portal = sites.filter(
       (s) =>
         s.file === "packages/api/src/missionary-portal/service.ts" &&
         s.table === "donor_pledges",
     );
+
     expect(
       portal.length,
       "Home reads legacy gifts through the missionary_own_legacy_gifts RPC since AL-2671 lane A4, which this inventory leaves to the real-stack suites; its pledges select stays a .from() chain",

@@ -37,16 +37,20 @@ export const DOCUMENT_RELOAD_CLAIM_KEYS: Record<DocumentReloadCause, string> = {
   crossing: "asym:document-reload",
   refused: "asym:document-reload-refused",
 };
+
 const RELOAD_CLAIMS = DOCUMENT_RELOAD_CLAIM_KEYS;
+
 /** How long a reload of an address counts as the one already tried. */
 export const RELOAD_CLAIM_MS = 30_000;
 
 function fnv1a32(input: string, seed: number): string {
   let hash = seed >>> 0;
+
   for (let i = 0; i < input.length; i += 1) {
     hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
+
   return hash.toString(16).padStart(8, "0");
 }
 
@@ -58,6 +62,7 @@ function readClaims(key: string, now: number): Record<string, number> {
   const raw = window.sessionStorage.getItem(key);
   const parsed: unknown = raw ? JSON.parse(raw) : null;
   const claims: Record<string, number> = {};
+
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
     for (const [entryKey, at] of Object.entries(parsed)) {
       if (typeof at === "number" && now - at < RELOAD_CLAIM_MS) {
@@ -65,6 +70,7 @@ function readClaims(key: string, now: number): Record<string, number> {
       }
     }
   }
+
   return claims;
 }
 
@@ -78,6 +84,7 @@ function loadedByReload(): boolean | null {
     const [entry] = performance.getEntriesByType(
       "navigation",
     ) as PerformanceNavigationTiming[];
+
     return entry?.type ? entry.type === "reload" : null;
   } catch {
     return null;
@@ -98,19 +105,26 @@ export function claimDocumentReload(
 ): boolean {
   const href = window.location.href;
   const now = Date.now();
+
   try {
     const key = RELOAD_CLAIMS[cause];
     const claims = readClaims(key, now);
+
     if (cause === "refused") {
       const marker = opaqueReloadAddressKey(href);
+
       if (marker in claims) return false;
       window.sessionStorage.setItem(key, JSON.stringify({ [marker]: now }));
+
       return true;
     }
+
     const newCrossing = loadedByReload() === false;
+
     if (href in claims && !newCrossing) return false;
     claims[href] = now;
     window.sessionStorage.setItem(key, JSON.stringify(claims));
+
     return true;
   } catch {
     return false;
@@ -135,18 +149,22 @@ export function pruneRefusedDocumentReloadClaims(
     : null,
 ): void {
   if (typeof window === "undefined") return;
+
   try {
     const key = RELOAD_CLAIMS.refused;
     const now = Date.now();
     const claims = readClaims(key, now);
     const marker = currentHref ? opaqueReloadAddressKey(currentHref) : null;
+
     if (marker && marker in claims) {
       window.sessionStorage.setItem(
         key,
         JSON.stringify({ [marker]: claims[marker] }),
       );
+
       return;
     }
+
     window.sessionStorage.removeItem(key);
   } catch {
     return;
@@ -169,8 +187,10 @@ export function requestDocumentReload(
   cause: DocumentReloadCause = "crossing",
 ): boolean {
   if (reloadBegun) return true;
+
   if (!claimDocumentReload(cause)) return false;
   reloadBegun = true;
   reloadDocument();
+
   return true;
 }

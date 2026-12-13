@@ -151,6 +151,7 @@ describe("vercel production readiness env resolver", () => {
         },
       ],
     };
+
     const readyDeployment = [
       {
         url: "admin.example.vercel.app",
@@ -161,6 +162,7 @@ describe("vercel production readiness env resolver", () => {
         commitRef: "production",
       },
     ];
+
     const pulled = parseDotEnv(
       'NEXT_PUBLIC_SUPABASE_URL="https://example.supabase.co"\n',
     );
@@ -202,10 +204,12 @@ describe("vercel production readiness env resolver", () => {
     expect(blockedReport.ready).toBe(false);
     expect(blockedReport.missingEnv).toEqual(["INNGEST_EVENT_KEY"]);
     expect(blockedReport.unreadableEnv).toEqual([]);
+
     const blockedText = formatReadinessReport({
       commit: "abc123",
       reports: [blockedReport],
     });
+
     expect(blockedText).toContain("Missing Production env values:");
     expect(blockedText).toContain("- `INNGEST_EVENT_KEY`");
     expect(blockedText).toContain("Overall: BLOCKED (admin)");
@@ -228,6 +232,7 @@ describe("vercel production readiness env resolver", () => {
     const resolvedPresent = resolveProductionEnv(
       withProductionSensitiveListing,
     );
+
     expect(resolvedPresent.keys).toEqual([
       "INNGEST_EVENT_KEY",
       "NEXT_PUBLIC_SUPABASE_URL",

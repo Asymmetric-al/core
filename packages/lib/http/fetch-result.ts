@@ -38,13 +38,17 @@ export function readErrorMessage(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") {
     return null;
   }
+
   const { error, message } = payload as { error?: unknown; message?: unknown };
+
   if (typeof error === "string" && error.trim().length > 0) {
     return error;
   }
+
   if (typeof message === "string" && message.trim().length > 0) {
     return message;
   }
+
   return null;
 }
 
@@ -71,9 +75,12 @@ export async function readJsonBody<T>(
 ): Promise<JsonBody<T>> {
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as T | null;
+
     return { ok: false, status: response.status, body };
   }
+
   const body = (await response.json().catch(() => null)) as T | null;
+
   return { ok: true, status: response.status, body };
 }
 
@@ -84,6 +91,7 @@ export async function fetchResult(
   transport = ownApiFetch,
 ): Promise<FetchResult> {
   let response: Response;
+
   try {
     response = await transport(input, init);
   } catch (cause) {
@@ -102,6 +110,7 @@ export async function fetchResult(
 
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
+
     return {
       ok: false,
       error: {
@@ -125,12 +134,14 @@ export async function fetchJsonResult<T>(
   transport = ownApiFetch,
 ): Promise<FetchJsonResult<T>> {
   const result = await fetchResult(input, init, transport);
+
   if (!result.ok) {
     return result;
   }
 
   try {
     const data = (await result.response.json()) as T;
+
     return { ok: true, status: result.response.status, data };
   } catch (cause) {
     return {

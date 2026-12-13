@@ -47,6 +47,7 @@ function useFilterItems(field: FilterFieldDefinition) {
 
 function matchesFilterOption(option: FilterOption, query: string) {
   const search = query.trim().toLocaleLowerCase();
+
   return (
     option.label.toLocaleLowerCase().includes(search) ||
     option.value.toLocaleLowerCase().includes(search)
@@ -117,6 +118,7 @@ export function FilterSelectInput({
   className,
 }: FilterSelectInputProps) {
   const items = useFilterItems(field);
+
   const selectedOption = field.options?.find(
     (option) => option.value === value,
   );
@@ -167,10 +169,13 @@ export function FilterMultiSelectInput({
   const anchorRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
   const selectedValues = Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : [];
+
   const selectedValueSet = new Set(selectedValues);
+
   const selectedOptions =
     field.options?.filter((option) => selectedValueSet.has(option.value)) ?? [];
 

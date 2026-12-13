@@ -49,6 +49,7 @@ const ls = (...dirs: string[]) =>
  * row's class with `staff`, `donor` or `missionary` is a membership fact.
  */
 const ROLE_NAME = String.raw`["'\`](?:admin|super_admin)["'\`]`;
+
 const PATTERNS = [
   /\b(?:requireRole|hasRole|hasAnyRole|hasContextRole|hasAnyContextRole)\s*\(/g,
   /\broles\s*:\s*\[/g,
@@ -72,10 +73,13 @@ function roleNameHits(text: string): number {
 describe("AL-2675 sweep: no handler passes or fails on a role-name string", () => {
   it("packages/api/src and packages/graphql: role-name hits equal the WP2c allowlist exactly (D-18, AL-2675: WP2c rest B removed the super_admin branches of the CRM's access, the fund directory and Support Hub's context, so their entries are gone)", () => {
     const found: Record<string, number> = {};
+
     for (const f of ls("packages/api/src", "packages/graphql")) {
       const n = roleNameHits(readFileSync(f, "utf8"));
+
       if (n > 0) found[f] = n;
     }
+
     expect(found).toEqual(
       Object.fromEntries(Object.entries(ALLOWED).map(([f, [n]]) => [f, n])),
     );
@@ -84,6 +88,7 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
   it("every allowed hit is a super_admin branch or the demo persona chooser", () => {
     for (const f of Object.keys(ALLOWED)) {
       const text = readFileSync(f, "utf8");
+
       for (const re of PATTERNS)
         for (const m of text.matchAll(re)) {
           const near = text.slice(m.index!, m.index! + 160);
@@ -106,6 +111,7 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
       'hasAnyContextRole(ctx, ["missionary"]);',
     ])
       expect(roleNameHits(planted), planted).toBeGreaterThan(0);
+
     for (const clean of [
       'requireCapability(auth, "admin.crm.manage");',
       "requireTenantAdministrator(auth);",
@@ -119,6 +125,7 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
 describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () => {
   const CLAIM =
     /\b(?:app_metadata|user_metadata)\b|\bgetClaims\s*\(|\bjwt\.claims\b/;
+
   it("route code under packages/api/src, packages/graphql and the apps' API routes reads no claim", () => {
     const files = [
       ...ls("packages/api/src", "packages/graphql"),
@@ -128,6 +135,7 @@ describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () 
         "apps/missionary/app/api",
       ),
     ];
+
     expect(files.length).toBeGreaterThan(100);
     expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf8")))).toEqual(
       [],

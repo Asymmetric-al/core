@@ -17,6 +17,7 @@ const provider = vi.hoisted(() => ({
   rpc: vi.fn(),
   setCookie: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://localhost:54321",
@@ -24,6 +25,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", async (original) => ({
   ...(await original()),
   createServerClient: () => ({
@@ -31,13 +33,16 @@ vi.mock("@supabase/ssr", async (original) => ({
     rpc: provider.rpc,
   }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   readSessionSignal: async () => null,
 }));
+
 vi.mock("next/server", async (original) => ({
   ...(await original()),
   connection: async () => undefined,
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3030" }),
   cookies: async () => ({
@@ -46,11 +51,13 @@ vi.mock("next/headers", () => ({
     set: provider.setCookie,
   }),
 }));
+
 class Redirect extends Error {
   constructor(readonly target: string) {
     super(target);
   }
 }
+
 vi.mock("next/navigation", async (original) => ({
   ...(await original()),
   redirect: (to: string) => {
@@ -63,9 +70,11 @@ const chooserPath = "/web-studio/organization";
 
 async function renderChooser(address: URL) {
   expect(address.pathname).toBe(chooserPath);
+
   const page = WebStudioOrganizationPage({
     searchParams: Promise.resolve(Object.fromEntries(address.searchParams)),
   });
+
   return renderToStaticMarkup(await resolveAsyncElement(page));
 }
 
@@ -74,6 +83,7 @@ async function followOutageRedirect(request: Promise<unknown>) {
     if (error instanceof Redirect) return error;
     throw error;
   });
+
   if (!(redirect instanceof Redirect))
     throw new Error("Expected an outage redirect");
   const address = new URL(redirect.target, "http://localhost:3030");
@@ -103,6 +113,7 @@ describe("assignment callers during a persistent provider outage", () => {
     const html = await renderChooser(
       new URL(chooserPath, "http://localhost:3030"),
     );
+
     expect(html).toContain("Your organizations didn’t load");
     expect(html).toContain("Reload the page to try again.");
   });
@@ -112,6 +123,7 @@ describe("assignment callers during a persistent provider outage", () => {
       roleClass: "staff",
       next: "/care?tab=open",
     });
+
     expect(choices).toEqual({
       kind: "unavailable",
       retryHref: "/choose-organization?next=%2Fcare%3Ftab%3Dopen",

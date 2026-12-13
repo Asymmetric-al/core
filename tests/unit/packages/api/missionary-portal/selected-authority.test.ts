@@ -24,9 +24,11 @@ const fake = vi.hoisted(() => ({
   update: vi.fn(),
   selection: vi.fn(),
 }));
+
 const tenant = "00000000-0000-4000-8000-000000000001";
 const id = "00000000-0000-4000-8000-000000000002";
 const assignment = "00000000-0000-4000-8000-000000000003";
+
 vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
   readOwnProfileRevision: async () => null,
   submitProfileChanges: async () => null,
@@ -41,14 +43,17 @@ vi.mock(
     createRequestSessionClient: async () => fake,
   }),
 );
+
 function crmRequest(record: string) {
   return new NextRequest("https://app.test/api/admin/crm/records/" + record, {
     headers: { authorization: "Bearer staff-fixture" },
   });
 }
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: fake, error: null }),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => ({
@@ -69,15 +74,19 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
       : null,
   }),
 }));
+
 function query(data: unknown, error: unknown = null) {
   const result = { data, error };
+
   const chain = {
     select: (columns: string) => {
       fake.selection(columns);
+
       return chain;
     },
     update: (value: unknown) => {
       fake.update(value);
+
       return chain;
     },
     in: () => chain,
@@ -94,10 +103,13 @@ function query(data: unknown, error: unknown = null) {
     maybeSingle: async () => result,
     then: (resolve: (value: unknown) => unknown) => resolve(result),
   };
+
   return chain;
 }
+
 function fieldPolicyQuery() {
   const filters: Record<string, string> = {};
+
   const fieldsByRecord: Record<string, readonly string[]> = {
     profiles: ["email", "first_name", "last_name", "avatar_url"],
     missionaries: [
@@ -133,15 +145,18 @@ function fieldPolicyQuery() {
       "has_active_pledge",
     ],
   };
+
   const chain = {
     select: () => chain,
     eq: (column: string, value: string) => {
       filters[column] = value;
+
       return chain;
     },
     is: async () => {
       const recordType = filters.record_type ?? "";
       const surface = filters.surface ?? "";
+
       const rows = (fieldsByRecord[recordType] ?? []).map((field_key) => ({
         record_type: recordType,
         field_key,
@@ -152,11 +167,14 @@ function fieldPolicyQuery() {
         exportable: false,
         sensitivity_category: "contact",
       }));
+
       return { data: rows, error: null };
     },
   };
+
   return chain;
 }
+
 function request(method: string, body?: unknown) {
   // Typed as the browser sends it: the shared JSON reader refuses an untyped
   // or text/plain body (AL-2677, fix check G1).
@@ -169,7 +187,9 @@ function request(method: string, body?: unknown) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 }
+
 const args = { params: Promise.resolve({ taskId: id, requestId: id }) };
+
 const routes = [
   [
     "portal",
@@ -236,12 +256,14 @@ const routes = [
     () => profile.PATCH(request("PATCH", { missionField: "Training" })),
   ],
 ] as const;
+
 const expectedProfile = {
   first_name: "Ada",
   last_name: "Lovelace",
   email: "worker@example.test",
   avatar_url: null,
 };
+
 const expectedMissionary = {
   id,
   phone: null,
@@ -251,6 +273,7 @@ const expectedMissionary = {
   cover_url: null,
   social_links: null,
 };
+
 const careFields = [
   "health_status",
   "health_signals",
@@ -275,23 +298,30 @@ function expectProjectedProfile(
         missionary: expectedMissionary,
       }
     : expectedProfile;
+
   expect(payload).toStrictEqual({ profile: expected });
+
   if (!isRecord(payload) || !isRecord(payload.profile)) {
     throw new Error("expected profile object");
   }
+
   expect(Object.keys(payload.profile).sort()).toEqual(
     Object.keys(expected).sort(),
   );
+
   for (const field of careFields) {
     expect(payload.profile).not.toHaveProperty(field);
   }
+
   if (withMissionary) {
     if (!isRecord(payload.profile.missionary)) {
       throw new Error("expected missionary object");
     }
+
     expect(Object.keys(payload.profile.missionary).sort()).toEqual(
       Object.keys(expectedMissionary).sort(),
     );
+
     for (const field of careFields) {
       expect(payload.profile.missionary).not.toHaveProperty(field);
     }
@@ -304,10 +334,12 @@ beforeEach(() => {
   fake.assigned = true;
   fake.from.mockImplementation((table: string) => {
     if (table === "field_policies") return fieldPolicyQuery();
+
     if (table === "donors") {
       const donors = query([
         { id, missionary_id: id, ministry_assignment_id: id },
       ]);
+
       donors.maybeSingle = async () => ({
         data: {
           id,
@@ -317,13 +349,19 @@ beforeEach(() => {
         },
         error: null,
       });
+
       return donors;
     }
+
     if (table === "donor_pledges") return query([]);
+
     if (table === "donor_avatar_uploads" || table === "donor_avatar_clears")
       return query(null);
+
     if (table === "donations" || table === "posts") return query([]);
+
     if (table !== "profiles") throw Error("unscoped access");
+
     return query({ id, ...expectedProfile });
   });
   fake.rpc.mockImplementation((fn: string) =>
@@ -344,6 +382,7 @@ beforeEach(() => {
     ),
   );
 });
+
 describe("missionary handler delegation", () => {
   it.each([
     ["POST", { title: "General task" }, "create", 201],
@@ -353,10 +392,12 @@ describe("missionary handler delegation", () => {
     "%s delegates %j to the database history check",
     async (method, body, operation, status) => {
       fake.rpc.mockReturnValue(query({ id, donor_id: null }));
+
       const response =
         method === "POST"
           ? await tasks.POST(request(method, body))
           : await task.PATCH(request(method, body), args);
+
       expect(response.status).toBe(status);
       expect(fake.rpc).toHaveBeenCalledWith("write_missionary_task", {
         p_tenant_id: tenant,
@@ -373,12 +414,14 @@ describe("missionary handler delegation", () => {
       const response = await invoke();
       const matching = fake.rpc.mock.calls.filter(([called]) => called === fn);
       expect(matching.length).toBeGreaterThan(0);
+
       for (const [, callArgs] of fake.rpc.mock.calls) {
         if (callArgs && typeof callArgs === "object") {
           expect(callArgs).not.toHaveProperty("p_profile_id");
           expect(callArgs).not.toHaveProperty("p_assignment_id");
         }
       }
+
       const bodies: Record<string, unknown> = {
         directory: { missionaries: [] },
         donors: { donors: [{ id }], hasMore: false },
@@ -402,13 +445,16 @@ describe("missionary handler delegation", () => {
         },
         portal: { portal: { publicPage: { missionaryId: id } } },
       };
+
       const payload = await response.json();
       expect(payload).toMatchObject(
         bodies[_name] ?? { error: expect.any(String) },
       );
+
       if (_name === "missionary profile") {
         expectProjectedProfile(payload, true);
       }
+
       expect(response.status).toBe(
         [
           "portal",
@@ -437,9 +483,11 @@ describe("missionary handler delegation", () => {
             ? { profile: expectedProfile }
             : { error: expect.any(String) },
         );
+
         if (name === "missionary profile") {
           expectProjectedProfile(payload, false);
         }
+
         const calledFns = fake.rpc.mock.calls.map(([called]) => String(called));
         expect(
           calledFns.filter(
@@ -485,12 +533,14 @@ describe("missionary handler delegation", () => {
                   : [],
             ),
       );
+
       if (table === "missionaries") {
         fake.rpc.mockResolvedValue({
           data: null,
           error: { code: "42501", message: "Insufficient privilege" },
         });
       }
+
       const response =
         table === "missionaries"
           ? await adminDirectory.GET(
@@ -499,6 +549,7 @@ describe("missionary handler delegation", () => {
               }),
             )
           : await crm.GET(crmRequest(id));
+
       if (table === "missionaries") {
         expect(fake.rpc).toHaveBeenCalledWith(
           "admin_missionary_directory_rows",
@@ -507,6 +558,7 @@ describe("missionary handler delegation", () => {
       } else {
         expect(fake.from).toHaveBeenCalledWith(table);
       }
+
       expect(response.status).toBe(403);
       const body = await response.json();
       expect(body).toMatchObject({
@@ -629,6 +681,7 @@ describe("missionary handler delegation", () => {
     );
     const response = await invoke();
     expect(response.status).toBe(name.endsWith("create") ? 201 : 200);
+
     const bodies: Record<string, unknown> = {
       "task create": { task: { id } },
       "task update": { task: { id } },
@@ -645,8 +698,10 @@ describe("missionary handler delegation", () => {
         },
       },
     };
+
     const payload = await response.json();
     expect(payload).toMatchObject(bodies[name]!);
+
     if (name === "missionary profile update") {
       expectProjectedProfile(payload, true);
     }
@@ -662,6 +717,7 @@ describe("missionary handler delegation", () => {
           hint: "worker_record_not_set_up",
         }),
       );
+
       const response = await profile.PATCH(
         request("PATCH", {
           firstName: "Jo",
@@ -669,6 +725,7 @@ describe("missionary handler delegation", () => {
           ...(missionaryField && { bio: "new" }),
         }),
       );
+
       expect(response.status).toBe(409);
       expect(fake.update).not.toHaveBeenCalled();
     },
@@ -678,8 +735,10 @@ describe("missionary handler delegation", () => {
     async (method) => {
       fake.rpc.mockReturnValue(query({ id }));
       const req = request(method, { title: "task", sort_key: 15.5 });
+
       const response =
         method === "POST" ? await tasks.POST(req) : await task.PATCH(req, args);
+
       expect(response.status).toBe(method === "POST" ? 201 : 200);
       expect(fake.rpc).toHaveBeenCalledWith(
         "write_missionary_task",
@@ -712,6 +771,7 @@ describe("missionary handler delegation", () => {
     expect((await task.DELETE(request("DELETE"), args)).status).toBe(200);
     expect(fake.selection).toHaveBeenCalledExactlyOnceWith("id");
   });
+
   const invalid = {
     params: Promise.resolve({
       taskId: "invalid",
@@ -719,6 +779,7 @@ describe("missionary handler delegation", () => {
       donorId: "invalid",
     }),
   };
+
   it("rejects a malformed CRM donor id before its lookup", async () => {
     fake.role = "staff";
     const response = await crm.GET(crmRequest("invalid"));

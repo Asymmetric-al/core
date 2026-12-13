@@ -29,16 +29,20 @@ vi.mock("next/server", async (importActual) => ({
     h.after.push(task);
   },
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
+
 vi.mock("../../../packages/api/src/auth/password", () => ({
   checkCurrentPassword: h.password,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   admitLinkRecipient: h.admit,
   issueInvitationLink: h.invite,
@@ -52,12 +56,15 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readProtectedLanding: h.landing,
   readProtectedLinkOrigin: h.origin,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   refuseAuthMail: h.refuse,
   deliverAuthMail: h.deliver,
 }));
+
 vi.mock("@asym/auth/context", () => ({ getAuthContext: h.context }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: h.user } }),
 }));
@@ -75,12 +82,14 @@ const ASSIGNMENT = "a5a5a5a5-0000-4000-8000-0000000000a5";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Organization A",
   replyTo: null,
 };
+
 const ORG_NAME = "www.hope-mission.org";
 const SELECTOR = Buffer.alloc(32, 1).toString("base64url");
 const VERIFIER = Buffer.alloc(32, 2).toString("base64url");
@@ -113,6 +122,7 @@ describe.each([
   beforeEach(() => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     h.after.length = 0;
+
     for (const fn of Object.values(h))
       if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
     h.sender.mockResolvedValue(SENDER);
@@ -167,6 +177,7 @@ describe.each([
         TENANT,
         "staff",
       );
+
       expect(ready).toMatchObject({ refusal: { status: 404 } });
       expect(h.sender).not.toHaveBeenCalled();
     });
@@ -179,6 +190,7 @@ describe.each([
         TENANT,
         "staff",
       );
+
       expect(ready).toEqual({ sender: SENDER });
       expect(h.sender).toHaveBeenCalledWith(TENANT);
     });
@@ -197,6 +209,7 @@ describe.each([
         sender: SENDER,
         inviterId: USER,
       });
+
       expect(outcome).toBe("sent");
       expect(h.admit).toHaveBeenCalledWith(
         { invitation: "invite-selector" },
@@ -272,18 +285,22 @@ describe.each([
 
     it("serves its inert page on Core's name and nothing on an organization's name", async () => {
       const route = { params: Promise.resolve({ selector: SELECTOR }) };
+
       const core = await doorway.GET(
         request("app.asymmetric.al", path(""), {
           headers: { "x-asym-role-class": "staff" },
         }),
         route,
       );
+
       expect(core.status).toBe(200);
+
       const head = await doorway.HEAD(
         request("app.asymmetric.al", path(""), {
           headers: { "x-asym-role-class": "staff" },
         }),
       );
+
       expect(head.status).toBe(200);
       const org = await doorway.GET(request(ORG_NAME, path("")), route);
       expect(org.status).toBe(404);
@@ -293,6 +310,7 @@ describe.each([
 
     function press(host: string, role: string, base: string) {
       vi.stubEnv("CORE_APP_BASE_PATH", base);
+
       return doorway.POST(
         request(host, path(base), {
           method: "POST",
@@ -337,11 +355,13 @@ describe.each([
       h.origin.mockResolvedValue(
         stored === null ? null : { tenantId: TENANT, host: stored, surface },
       );
+
       const response = await press(
         "app.asymmetric.al",
         "staff",
         paths ? "/admin" : "",
       );
+
       expect(response.status).toBe(410);
       expect(h.press).not.toHaveBeenCalled();
     });

@@ -18,30 +18,38 @@ function deepFreeze<T>(value: T): T {
     for (const child of Object.values(value)) deepFreeze(child);
     Object.freeze(value);
   }
+
   return value;
 }
 
 function mutate(): typeof REAL_CATALOG {
   const purposeId = process.env.ACC_2068_MUTANT_PURPOSE ?? "";
+
   const leafPath = JSON.parse(process.env.ACC_2068_MUTANT_PATH ?? "[]") as (
     | string
     | number
   )[];
+
   const catalog = structuredClone(REAL_CATALOG) as Record<string, unknown>;
+
   if (!(purposeId in catalog) || leafPath.length === 0) {
     throw new Error(
       `catalog mutant: unknown purpose ${purposeId} or empty leaf path`,
     );
   }
+
   let current: unknown = catalog[purposeId];
+
   for (const key of leafPath) {
     current = (current as Record<string | number, unknown>)[key];
   }
+
   catalog[purposeId] = withLeaf(
     catalog[purposeId],
     leafPath,
     mutatedLeaf(current),
   );
+
   return deepFreeze(catalog) as typeof REAL_CATALOG;
 }
 

@@ -28,12 +28,14 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 
 let nextId = 0x300;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff" = "staff",
   isTenantAdmin = false,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -65,6 +67,7 @@ function fakes({
   readFails?: boolean;
 }) {
   const reads = { assignments: 0 };
+
   const client = {
     auth: {
       getUser: vi.fn(async () => ({
@@ -74,12 +77,14 @@ function fakes({
     rpc: vi.fn(async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
       reads.assignments += 1;
+
       return readFails
         ? { data: null, error: { message: "connection reset" } }
         : { data: rows, error: null };
     }),
     from: vi.fn(),
   };
+
   const payload = {
     find: vi.fn(async () => ({ docs: [] })),
     create: vi.fn(async (options: { data: object }) => ({
@@ -91,9 +96,11 @@ function fakes({
       ...options.data,
     })),
   };
+
   const strategy = createSupabaseAuthStrategy({
     createSupabaseClient: vi.fn(() => client),
   });
+
   return { strategy, payload, reads };
 }
 
@@ -129,6 +136,7 @@ describe("the organization a Web Studio request acts in", () => {
         }),
         payload,
       });
+
       expect(user).toMatchObject({
         tenantId: tenant,
         assignmentId: assignment,
@@ -157,6 +165,7 @@ describe("the organization a Web Studio request acts in", () => {
 
     for (const method of ["GET", "PATCH"]) {
       const request = req(method);
+
       const { user } = await strategy.authenticate({
         headers: new Headers({
           cookie: "sb=1",
@@ -167,6 +176,7 @@ describe("the organization a Web Studio request acts in", () => {
         payload,
         req: request,
       });
+
       expect(user, method).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("no_selection");
     }
@@ -194,11 +204,13 @@ describe("the organization a Web Studio request acts in", () => {
       `${WEB_STUDIO_TENANT_COOKIE}=v1.${TA}.${a.id}.forged`,
     ]) {
       const request = req("GET");
+
       const { user } = await strategy.authenticate({
         headers: new Headers({ cookie: `sb=1; ${cookie}` }),
         payload,
         req: request,
       });
+
       // One staff row left is no licence to fall back to it.
       expect(user).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("no_selection");
@@ -229,6 +241,7 @@ describe("the organization a Web Studio request acts in", () => {
     const a = row(TA);
     const rows = [a, row(TB)];
     const { strategy, payload, reads } = fakes({ rows });
+
     const headers = new Headers({
       cookie: `sb=1; ${await webStudioCookie(TA, a.id)}`,
     });
@@ -259,6 +272,7 @@ describe("the organization a Web Studio request acts in", () => {
     process.env.E2E_AUTH_BYPASS = "true";
     process.env.E2E_AUTH_SECRET = "cms-strategy-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
+
     const memberships = [
       {
         id: "00000000-0000-4000-8000-0000000e2e31",
@@ -275,12 +289,14 @@ describe("the organization a Web Studio request acts in", () => {
         isTenantAdmin: false,
       },
     ];
+
     const e2e = `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
       userId: "00000000-0000-4000-8000-0000000e2e30",
       role: "staff",
       tenantId: TA,
       memberships,
     })}`;
+
     const { strategy, payload } = fakes({ rows: [], signedIn: false });
     const host = "localhost:3030";
 
@@ -288,6 +304,7 @@ describe("the organization a Web Studio request acts in", () => {
       headers: new Headers({ cookie: e2e, host }),
       payload,
     });
+
     expect(none.user).toBeNull();
 
     const chosen = await strategy.authenticate({
@@ -297,6 +314,7 @@ describe("the organization a Web Studio request acts in", () => {
       }),
       payload,
     });
+
     expect(chosen.user).toMatchObject({ tenantId: TB });
   });
 });
@@ -307,6 +325,7 @@ describe("a REST call from a Web Studio document", () => {
     const b = row(TB);
     const harness = fakes({ rows: [a, b] });
     const cookie = `sb=1; ${await webStudioCookie(TB, b.id)}`;
+
     return { ...harness, a, b, cookie };
   }
 
@@ -331,6 +350,7 @@ describe("a REST call from a Web Studio document", () => {
 
     for (const method of ["POST", "PATCH", "PUT", "DELETE", "GET"]) {
       const request = req(method);
+
       const { user } = await strategy.authenticate({
         headers: new Headers({
           cookie,
@@ -340,6 +360,7 @@ describe("a REST call from a Web Studio document", () => {
         payload,
         req: request,
       });
+
       expect(user, method).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("scope_mismatch");
     }
@@ -354,11 +375,13 @@ describe("a REST call from a Web Studio document", () => {
       { "x-asym-assignment": b.id },
     ]) {
       const request = req("POST");
+
       const { user } = await strategy.authenticate({
         headers: new Headers({ cookie, ...extra }),
         payload,
         req: request,
       });
+
       expect(user).toBeNull();
       expect(readWebStudioRefusal(request)).toBe("scope_mismatch");
     }
@@ -368,12 +391,14 @@ describe("a REST call from a Web Studio document", () => {
     const { strategy, payload, b, cookie } = await setup();
 
     const unnamed = req("POST");
+
     const refused = await strategy.authenticate({
       headers: new Headers({ cookie }),
       payload,
       req: unnamed,
       isGraphQL: true,
     });
+
     expect(refused.user).toBeNull();
     expect(readWebStudioRefusal(unnamed)).toBe("scope_mismatch");
 
@@ -387,6 +412,7 @@ describe("a REST call from a Web Studio document", () => {
       req: req("POST"),
       isGraphQL: true,
     });
+
     expect(named.user).toMatchObject({ tenantId: TB });
   });
 

@@ -25,20 +25,25 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
   });
+
   const sized = (element: Element) =>
     element.classList.contains("recharts-responsive-container") ||
     element.classList.contains("recharts-wrapper");
+
   HTMLElement.prototype.getBoundingClientRect = function () {
     const [width, height] = sized(this) ? [600, 300] : [0, 0];
+
     return {
       x: 0,
       y: 0,
@@ -51,6 +56,7 @@ beforeAll(() => {
       toJSON() {},
     } as DOMRect;
   };
+
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
     get() {
@@ -85,6 +91,7 @@ async function firstMonthTooltip(container: HTMLElement) {
   });
   const tooltip = container.querySelector(".recharts-tooltip-wrapper")!;
   await waitFor(() => expect(tooltip.textContent).not.toBe(""));
+
   return tooltip.textContent;
 }
 
@@ -129,6 +136,7 @@ describe("Home giving chart data alternative", () => {
     const { container } = render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
+
     expectHiddenPlot(container);
   });
 
@@ -136,9 +144,11 @@ describe("Home giving chart data alternative", () => {
     render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
+
     const table = screen.getByRole("table", {
       name: "Giving by month, October 2025 to February 2026",
     });
+
     // A table grows to fit its content whatever its width, so sr-only on the
     // table itself can widen the page on phones. A hidden wrapper clips it.
     expect(table.classList.contains("sr-only")).toBe(false);
@@ -165,6 +175,7 @@ describe("Home giving chart data alternative", () => {
     const { container } = render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
+
     const legend = container.querySelector(".recharts-legend-wrapper")!;
     expect(legend.closest("[aria-hidden]")).toBeNull();
     expect(legend.textContent).toContain("Recurring");
@@ -175,6 +186,7 @@ describe("Home giving chart data alternative", () => {
     const { container } = render(
       <GivingBreakdownView currency="USD" monthlyBreakdown={homeMonths} />,
     );
+
     const text = await firstMonthTooltip(container);
     expect(text).toContain("Recurring$100.00");
     expect(text).toContain("One-time$25.50");
@@ -191,6 +203,7 @@ describe("Analytics year-over-year chart", () => {
     const { container } = render(
       <YearOverYearChart currency="USD" data={months} />,
     );
+
     expectHiddenPlot(container);
   });
 
@@ -198,6 +211,7 @@ describe("Analytics year-over-year chart", () => {
     const { container } = render(
       <YearOverYearChart currency="USD" data={months} />,
     );
+
     const text = await firstMonthTooltip(container);
     expect(text).toContain("Last 12 months$100.00");
     expect(text).toContain("Year before$25.50");
@@ -207,12 +221,15 @@ describe("Analytics year-over-year chart", () => {
     const { container } = render(
       <YearOverYearChart currency="USD" data={months} />,
     );
+
     const ticks = [
       ...container.querySelectorAll(
         ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
       ),
     ].map((tick) => tick.textContent);
+
     expect(ticks.length).toBeGreaterThan(0);
+
     for (const tick of ticks) expect(tick).toMatch(/^\$[\d,.]+k?$/);
   });
 });
@@ -241,6 +258,7 @@ describe("chart currency correctness", () => {
           ]}
         />,
       );
+
       expect(screen.getByRole("table").textContent).toContain(expected);
       expect(await firstMonthTooltip(container)).toContain(expected);
     },
@@ -259,6 +277,7 @@ describe("chart currency correctness", () => {
           data={[{ label: "Jan", thisYear: amount, lastYear: 0 }]}
         />,
       );
+
       expect(await firstMonthTooltip(container)).toContain(expected);
     },
   );
@@ -276,6 +295,7 @@ describe("chart currency correctness", () => {
         />
       </>,
     );
+
     expect(container.querySelector("svg.recharts-surface")).toBeNull();
     expect(container.textContent).toContain("currencies are mixed or unknown");
     expect(container.textContent).not.toContain("$");
@@ -296,6 +316,7 @@ describe("chart currency correctness", () => {
           committedCurrency={committedCurrency}
         />,
       );
+
       expect(
         container.querySelectorAll(".recharts-reference-line"),
       ).toHaveLength(lines);

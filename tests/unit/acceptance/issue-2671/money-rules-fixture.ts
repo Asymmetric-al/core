@@ -40,16 +40,20 @@ const LINES = `
 export function moneyFixture() {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   let world: World;
+
   async function footprint() {
     await role(db, null);
+
     const result = await db.query(FOOTPRINT, [
       [world.side.tenant, world.other.tenant],
     ]);
+
     return footprintRow.parse(result.rows[0]);
   }
 
   async function linesOf(table: string, key: string, id: string) {
     await role(db, null);
+
     return storedLines(
       (
         await db.query(LINES.replace("%TABLE%", table).replace("%KEY%", key), [
@@ -63,12 +67,14 @@ export function moneyFixture() {
     scope: "all" | "allocation-delete" = "all",
   ): Promise<string | null> {
     await role(db, null);
+
     try {
       await db.query(
         scope === "allocation-delete"
           ? "SAVEPOINT money_commit; SET CONSTRAINTS public.staged_gift_allocations_delete_balance IMMEDIATE"
           : "SAVEPOINT money_commit; SET CONSTRAINTS ALL IMMEDIATE",
       );
+
       return null;
     } catch (error) {
       return refusalOf(error as { code?: string; message?: string });
@@ -106,6 +112,7 @@ export function moneyFixture() {
     await db.query("BEGIN");
     const w = await rest2aWorld(db);
     const second = await secondEntityBinding(db, w.A);
+
     const insertFund = async (
       entity: string,
       name: string,
@@ -114,13 +121,16 @@ export function moneyFixture() {
       purpose: string | null = null,
     ) => {
       await role(db, null);
+
       const result = await db.query(
         `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, missionary_id, system_purpose)
                VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
         [w.A.tenant, entity, name, visibility, worker, purpose],
       );
+
       return z.guid().parse(result.rows[0]?.id);
     };
+
     const secondFee = await insertFund(
       w.A.otherEntity,
       "Second entity fee cover",
@@ -128,21 +138,25 @@ export function moneyFixture() {
       null,
       "fee_cover",
     );
+
     const workerFirst = await missionary(db, w.A);
     const workerSecond = await missionary(db, w.A, w.A.otherEntity);
     const listedFirst = await insertFund(w.A.entity, "Listed fund", "listed");
+
     const workerFundFirst = await insertFund(
       w.A.entity,
       "Worker fund",
       "listed",
       workerFirst,
     );
+
     const workerFundSecond = await insertFund(
       w.A.otherEntity,
       "Second entity worker fund",
       "direct_link_only",
       workerSecond,
     );
+
     const giver = verifiedActor();
     await role(db, null);
     await db.query(
@@ -177,8 +191,10 @@ export function moneyFixture() {
         ],
       },
     };
+
     return world;
   }
+
   async function close() {
     try {
       await db.query("ROLLBACK");
@@ -186,5 +202,6 @@ export function moneyFixture() {
       await db.end();
     }
   }
+
   return { db, setup, close, call, footprint, linesOf, commitChecks };
 }

@@ -43,6 +43,7 @@ export function SettingsListState({
   if (itemCount === 0 && isError) {
     return <SettingsLoadError noun={noun} onRetry={onRetry} />;
   }
+
   if (itemCount === 0 && isLoading) {
     return (
       <div role="status" className="flex flex-col gap-2">
@@ -53,6 +54,7 @@ export function SettingsListState({
       </div>
     );
   }
+
   return <>{children}</>;
 }
 
@@ -76,6 +78,7 @@ function SettingsLoadError({
 
   const retry = async () => {
     setIsRetrying(true);
+
     try {
       await onRetry();
     } finally {

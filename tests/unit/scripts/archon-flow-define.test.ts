@@ -118,6 +118,7 @@ describe("after-define route outputs (I1)", () => {
       hasAcceptance: false,
       scopeStopped: true,
     });
+
     expect(plan).toMatchObject({ build: false, freeze: false });
     expect(plan.blocked).toBeUndefined();
   });
@@ -194,6 +195,7 @@ describe("criteria-only acceptance correction (S5.16)", () => {
 
 describe("after-define ledger entry (lifecycle request: record reads these fields)", () => {
   const REVISION = "a".repeat(64);
+
   const round = (entry: Record<string, unknown>, nodes: unknown[] = []) =>
     decideRound({
       ledger: {
@@ -217,6 +219,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
       }),
       { acceptance: REVISION },
     );
+
     expect(entry).toMatchObject({
       build: false,
       freeze: false,
@@ -248,6 +251,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
       }),
       { acceptance: REVISION, repairs: 0 },
     );
+
     expect(built).toMatchObject({
       build: true,
       freeze: true,
@@ -269,6 +273,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
         { acceptance: REVISION },
       ),
     ).toMatchObject({ freeze: true, reviewOnly: true, acceptance: REVISION });
+
     const stopped = afterDefineEntry(
       {
         build: false,
@@ -278,6 +283,7 @@ describe("after-define ledger entry (lifecycle request: record reads these field
       },
       { acceptance: REVISION },
     );
+
     expect(stopped).toMatchObject({
       acceptance: REVISION,
       blocked: { code: "acceptance-blocked", detail: "d" },
@@ -313,6 +319,7 @@ describe("repairs after Ezra (I2, independence#2)", () => {
         source: "after-assess",
       }),
     };
+
     const next = briefAfterDefine(brief);
     expect(next.repair).toEqual({
       acceptance: [],
@@ -331,6 +338,7 @@ describe("repairs after Ezra (I2, independence#2)", () => {
         source: "after-assess",
       },
     };
+
     expect(bezalelRepairs(briefAfterDefine(brief).repair)).toEqual([M1]);
     expect(
       briefAfterDefine({

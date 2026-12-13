@@ -34,6 +34,7 @@ describe("NativeDocumentSubtitle", () => {
         titleSingular="Giving Page"
       />,
     );
+
     for (const text of [
       "/local-missionary-giving",
       "You can view but not save changes.",
@@ -60,6 +61,7 @@ describe("NativeDocumentSubtitle", () => {
         titleSingular="Navigation"
       />,
     );
+
     expect(container.textContent).toBe("Navigation");
   });
 });

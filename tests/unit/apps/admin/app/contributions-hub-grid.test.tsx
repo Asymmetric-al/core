@@ -12,7 +12,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App grid regression test at its public UI boundary.
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
 
 /**
@@ -57,6 +56,7 @@ function resizePanels(width: number) {
         target,
         contentRect: { width, height: 600 },
       }));
+
       if (entries.length > 0) {
         record.callback(
           entries as unknown as ResizeObserverEntry[],
@@ -135,6 +135,7 @@ describe("Contributions hub grid", () => {
   it("renders every gift through the ReUI grid with one named primary per row", () => {
     renderHub();
     const grid = screen.getByRole("region", { name: "Gifts" });
+
     for (const name of ["Priscilla Adeyemi", "Kenji Nakamura"]) {
       expect(
         within(grid).getByRole("button", { name: new RegExp(`^${name}`) }),
@@ -188,22 +189,27 @@ describe("Contributions hub grid", () => {
   it("shows the summary as the shared metric cards, compact until xl, one row of four from lg", () => {
     renderHub();
     const summary = screen.getByRole("region", { name: "Summary" });
+
     const cards = summary.querySelectorAll<HTMLElement>(
       '[data-slot="metric-card"]',
     );
+
     expect([...cards].map((card) => card.dataset.state)).toEqual([
       "ready",
       "ready",
       "ready",
       "ready",
     ]);
+
     // Compact through tablet and laptop widths, so the gifts stay in view.
     for (const card of cards) {
       expect(card.dataset.compact).toBe("until-xl");
     }
+
     for (const label of ["Received", "Pending", "Average gift", "Recurring"]) {
       expect(within(summary).getByText(label)).toBeTruthy();
     }
+
     // At 1024 the four metrics sit in one row instead of two.
     expect(cards[0]!.parentElement!.className.split(" ")).toEqual(
       expect.arrayContaining(["grid-cols-2", "lg:grid-cols-4"]),
@@ -213,9 +219,11 @@ describe("Contributions hub grid", () => {
   it("holds the totals as loading while older gifts arrive, so a climbing partial total is never shown", () => {
     renderHub(rows, { isLoadingOlder: true });
     const summary = screen.getByRole("region", { name: "Summary" });
+
     const cards = summary.querySelectorAll<HTMLElement>(
       '[data-slot="metric-card"]',
     );
+
     expect([...cards].every((card) => card.dataset.state === "loading")).toBe(
       true,
     );
@@ -238,9 +246,11 @@ describe("Contributions hub grid", () => {
       }),
     ]);
     const summary = screen.getByRole("region", { name: "Summary" });
+
     const average = within(summary)
       .getByText("Average gift")
       .closest<HTMLElement>('[data-slot="metric-card"]')!;
+
     expect(average.dataset.state).toBe("unavailable");
     expect(within(average).queryByText("$0.00")).toBeNull();
     expect(
@@ -259,17 +269,22 @@ describe("Contributions hub grid", () => {
 
   it("offers only working bulk actions for selected gifts", () => {
     renderHub();
+
     const firstPrimary = screen.getByRole("button", {
       name: /^Priscilla Adeyemi/,
     });
+
     firstPrimary.focus();
     fireEvent.keyDown(firstPrimary, { key: " " });
+
     const bar = screen.getByRole("group", {
       name: "1 contribution selected",
     });
+
     const actions = within(bar).getByRole("toolbar", {
       name: "Selected record actions",
     });
+
     expect(
       within(actions).getByRole("button", { name: "Send receipts…" }),
     ).toBeTruthy();
@@ -284,6 +299,7 @@ describe("Contributions hub grid", () => {
     expect(screen.queryByRole("group", { name: "More filters" })).toBeNull();
     fireEvent.click(toggle);
     const group = screen.getByRole("group", { name: "More filters" });
+
     for (const label of [
       "Receipt affected",
       "Pending correction",
@@ -303,9 +319,11 @@ describe("Contributions hub grid", () => {
     fireEvent.click(screen.getByRole("button", { name: /^More filters/ }));
     const group = screen.getByRole("group", { name: "More filters" });
     fireEvent.click(within(group).getByRole("button", { name: "Source" }));
+
     const popup = await screen.findByRole("dialog", {
       name: "Filter by Source",
     });
+
     expect(within(popup).getByRole("button", { name: /online/i })).toBeTruthy();
   });
 
@@ -325,9 +343,11 @@ describe("Contributions hub grid", () => {
       removeEventListener() {},
     }));
     renderHub();
+
     const toolbar = document.querySelector<HTMLElement>(
       '[data-slot="data-grid-panel-toolbar"]',
     )!;
+
     expect(
       within(toolbar).getByRole("button", { name: "Status" }),
     ).toBeTruthy();
@@ -340,9 +360,11 @@ describe("Contributions hub grid", () => {
     const group = screen.getByRole("group", { name: "More filters" });
     expect(within(group).getByRole("button", { name: "Type" })).toBeTruthy();
     fireEvent.click(within(group).getByRole("button", { name: "Payment" }));
+
     const popup = await screen.findByRole("dialog", {
       name: "Filter by Payment",
     });
+
     fireEvent.click(within(popup).getByRole("button", { name: /Credit card/ }));
     fireEvent.keyDown(popup, { key: "Escape" });
     fireEvent.click(toggle);
@@ -408,9 +430,11 @@ describe("Contributions hub grid", () => {
     const grid = screen.getByRole("region", { name: "Gifts" });
     fireEvent.click(within(grid).getByRole("button", { name: "Card view" }));
     const list = within(grid).getByRole("list", { name: "Gifts" });
+
     const primary = within(list).getByRole("button", {
       name: /^Kenji Nakamura.*General Fund/,
     });
+
     const content = primary.closest("[data-slot='item-content']");
     expect(content).not.toBeNull();
     expect(content!.className.split(" ")).toContain("self-start");
@@ -434,19 +458,25 @@ describe("Contributions hub grid", () => {
     ]);
     const grid = screen.getByRole("region", { name: "Gifts" });
     fireEvent.click(within(grid).getByRole("button", { name: "Card view" }));
+
     const sort = within(grid).getByRole("combobox", {
       name: "Sort contributions",
     });
+
     expect(sort.textContent).toContain("Newest first");
     fireEvent.click(sort);
+
     const option = await screen.findByRole("option", {
       name: "Amount: high to low",
     });
+
     fireEvent.pointerDown(option, { pointerType: "mouse" });
     fireEvent.click(option);
+
     const names = within(within(grid).getByRole("list", { name: "Gifts" }))
       .getAllByRole("button", { name: /Gift/ })
       .map((button) => button.textContent ?? "");
+
     expect(names[0]).toContain("Large Gift");
     expect(names[1]).toContain("Small Gift");
   });
@@ -457,9 +487,11 @@ describe("Contributions hub grid", () => {
     expect(
       within(grid).queryByRole("checkbox", { name: "Select row" }),
     ).toBeNull();
+
     const kenji = within(grid).getByRole("checkbox", {
       name: "Select Kenji Nakamura, $100.00",
     });
+
     expect(
       within(grid).getByRole("checkbox", {
         name: "Select Priscilla Adeyemi, $100.00",
@@ -565,9 +597,11 @@ describe("Contributions hub grid", () => {
       loadIssue: { kind: "refresh", message: "Gateway timeout", onRetry },
     });
     expect(screen.getByText("Kenji Nakamura")).toBeTruthy();
+
     const alert = within(
       screen.getByRole("region", { name: "Summary" }),
     ).getByRole("alert");
+
     expect(within(alert).getByText(/couldn.t refresh/i)).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -576,9 +610,11 @@ describe("Contributions hub grid", () => {
   it("opens the row menu without also opening the gift", async () => {
     const onSelectContribution = vi.fn();
     renderHub(rows, { onSelectContribution });
+
     const trigger = screen.getByRole("button", {
       name: /^Contribution actions for \$100\.00 from Kenji Nakamura on /,
     });
+
     // The menu trigger sits inside a clickable row; its click must stay with
     // the menu.
     fireEvent.click(trigger);
@@ -596,11 +632,13 @@ describe("Contributions hub grid", () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
     renderHub();
+
     for (const name of [/^Priscilla Adeyemi/, /^Kenji Nakamura/]) {
       const primary = screen.getByRole("button", { name });
       primary.focus();
       fireEvent.keyDown(primary, { key: " " });
     }
+
     expect(screen.getByText("2 contributions selected")).toBeTruthy();
 
     search("kenji");
@@ -609,6 +647,7 @@ describe("Contributions hub grid", () => {
     const bar = screen.getByRole("group", {
       name: "1 contribution selected",
     });
+
     expect(
       within(bar).getByText("1 hidden by filters won't be included"),
     ).toBeTruthy();
@@ -632,9 +671,11 @@ describe("Contributions hub grid", () => {
     const primary = screen.getByRole("button", { name: /^Kenji Nakamura/ });
     primary.focus();
     fireEvent.keyDown(primary, { key: " " });
+
     const bar = screen.getByRole("group", {
       name: "1 contribution selected",
     });
+
     expect(within(bar).queryByText(/hidden by filters/)).toBeNull();
   });
 
@@ -646,13 +687,16 @@ describe("Contributions hub grid", () => {
     fireEvent.click(
       within(group).getByRole("button", { name: "Pending correction" }),
     );
+
     // The ReUI filter popover is a dialog named after its filter.
     const popup = await within(document.body).findByRole("dialog", {
       name: "Filter by Pending correction",
     });
+
     const popupSearch = within(popup).getByRole("textbox", {
       name: "Search Pending correction options",
     });
+
     fireEvent.click(
       await within(popup).findByRole("button", { name: /^Pending correction/ }),
     );
@@ -738,9 +782,11 @@ describe("Contributions hub grid column fit", () => {
     renderHub();
     resizePanels(760);
     fireEvent.click(screen.getByRole("button", { name: "View" }));
+
     const option = await screen.findByRole("menuitemcheckbox", {
       name: "Fund / designation",
     });
+
     // Core writes labels in sentence case, including the ReUI menu title.
     expect(screen.getByText("Toggle columns")).toBeTruthy();
     expect(screen.queryByText("Toggle Columns")).toBeNull();
@@ -773,12 +819,14 @@ describe("Contributions hub grid column fit", () => {
       if (!screen.queryByRole("menuitemcheckbox", { name })) {
         fireEvent.click(screen.getByRole("button", { name: "View" }));
       }
+
       const option = await screen.findByRole("menuitemcheckbox", { name });
       await act(async () => {
         fireEvent.click(option);
       });
       await waitFor(() => expect(headerCell(columnIdFor[name]!)).toBeTruthy());
     }
+
     const columnIdFor: Record<string, string> = {
       "Donor type": "donorType",
       "Entry method": "entryMethod",
@@ -796,9 +844,11 @@ describe("Contributions hub grid column fit", () => {
 
     const cellFor = (donorName: string, columnId: string) => {
       const row = donorCell(donorName).closest("tr")!;
+
       const index = [...grid().querySelectorAll("th")].findIndex(
         (th) => th.getAttribute("data-col-id") === columnId,
       );
+
       return row.querySelectorAll("td")[index]!.textContent;
     };
 
@@ -824,6 +874,7 @@ function manyRows(count: number) {
   return Array.from({ length: count }, (_, index) => {
     const day = String(28 - index).padStart(2, "0");
     const id = `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`;
+
     return makeMobileContribution({
       id,
       donorName: `Donor ${String(index + 1).padStart(2, "0")}`,
@@ -986,9 +1037,11 @@ describe("Contributions hub needs-attention filter", () => {
     fireEvent.click(
       within(panel).getByRole("button", { name: "Show in grid: Receipt" }),
     );
+
     const chip = within(
       screen.getByRole("group", { name: "More filters" }),
     ).getByRole("button", { name: /^Needs attention/ });
+
     await waitFor(() => expect(document.activeElement).toBe(chip));
     // The outline heading stays, but no longer takes focus out of sight.
     const heading = screen.getByRole("heading", { level: 2, name: "Gifts" });
@@ -998,9 +1051,11 @@ describe("Contributions hub needs-attention filter", () => {
   it("shows each group's whole issue summary, which staff triage from", () => {
     renderHub([...rows, thirdRow, fourthRow], { needsAttentionGroups: groups });
     const panel = screen.getByRole("region", { name: /needs attention/i });
+
     const summary = within(panel).getByText(
       "Receipt email bounced for Priscilla Adeyemi.",
     );
+
     expect(summary.className).not.toMatch(/line-clamp/);
   });
 
@@ -1010,6 +1065,7 @@ describe("Contributions hub needs-attention filter", () => {
       count: 1,
       items: group.items.slice(0, 1),
     }));
+
     renderHub([...rows, thirdRow, fourthRow], {
       needsAttentionGroups: singleItemGroups,
     });
@@ -1019,11 +1075,13 @@ describe("Contributions hub needs-attention filter", () => {
     // Later groups step aside below the lg breakpoint (phones and tablets)...
     expect(cards[0]!.className.split(" ")).not.toContain("hidden");
     expect(cards[1]!.className.split(" ")).toContain("hidden");
+
     // ...so there Show all stays even though the cards reach every item at
     // lg widths.
     const showAll = within(panel).getByRole("button", {
       name: "Show all in grid",
     });
+
     expect(showAll.closest(".lg\\:hidden")).toBeTruthy();
   });
 
@@ -1042,6 +1100,7 @@ describe("Contributions hub needs-attention filter", () => {
   it("gives a single-item group the same two actions as the others", () => {
     renderHub([...rows, thirdRow, fourthRow], { needsAttentionGroups: groups });
     const panel = screen.getByRole("region", { name: /needs attention/i });
+
     // Every card's action row matches, so the columns line up; for one
     // gift, Show in grid lists it in the grid beside its filters.
     for (const card of within(panel).getAllByRole("listitem")) {
@@ -1051,6 +1110,7 @@ describe("Contributions hub needs-attention filter", () => {
           .map((button) => button.getAttribute("aria-label")?.split(":")[0]),
       ).toEqual(["Open contribution", "Show in grid"]);
     }
+
     fireEvent.click(
       within(panel).getByRole("button", { name: "Show in grid: CRM post" }),
     );

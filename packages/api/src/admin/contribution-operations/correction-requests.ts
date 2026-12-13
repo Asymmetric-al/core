@@ -115,6 +115,7 @@ export async function createContributionCorrectionRequestInSupabase(input: {
     if (existingLegacy.error) {
       throw new Error(existingLegacy.error.message);
     }
+
     if (isRecord(existingLegacy.data)) {
       return asString(existingLegacy.data.id) ?? "";
     }
@@ -142,6 +143,7 @@ export async function createContributionCorrectionRequestInSupabase(input: {
     const isDuplicateKey =
       insertResult.error.code === "23505" &&
       Boolean(input.request.idempotencyKey);
+
     if (!isDuplicateKey) {
       throw new Error(insertResult.error.message);
     }
@@ -159,6 +161,7 @@ export async function createContributionCorrectionRequestInSupabase(input: {
           "Correction request already exists but could not be loaded.",
       );
     }
+
     return asString(existing.data.id) ?? "";
   }
 
@@ -180,6 +183,7 @@ export async function loadContributionCorrectionRequest(input: {
   if (error) {
     throw new Error(error.message);
   }
+
   if (!isRecord(data)) {
     throw new ApiHttpError(404, "Correction request not found.");
   }
@@ -249,6 +253,7 @@ async function appendDecisionAuditEvent(input: {
   event: ContributionOperationAuditEventInput;
 }): Promise<string> {
   const appendAuditEvent = input.dependencies.appendAuditEvent;
+
   if (!appendAuditEvent) {
     throw new ApiHttpError(
       501,
@@ -316,7 +321,7 @@ async function recordCorrectionDecisionOutcome(input: {
   });
 }
 
-export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE };
+export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE } from "./answers";
 
 /**
  * Approves or rejects a pending correction request (ADR-CD-027).
@@ -342,6 +347,7 @@ export async function decideContributionCorrectionRequest(
     const sameOutcome =
       (request.status === "approved" && input.decision === "approve") ||
       (request.status === "rejected" && input.decision === "reject");
+
     if (sameOutcome) {
       if (
         request.status === "approved" &&
@@ -349,6 +355,7 @@ export async function decideContributionCorrectionRequest(
         request.actionType === "refund"
       ) {
         const refundAmount = Number(request.payload.amount);
+
         if (Number.isSafeInteger(refundAmount) && refundAmount > 0) {
           const attempt = await loadContributionRefundAttempt({
             supabaseAdmin: input.supabaseAdmin,
@@ -357,13 +364,16 @@ export async function decideContributionCorrectionRequest(
             donationId: request.donationId,
             requestedAmount: refundAmount,
           });
+
           if (attempt?.state === "claimed") {
             throw refundInProgress(attempt.recoveryContext);
           }
         }
       }
+
       const replayDecision =
         request.status === "approved" ? "approved" : "rejected";
+
       await recordCorrectionDecisionOutcome({
         supabaseAdmin: input.supabaseAdmin,
         tenantId: input.tenantId,
@@ -372,8 +382,10 @@ export async function decideContributionCorrectionRequest(
         decisionReason: request.decisionReason,
         recordOutcome: input.recordOutcome,
       });
+
       return { request, idempotentReplay: true };
     }
+
     throw new ApiHttpError(
       409,
       `This correction request was already ${request.status}.`,
@@ -393,6 +405,7 @@ export async function decideContributionCorrectionRequest(
 
   if (input.decision === "reject") {
     const decisionReason = input.reason?.trim();
+
     if (!decisionReason) {
       throw new ApiHttpError(
         400,
@@ -409,6 +422,7 @@ export async function decideContributionCorrectionRequest(
       decisionReason,
       followUpTaskId: null,
     });
+
     if (!updated) {
       throw new ApiHttpError(
         409,
@@ -434,6 +448,7 @@ export async function decideContributionCorrectionRequest(
         .eq("tenant_id", input.tenantId)
         .eq("id", input.requestId)
         .eq("status", "rejected");
+
       if (followUpError) {
         throw new Error(followUpError.message);
       }
@@ -475,6 +490,7 @@ export async function decideContributionCorrectionRequest(
   const applicationPayload = { ...request.payload };
 
   const decisionReason = input.reason?.trim() || null;
+
   const result = await executeContributionAction({
     tenantId: input.tenantId,
     actorProfileId: input.deciderProfileId,
@@ -529,6 +545,7 @@ export async function decideContributionCorrectionRequest(
       decisionReason,
       appliedAdjustmentId: result.adjustmentId ?? null,
     });
+
     if (!updated) {
       throw new ApiHttpError(
         409,

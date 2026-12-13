@@ -19,19 +19,24 @@ import {
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
 const donorModule = await import("../../../apps/donor/proxy");
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
+
 const serveUnderPaths =
   await import("../../../scripts/release/serve-under-paths.mjs");
+
 const releaseRequest =
   await import("../../../apps/donor/lib/public-release-request");
 
@@ -65,6 +70,7 @@ function donorProxyRunsOnRawPath(
   headers: Record<string, string> = {},
 ): boolean {
   const matchers = getMiddlewareMatchers(donorModule.config.matcher, {});
+
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
     { headers } as never,
@@ -78,14 +84,17 @@ function donorRewriteFor(pathname: string): string | null {
     FRONT_ADMIN_ORIGIN: "https://a.example.test",
     FRONT_MISSIONARY_ORIGIN: "https://m.example.test",
   });
+
   for (const rule of rewrites?.beforeFiles ?? []) {
     const match = getPathMatch(rule.source, {
       strict: true,
       removeUnnamedParams: true,
       sensitive: false,
     });
+
     if (match(pathname)) return rule.destination;
   }
+
   return null;
 }
 
@@ -151,9 +160,11 @@ describe("the donor proxy's matcher and the dashboards' static files", () => {
     const start = source.indexOf("export const config = {");
     expect(start).toBeGreaterThan(-1);
     const block = source.slice(start);
+
     const literals = [...block.matchAll(/^\s*("(?:[^"\\]|\\.)*"),?\s*$/gm)].map(
       (match) => JSON.parse(match[1]!) as string,
     );
+
     expect(literals).toHaveLength(1);
     expect(donorModule.config).toEqual({
       matcher: [...literals, SERVICE_WORKER_MATCHER],
@@ -278,11 +289,13 @@ describe("the donor proxy's matcher on raw paths, before any dot segment is reso
   it("uses the one segment rule of serve-under-paths.mjs for both prefixes", () => {
     expect(serveUnderPaths.DASHBOARD_ASSET_SEGMENT).toBe(SEGMENT);
     const [literal] = donorModule.config.matcher;
+
     for (const prefix of ["admin", "missionary"]) {
       expect(literal).toContain(
         `|${prefix}/_next/(?:(?:${SEGMENT})(?:/|$))*$|`,
       );
     }
+
     expect(literal).not.toContain("|admin/_next/|");
     expect(literal).not.toContain("|missionary/_next/|");
   });
@@ -290,12 +303,14 @@ describe("the donor proxy's matcher on raw paths, before any dot segment is reso
 
 const ROOT_METADATA_FILE =
   /^(?:(?:favicon|icon\d*|apple-icon\d*|opengraph-image\d*|twitter-image\d*)\.(?:ico|jpg|jpeg|png|gif|svg)|robots\.txt|sitemap\.xml|manifest\.(?:json|webmanifest))$/;
+
 const ROOT_METADATA_ROUTE =
   /^(?:icon|apple-icon|opengraph-image|twitter-image|robots|sitemap|manifest)\d*\.(?:js|jsx|ts|tsx|mjs)$/;
 
 function appFilesAtTheRoot(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (!entry.isDirectory()) return [entry.name];
+
     return entry.name.startsWith("(")
       ? appFilesAtTheRoot(path.join(dir, entry.name))
       : [];
@@ -303,6 +318,7 @@ function appFilesAtTheRoot(dir: string): string[] {
 }
 
 const APP_ROOT_FILES = appFilesAtTheRoot("apps/donor/app");
+
 const PUBLIC_ROOT_FILES = execFileSync(
   "git",
   ["ls-files", "--", "apps/donor/public/"],
@@ -311,6 +327,7 @@ const PUBLIC_ROOT_FILES = execFileSync(
   .split("\n")
   .map((file) => file.slice("apps/donor/public/".length))
   .filter((name) => name !== "" && !name.includes("/"));
+
 const ROOT_FILES_THAT_EXIST = [
   ...PUBLIC_ROOT_FILES,
   ...APP_ROOT_FILES.filter((name) => ROOT_METADATA_FILE.test(name)),
@@ -353,9 +370,11 @@ describe("the root file names the donor proxy skips are the files that exist", (
 
   it("holds the list in the matcher's literal, and no rule by extension", () => {
     const [literal] = donorModule.config.matcher;
+
     const names = releaseRequest.DONOR_ROOT_STATIC_FILES.map((name) =>
       name.replaceAll(".", "\\."),
     ).join("|");
+
     expect(literal).toContain(`|maplibre/|(?:${names})$).*)`);
     expect(literal).not.toContain("[^/]+\\.(?:");
   });
@@ -427,6 +446,7 @@ function runsOn(
   headers: Record<string, string> = {},
 ): boolean {
   const matchers = getMiddlewareMatchers(matcher, basePath ? { basePath } : {});
+
   return getMiddlewareRouteMatcher(matchers)(
     pathname,
     { headers } as never,
@@ -504,9 +524,11 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
     async (app) => {
       for (const routing of ["0", "1"] as const) {
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
+
         const request = new NextRequest("https://app.asymmetric.al/login", {
           headers: { "Service-Worker": "script" },
         });
+
         const response = await proxies[app](request);
         expect(response.status).toBe(403);
         expect(await response.text()).toBe("");
@@ -585,10 +607,13 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("VERCEL_TARGET_ENV", "");
+
     const { nextConfig: adminConfig } =
       await import("../../../apps/admin/next.config");
+
     const donorConfig = (await import("../../../apps/donor/next.config"))
       .default;
+
     const missionaryConfig = (
       await import("../../../apps/missionary/next.config")
     ).default;
@@ -600,6 +625,7 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
     ] as const) {
       const rules = (await config.redirects?.()) ?? [];
       expect(rules.length, app).toBeGreaterThanOrEqual(fewest);
+
       for (const rule of rules) {
         expect(rule.missing, `${app} redirect ${rule.source}`).toEqual(
           expect.arrayContaining([{ type: "header", key: "service-worker" }]),
@@ -610,9 +636,11 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
 
   it("donor refuses a Service-Worker request for /home before its proxy redirects /home to /", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
     const ordinary = await donorModule.proxy(
       new NextRequest("https://app.asymmetric.al/home"),
     );
+
     expect(ordinary.status).toBe(308);
     expect(new URL(ordinary.headers.get("location") ?? "").pathname).toBe("/");
 
@@ -621,6 +649,7 @@ describe("Service-Worker header refusal across proxies, static assets, and redir
         headers: { "Service-Worker": "script" },
       }),
     );
+
     expect(refused.status).toBe(403);
     expect(refused.headers.get("location")).toBeNull();
     expect(await refused.text()).toBe("");
@@ -719,6 +748,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
           : app === "donor"
             ? donorModule
             : missionaryModule;
+
       const metaSymbol = Symbol.for("NextInternalRequestMeta");
 
       const encodedPaths =
@@ -750,10 +780,12 @@ describe.each(["admin", "donor", "missionary"] as const)(
 
       for (const routing of ["0", "1"] as const) {
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", routing);
+
         for (const encodedPath of encodedPaths) {
           const request = new NextRequest(
             `https://app.asymmetric.al${encodedPath}`,
           );
+
           const response = await mod.proxy(request);
           expect(
             response.status,
@@ -791,6 +823,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
         const request = new NextRequest(
           "https://app.asymmetric.al/_next/static/chunks/a.js",
         );
+
         (request as unknown as Record<symbol, { initURL?: string }>)[
           metaSymbol
         ] = {
@@ -804,6 +837,7 @@ describe.each(["admin", "donor", "missionary"] as const)(
           "nosniff",
         );
       }
+
       for (const safeEncodedPath of [
         "/_next/static/chunks/app/%28app%29/support-hub/page.js",
         "/_next/static/chunks/app/%28dashboard%29/donor-dashboard/settings/page.js",
@@ -812,16 +846,21 @@ describe.each(["admin", "donor", "missionary"] as const)(
         "/_next/static/chunks/06-o_%40sentry_core_build_esm_0ex94xiyt9zt7._.js",
       ]) {
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
         const request = new NextRequest(
           `https://app.asymmetric.al${safeEncodedPath}`,
         );
+
         const response = await mod.proxy(request);
+
         const refusedByNextTraversal =
           response.status === 404 &&
           response.headers.get("cache-control") === "no-store" &&
           response.headers.get("x-content-type-options") === "nosniff";
+
         expect(refusedByNextTraversal, `${app} ${safeEncodedPath}`).toBe(false);
       }
+
       vi.unstubAllEnvs();
     });
   },

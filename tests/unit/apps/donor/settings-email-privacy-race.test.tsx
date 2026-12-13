@@ -25,6 +25,7 @@ const store = vi.hoisted(() => {
     } satisfies DonorState,
     calls: [] as PendingCall[],
   };
+
   return {
     state,
     reset() {
@@ -72,21 +73,26 @@ vi.mock("@asym/database/hooks", () => ({
       }),
   }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));
+
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => false,
 }));
+
 vi.mock("@asym/ui/components/primitives/image-upload", () => ({
   ImageUpload: () => null,
 }));
 
 let DonorSettingsPage: ComponentType;
+
 beforeAll(async () => {
   const module =
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
+
   DonorSettingsPage = module.default;
 }, 20000);
 
@@ -98,6 +104,7 @@ afterEach(() => {
 it("serializes repeated email preference flips so the last click wins", async () => {
   const view = render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const news = await screen.findByRole("switch", {
     name: "News and appeals",
   });
@@ -126,9 +133,11 @@ it("serializes repeated email preference flips so the last click wins", async ()
 it("saves different preferences one at a time, in click order", async () => {
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const news = await screen.findByRole("switch", {
     name: "News and appeals",
   });
+
   const showName = screen.getByRole("switch", {
     name: "Show my name to the missionaries I support",
   });

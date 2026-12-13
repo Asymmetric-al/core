@@ -16,16 +16,22 @@ import { expectRealstackStep } from "../shared/realstack-step";
 
 const sha256 = (b: string | Buffer) =>
   createHash("sha256").update(b).digest("hex");
+
 const ver = (f: string) => f.slice(0, 14);
 const forward = (fs: string[]) => fs.filter((f) => /^\d{14}_.+\.sql$/.test(f));
+
 const sql = () => {
   expect(existsSync(H.MIGRATION), `${H.MIGRATION} must exist`).toBe(true);
+
   return H.code(H.read(H.MIGRATION));
 };
+
 const count = (s: string, re: RegExp) => (s.match(re) ?? []).length;
 const DOLLAR = /\$(\w*)\$[\s\S]*?\$\1\$/g;
+
 /** Executable SQL outside DO-block bodies. */
 const topLevel = () => sql().replace(DOLLAR, "$$$$");
+
 /** DO-block bodies (pre/post-asserts and the catalog-driven drop). */
 const doBodies = () => sql().match(DOLLAR) ?? [];
 const T5 = H.TABLES.join("|");
@@ -39,26 +45,34 @@ const STEP = "Verify tenant isolation (real stack)";
 function forwardViolations(text: string): string[] {
   const body = H.code(text);
   const out: string[] = [];
+
   const policy = new RegExp(
     String.raw`CREATE\s+POLICY\s+(?:"[^"]*"|\w+)\s+ON\s+(?:public\.)?"?(${T5})"?\b([^;]*)`,
     "gi",
   );
+
   for (const m of body.matchAll(policy)) {
     const rest = m[2] ?? "";
+
     const roles = /\bTO\s+([\w\s,"]+?)(?=\s+USING\b|\s+WITH\b|\s*$)/i.exec(
       rest,
     );
+
     if (roles && /(^|[\s,"])(anon|public)("|\b)/i.test(roles[1]!))
       out.push(`policy on ${m[1]} TO ${roles[1]!.trim()}`);
+
     if (/USING\s*\(\s*\(?\s*true\s*\)?\s*\)/i.test(rest))
       out.push(`policy on ${m[1]} USING (true)`);
   }
+
   const grant = new RegExp(
     String.raw`\bGRANT\b[^;]*?\bON\s+(?:TABLE\s+)?(?:public\.)?"?(${T5})"?\b[^;]*?\bTO\b([^;]*)`,
     "gi",
   );
+
   for (const m of body.matchAll(grant))
     if (/\banon\b/i.test(m[2] ?? "")) out.push(`grant on ${m[1]} to anon`);
+
   return out;
 }
 
@@ -120,10 +134,12 @@ describe("#2312 migration text (criterion 4)", () => {
     "4: one static CREATE POLICY on public.%s with the §1.1 name, AS PERMISSIVE FOR SELECT TO authenticated",
     (t) => {
       const body = sql();
+
       const re = new RegExp(
         String.raw`CREATE\s+POLICY\s+"${H.policyName(t)}"\s+ON\s+public\.${t}\s+AS\s+PERMISSIVE\s+FOR\s+SELECT\s+TO\s+authenticated\s+USING\s*\(`,
         "gi",
       );
+
       expect(count(body, re)).toBe(1);
     },
   );
@@ -136,12 +152,15 @@ describe("#2312 migration text (criterion 4)", () => {
 
   it("4: the follows policy carries the own (donors JOIN profiles, same tenant) and staff terms", () => {
     const body = sql();
+
     const m = new RegExp(
       String.raw`CREATE\s+POLICY\s+"${H.FOLLOWS_POLICY}"[^;]*;`,
       "i",
     ).exec(body);
+
     expect(m, "follows policy").not.toBeNull();
     const p = m![0].replace(/\s+/g, " ");
+
     for (const s of [
       /tenant_id IS NOT NULL AND tenant_id = \( ?SELECT authz\.current_tenant_id\(\) ?\)/i,
       /public\.donors d JOIN public\.profiles p ON p\.id = d\.profile_id/i,
@@ -197,6 +216,7 @@ describe("#2312 migration text (criterion 4)", () => {
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
+
     expect(
       top.filter(
         (s) => !/^(BEGIN|COMMIT|DO\b|REVOKE |GRANT |CREATE POLICY )/i.test(s),
@@ -216,6 +236,7 @@ describe("#2312 forward guard (criterion 5)", () => {
     "grant to anon": `GRANT SELECT ON TABLE public.assets TO authenticated, anon;`,
     "grant to anon, no TABLE keyword": `grant all on public.missionaries to anon;`,
   };
+
   it.each(Object.entries(POISON))(
     "5: the guard catches the poison fixture '%s'",
     (_n, poison) => expect(forwardViolations(poison)).not.toEqual([]),
@@ -226,12 +247,14 @@ describe("#2312 forward guard (criterion 5)", () => {
         `REVOKE ALL ON TABLE public.${t} FROM PUBLIC, anon, authenticated; GRANT SELECT ON TABLE public.${t} TO authenticated;
          CREATE POLICY "${H.policyName(t)}" ON public.${t} AS PERMISSIVE FOR SELECT TO authenticated USING (${H.qualFor(t)});`,
     ).join("\n");
+
     expect(forwardViolations(clean)).toEqual([]);
   });
   it(`5: no forward migration above ${ver(H.MIGRATION_NAME)} re-opens anon, public or USING (true) on the five tables`, () => {
     const later = forward(readdirSync(H.MIG)).filter(
       (f) => ver(f) > ver(H.MIGRATION_NAME),
     );
+
     expect(
       later.flatMap((f) =>
         forwardViolations(H.read(`${H.MIG}/${f}`)).map((v) => `${f}: ${v}`),
@@ -291,6 +314,7 @@ describe("#2312 unchanged (criterion 8)", () => {
         entries: { file: string; follow_up: string }[];
       }
     ).entries;
+
     // D-18: WP4a counts six existing bypass paths for WP4b, and AL-2681 (W8-R10) holds one temporary connected-accounts webhook intake row until Part 2 retires legacy webhooks.
     expect(
       a.filter(

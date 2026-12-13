@@ -38,6 +38,7 @@ vi.mock("@asym/lib/audit/logger", () => ({
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
+
   return {
     ...original,
     getAuthContext: mocks.getAuthContext,
@@ -53,6 +54,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../../packages/api/src/shared/request-session-client")
       >();
+
     return {
       ...original,
       createRequestSessionClient: mocks.createRequestSessionClient,
@@ -277,32 +279,38 @@ describe("AL-2680 publish API routes & fulfilment", () => {
         message: "media_delete: media asset is in live use",
       },
     });
+
     const res = await deleteMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/delete", "POST", {
         assetId: assetA,
       }),
     );
+
     expect(res.status).toBe(409);
   });
 
   it("media contain requires web_studio.publish, rejects invisible reasons, and calls contain_media_asset", async () => {
     currentCapabilities.delete("web_studio.publish");
+
     const forbidden = await containMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
         assetId: assetA,
         reason: "Safety removal",
       }),
     );
+
     expect(forbidden.status).toBe(403);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
 
     currentCapabilities.add("web_studio.publish");
+
     const blankReason = await containMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
         assetId: assetA,
         reason: "   \u200B\uFEFF   ",
       }),
     );
+
     expect(blankReason.status).toBe(400);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
 
@@ -316,12 +324,14 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       },
       error: null,
     });
+
     const ok = await containMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
         assetId: assetA.toUpperCase(),
         reason: "Field photo safety containment",
       }),
     );
+
     expect(ok.status).toBe(200);
     expect(ok.headers.get("cache-control")).toBe("private, no-store");
     expect(await ok.json()).toEqual({
@@ -339,12 +349,14 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       data: null,
       error: { code: "P0002", message: "Media asset not found" },
     });
+
     const missing = await containMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
         assetId: assetA,
         reason: "Field photo safety containment",
       }),
     );
+
     expect(missing.status).toBe(404);
   });
 
@@ -357,12 +369,14 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       },
       error: null,
     });
+
     const getRes = await reachDefaultGet(
       jsonReq(
         "http://localhost:3001/api/admin/publication-reach-default",
         "GET",
       ),
     );
+
     expect(getRes.status).toBe(200);
     expect(getRes.headers.get("cache-control")).toBe("private, no-store");
     expect(await getRes.json()).toEqual({
@@ -375,6 +389,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     );
 
     currentCapabilities.delete("safety.restrict_publication");
+
     const noCap = await reachDefaultPut(
       jsonReq(
         "http://localhost:3001/api/admin/publication-reach-default",
@@ -385,10 +400,12 @@ describe("AL-2680 publish API routes & fulfilment", () => {
         },
       ),
     );
+
     expect(noCap.status).toBe(403);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
 
     currentCapabilities.add("safety.restrict_publication");
+
     const badReason = await reachDefaultPut(
       jsonReq(
         "http://localhost:3001/api/admin/publication-reach-default",
@@ -399,6 +416,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
         },
       ),
     );
+
     expect(badReason.status).toBe(400);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
 
@@ -411,6 +429,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       },
       error: null,
     });
+
     const putRes = await reachDefaultPut(
       jsonReq(
         "http://localhost:3001/api/admin/publication-reach-default",
@@ -421,6 +440,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
         },
       ),
     );
+
     expect(putRes.status).toBe(200);
     expect(putRes.headers.get("cache-control")).toBe("private, no-store");
     expect(await putRes.json()).toEqual({

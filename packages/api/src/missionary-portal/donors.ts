@@ -253,8 +253,10 @@ function normalizeDonorAddress(value: unknown): MissionaryDonorAddress {
   }
 
   const record = value as Record<string, unknown>;
+
   const readString = (key: keyof MissionaryDonorAddress) => {
     const field = record[key];
+
     return typeof field === "string" ? field : undefined;
   };
 
@@ -385,13 +387,16 @@ function mapPledge(pledge: DonorPledgeSourceRow): MissionaryRecurringDonation {
 function earliestDate(dates: Array<string | null | undefined>) {
   let earliest = "";
   let earliestTime = Number.POSITIVE_INFINITY;
+
   for (const date of dates) {
     if (!date) continue;
     const time = Date.parse(date);
+
     if (Number.isNaN(time) || time >= earliestTime) continue;
     earliest = date;
     earliestTime = time;
   }
+
   return earliest;
 }
 
@@ -403,6 +408,7 @@ export function buildMissionaryDonorRows(input: {
   postedGiftDatesByDonor?: ReadonlyMap<string, readonly string[]>;
 }): MissionaryDonorRow[] {
   const activitiesByDonor = new Map<string, MissionaryDonorActivity[]>();
+
   for (const activity of input.activities) {
     if (!activity.donor_id) continue;
     const list = activitiesByDonor.get(activity.donor_id) ?? [];
@@ -411,14 +417,17 @@ export function buildMissionaryDonorRows(input: {
   }
 
   const giftDatesByDonor = new Map<string, string[]>();
+
   for (const activity of input.activities) {
     if (!activity.donor_id || !activity.amount || activity.amount <= 0) {
       continue;
     }
+
     const list = giftDatesByDonor.get(activity.donor_id) ?? [];
     list.push(activity.date ?? activity.created_at);
     giftDatesByDonor.set(activity.donor_id, list);
   }
+
   if (input.postedGiftDatesByDonor) {
     for (const [donorId, dates] of input.postedGiftDatesByDonor.entries()) {
       const list = giftDatesByDonor.get(donorId) ?? [];
@@ -428,10 +437,12 @@ export function buildMissionaryDonorRows(input: {
   }
 
   const pledgesByDonor = new Map<string, MissionaryRecurringDonation[]>();
+
   for (const pledge of input.pledges) {
     if (!pledge.donor_id) {
       continue;
     }
+
     const list = pledgesByDonor.get(pledge.donor_id) ?? [];
     list.push(mapPledge(pledge));
     pledgesByDonor.set(pledge.donor_id, list);
@@ -448,6 +459,7 @@ export function buildMissionaryDonorRows(input: {
         namedToWorker: donor.named_to_worker,
         restrictedParty: donor.donor_is_restricted_party,
       });
+
       const pledges = pledgesByDonor.get(donor.id) ?? [];
 
       const stats = {
@@ -550,7 +562,9 @@ async function readRelatedRows<T>(
 ): Promise<T[]> {
   return readAllPages<T>(async (from, to) => {
     const { data, error } = await page(from, to);
+
     if (error) throw toApiHttpError(error, fallbackMessage);
+
     return { data: Array.isArray(data) ? (data as T[]) : [], error: null };
   });
 }
@@ -562,24 +576,29 @@ function normalizePaginationInteger(
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return fallback;
   }
+
   return Math.trunc(value);
 }
 
 function normalizeLimit(value: number | null | undefined): number {
   const normalized = normalizePaginationInteger(value, DEFAULT_DONOR_PAGE_SIZE);
+
   return Math.min(Math.max(normalized, 1), MAX_DONOR_PAGE_SIZE);
 }
 
 function normalizeOffset(value: number | null | undefined): number {
   const normalized = normalizePaginationInteger(value, 0);
+
   return Math.max(normalized, 0);
 }
 
 function readPaginationNumber(searchParams: URLSearchParams, key: string) {
   const value = searchParams.get(key);
+
   if (value === null || value.trim() === "") {
     return null;
   }
+
   return Number(value);
 }
 
@@ -603,6 +622,7 @@ export async function getMissionaryDonorRows(input: {
   const offset = normalizeOffset(input.offset);
   const donorFetchLimit = limit + 1;
   const workerId = await resolveWorkspaceWorker(input.sessionClient, input);
+
   const effectiveAssignment: PortalAssignment = input.assignment ?? {
     assignmentId: input.assignmentId,
     userId: input.profileId,
@@ -627,6 +647,7 @@ export async function getMissionaryDonorRows(input: {
 
   const fetchedDonors = (donorsRes.data ??
     []) as unknown as MissionaryDonorSourceRow[];
+
   const pageDonors = fetchedDonors.slice(0, limit);
   const donorIds = pageDonors.map((donor) => donor.id);
   const hasMore = fetchedDonors.length > limit;
@@ -678,11 +699,14 @@ export async function getMissionaryDonorRows(input: {
     string,
     { donorId: string | null; amountCents: number; giftDate: string | null }
   >();
+
   for (const line of postedLines) {
     const lineDonorId = line.is_anonymous ? null : line.donor_id || null;
     const existing = postedGifts.get(line.posted_gift_id);
+
     if (existing) {
       existing.amountCents += Math.max(0, line.effective_amount_cents);
+
       if (line.is_anonymous) existing.donorId = null;
     } else {
       postedGifts.set(line.posted_gift_id, {
@@ -695,12 +719,14 @@ export async function getMissionaryDonorRows(input: {
 
   const postedGiftDatesByDonor = new Map<string, string[]>();
   const latestPostedDateByDonor = new Map<string, string>();
+
   for (const gift of postedGifts.values()) {
     if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) continue;
     const dates = postedGiftDatesByDonor.get(gift.donorId) ?? [];
     dates.push(gift.giftDate);
     postedGiftDatesByDonor.set(gift.donorId, dates);
     const prev = latestPostedDateByDonor.get(gift.donorId);
+
     if (!prev || gift.giftDate.localeCompare(prev) > 0) {
       latestPostedDateByDonor.set(gift.donorId, gift.giftDate);
     }
@@ -708,6 +734,7 @@ export async function getMissionaryDonorRows(input: {
 
   const enrichedDonors = pageDonors.map((donor) => {
     const latestPosted = latestPostedDateByDonor.get(donor.id);
+
     const merged: MissionaryDonorSourceRow = latestPosted
       ? {
           ...donor,
@@ -724,6 +751,7 @@ export async function getMissionaryDonorRows(input: {
       namedToWorker: merged.named_to_worker,
       restrictedParty: merged.donor_is_restricted_party,
     });
+
     const projected = projectPortalRow({
       surface: "missionary",
       recordType: "donors",
@@ -792,12 +820,14 @@ export const GET = withOperation(
   async ({ sessionClient, auth, request }) => {
     const ctx = auth as AuthenticatedContext;
     const pagination = readDonorRowsPagination(request.nextUrl.searchParams);
+
     const page = await getMissionaryDonorRows({
       sessionClient,
       ...missionaryScope(ctx),
       assignment: ctx.assignment,
       ...pagination,
     });
+
     return NextResponse.json(page);
   },
   { roleClasses: ["missionary"] },

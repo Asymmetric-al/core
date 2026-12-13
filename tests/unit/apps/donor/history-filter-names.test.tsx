@@ -11,15 +11,18 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/dynamic", () => ({
   default: () =>
     function MonthlyGivingChartStub() {
       return <svg data-testid="monthly-giving-chart" />;
     },
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -32,7 +35,6 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor history page at its app boundary.
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 beforeEach(() => {

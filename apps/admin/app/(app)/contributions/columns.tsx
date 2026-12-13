@@ -142,6 +142,7 @@ export function ContributionDonorAvatar({
   contribution: Contribution;
 }) {
   const label = contributionDonorLabel(contribution);
+
   return (
     // Decorative: the donor name sits beside it, so screen readers skip the
     // initials instead of announcing them before the name.
@@ -158,6 +159,7 @@ export function ContributionDonorAvatar({
 
 export function useContributionDateLabel(value: string) {
   const { formatDate } = useLocaleFormat();
+
   return formatDate(value, {
     month: "short",
     day: "numeric",
@@ -167,6 +169,7 @@ export function useContributionDateLabel(value: string) {
 
 function ContributionDateCell({ value }: { value: string }) {
   const label = useContributionDateLabel(value);
+
   return (
     <span className="text-sm whitespace-nowrap text-foreground">{label}</span>
   );
@@ -193,8 +196,10 @@ function copyToClipboard(value: string, copiedMessage: string) {
   // happens: say so rather than doing nothing.
   if (!navigator.clipboard) {
     toast.error("Could not copy to clipboard");
+
     return;
   }
+
   void navigator.clipboard.writeText(value).then(
     () => toast.success(copiedMessage),
     () => toast.error("Could not copy to clipboard"),
@@ -217,11 +222,14 @@ function ContributionRowActions({
 }) {
   const donorLabel = contributionDonorLabel(contribution);
   const copiedLinkHref = useCopiedLinkHref();
+
   const amountLabel = formatSharedContributionAmount(
     contribution.shared.amountCents,
     contribution.shared.currencyCode,
   );
+
   const dateLabel = useContributionDateLabel(contribution.date);
+
   // Only a processor reference is a transaction ID; a gift without its own
   // is shared through its link, never by printing the internal id.
   const processorId =
@@ -287,7 +295,10 @@ function ContributionRowActions({
 
 const textSkeleton = <Skeleton className="h-4 w-20" />;
 
-export { ContributionReceiptStatus, ContributionStatusBadge };
+export {
+  ContributionReceiptStatus,
+  ContributionStatusBadge,
+} from "./contribution-status";
 
 /**
  * Contributions Hub columns for the ReUI data grid. Money renders through
@@ -341,6 +352,7 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => {
         const contribution = row.original;
+
         return (
           <DataGridRowPrimary
             className="w-full"
@@ -469,6 +481,7 @@ export function getContributionColumns({
       ),
       cell: ({ row }) => {
         const designation = row.original.shared.designationSummary;
+
         // `fundCode` carries the fund's UUID in live data, so the secondary
         // line names the supported missionary instead of an internal id.
         return (
@@ -652,6 +665,7 @@ export function getContributionColumns({
       }),
     ),
   ];
+
   // Only the pinned set offers pin controls; every other header keeps its
   // plain sort toggle when the grid scrolls sideways.
   return columns.map((column) =>
@@ -665,5 +679,6 @@ function matchesSelectedValue(value: unknown, filterValue: unknown): boolean {
   if (!Array.isArray(filterValue) || filterValue.length === 0) {
     return true;
   }
+
   return filterValue.includes(value);
 }

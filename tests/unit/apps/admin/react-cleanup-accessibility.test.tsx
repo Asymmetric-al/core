@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TaskTable } from "@asym/missionary/components/tasks/task-table";
 
 afterEach(cleanup);
+
 it("names the task table and its actions column", () => {
   render(
     <TaskTable

@@ -86,6 +86,7 @@ describe("anonymous host projection", () => {
       public: "v--",
       export: "---",
     });
+
     const admissionColumn = {
       category: "public",
       mission_control: "v--",
@@ -94,6 +95,7 @@ describe("anonymous host projection", () => {
       public: "v--",
       export: "---",
     };
+
     expect(manifest.record_types.site_releases.id).toMatchObject(
       admissionColumn,
     );
@@ -152,6 +154,7 @@ describe("anonymous host projection", () => {
         },
       },
     };
+
     expect(census.manifestProblems(copy)).toContain(
       "FLOOR organization_website_hosts.host override is stale or no longer matches its reviewed categories",
     );
@@ -171,6 +174,7 @@ describe("anonymous host projection", () => {
         other_hosts: { host: publicWebsiteHostPolicy },
       },
     };
+
     expect(census.manifestProblems(copy)).toContain(
       "FLOOR other_hosts.host is public but site_domains.host is internal; one column name has one category",
     );
@@ -198,6 +202,7 @@ describe("anonymous host projection", () => {
     const copy = structuredClone(manifest) as {
       record_types: Record<string, Record<string, { category: string }>>;
     };
+
     copy.record_types[record]![column]!.category = "internal";
     expect(census.manifestProblems(copy as typeof manifest).join("\n")).toMatch(
       new RegExp(`FLOOR .*${record}\\.${column}.*stale`),
@@ -234,9 +239,11 @@ describe("anonymous host projection", () => {
     expect(manifest.record_types.site_domains.tenant_id.category).toBe(
       "public",
     );
+
     const copy = structuredClone(manifest) as {
       record_types: Record<string, unknown>;
     };
+
     delete copy.record_types.site_domains;
     expect(
       census

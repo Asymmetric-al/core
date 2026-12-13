@@ -10,22 +10,28 @@ import { CRM_IDENTITY_CONCEPTS } from "../../../../packages/api/src/crm/identity
 const MIGRATIONS_DIR = fileURLToPath(
   new URL("../../../../supabase/migrations/", import.meta.url),
 );
+
 const ORIGIN_MIGRATION = "20260508000413_crm_identity_mapping.sql";
+
 // Same file selection and order as scripts/verify/supabase-migrations.mjs.
 const CHAIN_FILE = /^\d{14}_.+\.sql$/;
 const TYPE = String.raw`(?:"?public"?\.)?"?crm_link_entity_type"?`;
+
 const CREATE_TYPE = new RegExp(
   String.raw`CREATE\s+TYPE\s+${TYPE}\s+AS\s+ENUM\s*\(([^)]*)\)`,
   "gi",
 );
+
 const ALTER_TYPE = new RegExp(
   String.raw`ALTER\s+TYPE\s+${TYPE}\s+([^;]*);`,
   "gi",
 );
+
 const DROP_TYPE = new RegExp(
   String.raw`DROP\s+TYPE\s+(?:IF\s+EXISTS\s+)?${TYPE}[\s;,]`,
   "gi",
 );
+
 // BEFORE/AFTER would reorder the enum, so only a plain append counts.
 const ADD_VALUE = /^ADD\s+VALUE\s+(?:IF\s+NOT\s+EXISTS\s+)?'([^']+)'$/i;
 
@@ -43,15 +49,19 @@ function enumFromMigrationChain() {
 
   for (const path of migrationChain()) {
     const sql = readFileSync(join(MIGRATIONS_DIR, path), "utf8");
+
     for (const [, body] of sql.matchAll(CREATE_TYPE)) {
       creates.push(path);
       labels.push(...[...body!.matchAll(/'([^']+)'/g)].map(([, l]) => l!));
     }
+
     for (const [statement, action] of sql.matchAll(ALTER_TYPE)) {
       const added = ADD_VALUE.exec(action!.trim());
+
       if (added) labels.push(added[1]!);
       else unsupported.push(`${path}: ${statement}`);
     }
+
     for (const [statement] of sql.matchAll(DROP_TYPE)) {
       unsupported.push(`${path}: ${statement.trim()}`);
     }

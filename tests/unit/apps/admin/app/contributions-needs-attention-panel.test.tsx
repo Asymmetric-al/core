@@ -39,6 +39,7 @@ describe("Contributions needs attention panel", () => {
         onOpenContribution={vi.fn()}
       />,
     );
+
     expect(container.textContent).toBe("");
   });
 
@@ -208,13 +209,16 @@ describe("Contributions needs attention panel", () => {
       1,
       "normal",
     );
+
     const donorOnly = {
       ...base,
       items: [{ ...base.items[0]!, contributionId: null, donorId: "donor 7" }],
     };
+
     const unlinked = {
       ...group("normal:other", "Other follow-up", 1, "normal"),
     };
+
     unlinked.items = [
       { ...unlinked.items[0]!, contributionId: null, donorId: null },
     ];
@@ -228,6 +232,7 @@ describe("Contributions needs attention panel", () => {
     const donorLink = screen.getByRole("link", {
       name: "Open donor: Donor follow-up",
     });
+
     expect(donorLink.getAttribute("href")).toBe("/crm?donor=donor%207");
     expect(screen.getByText("Not linked to a gift or donor yet")).toBeTruthy();
     expect(
@@ -248,12 +253,15 @@ describe("Contributions needs attention panel", () => {
         onOpenContribution={vi.fn()}
       />,
     );
+
     for (const urgency of ["critical", "high", "normal"] as const) {
       const presentation = ATTENTION_URGENCY[urgency];
       const badge = screen.getByText(presentation.label);
+
       const reference = render(
         <Badge variant={presentation.variant}>{urgency}</Badge>,
       ).container.firstElementChild;
+
       expect(badge.className).toBe(reference?.className);
     }
   });

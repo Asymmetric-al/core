@@ -12,16 +12,19 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
   it("criterion 1: has exactly the 18 keys, each matching CAPABILITY_KEY_PATTERN", async () => {
     const { CAPABILITY_REGISTRY, CAPABILITY_KEY_PATTERN } =
       await H.load("registry");
+
     expect(H.sorted(Object.keys(CAPABILITY_REGISTRY))).toEqual(H.sorted(H.ALL));
     expect(String(CAPABILITY_KEY_PATTERN)).toBe(
       String(/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/),
     );
+
     for (const key of H.ALL) expect(key).toMatch(CAPABILITY_KEY_PATTERN);
     expect("automation:manage").not.toMatch(CAPABILITY_KEY_PATTERN);
   });
 
   it("criterion 1: every entry has non-empty label, description, domain and source 'code'", async () => {
     const { CAPABILITY_REGISTRY } = await H.load("registry");
+
     for (const [key, meta] of Object.entries<Record<string, unknown>>(
       CAPABILITY_REGISTRY,
     )) {
@@ -33,6 +36,7 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
 
   it("criterion 1: a non-registry string in a Capability slot fails tsc with TS2322/TS2345 at the fixture lines", () => {
     expect(existsSync(`${H.CAP_DIR}/registry.ts`), "registry.ts").toBe(true);
+
     const diags = H.typecheck({
       "acc492-c1.ts": [
         'import type { Capability } from "./registry";',
@@ -42,6 +46,7 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
         'export const call = take("finance:manage_contributions");',
       ].join("\n"),
     });
+
     const mine = diags.filter((d) => d.file.endsWith("acc492-c1.ts"));
     expect(mine.map((d) => [d.line, d.code])).toEqual([
       [3, 2322],
@@ -61,6 +66,7 @@ describe("#492 criterion 1: CAPABILITY_REGISTRY", () => {
     const diags = ts.getPreEmitDiagnostics(program);
     expect(diags.some((d) => [2322, 2345].includes(d.code))).toBe(true);
     const where = diags.map((d) => d.file?.fileName ?? `TS${d.code}`);
+
     for (const f of where) expect(f).toContain(FIXTURES.replace(/[^/]+$/, ""));
   });
 });
@@ -69,9 +75,11 @@ describe("#492 criterion 2: bundles", () => {
   it("criterion 2: every bundle member is a registry key; listed bundles match the incumbent tiers", async () => {
     const { CAPABILITY_REGISTRY } = await H.load("registry");
     const { CAPABILITY_BUNDLES } = await H.load("bundles");
+
     for (const [name, members] of Object.entries<string[]>(CAPABILITY_BUNDLES))
       for (const m of members)
         expect(Object.keys(CAPABILITY_REGISTRY), name).toContain(m);
+
     for (const [name, members] of Object.entries(H.BUNDLES))
       expect(H.sorted(CAPABILITY_BUNDLES[name]), name).toEqual(
         H.sorted(members),
@@ -80,10 +88,12 @@ describe("#492 criterion 2: bundles", () => {
 
   it("criterion 2: both chains are strict subsets", async () => {
     const { CAPABILITY_BUNDLES: B } = await H.load("bundles");
+
     const chains = [
       ["donor_care", "finance_staff", "finance_approver", "contribution_admin"],
       ["permissions_viewer", "permissions_proposer", "permissions_approver"],
     ];
+
     for (const chain of chains)
       for (const [i, name] of chain.slice(1).entries()) {
         const [lo, hi]: string[][] = [B[chain[i]!], B[name]];
@@ -108,6 +118,7 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
     expect(H.sorted(Object.keys(ROLE_DEFAULT_BUNDLES))).toEqual(
       H.sorted(H.SUBJECTS),
     );
+
     for (const s of H.SUBJECTS)
       expect(H.sorted(ROLE_DEFAULT_BUNDLES[s]), s).toEqual(
         H.sorted(H.DEFAULTS[s]!),
@@ -117,8 +128,10 @@ describe("#492 criterion 3: ROLE_DEFAULT_BUNDLES", () => {
   it("criterion 3: adding a StaffSubrole member without an entry fails tsc in the capability files", () => {
     expect(existsSync(`${H.CAP_DIR}/bundles.ts`), "bundles.ts").toBe(true);
     const db = "packages/database/types/database.ts";
+
     const add = (src: string) =>
       src.replace(/type StaffSubrole =/, '$& "chaplain" |');
+
     expect(H.errorsAfter(db, add)).not.toEqual([]);
   });
 });
@@ -132,9 +145,11 @@ describe("#492 criterion 12: capabilityRegistryRows()", () => {
     expect(capabilities.map((r: { key: string }) => r.key)).toEqual(
       H.sorted(H.ALL),
     );
+
     for (const row of capabilities) {
       const { label, description, domain, source } =
         CAPABILITY_REGISTRY[row.key];
+
       expect(row).toEqual({ key: row.key, label, description, domain, source });
     }
   });
@@ -143,15 +158,19 @@ describe("#492 criterion 12: capabilityRegistryRows()", () => {
     const { capabilityRegistryRows } = await H.load("rows");
     const first = capabilityRegistryRows();
     const keys = new Set(first.capabilities.map((r: { key: string }) => r.key));
+
     const pairs = first.roleGrants.map((g: Record<string, string>) => {
       expect(H.sorted(Object.keys(g))).toEqual(["capability", "subject"]);
       expect(keys.has(g.capability), g.capability).toBe(true);
+
       return g;
     });
+
     // Pin (Samson, 6388725367): sorted by subject, then capability.
     const want = H.sorted(H.SUBJECTS).flatMap((subject) =>
       H.expected(subject).map((capability) => ({ subject, capability })),
     );
+
     expect(pairs, "unique, sorted by subject then capability").toEqual(want);
     expect(capabilityRegistryRows()).toEqual(first);
   });

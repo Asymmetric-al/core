@@ -68,7 +68,10 @@ import {
 
 import type { Capability } from "./capabilities/registry";
 
-export type { Capability, RoleClass };
+export type { Capability } from "./capabilities/registry";
+
+export type { RoleClass } from "./principal/types";
+
 import type {
   ActiveAssignment,
   AssignmentDenyReason,
@@ -144,14 +147,17 @@ async function createAuthContextClient(
   }
 
   const bearerToken = getBearerToken(request);
+
   if (bearerToken) {
     return createBearerSupabaseClient(bearerToken);
   }
 
   try {
     const cookieStore = await cookies();
+
     if (!request) await connection();
     const policy = sessionCookiePolicyForHeaders(await headers());
+
     if (!policy) return null;
 
     return createServerClient(
@@ -182,7 +188,9 @@ async function createAuthContextClient(
     );
 
     const policy = sessionCookiePolicyForRequest(request);
+
     if (!policy) return null;
+
     return createServerClient(
       url,
       key,
@@ -211,7 +219,9 @@ async function readE2EBypassSession(
   if (!isE2EAuthBypassEnabled()) {
     return null;
   }
+
   assertSupabaseDatasourceAllowedForE2EBypass(getSupabasePublicConfig().url);
+
   const requestCookieMap = request
     ? new Map(
         parseCookieHeader(request.headers.get("cookie") ?? "").flatMap(
@@ -220,20 +230,26 @@ async function readE2EBypassSession(
         ),
       )
     : null;
+
   const cookieStore = request ? null : await cookies();
+
   const e2eCookieName = request
     ? getE2EAuthCookieNameForRequest(request)
     : getE2EAuthCookieNameForProxyHost((await headers()).get("host"));
+
   const getCookieValue = (name: string): string | undefined =>
     requestCookieMap?.get(name) ?? cookieStore?.get(name)?.value;
+
   let e2eSession = e2eCookieName
     ? await parseE2EAuthCookieValue(getCookieValue(e2eCookieName))
     : null;
+
   if (!e2eSession) {
     e2eSession = await parseE2EAuthCookieValue(
       getCookieValue(E2E_AUTH_COOKIE_NAME),
     );
   }
+
   return e2eSession;
 }
 
@@ -243,9 +259,11 @@ async function getE2EAuthBypassContext(
 ): Promise<AuthContext | null> {
   if (narrowing.nameRefused) return null;
   const e2eSession = await readE2EBypassSession(request);
+
   if (!e2eSession) {
     return null;
   }
+
   if (narrowing.tenantConflict) {
     return {
       ...createUnauthenticatedContext(),
@@ -253,6 +271,7 @@ async function getE2EAuthBypassContext(
       scopeRefused: true,
     };
   }
+
   if (narrowing.generationConflict) {
     return {
       ...createUnauthenticatedContext(),
@@ -260,24 +279,30 @@ async function getE2EAuthBypassContext(
       scopeRefused: true,
     };
   }
+
   const assignments = listE2EAuthAssignments(e2eSession);
   const { roleClass } = narrowing;
   let selected: ActiveAssignment | null;
   let denial: AssignmentDenyReason = "no_assignment";
+
   if (roleClass) {
     const result = selectAssignment(
       assignments,
       selection(narrowing, roleClass),
     );
+
     selected = result.ok ? result.assignment : null;
+
     if (!result.ok) denial = result.reason;
   } else {
     const pool =
       narrowing.nameTenantId === null
         ? assignments
         : assignments.filter((a) => a.tenantId === narrowing.nameTenantId);
+
     selected = pool.length === 1 ? pool[0]! : null;
   }
+
   if (!selected) {
     return proposesScope(narrowing)
       ? {
@@ -287,7 +312,9 @@ async function getE2EAuthBypassContext(
         }
       : null;
   }
+
   const memberships = [toAuthMembership(selected)];
+
   return {
     userId: e2eSession.userId,
     email: null,
@@ -308,10 +335,12 @@ async function resolveUnauthenticatedOrE2EContext(
 ): Promise<AuthContext> {
   if (!bearerToken) {
     const e2e = await getE2EAuthBypassContext(request, narrowing);
+
     if (e2e) {
       return e2e;
     }
   }
+
   return createUnauthenticatedContext();
 }
 
@@ -322,10 +351,12 @@ async function readRequestHeader(
   if (request) {
     return request.headers.get(name);
   }
+
   try {
     return (await headers()).get(name);
   } catch (error) {
     unstable_rethrow(error);
+
     return null;
   }
 }
@@ -367,7 +398,9 @@ async function readNameTenant(
   if (options.nameTenant === "ignore" || !isServeUnderPathsEnabled()) {
     return { kind: "off" };
   }
+
   const value = await readRequestHeader(request, NAME_TENANT_HEADER);
+
   return readNameTenantState({
     get: (name) => (name === NAME_TENANT_HEADER ? value : null),
   });
@@ -394,18 +427,23 @@ async function readGenerationClaim(
   name: NameTenantState,
 ): Promise<{ refused: boolean; conflict: boolean }> {
   const trusted = await readRequestHeader(request, NAME_GENERATION_HEADER);
+
   const generation = readNameGeneration({
     get: (header) => (header === NAME_GENERATION_HEADER ? trusted : null),
   });
+
   if (isNameGenerationRefused(name, generation)) {
     return { refused: true, conflict: false };
   }
+
   if (generation.kind !== "valid") return { refused: false, conflict: false };
   const claim = await readRequestHeader(request, SCOPE_GENERATION_HEADER);
+
   const conflict =
     claim === null
       ? request !== undefined && options.allowAbsentScopeGeneration !== true
       : claim !== String(generation.generation);
+
   return { refused: false, conflict };
 }
 
@@ -416,17 +454,22 @@ async function readAssignmentNarrowing(
   const roleClass =
     options.roleClass ??
     parseRoleClass(await readRequestHeader(request, ROLE_CLASS_HEADER));
+
   const proposedAssignmentId =
     options.proposedAssignmentId ??
     (await readRequestHeader(request, ASSIGNMENT_HEADER))?.trim();
+
   const headerTenantId = (
     await readRequestHeader(request, TENANT_HEADER)
   )?.trim();
+
   const name = await readNameTenant(request, options);
   const nameTenantId = nameTenantIdOf(name);
   const proposed = proposedAssignmentId ? { proposedAssignmentId } : {};
+
   if (nameTenantId === null) {
     const expectedTenantId = options.expectedTenantId ?? headerTenantId;
+
     return {
       roleClass,
       ...proposed,
@@ -438,10 +481,13 @@ async function readAssignmentNarrowing(
       nameTenantId: null,
     };
   }
+
   const claims = [options.expectedTenantId, headerTenantId || undefined].filter(
     (claim): claim is string => claim !== undefined,
   );
+
   const generation = await readGenerationClaim(request, options, name);
+
   return {
     roleClass,
     ...proposed,
@@ -470,6 +516,7 @@ function classifyMissingUser(
 ) {
   if (providerDidNotAnswer(answer.error) && !cannotBeAToken(bearerToken))
     return "unavailable";
+
   if (
     "rejected" in answer ||
     (answer.error &&
@@ -479,6 +526,7 @@ function classifyMissingUser(
       ))
   )
     return "signed_out";
+
   return "absent";
 }
 
@@ -499,6 +547,7 @@ export async function getAuthContext(
   const answer = await supabase.auth
     .getUser(bearerToken ?? undefined)
     .catch(rejectedUserRead);
+
   const {
     data: { user },
     error: userError,
@@ -506,12 +555,16 @@ export async function getAuthContext(
 
   if (userError || !user) {
     const kind = classifyMissingUser(answer, bearerToken);
+
     if (kind === "unavailable") throw new SessionUnavailableError();
+
     if (kind === "signed_out") return createUnauthenticatedContext();
+
     return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
   }
 
   const email = typeof user.email === "string" ? user.email : null;
+
   const denied = (
     profileId: string | null,
     reason: AuthContext["assignmentDenial"],
@@ -562,6 +615,7 @@ export async function getAuthContext(
   }
 
   const memberships = [toAuthMembership(result.assignment)];
+
   return {
     userId: user.id,
     email,
@@ -577,6 +631,7 @@ export async function getAuthContext(
 
 export function requestScopeOf(context: AuthContext): RequestScope | null {
   const { assignment } = context;
+
   if (
     !context.isAuthenticated ||
     !assignment ||
@@ -584,6 +639,7 @@ export function requestScopeOf(context: AuthContext): RequestScope | null {
   ) {
     return null;
   }
+
   return {
     tenantId: assignment.tenantId,
     assignmentId: assignment.assignmentId,
@@ -602,9 +658,11 @@ export type SignedInAssignments =
 
 export async function getSignedInAssignments(): Promise<SignedInAssignments> {
   const supabase = await createAuthContextClient();
+
   const answer = supabase
     ? await supabase.auth.getUser().catch(rejectedUserRead)
     : { data: { user: null }, error: null };
+
   const {
     data: { user },
     error,
@@ -618,6 +676,7 @@ export async function getSignedInAssignments(): Promise<SignedInAssignments> {
         throw cause;
       }),
     ]);
+
     return read.ok && organizationNames
       ? {
           kind: "signed_in",
@@ -629,8 +688,10 @@ export async function getSignedInAssignments(): Promise<SignedInAssignments> {
   }
 
   const kind = classifyMissingUser(answer, null);
+
   if (kind !== "absent") return { kind };
   const e2eSession = await readE2EBypassSession(undefined);
+
   return e2eSession
     ? {
         kind: "signed_in",
@@ -647,7 +708,9 @@ export function contextCapabilities(
   const memberships = Array.isArray(context.memberships)
     ? context.memberships
     : [];
+
   const [membership, ...others] = memberships;
+
   if (
     !context.isAuthenticated ||
     !membership ||
@@ -657,6 +720,7 @@ export function contextCapabilities(
   ) {
     return [];
   }
+
   try {
     return resolveAssignmentCapabilities({
       assignmentId: context.assignment?.assignmentId ?? "unbacked-assignment",
@@ -683,6 +747,7 @@ export function membershipHasCapability(
   capability: Capability,
 ): boolean {
   if (!membership.isActive) return false;
+
   try {
     return resolveAssignmentCapabilities({
       assignmentId: "member-row",
@@ -724,6 +789,7 @@ export function requireRoleClass(
   roleClasses: readonly RoleClass[],
 ): asserts context is AuthenticatedContext {
   requireAuth(context);
+
   if (
     !roleClasses.some((roleClass) => hasContextRoleClass(context, roleClass))
   ) {
@@ -737,6 +803,7 @@ export function requireTenantAdministrator(
   context: AuthContext,
 ): asserts context is AuthenticatedContext {
   requireAuth(context);
+
   if (!isTenantAdministrator(context)) {
     throw new Error("Forbidden: requires the tenant administrator");
   }
@@ -747,6 +814,7 @@ export function requireCapability(
   capability: Capability,
 ): asserts context is AuthenticatedContext {
   requireAuth(context);
+
   if (!hasContextCapability(context, capability)) {
     throw new Error(`Forbidden: requires ${capability}`);
   }
@@ -790,6 +858,7 @@ export function requireAuth(
     if (context.scopeRefused) {
       throw new ScopeRefusedError(context.assignmentDenial);
     }
+
     throw new Error("Unauthorized");
   }
 }
@@ -799,6 +868,7 @@ export function requireRole(
   allowedRoles: UserRole[],
 ): asserts context is AuthenticatedContext {
   requireAuth(context);
+
   if (!hasAnyContextRole(context, allowedRoles)) {
     throw new Error(
       `Forbidden: requires one of ${allowedRoles.join(", ")} role`,

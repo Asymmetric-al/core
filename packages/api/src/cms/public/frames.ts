@@ -68,7 +68,9 @@ const projectRow = z.object({
 
 function shownText(value: string | null, maxLength: number): string | null {
   if (value === null || value.trim() === "") return null;
+
   if ([...value].length > maxLength || UNSHOWABLE.test(value)) return null;
+
   return value;
 }
 
@@ -113,9 +115,11 @@ const BLOCKS = new Set([
 
 function documentText(node: unknown, images: ReleaseImage[]): string {
   if (!isNode(node)) return "";
+
   if (node.type === "image") {
     if (images.length >= MAX_UPDATE_IMAGES) return "";
     const attrs = node.attrs;
+
     if (
       attrs &&
       typeof attrs === "object" &&
@@ -126,25 +130,33 @@ function documentText(node: unknown, images: ReleaseImage[]): string {
         /^\/api\/media\/([^/?]+)(?:\?variant=w(?:320|960|1600))?$/.exec(
           attrs.src,
         );
+
       const image = readReleaseImage(
         match?.[1],
         "alt" in attrs ? attrs.alt : null,
       );
+
       if (image) {
         const alt = [...cleanAuthoredText(image.alt)]
           .slice(0, MAX_IMAGE_ALT)
           .join("");
+
         images.push({ assetId: image.assetId, alt });
       }
     }
+
     return "";
   }
+
   if (node.type === "text")
     return typeof node.text === "string" ? node.text : "";
+
   if (node.type === "hardBreak") return "\n";
+
   const children = Array.isArray(node.content)
     ? node.content.map((child) => documentText(child, images)).join("")
     : "";
+
   return typeof node.type === "string" && BLOCKS.has(node.type)
     ? `${children}\n\n`
     : children;
@@ -152,8 +164,10 @@ function documentText(node: unknown, images: ReleaseImage[]): string {
 
 function storedDocument(content: string): RichTextNode | null {
   if (!content.trimStart().startsWith("{")) return null;
+
   try {
     const parsed: unknown = JSON.parse(content);
+
     return isNode(parsed) && parsed.type === "doc" ? parsed : null;
   } catch {
     return null;
@@ -174,10 +188,12 @@ function decodeEntities(value: string): string {
     /&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]+);/gi,
     (entity, name: string) => {
       if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? entity;
+
       const code = Number.parseInt(
         name[1] === "x" || name[1] === "X" ? name.slice(2) : name.slice(1),
         name[1] === "x" || name[1] === "X" ? 16 : 10,
       );
+
       return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
         ? String.fromCodePoint(code)
         : "";
@@ -204,11 +220,14 @@ function markupText(content: string): string {
 
 function updateBody(content: string | null) {
   const images: ReleaseImage[] = [];
+
   if (content === null) return { paragraphs: [], images };
   const stored = storedDocument(content);
+
   const paragraphs = paragraphsOf(
     stored ? documentText(stored, images) : markupText(content),
   );
+
   return { paragraphs, images };
 }
 
@@ -218,7 +237,9 @@ export function plainUpdateParagraphs(content: string | null): string[] {
 
 function updateOf(value: unknown, position: number): PublicWorkerUpdate[] {
   const update = updateRow.safeParse(value);
+
   if (!update.success) return [];
+
   try {
     return [
       {
@@ -238,14 +259,19 @@ async function askForFrame<F extends FrameRead>(
   args: SiteFunctions[F]["Args"],
 ): Promise<unknown | null> {
   const client = createAnonymousClient();
+
   if (!client) return null;
+
   try {
     const answer = await withinPublicReadDeadline((signal) =>
       client.rpc(fn, args).abortSignal(signal),
     );
+
     if (!answer) return null;
     const { data, error } = answer;
+
     if (error || !Array.isArray(data) || data.length !== 1) return null;
+
     return data[0];
   } catch {
     return null;
@@ -264,7 +290,9 @@ export async function readPublicWorkerFrame(
       p_release_id: releaseId,
     }),
   );
+
   if (!row.success) return null;
+
   return {
     workerId: row.data.worker_id,
     photoAssetId: isReleaseAssetId(row.data.photo_asset_id)
@@ -289,9 +317,12 @@ export async function readPublicProjectFrame(
       p_release_id: releaseId,
     }),
   );
+
   if (!row.success) return null;
   const name = shownText(row.data.name, 160);
+
   if (name === null) return null;
+
   return {
     fundId: row.data.fund_id,
     name,

@@ -6,6 +6,7 @@ const TENANT_A = "00000000-0000-0000-0000-000000000001";
 const TENANT_B = "00000000-0000-0000-0000-000000000002";
 
 type Row = { id: string; tenant: string };
+
 type Site = { id: string; tenantId: string };
 
 function store(
@@ -13,24 +14,31 @@ function store(
   { concurrentWriter }: { concurrentWriter?: Row } = {},
 ) {
   const table = new Map(rows.map((row) => [row.id, { ...row }]));
+
   const find = vi.fn(
     async ({ where }: { where: { id: { equals: string } } }) => {
       const row = table.get(where.id.equals.toLowerCase());
+
       return { docs: row ? [{ ...row }] : [] };
     },
   );
+
   const create = vi.fn(async ({ data }: { data: Row }) => {
     if (concurrentWriter && !table.has(concurrentWriter.id)) {
       table.set(concurrentWriter.id, { ...concurrentWriter });
     }
+
     if (table.has(data.id)) {
       throw Object.assign(new Error("duplicate key value"), {
         code: "23505",
       });
     }
+
     table.set(data.id, { id: data.id, tenant: data.tenant });
+
     return { ...table.get(data.id)! };
   });
+
   const payload = {
     create,
     find,
@@ -38,6 +46,7 @@ function store(
     update: vi.fn(),
     delete: vi.fn(),
   };
+
   return { table, payload, create, find };
 }
 
@@ -54,10 +63,12 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     const { ensureSitePresentation } = await load();
     const { payload, table } = store();
     const readSite = core([{ id: SITE, tenantId: TENANT_A.toUpperCase() }]);
+
     const row = await ensureSitePresentation(payload as never, {
       siteId: SITE.toUpperCase(),
       readSite,
     });
+
     expect(readSite).toHaveBeenCalledTimes(1);
     expect(readSite).toHaveBeenCalledWith(SITE);
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
@@ -67,10 +78,12 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
   it("writes nothing when the Site already has its presentation under the same tenant", async () => {
     const { ensureSitePresentation } = await load();
     const { payload, create, table } = store([{ id: SITE, tenant: TENANT_A }]);
+
     const row = await ensureSitePresentation(payload as never, {
       siteId: SITE,
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
     });
+
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
     expect(create).not.toHaveBeenCalled();
     expect(table.size).toBe(1);
@@ -96,6 +109,7 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     });
     expect(create).not.toHaveBeenCalled();
     expect(table.size).toBe(0);
+
     if (siteId === "not-a-uuid") expect(readSite).not.toHaveBeenCalled();
   });
 
@@ -110,11 +124,13 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
       }),
     ).rejects.toMatchObject({ reason: "other-organization" });
     expect(create).not.toHaveBeenCalled();
+
     const row = await ensureSitePresentation(payload as never, {
       siteId: SITE,
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
       actingTenantId: TENANT_A.toUpperCase(),
     });
+
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
   });
 
@@ -133,13 +149,16 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
 
   it("answers the row a concurrent step made when its own insert meets the unique key", async () => {
     const { ensureSitePresentation } = await load();
+
     const { payload, create, table } = store([], {
       concurrentWriter: { id: SITE, tenant: TENANT_A },
     });
+
     const row = await ensureSitePresentation(payload as never, {
       siteId: SITE,
       readSite: core([{ id: SITE, tenantId: TENANT_A }]),
     });
+
     expect(create).toHaveBeenCalledTimes(1);
     expect(row).toMatchObject({ id: SITE, tenant: TENANT_A });
     expect(table.size).toBe(1);
@@ -153,15 +172,18 @@ describe("AL-2679 WP6 rest: the admin app hands a created Site to the step", () 
       ensure: vi.fn(),
       client: vi.fn(),
     };
+
     vi.doMock("../../../apps/admin/src/cms/get-payload", () => ({
       getPayloadClient: h.client.mockResolvedValue(h.payload),
     }));
     vi.doMock("../../../apps/admin/src/cms/site-presentation-step", () => ({
       ensureSitePresentation: h.ensure.mockResolvedValue({ id: SITE }),
     }));
+
     try {
       const { presentCreatedSite } =
         await import("../../../apps/admin/src/cms/site-created");
+
       const readSite = vi.fn();
       await presentCreatedSite({ siteId: SITE, tenantId: TENANT_A, readSite });
       expect(h.ensure).toHaveBeenCalledTimes(1);

@@ -23,6 +23,7 @@ describe("installed TanStack DB cohort", () => {
       databaseRequire.resolve("@tanstack/query-db-collection/package.json"),
       databaseRequire.resolve("@supabase-labs/tanstack-db/package.json"),
     ];
+
     const physicalRuntimes = consumers.map(dbRuntimeFrom);
     expect(new Set(physicalRuntimes).size).toBe(1);
 
@@ -37,6 +38,7 @@ describe("installed TanStack DB cohort", () => {
     const reactQueryManifest = databaseRequire.resolve(
       "@tanstack/react-query/package.json",
     );
+
     const consumers = [
       reactQueryManifest,
       ...["packages/ui", "apps/admin", "apps/donor", "apps/missionary"].map(
@@ -48,14 +50,17 @@ describe("installed TanStack DB cohort", () => {
       databaseRequire.resolve("@tanstack/query-db-collection/package.json"),
       databaseRequire.resolve("@supabase-labs/tanstack-db/package.json"),
     ];
+
     const physicalRuntimes = consumers.map((manifest) =>
       realpathSync(
         createRequire(manifest).resolve("@tanstack/query-core/package.json"),
       ),
     );
+
     expect(new Set(physicalRuntimes).size).toBe(1);
 
     const reactQuery = databaseRequire("@tanstack/react-query");
+
     for (const manifest of consumers) {
       expect(createRequire(manifest)("@tanstack/query-core").QueryClient).toBe(
         reactQuery.QueryClient,

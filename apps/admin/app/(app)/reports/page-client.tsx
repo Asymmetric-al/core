@@ -77,6 +77,7 @@ const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
 const GROUPS = ["funds", "missionaries", "donors"] as const;
 
 const FUNDS_SHOWN = ["all", "organization"] as const;
+
 type FundsShown = (typeof FUNDS_SHOWN)[number];
 
 /**
@@ -102,7 +103,9 @@ function reportCompleteness(
 ): "complete" | "capped" | "unknown" | null {
   if (!report) return null;
   const complete = report.completeness?.complete;
+
   if (complete === true) return "complete";
+
   return complete === false ? "capped" : "unknown";
 }
 
@@ -195,6 +198,7 @@ export function ReportsPageView({
   // The export is an own-API call with the document's scope, not a link.
   const { download, buttonProps: exportButtonProps } = useOwnApiDownload();
   const group = reportGroupLabels(report);
+
   const exportReason = isError
     ? "Load the report successfully before exporting."
     : isUpdating
@@ -202,6 +206,7 @@ export function ReportsPageView({
       : !report || isLoading
         ? "Load a report before exporting."
         : null;
+
   const queryError = errorMessage ?? "Could not load report data.";
 
   const kpis = useMemo(() => deriveReportKpis(report), [report]);
@@ -210,11 +215,14 @@ export function ReportsPageView({
   const funds = useMemo(() => deriveFundRows(report), [report]);
 
   const hasGiving = (report?.totals.rowCount ?? 0) > 0;
+
   const showEmptyState =
     hasLoadedData && !isLoading && !isError && report != null && !hasGiving;
+
   const showFunds = !isLoading && !isError && hasGiving;
   const period = report ? describeReportPeriod(report) : null;
   const completeness = reportCompleteness(report);
+
   const summaryText = useMemo(
     () => (showFunds ? buildGivingSummaryText(report) : null),
     [report, showFunds],
@@ -365,7 +373,9 @@ export default function MissionControlReports({
 }) {
   const [{ group, period: periodKey, funds: fundsShown }, setSelection] =
     useQueryStates(reportSearchParams);
+
   const range = useMemo(() => crmReportPeriodRange(periodKey), [periodKey]);
+
   const selection = useMemo<CrmReportSelection>(
     () =>
       group === "funds" && fundsShown === "organization"
@@ -373,7 +383,9 @@ export default function MissionControlReports({
         : range,
     [fundsShown, group, range],
   );
+
   const reportQuery = useAdminCrmReport(group, selection);
+
   const errorMessage =
     reportQuery.error instanceof Error
       ? reportQuery.error.message
@@ -399,6 +411,7 @@ export default function MissionControlReports({
             value={[group]}
             onValueChange={(values) => {
               const value = values[0];
+
               if (GROUPS.includes(value as CrmReportGroup))
                 void setSelection({ group: value as CrmReportGroup });
             }}
@@ -415,6 +428,7 @@ export default function MissionControlReports({
               value={[fundsShown]}
               onValueChange={(values) => {
                 const value = values[0];
+
                 if (FUNDS_SHOWN.includes(value as FundsShown))
                   void setSelection({ funds: value as FundsShown });
               }}

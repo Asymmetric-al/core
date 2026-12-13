@@ -19,10 +19,12 @@ export function roundTicks(max: number): number[] {
   if (max <= 0) return [0];
   const rough = max / 3;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
+
   const step =
     [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
       .map((n) => n * magnitude)
       .find((n) => n >= rough) ?? 10 * magnitude;
+
   return [0, step, step * 2, step * 3];
 }
 
@@ -58,12 +60,14 @@ export default function MonthlyGivingChart({
 }) {
   const isPhone = useMediaQuery("(max-width: 639px)");
   const ticks = roundTicks(Math.max(0, ...data.map((point) => point.amount)));
+
   const axisMoney = new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
     notation: "compact",
     maximumFractionDigits: 1,
   });
+
   return (
     <ChartContainer config={chartConfig} layout="fill" className="w-full">
       {/* The page hides this picture from assistive tech and gives screen

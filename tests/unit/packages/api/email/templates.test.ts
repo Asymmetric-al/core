@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -80,18 +80,21 @@ import {
 } from "../../../../../packages/api/src/email/templates";
 
 function createJsonRequest(body: unknown, method = "POST"): NextRequest {
-  return new Request("https://example.com/api/email/templates", {
+  return new NextRequest("https://example.com/api/email/templates", {
     method,
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture",
     },
     body: JSON.stringify(body),
-  }) as NextRequest;
+  });
 }
 
-function sessionRequest(url: string, init: RequestInit = {}): Request {
-  return new Request(url, {
+function sessionRequest(
+  url: string,
+  init: ConstructorParameters<typeof NextRequest>[1] = {},
+): NextRequest {
+  return new NextRequest(url, {
     ...init,
     headers: { authorization: "Bearer fixture" },
   });
@@ -144,6 +147,7 @@ describe("api/email/templates", () => {
         defaultPreheader: "A short note",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -166,8 +170,9 @@ describe("api/email/templates", () => {
     ]);
 
     const response = await GET(
-      sessionRequest("https://example.com/api/email/templates") as NextRequest,
+      sessionRequest("https://example.com/api/email/templates"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -188,6 +193,7 @@ describe("api/email/templates", () => {
         textContent: "{{made_up_tag}}",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -203,11 +209,10 @@ describe("api/email/templates", () => {
     });
 
     const response = await GET_TEMPLATE(
-      sessionRequest(
-        "https://example.com/api/email/templates/template_1",
-      ) as NextRequest,
+      sessionRequest("https://example.com/api/email/templates/template_1"),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -223,11 +228,10 @@ describe("api/email/templates", () => {
     readEmailTemplateMock.mockResolvedValueOnce(null);
 
     const response = await GET_TEMPLATE(
-      sessionRequest(
-        "https://example.com/api/email/templates/template_404",
-      ) as NextRequest,
+      sessionRequest("https://example.com/api/email/templates/template_404"),
       templateContext("template_404"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(404);
@@ -264,6 +268,7 @@ describe("api/email/templates", () => {
       ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -296,6 +301,7 @@ describe("api/email/templates", () => {
       createJsonRequest({ isActive: true }, "PATCH"),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -309,7 +315,7 @@ describe("api/email/templates", () => {
     const response = await DELETE_TEMPLATE(
       sessionRequest("https://example.com/api/email/templates/template_1", {
         method: "DELETE",
-      }) as NextRequest,
+      }),
       templateContext(),
     );
 
@@ -333,9 +339,10 @@ describe("api/email/templates", () => {
         {
           method: "POST",
         },
-      ) as NextRequest,
+      ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(201);
@@ -366,9 +373,10 @@ describe("api/email/templates", () => {
         {
           method: "POST",
         },
-      ) as NextRequest,
+      ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -393,9 +401,10 @@ describe("api/email/templates", () => {
         {
           method: "POST",
         },
-      ) as NextRequest,
+      ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(409);
@@ -411,9 +420,10 @@ describe("api/email/templates", () => {
     const response = await GET_VERSIONS(
       sessionRequest(
         "https://example.com/api/email/templates/template_1/versions",
-      ) as NextRequest,
+      ),
       templateContext(),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -440,9 +450,10 @@ describe("api/email/templates", () => {
       sessionRequest(
         "https://example.com/api/email/templates/template_1/versions/2/restore",
         { method: "POST" },
-      ) as NextRequest,
+      ),
       restoreContext("template_1", "2"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -460,9 +471,10 @@ describe("api/email/templates", () => {
       sessionRequest(
         "https://example.com/api/email/templates/template_1/versions/nope/restore",
         { method: "POST" },
-      ) as NextRequest,
+      ),
       restoreContext("template_1", "nope"),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(400);

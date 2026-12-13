@@ -96,12 +96,14 @@ export function resolvePublicCmsMediaUrl(
   }
 
   const trimmed = url.trim();
+
   if (!trimmed || trimmed.startsWith("//") || trimmed.includes("\\")) {
     return null;
   }
 
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
     const absolute = parseSafeHttpUrl(trimmed);
+
     if (!absolute) {
       return null;
     }
@@ -111,6 +113,7 @@ export function resolvePublicCmsMediaUrl(
     }
 
     const base = parseSafeHttpUrl(cmsBaseUrl ?? null);
+
     if (!base) {
       return null;
     }
@@ -123,15 +126,18 @@ export function resolvePublicCmsMediaUrl(
   }
 
   const base = parseSafeHttpUrl(cmsBaseUrl ?? null);
+
   if (!base) {
     return null;
   }
 
   try {
     const resolved = new URL(trimmed, base);
+
     if (!SAFE_IMAGE_PROTOCOLS.has(resolved.protocol)) {
       return null;
     }
+
     // Site-relative inputs must remain on the CMS media route after URL
     // joining (closes `/\evil.example.org/...` host-escape via backslash
     // normalization and keeps the resolver aligned with `next/image`).
@@ -161,17 +167,20 @@ export function resolveRenderablePublicCmsImage(
   }
 
   const media = value as PublicCmsMediaLike;
+
   if (!isPublicEligibleCmsMedia(media)) {
     return null;
   }
 
   const src = resolvePublicCmsMediaUrl(media.url, cmsBaseUrl);
+
   if (!src) {
     return null;
   }
 
   const width = readPositiveDimension(media.width);
   const height = readPositiveDimension(media.height);
+
   if (width === null || height === null) {
     return null;
   }
@@ -195,6 +204,7 @@ function parseSafeHttpUrl(value: string | null): string | null {
 
   try {
     const parsed = new URL(value);
+
     return SAFE_IMAGE_PROTOCOLS.has(parsed.protocol) ? parsed.toString() : null;
   } catch {
     return null;
@@ -221,11 +231,13 @@ function isCmsMediaFileUrl(url: string, cmsBaseUrl: string): boolean {
 export function isVercelBlobPublicMediaUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
+
     if (parsed.protocol !== "https:") {
       return false;
     }
 
     const hostname = parsed.hostname.toLowerCase();
+
     if (!hostname.endsWith(VERCEL_BLOB_PUBLIC_HOST_SUFFIX)) {
       return false;
     }
@@ -234,6 +246,7 @@ export function isVercelBlobPublicMediaUrl(url: string): boolean {
       0,
       hostname.length - VERCEL_BLOB_PUBLIC_HOST_SUFFIX.length,
     );
+
     return /^[a-z0-9]+$/.test(storeId);
   } catch {
     return false;
@@ -246,5 +259,6 @@ function readPositiveDimension(value: unknown): number | null {
   }
 
   const rounded = Math.round(value);
+
   return rounded > 0 ? rounded : null;
 }

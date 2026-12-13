@@ -24,6 +24,7 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -32,10 +33,12 @@ vi.mock("@asym/database/supabase/server", () => ({
     rpc: (name: string, args: Record<string, unknown>) => {
       const call = { name, args, headers: {} as Record<string, string> };
       h.calls.push(call);
+
       return {
         setHeader(header: string, value: string) {
           call.headers[header] = value;
           h.order.push(name);
+
           return Promise.resolve(h.answer(name, args));
         },
         then(
@@ -43,12 +46,14 @@ vi.mock("@asym/database/supabase/server", () => ({
           reject: (reason: unknown) => unknown,
         ) {
           h.order.push(name);
+
           return Promise.resolve(h.answer(name, args)).then(resolve, reject);
         },
       };
     },
   }),
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
   confirmProtectedLanding: h.confirm,
@@ -63,14 +68,17 @@ import {
 } from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+
 const USER = {
   id: "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
   email: "giver@example.test",
 };
+
 const SOMEONE = {
   id: "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
   email: "else@example.test",
 };
+
 const TOKEN = "t".repeat(43);
 const SELECTOR = "s".repeat(43);
 const LANDING = newLandingId();
@@ -107,6 +115,7 @@ const opening = (awaitsConfirmation = false) => ({
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields);
 const producer = () => doorwayProducer("account_claim")!;
+
 const clearsLanding = (response: Response) =>
   response.headers
     .getSetCookie()
@@ -118,16 +127,19 @@ beforeEach(() => {
   h.jar.clear();
   h.calls.length = 0;
   h.order.length = 0;
+
   for (const fn of [h.open, h.confirm, h.consume, h.advance, h.answer])
     fn.mockReset();
   h.user.current = USER;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
     h.order.push("confirm");
+
     return true;
   });
   h.consume.mockImplementation(async () => {
     h.order.push("use");
+
     return true;
   });
   h.advance.mockResolvedValue(true);
@@ -136,6 +148,7 @@ beforeEach(() => {
     error: null,
   }));
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -154,12 +167,14 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
       button: "Add your giving history",
     });
     expect(view.form?.password).toBeUndefined();
+
     for (const someone of [null, SOMEONE]) {
       h.user.current = someone;
       const signIn = await producer().landing(context());
       expect(signIn.form).toBeUndefined();
       expect(signIn.link).toEqual({ href: "/login", label: "Sign in" });
     }
+
     expect(h.calls).toEqual([]);
   });
 
@@ -173,6 +188,7 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
         (await producer().act(context(), form({ step: "claim" }))).status,
       ).toBe(410);
     }
+
     expect(h.calls).toEqual([]);
   });
 
@@ -248,6 +264,7 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
       expect(response.status).toBe(401);
       expect(clearsLanding(response)).toBe(false);
     }
+
     h.user.current = USER;
     expect(
       (await producer().act(context(), form({ step: "password" }))).status,

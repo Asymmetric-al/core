@@ -8,17 +8,23 @@ export const POST = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const after = new URL(request.url).searchParams.get("after");
+
       const { data, error } = await sessionClient.rpc(
         "run_local_giving_reconciliation",
         { p_after: after },
       );
+
       if (error) {
         const staffRefusal = databaseStaffRefusal(error);
+
         if (staffRefusal) return staffRefusal;
+
         if (error.code === "22P02")
           throw new ApiHttpError(400, "Invalid reconciliation cursor.");
+
         if (error.code === "P0002")
           throw new ApiHttpError(404, "Reconciliation cursor not found.");
+
         if (error.code === "42501" || error.code === "22004")
           throw new ApiHttpError(
             403,
@@ -26,6 +32,7 @@ export const POST = withOperation(
           );
         throw new ApiHttpError(500, "Failed to run giving reconciliation.");
       }
+
       return NextResponse.json({ reconciliation: data, requestId });
     } catch (error) {
       return toErrorResponse(

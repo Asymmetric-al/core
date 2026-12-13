@@ -188,6 +188,7 @@ export function normalizeContributionGridStatus(
   if (canonicalizeSharedPaymentStatusInput(status) === "processing") {
     return "processing";
   }
+
   return normalizeSharedPaymentStatus(status);
 }
 
@@ -198,12 +199,15 @@ function normalizeType(
   if (isRecurring || donationType === "recurring") {
     return "Recurring";
   }
+
   if (donationType === "pledge_payment" || donationType === "pledge") {
     return "Pledge";
   }
+
   if (donationType === "in_kind") {
     return "In-kind";
   }
+
   return "One-time";
 }
 
@@ -294,9 +298,11 @@ function normalizeReconciliationStatus(
   if (crmPostStatus === "posted") {
     return "reconciled" as const;
   }
+
   if (crmPostStatus === "failed" || crmPostStatus === "blocked") {
     return "review" as const;
   }
+
   return "unreconciled" as const;
 }
 
@@ -310,6 +316,7 @@ export function buildContributionGridRow({
   corrections,
   designationSet,
   refundBasis,
+  amountNetOfRefunds,
 }: {
   donation: RawDonation;
   donor: RawDonor;
@@ -320,6 +327,7 @@ export function buildContributionGridRow({
   corrections?: SharedContributionCorrectionInput[];
   designationSet?: ContributionDesignationSet;
   refundBasis?: BuildSharedContributionRowFieldsInput["refundBasis"];
+  amountNetOfRefunds?: boolean;
 }): ContributionGridRow {
   const shared = buildSharedContributionRowFields({
     donation,
@@ -331,7 +339,9 @@ export function buildContributionGridRow({
     corrections,
     designationSet,
     refundBasis,
+    amountNetOfRefunds,
   });
+
   const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
   const receiptStatus = shared.receiptStatus;
   const receiptSent = receiptStatus === "sent";
@@ -351,7 +361,9 @@ export function buildContributionGridRow({
     donorLocation: donor?.location ?? null,
     organizationName: donor?.organization ?? null,
     amount: shared.amountCents,
-    amountGross: shared.amountCents,
+    amountGross: shared.amountNetOfRefunds
+      ? (refundBasis?.originalAmountCents ?? shared.amountCents)
+      : shared.amountCents,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,

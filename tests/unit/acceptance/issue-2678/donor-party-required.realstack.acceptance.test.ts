@@ -22,6 +22,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   await db.query("begin");
+
   try {
     return await fn();
   } finally {
@@ -31,8 +32,10 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
 
 async function failure(db: pg.Client, sql: string, params: unknown[] = []) {
   await db.query("savepoint probe");
+
   try {
     await db.query(sql, params);
+
     return null;
   } catch (error) {
     return (error as { code?: string }).code ?? "?";
@@ -44,9 +47,11 @@ async function failure(db: pg.Client, sql: string, params: unknown[] = []) {
 function transactionBody(sql: string) {
   const start = sql.search(/^BEGIN;$/m);
   const end = sql.lastIndexOf("\nCOMMIT;");
+
   if (start < 0 || end < start) {
     throw new Error("SQL has no BEGIN; ... COMMIT; block");
   }
+
   return sql.slice(start + "BEGIN;".length, end);
 }
 
@@ -68,11 +73,13 @@ describe.skipIf(!ADMIN_URL)(
         const col = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
         );
+
         expect(col.rows).toEqual([{ is_nullable: "NO" }]);
 
         const triggers = await db.query(
           "select tgname from pg_trigger where tgrelid = 'public.donors'::regclass and not tgisinternal order by tgname",
         );
+
         expect(triggers.rows.map((r) => r.tgname)).toEqual([
           "zy_donor_email_provenance",
           "zz_wp5_assignment_key_insert",
@@ -82,6 +89,7 @@ describe.skipIf(!ADMIN_URL)(
         const fn = await db.query(
           "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
         );
+
         expect(fn.rows[0].oid).toBeNull();
 
         expect(
@@ -130,6 +138,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("23514");
 
         await db.query("savepoint replica_probe");
+
         try {
           await db.query("set local session_replication_role = replica");
           expect(
@@ -145,6 +154,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("savepoint service_probe");
+
         try {
           await db.query(
             "grant insert, update on table public.donors to service_role",
@@ -179,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("savepoint guard_probe");
+
         try {
           await db.query(
             "select set_config('app.current_tenant_id', $1, true)",
@@ -215,18 +226,22 @@ describe.skipIf(!ADMIN_URL)(
             who,
             `insert into public.donors (tenant_id, name) values ('${id.TA}', 'Role Missing Party')`,
           );
+
           expect(inserted.code, `${role} insert`).toBe("42501");
+
           const updated = await queryAs(
             role,
             who,
             `update public.donors set party_id = null where id = '${id.dA}'`,
           );
+
           expect(updated.code, `${role} update`).toBe("42501");
         }
 
         const missing = await db.query(
           "select count(*)::int as n from public.donors where party_id is null",
         );
+
         expect(missing.rows[0].n).toBe(0);
       }));
 
@@ -295,6 +310,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("savepoint gate_probe");
         let caught: { code?: string; message?: string } = {};
+
         try {
           await db.query(upBody);
         } catch (error) {
@@ -318,10 +334,13 @@ describe.skipIf(!ADMIN_URL)(
         const col = await db.query(
           "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
         );
+
         expect(col.rows).toEqual([{ is_nullable: "NO" }]);
+
         const fill = await db.query(
           "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
         );
+
         expect(fill.rows[0].oid).toBeNull();
 
         const writers = await db.query(
@@ -333,17 +352,20 @@ describe.skipIf(!ADMIN_URL)(
               and p.prosrc ~* 'insert[[:space:]]+into[[:space:]]+(public\\.)?donors[[:space:]]*\\('
             order by 1`,
         );
+
         const omitting = writers.rows.filter((row) => {
           const matches = [
             ...String(row.prosrc).matchAll(
               /insert\s+into\s+(?:public\.)?donors\s*\(([^)]*)\)/gi,
             ),
           ];
+
           return (
             matches.length === 0 ||
             matches.some((m) => !/\bparty_id\b/i.test(m[1] ?? ""))
           );
         });
+
         expect(omitting.map((r) => r.fn)).toEqual([]);
         expect(writers.rows.map((r) => r.fn)).toEqual([
           "private.insert_giver_donor",
@@ -352,6 +374,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await db.query(fixtureSql(id));
+
         const verifyDonor = async (donorId: string, expectedParty?: string) => {
           const r = await db.query(
             `select d.tenant_id, d.party_id, p.tenant_id as party_tenant
@@ -360,10 +383,12 @@ describe.skipIf(!ADMIN_URL)(
               where d.id = $1`,
             [donorId],
           );
+
           expect(r.rows).toHaveLength(1);
           expect(r.rows[0].tenant_id).toBe(id.TA);
           expect(r.rows[0].party_tenant).toBe(id.TA);
           expect(typeof r.rows[0].party_id).toBe("string");
+
           if (expectedParty) expect(r.rows[0].party_id).toBe(expectedParty);
         };
 
@@ -372,16 +397,20 @@ describe.skipIf(!ADMIN_URL)(
           caller(id, "UM", "mM", "TA"),
           `select public.add_partner('${id.TA}', '${randomUUID()}', 'R5B Partner', '+1 555 0199', 'Individual', 'Monthly', 'Here', '${randomUUID()}') as r`,
         );
+
         expect(partner.code, partner.message).toBeNull();
+
         const partnerResult = partner.rows[0]?.r as {
           donorId: string;
           partyId: string;
         };
+
         await verifyDonor(partnerResult.donorId, partnerResult.partyId);
 
         await db.query("savepoint giver_donor");
         let giverId = "";
         let giverParty = "";
+
         try {
           await db.query(
             "select set_config('app.current_tenant_id', $1, true)",
@@ -404,6 +433,7 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await db.query("release savepoint giver_donor");
         }
+
         await verifyDonor(giverId, giverParty);
       }));
   },

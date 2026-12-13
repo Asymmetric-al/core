@@ -35,6 +35,7 @@ const UNAVAILABLE = "Your giving page is unavailable in this account.";
 
 export function ProfilePageClient() {
   const vm = useProfilePageView();
+
   const withStatus = (page: ReactNode) => (
     <>
       <WorkerRecordStatus
@@ -44,6 +45,7 @@ export function ProfilePageClient() {
       {page}
     </>
   );
+
   const headerRef = useRef<HTMLDivElement>(null);
   const formId = useId();
   const readOnlyNoticeId = useId();
@@ -60,8 +62,10 @@ export function ProfilePageClient() {
   useEffect(() => {
     const ended = !wasRevoked.current && vm.readRevoked;
     wasRevoked.current = vm.readRevoked;
+
     if (!ended) return;
     const active = document.activeElement;
+
     if (!active || active === document.body) {
       unavailableNotice.current?.focus();
     } else if (accessAnnouncer.current) {
@@ -69,6 +73,7 @@ export function ProfilePageClient() {
     }
   }, [vm.readRevoked]);
   const loadRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: vm.fetchError,
@@ -76,9 +81,11 @@ export function ProfilePageClient() {
     onRetry: vm.refetch,
     landing: pageHeading,
   });
+
   // A failed refetch over loaded data keeps the editor; its alert has its
   // own Try again. The raw error goes in, so a retry is held as usual.
   const refreshRetryButton = useRef<HTMLButtonElement>(null);
+
   const refreshRetry = useLoadRetry({
     retryRef: refreshRetryButton,
     error: vm.refreshError,
@@ -86,6 +93,7 @@ export function ProfilePageClient() {
     onRetry: vm.refetch,
     landing: pageHeading,
   });
+
   // Set only when nothing is loaded. A retry then reads as pending again; the
   // error view stays up meanwhile so its focused Try again is not replaced.
   const loadFailed = loadRetry.error !== null;
@@ -113,6 +121,7 @@ export function ProfilePageClient() {
   }
 
   const showsProfile = !loadFailed && !unavailable;
+
   // An old failure stays hidden while a newer refetch runs, unless it is
   // the alert's own retry.
   const refreshFailure =

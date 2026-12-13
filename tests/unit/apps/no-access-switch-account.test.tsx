@@ -17,7 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const session = vi.hoisted(() => ({ signOutClientSession: vi.fn() }));
+
 vi.mock("@asym/auth/client-session", () => session);
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/no-access",
   useRouter: () => ({
@@ -67,6 +69,7 @@ describe.each([
     session.signOutClientSession.mockImplementation(
       async ({ notify }: { notify: (message: string) => void }) => {
         notify("We could not sign you out. Try again.");
+
         return { ok: false, message: "failed", redirected: false };
       },
     );

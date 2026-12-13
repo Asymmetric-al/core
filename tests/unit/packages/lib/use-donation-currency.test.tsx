@@ -12,6 +12,7 @@ const gift = (amount: number, currency: string | null) => ({
   donation_type: "one_time",
   created_at: new Date().toISOString(),
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -30,6 +31,7 @@ async function metrics(
   );
   const { result } = renderHook(() => useDonationMetrics("missionary"));
   await waitFor(() => expect(result.current.isLoading).toBe(false));
+
   return result.current;
 }
 

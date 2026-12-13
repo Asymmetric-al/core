@@ -9,6 +9,7 @@ const tasks = vi.hoisted(() => ({
   completeTask: vi.fn(),
   reopenTask: vi.fn(),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useTasks: () => ({
     filteredTasks: [
@@ -39,6 +40,7 @@ vi.mock("@asym/lib/hooks", () => ({
     refresh: vi.fn(),
   }),
 }));
+
 // Editing is a separate service-backed flow; retain its actual trigger.
 vi.mock("@asym/missionary/components/task-dialog", () => ({
   TaskDialog: ({ trigger }: { trigger: ReactNode }) => trigger,
@@ -51,6 +53,7 @@ beforeEach(() => {
   tasks.completeTask.mockReset();
   tasks.reopenTask.mockReset();
 });
+
 afterEach(cleanup);
 
 it("names each active task's actions menu for its own task", async () => {
@@ -75,10 +78,12 @@ it("names the completion checkbox the same way for active and completed tasks", 
     name: "Mark Call Anna complete",
     checked: false,
   });
+
   const completed = screen.getByRole("checkbox", {
     name: "Mark Thank Cara complete",
     checked: true,
   });
+
   expect(screen.queryByRole("checkbox", { name: /^Complete / })).toBeNull();
 
   fireEvent.click(completed);

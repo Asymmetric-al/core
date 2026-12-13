@@ -34,6 +34,7 @@ vi.mock("next/headers", () => ({
     throw new Error("an API request carries its own headers");
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: new Proxy(
@@ -47,6 +48,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     error: null,
   }),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
@@ -56,6 +58,7 @@ const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const USER = "00000000-0000-4000-8000-0000000e2e40";
+
 const IN_DEMO: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e41",
   tenantId: DEMO,
@@ -63,6 +66,7 @@ const IN_DEMO: E2EAuthMembership = {
   staffRole: "development",
   isTenantAdmin: true,
 };
+
 const IN_SECOND: E2EAuthMembership = {
   ...IN_DEMO,
   id: "00000000-0000-4000-8000-0000000e2e42",
@@ -77,6 +81,7 @@ const ENV_KEYS = [
   "E2E_AUTH_SECRET",
   "E2E_AUTH_ALLOWED_SUPABASE_REFS",
 ] as const;
+
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
 );
@@ -99,18 +104,23 @@ beforeEach(() => {
     "fetch",
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = String(input instanceof Request ? input.url : input);
+
       const headers = new Headers(
         init.headers ?? (input instanceof Request ? input.headers : undefined),
       );
+
       if (headers.get("authorization") === "Bearer verified-unit-session") {
         const path = new URL(url).pathname;
+
         if (path === "/auth/v1/user")
           return Response.json({
             id: USER,
             aud: "authenticated",
             email: "staff@example.test",
           });
+
         if (path === "/rest/v1/profiles") return Response.json({ id: USER });
+
         if (path === "/rest/v1/rpc/current_user_assignments")
           return Response.json(
             sessionRows.map((row) => ({
@@ -124,10 +134,13 @@ beforeEach(() => {
             })),
           );
       }
+
       if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
         dataApi.push({ url, headers });
+
         return Response.json([]);
       }
+
       return Response.json({ message: "not served here" }, { status: 404 });
     },
   );
@@ -136,6 +149,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
+
   for (const key of ENV_KEYS) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -149,6 +163,7 @@ async function listUsers(
 ) {
   sessionRows = memberships;
   const { GET } = await import("../../../../packages/api/src/admin/users");
+
   return GET(
     new NextRequest("http://localhost:3030/api/admin/users", {
       headers: {
@@ -286,7 +301,9 @@ describe("Eve governance operator route", () => {
   async function patchGovernance(scopeHeaders: Record<string, string>) {
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
+
     const identity = await identityCookie([IN_SECOND]);
+
     return PATCH(
       new NextRequest("http://localhost:3030/api/eve/governance", {
         method: "PATCH",
@@ -314,6 +331,7 @@ describe("Eve governance operator route", () => {
       "x-asym-tenant": DEMO,
       "x-asym-assignment": IN_DEMO.id,
     });
+
     expect(response.status).toBe(401);
     expect(response.headers.get("x-asym-scope-refused")).toBe(
       "not_owned_or_inactive",

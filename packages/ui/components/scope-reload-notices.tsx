@@ -24,6 +24,7 @@ function ScopeReloadView({ stuck, reload, homeHref }: ScopeReloadViewProps) {
   useEffect(() => {
     if (stuck) reloadButton.current?.focus();
   }, [stuck]);
+
   return (
     <div
       data-scope-reload-notice=""

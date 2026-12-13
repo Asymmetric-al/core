@@ -41,12 +41,14 @@ it("opens the template picker only when a working callback is supplied", () => {
 it("keeps preview and save actions explicitly named when visible labels collapse", () => {
   const onChange = vi.fn();
   const onSave = vi.fn();
+
   const view = render(
     <TooltipProvider>
       <StudioPreviewDeviceToggle value="desktop" onChange={onChange} />
       <StudioSaveButton onClick={onSave} disabled={false} isSaving={false} />
     </TooltipProvider>,
   );
+
   const desktop = screen.getByRole("button", { name: "Desktop preview" });
   const mobile = screen.getByRole("button", { name: "Mobile preview" });
   expect(desktop.getAttribute("aria-label")).toBe("Desktop preview");

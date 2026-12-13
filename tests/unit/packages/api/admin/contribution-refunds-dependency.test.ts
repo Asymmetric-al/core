@@ -95,11 +95,13 @@ class TableQuery {
 
   update(patch: Record<string, unknown>) {
     this.patch = patch;
+
     return this;
   }
 
   insert(row: Row) {
     this.rows.push(row);
+
     return Promise.resolve({ data: null, error: null });
   }
 
@@ -109,16 +111,19 @@ class TableQuery {
   ) {
     this.upsertPayload = payload;
     this.ignoreDuplicates = options?.ignoreDuplicates ?? false;
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.filters[column] = value;
+
     return this;
   }
 
   is(column: string, value: unknown) {
     this.filters[column] = value;
+
     return this;
   }
 
@@ -138,8 +143,10 @@ class TableQuery {
     return this.rows.filter((row) =>
       Object.entries(this.filters).every(([key, value]) => {
         const jsonPath = key.match(/^(.+)->>(.+)$/);
+
         if (!jsonPath) return row[key] === value;
         const jsonValue = row[jsonPath[1]!];
+
         return (
           typeof jsonValue === "object" &&
           jsonValue !== null &&
@@ -155,18 +162,22 @@ class TableQuery {
       if (this.table === "staged_gift_audit_events") {
         if (!this.rows.some((row) => row.id === this.upsertPayload?.id))
           this.rows.push(this.upsertPayload);
+
         return { data: null, error: null };
       }
+
       const existing = this.rows.find(
         (row) =>
           row.tenant_id === this.upsertPayload?.tenant_id &&
           row.idempotency_key === this.upsertPayload?.idempotency_key,
       );
+
       if (existing && this.ignoreDuplicates) {
         return { data: [], error: null };
       }
 
       const now = new Date().toISOString();
+
       const inserted = {
         id: `refund-attempt-${this.rows.length + 1}`,
         provider_outcome: null,
@@ -176,7 +187,9 @@ class TableQuery {
         updated_at: now,
         ...this.upsertPayload,
       };
+
       this.rows.push(inserted);
+
       return { data: [inserted], error: null };
     }
 
@@ -184,10 +197,13 @@ class TableQuery {
       if (this.updateError) {
         return { data: null, error: { message: this.updateError } };
       }
+
       const matchedRows = this.match();
+
       for (const row of matchedRows) {
         Object.assign(row, this.patch);
       }
+
       if (this.table === "donations") {
         this.updates.push({
           table: this.table,
@@ -195,14 +211,17 @@ class TableQuery {
           filters: this.filters,
         });
       }
+
       return { data: matchedRows, error: null };
     }
+
     return { data: this.match(), error: null };
   }
 
   maybeSingle() {
     const { data, error } = this.result();
     const rows = Array.isArray(data) ? data : [];
+
     return Promise.resolve({ data: rows[0] ?? null, error });
   }
 
@@ -210,6 +229,7 @@ class TableQuery {
     const { data: resultData, error: resultError } = this.result();
     const rows = Array.isArray(resultData) ? resultData : [];
     const data = rows[0] ?? null;
+
     return Promise.resolve({
       data,
       error: resultError ?? (data ? null : { message: "not found" }),
@@ -240,10 +260,12 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   const refundAttempts = options.refundAttempts ?? [];
   const corrections = options.corrections ?? [];
   const stagedGiftAuditEvents: Row[] = [];
+
   const tenant =
     options.tenant === undefined
       ? { id: TENANT_ID, stripe_secret_key: TENANT_STRIPE_KEY }
       : options.tenant;
+
   const tables: Record<string, Row[]> = {
     donations: [options.donation],
     tenants: tenant ? [tenant] : [],
@@ -267,11 +289,13 @@ function createSupabaseStub(options: SupabaseStubOptions): {
       if (name === "claim_contribution_refund_attempt_locked") {
         if (options.claimError)
           return { data: null, error: options.claimError };
+
         const existing = refundAttempts.find(
           (row) =>
             row.tenant_id === args.p_tenant_id &&
             row.idempotency_key === args.p_idempotency_key,
         );
+
         if (existing) {
           if (
             existing.donation_id !== args.p_donation_id ||
@@ -296,7 +320,9 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             error: null,
           };
         }
+
         const now = nextIso();
+
         const inserted = {
           id: `refund-attempt-${refundAttempts.length + 1}`,
           tenant_id: args.p_tenant_id,
@@ -312,7 +338,9 @@ function createSupabaseStub(options: SupabaseStubOptions): {
           created_at: now,
           updated_at: now,
         };
+
         refundAttempts.push(inserted);
+
         return {
           data: [
             {
@@ -324,26 +352,31 @@ function createSupabaseStub(options: SupabaseStubOptions): {
           error: null,
         };
       }
+
       if (name === "advance_contribution_refund_attempt") {
         const attempt = refundAttempts.find(
           (row) =>
             row.id === args.p_attempt_id &&
             row.updated_at === args.p_expected_updated_at,
         );
+
         if (!attempt) return { data: [], error: null };
         attempt.updated_at = nextIso();
         attempt.recovery_context = {
           approvalId: null,
           parameters: args.p_parameters,
         };
+
         return { data: [{ ...attempt }], error: null };
       }
+
       if (name === "finalize_contribution_refund_attempt_locked") {
         const existing = refundAttempts.find(
           (row) =>
             row.tenant_id === args.p_tenant_id &&
             row.idempotency_key === args.p_idempotency_key,
         );
+
         if (!existing) {
           return {
             data: null,
@@ -353,6 +386,7 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             },
           };
         }
+
         if (existing.state === "finalized") {
           return {
             data: [
@@ -361,23 +395,27 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             error: null,
           };
         }
+
         if (existing.updated_at !== args.p_expected_updated_at) {
           return {
             data: [{ ...existing, applied: false, reason: "claim_superseded" }],
             error: null,
           };
         }
+
         const now = nextIso();
         existing.state = "finalized";
         existing.provider_outcome = args.p_provider_outcome;
         existing.provider_reference_id = args.p_provider_reference_id ?? null;
         existing.finalized_at = now;
         existing.updated_at = now;
+
         return {
           data: [{ ...existing, applied: true, reason: "finalized" }],
           error: null,
         };
       }
+
       if (name === "release_contribution_refund_claim_locked") {
         const idx = refundAttempts.findIndex(
           (row) =>
@@ -386,12 +424,16 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.state === "claimed" &&
             row.updated_at === args.p_expected_updated_at,
         );
+
         if (idx >= 0) {
           refundAttempts.splice(idx, 1);
+
           return { data: true, error: null };
         }
+
         return { data: false, error: null };
       }
+
       if (name === "converge_contribution_refund_attempt_locked") {
         const existing = refundAttempts.find(
           (row) =>
@@ -399,17 +441,22 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.id === args.p_attempt_id &&
             row.state === "finalized",
         );
+
         const currentStatus = (
           existing?.provider_outcome as { status?: string } | null
         )?.status;
+
         const nextOutcome = args.p_provider_outcome as { status?: string };
+
         if (
           !existing ||
           (currentStatus !== "pending" && currentStatus !== "requires_action")
         ) {
           return { data: false, error: null };
         }
+
         const corrId = args.p_correction_id ?? existing.correction_id;
+
         if (
           corrId &&
           (nextOutcome.status === "succeeded" ||
@@ -419,8 +466,10 @@ function createSupabaseStub(options: SupabaseStubOptions): {
           const corr = corrections.find(
             (c) => c.id === corrId && c.tenant_id === args.p_tenant_id,
           );
+
           const corrStatus =
             nextOutcome.status === "succeeded" ? "applied" : "failed";
+
           if (corr && corr.status === "pending") {
             const now = nextIso();
             corr.status = corrStatus;
@@ -430,17 +479,22 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             corr.updated_at = now;
           }
         }
+
         existing.provider_outcome = nextOutcome;
         existing.updated_at = nextIso();
+
         return { data: true, error: null };
       }
+
       return { data: null, error: null };
     },
     from(table: string) {
       const rows = tables[table];
+
       if (!rows) {
         throw new Error(`unexpected table ${table}`);
       }
+
       return new TableQuery(
         table,
         rows,
@@ -502,22 +556,28 @@ function createStripeStub(
 } {
   const calls: RecordedRefundCreate[] = [];
   const chargeRetrieves: string[] = [];
+
   const paymentIntentRetrieves: Array<{
     id: string;
     params?: Stripe.PaymentIntentRetrieveParams;
   }> = [];
+
   const configuredLiveCharge =
     options.liveCharge === undefined ? liveCharge() : options.liveCharge;
+
   const resolveLiveCharge = (): Stripe.Charge | null => {
     if (options.retrieveError !== undefined) {
       throw options.retrieveError;
     }
+
     return configuredLiveCharge;
   };
+
   const createStripe = (): StripeRefundsApi => ({
     refunds: {
       create: async (params, requestOptions) => {
         calls.push({ params, options: requestOptions });
+
         return handler(params);
       },
     },
@@ -525,15 +585,18 @@ function createStripeStub(
       retrieve: async (id) => {
         chargeRetrieves.push(id);
         const charge = resolveLiveCharge();
+
         if (!charge) {
           throw new Error("charges.retrieve stub has no live charge.");
         }
+
         return charge;
       },
     },
     paymentIntents: {
       retrieve: async (id, params) => {
         paymentIntentRetrieves.push({ id, params });
+
         return {
           id,
           object: "payment_intent",
@@ -542,6 +605,7 @@ function createStripeStub(
       },
     },
   });
+
   return { createStripe, calls, chargeRetrieves, paymentIntentRetrieves };
 }
 
@@ -611,6 +675,7 @@ describe("contribution refundContribution dependency", () => {
         stripe_charge_id: null,
       }),
     });
+
     const deps = createContributionActionDependencies(stub.client);
 
     // The blocked-availability guard proves the factory reaches the real
@@ -648,6 +713,7 @@ describe("contribution refundContribution dependency", () => {
         }),
       ],
     });
+
     const deps = createContributionActionDependencies(stub.client);
     await deps.linkAndReconcilePendingRefundAttempt!({
       tenantId: TENANT_ID,
@@ -701,6 +767,7 @@ describe("contribution refundContribution dependency", () => {
     "converges a linked pending attempt to %s without leaving its correction pending",
     async (providerStatus, correctionStatus) => {
       const correctionId = "correction-1";
+
       const stub = createSupabaseStub({
         donation: donationRow(),
         corrections: [
@@ -727,11 +794,13 @@ describe("contribution refundContribution dependency", () => {
           }),
         ],
       });
+
       const attempt = await loadContributionRefundAttemptByProviderReference({
         supabaseAdmin: stub.client,
         tenantId: TENANT_ID,
         providerReferenceId: "re_pending_1",
       });
+
       expect(attempt).not.toBeNull();
 
       const result = await convergePendingContributionRefundWorkflow({
@@ -784,6 +853,7 @@ describe("contribution refundContribution dependency", () => {
         }),
       ],
     });
+
     const attempt = await loadContributionRefundAttemptByProviderReference({
       supabaseAdmin: stub.client,
       tenantId: TENANT_ID,
@@ -816,6 +886,7 @@ describe("contribution refundContribution dependency", () => {
           message: "Refund exceeds the unreserved balance.",
         },
       });
+
       const createStripe = vi.fn();
       await expect(
         refundContributionThroughStripe(
@@ -835,6 +906,7 @@ describe("contribution refundContribution dependency", () => {
           stripe_charge_id: null,
         }),
       });
+
       const stripe = createStripeStub(() => stripeRefund());
 
       await expect(
@@ -856,6 +928,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ status: "pending" }),
       });
+
       const stripe = createStripeStub(() => stripeRefund());
 
       await expect(
@@ -898,6 +971,7 @@ describe("contribution refundContribution dependency", () => {
           donation: donationRow(),
           tenant: { id: TENANT_ID, stripe_secret_key: key },
         });
+
         await expect(
           createContributionActionDependencies(stub.client).refundContribution!(
             refundInput({ supabaseAdmin: stub.client }),
@@ -977,6 +1051,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ stripe_refund_ids: ["re_prior"] }),
       });
+
       const stripe = createStripeStub(() =>
         stripeRefund({
           charge: expandedCharge({
@@ -1010,6 +1085,7 @@ describe("contribution refundContribution dependency", () => {
     it("converges refund_amount to the charge total and preserves the status", async () => {
       const stagedGift = readyToPostStagedGift();
       const stub = createSupabaseStub({ donation: donationRow(), stagedGift });
+
       const stripe = createStripeStub(() =>
         stripeRefund({
           amount: 2000,
@@ -1063,6 +1139,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ refund_amount: 4000 }),
       });
+
       const stripe = createStripeStub(() => stripeRefund());
 
       await expect(
@@ -1084,6 +1161,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ status: "refunded", refund_amount: 5000 }),
       });
+
       const stripe = createStripeStub(() => stripeRefund());
 
       await expect(
@@ -1107,6 +1185,7 @@ describe("contribution refundContribution dependency", () => {
     it("recovers a terminal outcome without repeating local or provider work", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
       const stripe = createStripeStub(() => stripeRefund());
+
       const run = () =>
         refundContributionThroughStripe(
           refundInput({
@@ -1160,6 +1239,7 @@ describe("contribution refundContribution dependency", () => {
           donation: donationRow(),
           refundAttempts: [refundAttemptRow()],
         });
+
         const stripe = createStripeStub(() => stripeRefund());
 
         await expect(
@@ -1182,6 +1262,7 @@ describe("contribution refundContribution dependency", () => {
     it("reports an ambiguous refund in progress without resubmitting the request", async () => {
       const donation = donationRow();
       const stub = createSupabaseStub({ donation });
+
       const firstStripe = createStripeStub(() => {
         throw {
           type: "StripeConnectionError",
@@ -1207,6 +1288,7 @@ describe("contribution refundContribution dependency", () => {
       donation.status = "refunded";
       donation.refund_amount = 5000;
       donation.updated_at = "2026-07-10T18:00:00.000Z";
+
       const retryStripe = createStripeStub(() => stripeRefund(), {
         liveCharge: liveCharge({ amount_refunded: 5000 }),
       });
@@ -1245,9 +1327,11 @@ describe("contribution refundContribution dependency", () => {
       });
       donation.status = "completed";
       donation.refund_amount = 0;
+
       const newKeyStripe = createStripeStub(() => stripeRefund(), {
         liveCharge: liveCharge({ amount_refunded: 5000 }),
       });
+
       await expect(
         refundContributionThroughStripe(
           refundInput({
@@ -1268,6 +1352,7 @@ describe("contribution refundContribution dependency", () => {
 
     it("returns the charge_already_refunded backstop as a failed outcome without touching the donation", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
+
       const stripe = createStripeStub(() => {
         throw {
           type: "StripeInvalidRequestError",
@@ -1297,6 +1382,7 @@ describe("contribution refundContribution dependency", () => {
   describe("provider errors and outcome honesty", () => {
     it("returns definitive Stripe errors as failed outcomes instead of throwing", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
+
       const stripe = createStripeStub(() => {
         throw {
           type: "StripeCardError",
@@ -1344,6 +1430,7 @@ describe("contribution refundContribution dependency", () => {
       "rethrows ambiguous %s as a 502 so a same-key retry replays the attempt",
       async (errorType) => {
         const stub = createSupabaseStub({ donation: donationRow() });
+
         const stripe = createStripeStub(() => {
           throw {
             type: errorType,
@@ -1370,6 +1457,7 @@ describe("contribution refundContribution dependency", () => {
 
     it("rethrows ambiguous errors from the live-charge check before creating any refund", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
+
       const stripe = createStripeStub(() => stripeRefund(), {
         retrieveError: {
           type: "StripeConnectionError",
@@ -1394,6 +1482,7 @@ describe("contribution refundContribution dependency", () => {
 
     it("rethrows non-Stripe errors so infrastructure failures stay loud", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
+
       const stripe = createStripeStub(() => {
         throw new Error("socket hang up");
       });
@@ -1411,6 +1500,7 @@ describe("contribution refundContribution dependency", () => {
 
     it("returns pending refunds without any local write", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
+
       const stripe = createStripeStub(() =>
         stripeRefund({ status: "pending" }),
       );
@@ -1446,12 +1536,14 @@ describe("contribution refundContribution dependency", () => {
           expectedRevision: "now-stale",
         }),
       );
+
       expect(recovered).toEqual(outcome);
       expect(stripe.calls).toHaveLength(1);
     });
 
     it("surfaces provider-declared failures with the failure reason and no local write", async () => {
       const stub = createSupabaseStub({ donation: donationRow() });
+
       const stripe = createStripeStub(() =>
         stripeRefund({
           status: "failed",
@@ -1480,6 +1572,7 @@ describe("contribution refundContribution dependency", () => {
         donation: donationRow(),
         donationUpdateError: "database unavailable",
       });
+
       const stripe = createStripeStub(() => stripeRefund());
 
       const outcome = await refundContributionThroughStripe(
@@ -1508,6 +1601,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ amount: 10_000, refund_amount: 0 }),
       });
+
       const stripe = createStripeStub(() => stripeRefund(), {
         liveCharge: liveCharge({ amount: 10_000, amount_refunded: 5000 }),
       });
@@ -1534,6 +1628,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ amount: 10_000, refund_amount: 0 }),
       });
+
       const stripe = createStripeStub(
         () =>
           stripeRefund({
@@ -1566,6 +1661,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ stripe_charge_id: null }),
       });
+
       const stripe = createStripeStub(() => stripeRefund(), {
         liveCharge: liveCharge({ amount: 5000, amount_refunded: 4000 }),
       });
@@ -1595,6 +1691,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ stripe_charge_id: null }),
       });
+
       const stripe = createStripeStub(() => stripeRefund(), {
         liveCharge: null,
       });
@@ -1618,6 +1715,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ stripe_payment_intent_id: null }),
       });
+
       const stripe = createStripeStub(() =>
         stripeRefund({
           charge: expandedCharge({ payment_intent: null }),
@@ -1647,6 +1745,7 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({
         donation: donationRow({ stripe_payment_intent_id: null }),
       });
+
       const stripe = createStripeStub(() =>
         stripeRefund({
           charge: expandedCharge({ payment_intent: "pi_unknown" }),
@@ -1694,9 +1793,11 @@ describe("contribution refundContribution dependency", () => {
       const stub = createSupabaseStub({ donation: donationRow() });
       let firstCreated = false;
       let releaseSecondClaim!: () => void;
+
       const secondCanClaim = new Promise<void>((resolve) => {
         releaseSecondClaim = resolve;
       });
+
       let claimCalls = 0;
       const origRpc = stub.client.rpc.bind(stub.client);
       (stub.client as unknown as { rpc: typeof origRpc }).rpc = async (
@@ -1705,18 +1806,22 @@ describe("contribution refundContribution dependency", () => {
       ) => {
         if (name === "claim_contribution_refund_attempt_locked") {
           claimCalls += 1;
+
           if (claimCalls === 2) {
             await secondCanClaim;
           }
         }
+
         return origRpc(name as never, args as never);
       };
 
       let retrieveCalls = 0;
+
       const createStripe = (): StripeRefundsApi => ({
         refunds: {
           create: async () => {
             firstCreated = true;
+
             return stripeRefund({
               id: "re_k1_pending",
               status: "pending",
@@ -1727,6 +1832,7 @@ describe("contribution refundContribution dependency", () => {
         charges: {
           retrieve: async () => {
             retrieveCalls += 1;
+
             return liveCharge({
               amount: 5000,
               amount_refunded: firstCreated ? 5000 : 0,
@@ -1749,12 +1855,14 @@ describe("contribution refundContribution dependency", () => {
           createStripe,
         }),
       );
+
       const secondPromise = refundContributionThroughStripe(
         refundInput({
           supabaseAdmin: stub.client,
           createStripe,
         }),
       );
+
       await Promise.resolve();
       releaseSecondClaim();
 
@@ -1788,18 +1896,23 @@ describe("contribution refundContribution dependency", () => {
       ) => {
         if (name === "release_contribution_refund_claim_locked") {
           releasedKeys.push(String(args?.p_idempotency_key ?? ""));
+
           const idx = stub.refundAttempts.findIndex(
             (row) =>
               row.tenant_id === args?.p_tenant_id &&
               row.idempotency_key === args?.p_idempotency_key &&
               row.state === "claimed",
           );
+
           if (idx >= 0) {
             stub.refundAttempts.splice(idx, 1);
+
             return { data: true, error: null };
           }
+
           return { data: false, error: null };
         }
+
         return origRpc(name as never, args as never);
       };
 
@@ -1840,6 +1953,7 @@ describe("contribution refundContribution dependency", () => {
           }),
         ],
       });
+
       await expect(
         loadLineBasedRefundApprovalBlock({
           supabaseAdmin: actionStub.client,
@@ -1863,6 +1977,7 @@ describe("contribution refundContribution dependency", () => {
           }),
         ],
       });
+
       await expect(
         loadLineBasedRefundApprovalBlock({
           supabaseAdmin: canceledStub.client,
@@ -1882,13 +1997,16 @@ describe("legacy charge refund evidence", () => {
     charge: "ch_1",
     currency: "usd",
   });
+
   const a = refund("re_a", 6000);
   const b = refund("re_b", 1000);
+
   const page = (data: (typeof a)[], has_more: boolean) => ({
     data,
     has_more,
     object: "list",
   });
+
   const snapshot = (overrides: Row = {}) =>
     expandedCharge({
       amount: 10000,
@@ -1898,36 +2016,44 @@ describe("legacy charge refund evidence", () => {
       refunds: page([a], true),
       ...overrides,
     });
+
   function setup() {
     const donation = donationRow({ amount: 10000 });
     const stagedGift = readyToPostStagedGift();
     const db = createSupabaseStub({ donation, stagedGift });
+
     const stripe = {
       refunds: { list: vi.fn() },
       charges: { retrieve: vi.fn() },
     };
+
     const apply = (charge = snapshot(), tenantId = TENANT_ID) =>
       applyRefundedChargeToDonation(db.client, charge, {
         tenantId,
         stripe,
         knownRefundIds: [a.id],
       });
+
     return { apply, donation, stripe, db, stagedGift };
   }
 
   it("uses the creating organization's client for the refund list on the staff action", async () => {
     const { donation, db, stripe } = setup();
+
     const staff = createStripeStub(
       () => stripeRefund({ id: a.id, charge: snapshot() }),
       { liveCharge: snapshot({ amount_refunded: 0 }) },
     );
+
     const tenantClient = vi.fn(() => {
       const client = staff.createStripe();
+
       return {
         ...client,
         refunds: { ...client.refunds, list: stripe.refunds.list },
       };
     });
+
     stripe.refunds.list.mockResolvedValue(page([a, b], false));
     await refundContributionThroughStripe(
       refundInput({ supabaseAdmin: db.client, createStripe: tenantClient }),

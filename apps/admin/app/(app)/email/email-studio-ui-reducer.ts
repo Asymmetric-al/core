@@ -50,6 +50,7 @@ export function emailStudioUiReducer(
       return { ...state, copiedHtml: action.copied };
     default: {
       const exhaustive: never = action;
+
       return exhaustive;
     }
   }

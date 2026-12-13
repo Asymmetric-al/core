@@ -33,10 +33,13 @@ it("treats a real 404 as a successful missing profile without retrying", async (
   const fetchMock = vi
     .fn()
     .mockResolvedValue(new Response(null, { status: 404 }));
+
   vi.stubGlobal("fetch", fetchMock);
+
   const { result } = renderHook(() => useMemberCareDetailQuery("missing"), {
     wrapper: Wrapper,
   });
+
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(result.current.data).toEqual({
     personnel: null,
@@ -59,9 +62,11 @@ it.each([403, 500])(
           Response.json({ error: "Care unavailable" }, { status }),
         ),
     );
+
     const { result } = renderHook(() => useMemberCareDetailQuery("member"), {
       wrapper: Wrapper,
     });
+
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data).toBeUndefined();
     expect(result.current.error?.message).toBe("Care unavailable");
@@ -80,6 +85,7 @@ it("refreshes the profile, overview and last contact after logging contact", asy
     authorName: "Staff",
     isPrivate: false,
   };
+
   const person: MemberCarePersonnel = {
     id: "member",
     name: "Grace Mwangi",
@@ -99,7 +105,9 @@ it("refreshes the profile, overview and last contact after logging contact", asy
     },
     careGaps: [],
   };
+
   let saved = false;
+
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       if (
@@ -107,10 +115,13 @@ it("refreshes the profile, overview and last contact after logging contact", asy
         init?.method === "POST"
       ) {
         saved = true;
+
         return Response.json({ id: contact.id });
       }
+
       const activities = saved ? [contact] : [];
       const personnel = { ...person, lastCheckIn: saved ? contact.date : null };
+
       if (input === "/api/admin/member-care/dashboard") {
         return Response.json({
           personnel: [personnel],
@@ -121,6 +132,7 @@ it("refreshes the profile, overview and last contact after logging contact", asy
           lastContacts: saved ? { member: { "Check-in": contact.date } } : {},
         });
       }
+
       if (input === "/api/admin/member-care/directory/member") {
         return Response.json({
           personnel,
@@ -130,10 +142,13 @@ it("refreshes the profile, overview and last contact after logging contact", asy
           requirements: [],
         });
       }
+
       throw new Error(`Unexpected request: ${input}`);
     },
   );
+
   vi.stubGlobal("fetch", fetchMock);
+
   const { result } = renderHook(
     () => ({
       detail: useMemberCareDetailQuery("member"),
@@ -142,6 +157,7 @@ it("refreshes the profile, overview and last contact after logging contact", asy
     }),
     { wrapper: Wrapper },
   );
+
   await waitFor(() =>
     expect(
       result.current.detail.isSuccess && result.current.dashboard.isSuccess,

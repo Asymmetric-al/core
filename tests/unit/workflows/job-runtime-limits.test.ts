@@ -17,6 +17,7 @@ const budgets = {
 for (const [workflow, jobs] of Object.entries(budgets)) {
   it(`bounds ${workflow} jobs with room for observed runtimes`, () => {
     const document = loadWorkflowDocument(`.github/workflows/${workflow}.yml`);
+
     for (const [id, budget] of Object.entries(jobs)) {
       expect(document.jobs?.[id]?.["timeout-minutes"], id).toBe(budget);
     }

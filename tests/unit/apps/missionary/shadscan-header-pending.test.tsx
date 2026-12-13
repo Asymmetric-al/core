@@ -12,9 +12,11 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ signOut: vi.fn() }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: session.signOut,
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({
     loading: false,
@@ -28,11 +30,14 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/ui/components/shadcn/sidebar", async () => {
   const React = await import("react");
+
   const Pass = ({ children }: { children?: React.ReactNode }) => (
     <div>{children}</div>
   );
+
   return {
     SidebarMenu: Pass,
     SidebarMenuItem: Pass,
@@ -57,6 +62,7 @@ afterEach(() => {
 // pending until the session operation finishes.
 it("keeps sign-out pending until the session operation finishes", async () => {
   let finish = () => {};
+
   session.signOut.mockImplementation(
     () =>
       new Promise<void>((resolve) => {
@@ -64,9 +70,11 @@ it("keeps sign-out pending until the session operation finishes", async () => {
       }),
   );
   render(<SidebarAccountMenu roleLabel="Missionary" />);
+
   const trigger = screen.getByRole("button", {
     name: "Account menu for Jordan Hale",
   });
+
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
   expect(session.signOut).toHaveBeenCalledTimes(1);
@@ -116,21 +124,27 @@ it("opens the keyboard shortcuts from the account menu, showing their Shift+? ke
       <ShortcutHelp />
     </>,
   );
+
   const trigger = screen.getByRole("button", {
     name: "Account menu for Jordan Hale",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
+
   const item = await screen.findByRole("menuitem", {
     name: "Keyboard shortcuts",
   });
+
   expect(item.getAttribute("aria-keyshortcuts")).toBe("Shift+?");
   expect(item.querySelector("kbd")?.textContent).toContain("Shift+?");
 
   fireEvent.click(item);
+
   const help = await screen.findByRole("dialog", {
     name: "Keyboard shortcuts",
   });
+
   expect(help.textContent).toContain("Show keyboard shortcuts");
   fireEvent.keyDown(help, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -38,6 +38,7 @@ import {
 } from "@/features/mission-control/needs-attention/attention-vocabulary";
 
 const URGENCY_ORDER = { critical: 0, high: 1, normal: 2 };
+
 const SORT_OPTIONS = {
   "urgency:asc": "Most urgent first",
   "urgency:desc": "Least urgent first",
@@ -49,11 +50,13 @@ const SORT_OPTIONS = {
 
 function Urgency({ item }: { item: MissionControlNeedsAttentionItem }) {
   const urgency = attentionUrgency(item.urgency);
+
   return <Badge variant={urgency.variant}>{urgency.label}</Badge>;
 }
 
 function FirstFlagged({ item }: { item: MissionControlNeedsAttentionItem }) {
   const { formatDate } = useLocaleFormat();
+
   return (
     <time dateTime={item.firstSeenAt}>
       {formatDate(item.firstSeenAt, {
@@ -67,6 +70,7 @@ function FirstFlagged({ item }: { item: MissionControlNeedsAttentionItem }) {
 
 function FollowUpAction({ item }: { item: MissionControlNeedsAttentionItem }) {
   const link = followUpLink(item);
+
   return link ? (
     <DataGridRowPrimary
       render={<Link href={link.href} />}
@@ -136,14 +140,18 @@ export function FollowUpsGrid({
   items: MissionControlNeedsAttentionItem[];
 }) {
   const [search, setSearch] = useState("");
+
   const [sorting, setSorting] = useState<SortingState>([
     { id: "urgency", desc: false },
     { id: "firstSeenAt", desc: false },
   ]);
+
   const term = search.trim().toLocaleLowerCase();
+
   const filtered = items.filter((item) =>
     `${item.summary} ${item.issueLabel}`.toLocaleLowerCase().includes(term),
   );
+
   const table = useTable({
     features: dataGridFeatures,
     data: filtered,

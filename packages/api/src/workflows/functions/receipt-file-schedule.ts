@@ -8,6 +8,7 @@ import { inngest } from "../inngest/client";
 
 async function runWithAdminClient() {
   const client = requireWorkflowAdminClient("receipt_file_schedule");
+
   return runReceiptFileJob({
     client: receiptFileJobClient(client),
     resolveRenderer: () => resolveProductionReceiptRenderer(),

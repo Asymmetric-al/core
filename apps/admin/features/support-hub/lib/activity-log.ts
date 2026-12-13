@@ -48,7 +48,9 @@ export async function logSupportActivity({
   if (!actor || actor.role !== "agent") {
     return { messageId: "" };
   }
+
   const text = failed ? `failed: ${body}` : body;
+
   const response = await supportApiWrite(
     `/api/admin/support/conversations/${conversation.id}/notes`,
     "POST",
@@ -60,6 +62,7 @@ export async function logSupportActivity({
     },
     supportMessageWriteAnswer,
   );
+
   return { messageId: response.message.id };
 }
 

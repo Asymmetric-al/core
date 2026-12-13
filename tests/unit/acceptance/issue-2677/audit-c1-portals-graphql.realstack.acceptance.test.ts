@@ -12,8 +12,10 @@ import { fixtureSessionId } from "../shared/provider-session";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 const MIGRATION_PATH =
   "supabase/migrations/20270141010000_audit_c1_portal_correctness.sql";
+
 const GRANT_DOC_PATH =
   "docs/security/function-execute-grants/al-2677-audit-c1-portals.md";
 
@@ -162,6 +164,7 @@ describe.skipIf(!ADMIN_URL)(
       ids.userDonorNoProfile,
       ids.userDonorB,
     ];
+
     const profiledUsers = allUsers.filter((u) => u !== ids.userDonorNoProfile);
 
     async function asCaller<T extends pg.QueryResultRow = pg.QueryResultRow>(
@@ -174,12 +177,14 @@ describe.skipIf(!ADMIN_URL)(
     > {
       const sp = `sp_audit_c1_${++savepointSeq}`;
       await db.query(`SAVEPOINT ${sp}`);
+
       try {
         const sessionId = await fixtureSessionId(
           db,
           "authenticated",
           ctx.userId,
         );
+
         await db.query("SET LOCAL ROLE authenticated");
         await db.query(
           "SELECT set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)",
@@ -202,11 +207,13 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true)",
         );
         await db.query(`RELEASE SAVEPOINT ${sp}`);
+
         return { ok: true, rows: res.rows };
       } catch (err) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
         const e = err as { code?: string; hint?: string; message?: string };
+
         return {
           ok: false,
           code: e.code,
@@ -223,6 +230,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const gen = randomUUID();
       const masterKey = `${tenantId}/${hashHex}/${gen}`;
+
       const variants = {
         w320: {
           key: `${masterKey}-w320`,
@@ -232,6 +240,7 @@ describe.skipIf(!ADMIN_URL)(
           mime_type: "image/webp",
         },
       };
+
       await db.query("SET LOCAL ROLE service_role");
       await db.query(
         "SELECT public.declare_media_finalize($1::uuid, $2::uuid, $3::text, $4::text, $5::jsonb, 'image/webp', 8192, 512, 512, now())",
@@ -593,16 +602,19 @@ describe.skipIf(!ADMIN_URL)(
       tenantId: ids.tenantA,
       assignmentId: ids.memMissA,
     };
+
     const missBCtx = {
       userId: ids.userMissB,
       tenantId: ids.tenantB,
       assignmentId: ids.memMissB,
     };
+
     const donorACtx = {
       userId: ids.userDonorA,
       tenantId: ids.tenantA,
       assignmentId: ids.memDonorA,
     };
+
     const donorNoProfileCtx = {
       userId: ids.userDonorNoProfile,
       tenantId: ids.tenantA,
@@ -618,24 +630,29 @@ describe.skipIf(!ADMIN_URL)(
         { doNotPublish: false, level: "restricted", expected: false },
         { doNotPublish: false, level: "high_risk", expected: false },
       ];
+
       for (const c of cases) {
         await db.query("SAVEPOINT sp_audit_c1_publishable");
         let publishable: boolean | undefined;
+
         try {
           await db.query(
             "UPDATE public.parties SET do_not_publish = $2, security_level = $3, public_alias = 'AuditC1 Field Alias' WHERE id = $1",
             [ids.partyMissOtherA, c.doNotPublish, c.level],
           );
           await db.query("SET LOCAL ROLE service_role");
+
           const res = await db.query<{ publishable: boolean }>(
             "SELECT public.worker_is_publishable(m) AS publishable FROM public.missionaries m WHERE m.id = $1",
             [ids.workerOtherA],
           );
+
           publishable = res.rows[0]?.publishable;
         } finally {
           await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_publishable");
           await db.query("RELEASE SAVEPOINT sp_audit_c1_publishable");
         }
+
         expect(publishable, JSON.stringify(c)).toBe(c.expected);
       }
 
@@ -643,7 +660,9 @@ describe.skipIf(!ADMIN_URL)(
         missACtx,
         "SELECT public.worker_is_publishable(NULL::public.missionaries) AS publishable",
       );
+
       expect(signedIn.ok).toBe(false);
+
       if (!signedIn.ok) {
         expect(signedIn.code).toBe("42501");
       }
@@ -658,6 +677,7 @@ describe.skipIf(!ADMIN_URL)(
         country: "United Kingdom",
         custom_zone: "W1",
       };
+
       await db.query(
         `UPDATE public.donors
             SET type = 'Church',
@@ -678,7 +698,9 @@ describe.skipIf(!ADMIN_URL)(
           donors: Record<string, { missionary?: string }>;
         };
       };
+
       const donorPolicy = manifest.record_types.donors;
+
       const sevenIgnored = [
         "type",
         "status",
@@ -688,6 +710,7 @@ describe.skipIf(!ADMIN_URL)(
         "tags",
         "frequency",
       ];
+
       for (const field of sevenIgnored) {
         expect(donorPolicy[field]?.missionary ?? "", field).toMatch(
           /^[v-][e-][x-]$/,
@@ -713,7 +736,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
+
       expect(mixed.ok, !mixed.ok ? mixed.message : "").toBe(true);
+
       if (mixed.ok) {
         expect(mixed.rows[0]?.id).toBe(ids.donorA);
       }
@@ -731,6 +756,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT phone, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
+
       expect(afterMixed.rows[0]).toEqual({
         phone: "555-0199",
         type: "Church",
@@ -760,11 +786,14 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
+
       expect(clearing.ok, !clearing.ok ? clearing.message : "").toBe(true);
+
       const afterClearing = await db.query<Record<string, unknown>>(
         "SELECT mobile, type, status, title, notes, address, tags, frequency FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
+
       expect(afterClearing.rows[0]).toEqual({
         mobile: "555-0177",
         type: "Church",
@@ -789,14 +818,18 @@ describe.skipIf(!ADMIN_URL)(
         birthday: "1980-02-03",
         anniversary: "2005-06-07",
       };
+
       await db.query("SAVEPOINT sp_audit_c1_eleven");
+
       try {
         const allowed = await asCaller(
           missACtx,
           "SELECT public.update_missionary_partner($1::uuid, $2::uuid, $3::jsonb) AS id",
           [ids.tenantA, ids.donorA, JSON.stringify(eleven)],
         );
+
         expect(allowed.ok, !allowed.ok ? allowed.message : "").toBe(true);
+
         const afterAllowed = await db.query<Record<string, unknown>>(
           `SELECT name, phone, mobile, work_phone, preferred_contact, location,
                   website, organization, spouse,
@@ -804,6 +837,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM public.donors WHERE id = $1`,
           [ids.donorA],
         );
+
         expect(afterAllowed.rows[0]).toEqual(eleven);
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_eleven");
@@ -813,6 +847,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("M5: update_donor_portal_profile commits profile + donor + avatar atomically, rolls back everything on invalid avatar, and fails with P0002 when profile row is missing", async () => {
       const badAvatarId = randomUUID();
+
       const failedAtomic = await asCaller(
         donorACtx,
         "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
@@ -828,7 +863,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
+
       expect(failedAtomic.ok).toBe(false);
+
       if (!failedAtomic.ok) {
         expect(failedAtomic.code).toBe("22023");
         expect(failedAtomic.hint).toBe("invalid_avatar_asset");
@@ -841,12 +878,14 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT first_name, full_name FROM public.profiles WHERE user_id = $1",
         [ids.userDonorA],
       );
+
       const donorAfterFail = await db.query<{
         phone: string;
         avatar_url: string | null;
       }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
         ids.donorA,
       ]);
+
       expect(profileAfterFail.rows[0]?.first_name).toBe("Initial");
       expect(donorAfterFail.rows[0]?.phone).not.toBe("555-9999");
       expect(donorAfterFail.rows[0]?.avatar_url).toBeNull();
@@ -856,6 +895,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
         [ids.tenantA],
       );
+
       expect(started.ok, !started.ok ? started.message : "").toBe(true);
       const assetId = started.ok ? started.rows[0]!.r.asset_id : "";
       await markAssetReady(ids.tenantA, assetId, "c".repeat(64));
@@ -875,18 +915,21 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       );
+
       expect(committed.ok, !committed.ok ? committed.message : "").toBe(true);
 
       const profileAfterCommit = await db.query<{ first_name: string }>(
         "SELECT first_name FROM public.profiles WHERE user_id = $1",
         [ids.userDonorA],
       );
+
       const donorAfterCommit = await db.query<{
         phone: string;
         avatar_url: string | null;
       }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
         ids.donorA,
       ]);
+
       expect(profileAfterCommit.rows[0]?.first_name).toBe("Atom");
       expect(donorAfterCommit.rows[0]?.phone).toBe("555-0142");
       expect(donorAfterCommit.rows[0]?.avatar_url).toBe(
@@ -902,11 +945,14 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ avatar_asset_id: null }),
         ],
       );
+
       expect(cleared.ok, !cleared.ok ? cleared.message : "").toBe(true);
+
       const donorAfterClear = await db.query<{ avatar_url: string | null }>(
         "SELECT avatar_url FROM public.donors WHERE id = $1",
         [ids.donorA],
       );
+
       expect(donorAfterClear.rows[0]?.avatar_url).toBeNull();
 
       const missingProfile = await asCaller(
@@ -918,7 +964,9 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ phone: "555-7777" }),
         ],
       );
+
       expect(missingProfile.ok).toBe(false);
+
       if (!missingProfile.ok) {
         expect(
           [missingProfile.code, missingProfile.hint, missingProfile.message],
@@ -929,15 +977,18 @@ describe.skipIf(!ADMIN_URL)(
           "Profile not found for this account",
         ]);
       }
+
       const noProfileDonor = await db.query<{ phone: string }>(
         "SELECT phone FROM public.donors WHERE id = $1",
         [ids.donorNoProfile],
       );
+
       expect(noProfileDonor.rows[0]?.phone).toBe("555-0300");
     });
 
     it("F7: update_donor_portal_profile fails and changes neither field when set_donor_avatar refuses an owned upload that is not ready or is purged", async () => {
       await db.query("SAVEPOINT sp_audit_c1_f7");
+
       try {
         const current = async () => {
           const profile = await db.query<{
@@ -947,21 +998,26 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT first_name, full_name FROM public.profiles WHERE user_id = $1",
             [ids.userDonorA],
           );
+
           const donor = await db.query<{
             phone: string | null;
             avatar_url: string | null;
           }>("SELECT phone, avatar_url FROM public.donors WHERE id = $1", [
             ids.donorA,
           ]);
+
           return { profile: profile.rows[0], donor: donor.rows[0] };
         };
+
         const startUpload = async () => {
           const started = await asCaller<{ r: { asset_id: string } }>(
             donorACtx,
             "SELECT public.start_donor_avatar_upload($1::uuid, 4096, 'image/webp') AS r",
             [ids.tenantA],
           );
+
           expect(started.ok, !started.ok ? started.message : "").toBe(true);
+
           return started.ok ? started.rows[0]!.r.asset_id : "";
         };
 
@@ -977,6 +1033,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE tenant_id = $1 AND id = $2`,
           [ids.tenantA, purged],
         );
+
         const assets = await db.query<{
           id: string;
           status: string;
@@ -993,6 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
               AND a.id = ANY ($4::uuid[])`,
           [ids.tenantA, ids.donorA, ids.userDonorA, [notReady, purged]],
         );
+
         expect(new Map(assets.rows.map((a) => [a.id, a]))).toEqual(
           new Map([
             [notReady, { id: notReady, status: "uploading", purged: false }],
@@ -1004,6 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
           const before = await current();
           expect(before.profile?.first_name).not.toBe("AfterWrite");
           expect(before.donor?.phone).not.toBe("555-0777");
+
           const refused = await asCaller(
             donorACtx,
             "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
@@ -1016,11 +1075,14 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify({ phone: "555-0777", avatar_asset_id: assetId }),
             ],
           );
+
           expect(refused.ok, assetId).toBe(false);
+
           if (!refused.ok) {
             expect(refused.code, assetId).toBe("22023");
             expect(refused.hint, assetId).toBe("invalid_avatar_asset");
           }
+
           expect(await current(), assetId).toEqual(before);
         }
       } finally {
@@ -1031,6 +1093,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("G4: update_donor_portal_profile fills a name part the patch leaves out from the locked row and builds full_name from the parts", async () => {
       await db.query("SAVEPOINT sp_audit_c1_g4");
+
       try {
         const cases: Array<{
           label: string;
@@ -1081,17 +1144,21 @@ describe.skipIf(!ADMIN_URL)(
             after: [null, null, "Mary Ann Lee"],
           },
         ];
+
         for (const { label, before, patch, after } of cases) {
           await db.query(
             "UPDATE public.profiles SET first_name = $2, last_name = $3, full_name = $4 WHERE user_id = $1",
             [ids.userDonorA, ...before],
           );
+
           const saved = await asCaller(
             donorACtx,
             "SELECT public.update_donor_portal_profile($1::uuid, $2::jsonb, $3::jsonb) AS res",
             [ids.tenantA, JSON.stringify(patch), JSON.stringify({})],
           );
+
           expect(saved.ok, !saved.ok ? saved.message : label).toBe(true);
+
           const row = await db.query<{
             first_name: string | null;
             last_name: string | null;
@@ -1100,6 +1167,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT first_name, last_name, full_name FROM public.profiles WHERE user_id = $1",
             [ids.userDonorA],
           );
+
           expect(
             [
               row.rows[0]?.first_name ?? null,
@@ -1125,15 +1193,18 @@ describe.skipIf(!ADMIN_URL)(
             'public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)'::regprocedure
           )`,
       );
+
       expect(defs.rows.map((row) => row.name).sort()).toEqual([
         "attach_backfilled_donor_avatar",
         "set_donor_avatar",
         "update_donor_portal_profile",
       ]);
+
       const firstRowLock = (def: string, table: string) =>
         def.search(
           new RegExp(`(FROM|JOIN) public\\.${table} AS \\w+[^;]*?FOR UPDATE`),
         );
+
       for (const { name, def } of defs.rows) {
         const donorLock = firstRowLock(def, "donors");
         const profileLock = firstRowLock(def, "profiles");
@@ -1151,9 +1222,11 @@ describe.skipIf(!ADMIN_URL)(
         missACtx,
         "SELECT id, has_active_pledge FROM public.missionary_own_partners(NULL, 50, 0)",
       );
+
       expect(allPartners.ok, !allPartners.ok ? allPartners.message : "").toBe(
         true,
       );
+
       if (allPartners.ok) {
         const byId = new Map(allPartners.rows.map((r) => [r.id, r]));
         expect(byId.get(ids.donorA)?.has_active_pledge).toBe(true);
@@ -1167,12 +1240,15 @@ describe.skipIf(!ADMIN_URL)(
            FROM public.missionary_own_partners($1::uuid[], NULL, NULL)`,
         [[ids.donorA]],
       );
+
       expect(denied.ok, !denied.ok ? denied.message : "").toBe(true);
+
       if (denied.ok) {
         expect(denied.rows).toHaveLength(1);
         const row = denied.rows[0]!;
         expect(row.name).toBe("UK Partner A");
         expect(row.phone).not.toBeNull();
+
         for (const column of [
           "notes",
           "tags",
@@ -1186,14 +1262,17 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect(row[column], column).toBeNull();
         }
+
         const storedA = await db.query<{ created_at: Date }>(
           "SELECT created_at FROM public.donors WHERE id = $1",
           [ids.donorA],
         );
+
         expect(row.created_at).toEqual(storedA.rows[0]!.created_at);
       }
 
       await db.query("SAVEPOINT sp_audit_c1_f3_order");
+
       try {
         await db.query(
           `UPDATE public.donors AS d
@@ -1204,6 +1283,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE d.id = v.id`,
           [ids.donorA, ids.donorA2, ids.donorNoProfile],
         );
+
         const listed = await asCaller<{
           id: string;
           created_at: Date | null;
@@ -1212,7 +1292,9 @@ describe.skipIf(!ADMIN_URL)(
           missACtx,
           "SELECT id, created_at, updated_at FROM public.missionary_own_partners(NULL, NULL, 0)",
         );
+
         expect(listed.ok, !listed.ok ? listed.message : "").toBe(true);
+
         if (listed.ok) {
           const stored = await db.query<{ id: string; created_at: Date }>(
             `SELECT d.id, d.created_at
@@ -1222,6 +1304,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY d.created_at DESC NULLS LAST, d.id ASC`,
             [ids.tenantA, ids.workerA],
           );
+
           const listedIds = listed.rows.map((r) => r.id);
           expect(listedIds).toEqual(stored.rows.map((r) => r.id));
           expect(listedIds.indexOf(ids.donorA2)).toBeLessThan(
@@ -1230,9 +1313,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(listedIds.indexOf(ids.donorNoProfile)).toBeLessThan(
             listedIds.indexOf(ids.donorA),
           );
+
           const storedCreatedAt = new Map(
             stored.rows.map((r) => [r.id, r.created_at]),
           );
+
           for (const row of listed.rows) {
             expect(row.created_at, row.id).toEqual(storedCreatedAt.get(row.id));
             expect(row.updated_at, row.id).toBeNull();
@@ -1251,7 +1336,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT id, has_active_pledge FROM public.missionary_own_partners($1::uuid[], NULL, NULL)",
         [[ids.donorA, ids.donorA2]],
       );
+
       expect(byIds.ok, !byIds.ok ? byIds.message : "").toBe(true);
+
       if (byIds.ok) {
         const map = new Map(byIds.rows.map((r) => [r.id, r]));
         expect(map.get(ids.donorA)?.has_active_pledge).toBe(true);
@@ -1280,7 +1367,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA, ids.donOtherWorkerA, ids.donTenantB]],
       );
+
       expect(own.ok, !own.ok ? own.message : "").toBe(true);
+
       if (own.ok) {
         expect(own.rows).toHaveLength(1);
         const row = own.rows[0]!;
@@ -1309,7 +1398,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA]],
       );
+
       expect(crossTenant.ok).toBe(true);
+
       if (crossTenant.ok) {
         expect(crossTenant.rows).toEqual([]);
       }
@@ -1319,7 +1410,9 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.missionary_own_legacy_adjustments($1::uuid[])",
         [[ids.donLegacyA]],
       );
+
       expect(donorAttempt.ok).toBe(false);
+
       if (!donorAttempt.ok) {
         expect(donorAttempt.code).toBe("42501");
       }
@@ -1329,6 +1422,7 @@ describe.skipIf(!ADMIN_URL)(
       const giftId = randomUUID();
       const adjustmentId = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_f2");
+
       try {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
@@ -1344,6 +1438,7 @@ describe.skipIf(!ADMIN_URL)(
                    'Currency entered wrong', 'contribution_hub')`,
           [adjustmentId, ids.tenantA, giftId],
         );
+
         const own = await asCaller<{
           id: string;
           effective_values: Record<string, unknown>;
@@ -1352,7 +1447,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [[giftId]],
         );
+
         expect(own.ok, !own.ok ? own.message : "").toBe(true);
+
         if (own.ok) {
           expect(own.rows).toEqual([
             {
@@ -1376,6 +1473,7 @@ describe.skipIf(!ADMIN_URL)(
       const awayAdj = randomUUID();
       const backAdj = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_f4");
+
       try {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
@@ -1428,6 +1526,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const gifts = [splitGift, movedGift, returnedGift];
+
         const own = await asCaller<{
           id: string;
           donation_id: string;
@@ -1439,7 +1538,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, donation_id, status, effective_values, created_at FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [gifts],
         );
+
         expect(own.ok, !own.ok ? own.message : "").toBe(true);
+
         if (!own.ok) return;
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [
@@ -1470,6 +1571,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE donation_id = ANY ($1::uuid[])`,
           [gifts],
         );
+
         const giftRows = await db.query<{
           id: string;
           amount: number;
@@ -1483,6 +1585,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE id = ANY ($1::uuid[])`,
           [gifts],
         );
+
         const byGift = (rows: Record<string, unknown>[], giftId: string) =>
           rows
             .filter((row) => row.donation_id === giftId)
@@ -1492,15 +1595,19 @@ describe.skipIf(!ADMIN_URL)(
                 created_at: String(row.created_at),
               }),
             );
+
         const shares = (rows: Record<string, unknown>[]) =>
           gifts.map((giftId) => {
             const gift = giftRows.rows.find((row) => row.id === giftId)!;
+
             return (
               toWorkerLegacyGift(gift, byGift(rows, giftId), ids.workerA)
                 ?.amount ?? null
             );
           });
+
         expect(shares(stored.rows)).toEqual([6000, null, 5000]);
+
         const ownGifts = await asCaller<{
           id: string;
           amount: string;
@@ -1509,11 +1616,14 @@ describe.skipIf(!ADMIN_URL)(
           missACtx,
           "SELECT id, amount::text AS amount, refund_amount::text AS refund_amount FROM public.missionary_own_legacy_gifts()",
         );
+
         expect(ownGifts.ok, !ownGifts.ok ? ownGifts.message : "").toBe(true);
+
         if (!ownGifts.ok) return;
         expect(
           gifts.map((giftId) => {
             const row = ownGifts.rows.find((gift) => gift.id === giftId);
+
             return row ? Number(row.amount) - Number(row.refund_amount) : null;
           }),
         ).toEqual(shares(stored.rows));
@@ -1530,6 +1640,7 @@ describe.skipIf(!ADMIN_URL)(
       const nullAdj = randomUUID();
       const backAdj = randomUUID();
       await db.query("SAVEPOINT sp_audit_c1_g5");
+
       try {
         await db.query(
           `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, gift_date, is_anonymous)
@@ -1577,7 +1688,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT id, effective_values FROM public.missionary_own_legacy_adjustments($1::uuid[])",
           [[gift]],
         );
+
         expect(own.ok, !own.ok ? own.message : "").toBe(true);
+
         if (!own.ok) return;
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [objectAdj, { missionaryId: null, amountCents: 9000 }],
@@ -1585,11 +1698,13 @@ describe.skipIf(!ADMIN_URL)(
           [nullAdj, { currency: "usd" }],
           [backAdj, { missionaryId: ids.workerA }],
         ]);
+
         for (const row of own.rows) {
           expect(Object.keys(row.effective_values), row.id).not.toContain(
             "designationLines",
           );
         }
+
         expect(own.rows[0]!.effective_values).toHaveProperty(
           "missionaryId",
           null,
@@ -1607,7 +1722,9 @@ describe.skipIf(!ADMIN_URL)(
         donorACtx,
         "SELECT giving_year FROM public.donor_own_giving_years()",
       );
+
       expect(years.ok, !years.ok ? years.message : "").toBe(true);
+
       if (years.ok) {
         expect(years.rows.map((r) => r.giving_year)).toEqual([
           2025, 2023, 2022, 2021,
@@ -1618,7 +1735,9 @@ describe.skipIf(!ADMIN_URL)(
         missACtx,
         "SELECT giving_year FROM public.donor_own_giving_years()",
       );
+
       expect(missionaryAttempt.ok).toBe(false);
+
       if (!missionaryAttempt.ok) {
         expect(missionaryAttempt.code).toBe("42501");
       }

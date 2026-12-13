@@ -167,9 +167,11 @@ function correctionRequestTitle(actionType: string): string {
   if (actionType === "amount_correction") {
     return "Amount correction";
   }
+
   if (actionType === "stripe_replay") {
     return "Replay provider webhook";
   }
+
   return isContributionActionType(actionType)
     ? contributionActionTitle(actionType)
     : "Correction request";
@@ -177,9 +179,11 @@ function correctionRequestTitle(actionType: string): string {
 
 function formatRequestedAt(createdAt: string): string {
   const parsed = new Date(createdAt);
+
   if (Number.isNaN(parsed.getTime())) {
     return createdAt;
   }
+
   return parsed.toLocaleString("en-US", {
     month: "short",
     day: "numeric",
@@ -243,8 +247,10 @@ function LegacyApprovalPanel({
       request.viewerCanDecide === true &&
       !decidedOutcomes[request.id],
   );
+
   const decidedEntries = Object.entries(decidedOutcomes);
   const headingId = useId();
+
   if (pendingRequests.length === 0 && decidedEntries.length === 0) {
     return null;
   }
@@ -302,12 +308,15 @@ function CorrectionApprovalRequestCard({
   onDecided: (outcome: CorrectionDecisionSuccess) => void;
 }) {
   const queryClient = useQueryClient();
+
   const decisionHeld =
     (writeHold?.held(correctionDecisionThing("approve", request.id)) ??
       false) ||
     (writeHold?.held(correctionDecisionThing("reject", request.id)) ?? false);
+
   const decisionReasonId = useId();
   const [decisionReason, setDecisionReason] = useState("");
+
   const [decisionReasonError, setDecisionReasonError] = useState<string | null>(
     null,
   );
@@ -328,9 +337,12 @@ function CorrectionApprovalRequestCard({
           correctionDecisionThing(variables.decision, variables.requestId),
         );
         void invalidateContributionOperationQueries(queryClient);
+
         return;
       }
+
       toast.error(error.message || "The correction decision failed.");
+
       if (isStaleContributionErrorMessage(error.message)) {
         void invalidateContributionOperationQueries(queryClient);
       }
@@ -355,15 +367,19 @@ function CorrectionApprovalRequestCard({
     if (decisionMutation.isPending || decisionHeld) {
       return;
     }
+
     if (decision === "reject" && !decisionReason.trim()) {
       setDecisionReasonError(
         "A reason is required to reject this correction request.",
       );
+
       return;
     }
+
     if (decision === "approve" && changeUnreadable) {
       return;
     }
+
     setDecisionReasonError(null);
 
     decisionMutation.mutate({

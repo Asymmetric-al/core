@@ -15,8 +15,10 @@ import {
 
 const ROOT = path.resolve(__dirname, "../../..");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|sql)$/;
+
 const SKIP_DIR =
   /(^|\/)(node_modules|\.next|dist|\.turbo|coverage|\.eve|\.tmp|\.vercel|\.output)\//;
+
 const TEST_FILE = /\.(test|spec)\.|\.d\.ts$/;
 const SCOPES = ["apps", "packages", "scripts", "supabase", "tooling"];
 
@@ -34,17 +36,22 @@ function repositorySources(): Sources {
     ],
     { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
+
   if (listed.status !== 0) throw new Error(listed.stderr);
   const files = new Map<string, string>();
   const packages: PackageInfo[] = [];
+
   for (const file of new Set(listed.stdout.split("\0").filter(Boolean))) {
     const full = path.join(ROOT, file);
+
     if (SKIP_DIR.test(file) || !existsSync(full)) continue;
+
     if (/^(apps|packages|tooling)\/[^/]+\/package\.json$/.test(file)) {
       const manifest = JSON.parse(readFileSync(full, "utf8")) as {
         name?: string;
         exports?: unknown;
       };
+
       if (manifest.name)
         packages.push({
           name: manifest.name,
@@ -53,9 +60,11 @@ function repositorySources(): Sources {
         });
       continue;
     }
+
     if (SOURCE.test(file) && !TEST_FILE.test(file))
       files.set(file, readFileSync(full, "utf8"));
   }
+
   return { files, packages };
 }
 

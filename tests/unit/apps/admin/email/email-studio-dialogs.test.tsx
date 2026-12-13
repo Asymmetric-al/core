@@ -18,12 +18,14 @@ afterEach(cleanup);
 describe("Email Studio dialogs", () => {
   it("saves from the metadata form and never submits a blank or busy draft", () => {
     const onSave = vi.fn();
+
     const metadata = {
       id: null,
       name: "Newsletter",
       subject: "Field notes",
       preheader: "This month",
     };
+
     const view = render(
       <EmailStudioSaveDialog
         open
@@ -33,6 +35,7 @@ describe("Email Studio dialogs", () => {
         onConfirmSave={onSave}
       />,
     );
+
     const name = screen.getByRole("textbox", { name: /Template name/ });
     const form = name.closest("form");
     expect(form).not.toBeNull();
@@ -78,6 +81,7 @@ describe("Email Studio dialogs", () => {
 
   it("lists saved templates as list items that each hold their open button", () => {
     const onSelect = vi.fn();
+
     const template = (id: string, name: string, builder: string) => ({
       id,
       name,
@@ -90,10 +94,12 @@ describe("Email Studio dialogs", () => {
       default_preheader: null,
       design_json: null,
     });
+
     const templates = [
       template("tmpl_news", "Newsletter", "react_email"),
       template("tmpl_old", "Old receipt", "unlayer"),
     ];
+
     render(
       <EmailStudioTemplatePickerDialog
         open

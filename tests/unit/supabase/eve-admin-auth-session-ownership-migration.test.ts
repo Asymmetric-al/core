@@ -7,6 +7,7 @@ const migrationPath = resolve(
   process.cwd(),
   "supabase/migrations/20260718032020_eve_admin_auth_session_ownership.sql",
 );
+
 const sql = readFileSync(migrationPath, "utf8");
 
 describe("Eve admin auth and session ownership migration", () => {

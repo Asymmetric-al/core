@@ -7,6 +7,7 @@ let collections: Record<string, CollectionConfig>;
 beforeAll(async () => {
   const load = (name: string) =>
     import(`../../../apps/admin/src/cms/collections/${name}.ts`);
+
   const [sites, pages, navigation, media, links] = await Promise.all([
     load("site-presentations"),
     load("pages"),
@@ -14,6 +15,7 @@ beforeAll(async () => {
     load("media"),
     load("principal-links"),
   ]);
+
   collections = {
     "site-presentations": sites.SitePresentations,
     pages: pages.Pages,
@@ -47,6 +49,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
         validate: true,
       },
     });
+
     for (const slug of [
       "site-presentations",
       "navigation",
@@ -61,6 +64,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     for (const slug of ["site-presentations", "pages", "navigation", "media"]) {
       expect(collections[slug]!.authorship, slug).toBe(true);
     }
+
     expect(collections["principal-links"]!.authorship).toBe(false);
   });
 
@@ -72,6 +76,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
         index: true,
       });
     }
+
     expect(
       named(collections["principal-links"]!.fields).tenant,
     ).toBeUndefined();
@@ -96,9 +101,11 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     ).toEqual(["standard", "missionary", "project"]);
     expect(fields.title).toMatchObject({ required: true });
     expect(fields.slug).toMatchObject({ required: true, index: true });
+
     for (const name of ["templateKey", "missionaryId", "fundId"]) {
       expect(fields[name], name).toMatchObject({ type: "text", index: true });
     }
+
     expect(fields.layout).toMatchObject({ type: "blocks" });
     expect(fields.content).toMatchObject({ type: "richText" });
     expect(fields.content!.required).toBeUndefined();
@@ -150,9 +157,11 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
         false,
       );
     }
+
     expect(
       collections.media!.admin?.enableRichTextRelationship,
     ).toBeUndefined();
+
     for (const slug of [
       "media",
       "navigation",
@@ -161,6 +170,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
     ]) {
       expect(collections[slug]!.admin?.enableRichTextLink, slug).toBe(false);
     }
+
     expect(collections.pages!.admin?.enableRichTextLink).toBeUndefined();
   });
 
@@ -169,6 +179,7 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
       const views = collections[slug]!.admin?.components?.views as
         | Record<string, unknown>
         | undefined;
+
       expect(views?.list, slug).toBeDefined();
       expect(views?.edit, slug).toBeDefined();
     }

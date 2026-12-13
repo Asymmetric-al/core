@@ -36,14 +36,17 @@ const {
     },
   },
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => auth,
   hasAnyContextRole: () => true,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => ({
     scope: clientScopes.push(scope),
@@ -51,6 +54,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     from: (table: string) => ({
       select: (columns: string) => {
         select(table, columns);
+
         return {
           eq: () => ({
             maybeSingle: profileQuery,
@@ -60,9 +64,11 @@ vi.mock("@asym/database/supabase/server", () => ({
     }),
   }),
 }));
+
 vi.mock("@asym/lib/mission-control/bootstrap", () => ({
   createMCBootstrapState: (input: unknown) => input,
 }));
+
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => ({
     userId: "user-1",
@@ -236,9 +242,11 @@ describe("admin shell identity", () => {
         },
       ],
     });
+
     const adminShell = (await getTenantShell("/")).shellState as unknown as {
       capabilities: string[];
     };
+
     expect(adminShell.capabilities).not.toContain("care.access");
 
     Object.assign(auth, {
@@ -253,9 +261,11 @@ describe("admin shell identity", () => {
         },
       ],
     });
+
     const careShell = (await getTenantShell("/")).shellState as unknown as {
       capabilities: string[];
     };
+
     expect(careShell.capabilities).toContain("care.access");
   });
 
@@ -332,6 +342,7 @@ describe("admin shell identity", () => {
     const prevBypass = process.env.E2E_AUTH_BYPASS;
     const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const seededTenantId = "00000000-0000-0000-0000-000000000001";
+
     try {
       process.env.E2E_AUTH_BYPASS = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
@@ -389,6 +400,7 @@ describe("admin shell identity", () => {
       } else {
         process.env.E2E_AUTH_BYPASS = prevBypass;
       }
+
       if (prevUrl === undefined) {
         delete process.env.NEXT_PUBLIC_SUPABASE_URL;
       } else {

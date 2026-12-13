@@ -10,9 +10,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -92,11 +94,13 @@ for (const theme of ["light", "dark"]) {
           "aria-input-field-name",
         ])
         .analyze();
+
       if (width < 640) {
         await toolbar
           .getByRole("button", { name: "Open search", exact: true })
           .click();
       }
+
       const search = toolbar.getByRole("textbox", { name: "Search people" });
       await search.fill("Alice");
       await expect(
@@ -104,6 +108,7 @@ for (const theme of ["light", "dark"]) {
           .getByRole("list", { name: "Visible people" })
           .getByRole("listitem"),
       ).toHaveText(["Alice"]);
+
       const populated = await new AxeBuilder({ page })
         .include("main")
         .withRules([
@@ -113,6 +118,7 @@ for (const theme of ["light", "dark"]) {
           "aria-input-field-name",
         ])
         .analyze();
+
       await testInfo.attach("accessible-names", {
         body: JSON.stringify(
           { initial: initial.violations, populated: populated.violations },
@@ -128,6 +134,7 @@ for (const theme of ["light", "dark"]) {
         name: "Clear search",
         exact: true,
       });
+
       await clearSearch.focus();
       await page.keyboard.press("Enter");
       await expect(search).toHaveValue("");
@@ -136,19 +143,23 @@ for (const theme of ["light", "dark"]) {
           .getByRole("list", { name: "Visible people" })
           .getByRole("listitem"),
       ).toHaveText(["Alice", "Bob"]);
+
       if (width < 640) {
         const toggle = toolbar.getByRole("button", {
           name: "Close search",
           exact: true,
         });
+
         await expect(toggle).toHaveAttribute("aria-expanded", "true");
         await toggle.focus();
         await page.keyboard.press("Enter");
         await expect(search).toHaveCount(0);
+
         const openSearch = toolbar.getByRole("button", {
           name: "Open search",
           exact: true,
         });
+
         await expect(openSearch).toHaveAttribute("aria-expanded", "false");
         await expect(openSearch).toBeFocused();
         await page.keyboard.press("Space");
@@ -159,6 +170,7 @@ for (const theme of ["light", "dark"]) {
         name: "Toggle columns",
         exact: true,
       });
+
       await columnTrigger.focus();
       expect(
         await columnTrigger.evaluate((node) => node.matches(":focus-visible")),
@@ -169,10 +181,12 @@ for (const theme of ["light", "dark"]) {
         )
         .toMatch(/0px 0px 0px 5px(?:,|$)/);
       await page.keyboard.press("Enter");
+
       const city = page.getByRole("menuitemcheckbox", {
         name: "City",
         exact: true,
       });
+
       await expect(city).toBeChecked();
       await page.keyboard.press("End");
       await expect(city).toBeFocused();
@@ -185,24 +199,30 @@ for (const theme of ["light", "dark"]) {
         name: "Rows per page",
         exact: true,
       });
+
       await expect(sizes).toHaveCount(2);
+
       const labels = await sizes.evaluateAll((nodes) =>
         nodes.map((node) => {
           const id = node.getAttribute("aria-labelledby");
+
           return {
             id,
             text: id ? document.getElementById(id)?.textContent : null,
           };
         }),
       );
+
       expect(labels.every((label) => label.text === "Rows per page")).toBe(
         true,
       );
       expect(new Set(labels.map((label) => label.id)).size).toBe(2);
+
       const size = pagination.getByRole("combobox", {
         name: "Rows per page",
         exact: true,
       });
+
       await size.focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("listbox")).toBeVisible();
@@ -229,9 +249,11 @@ for (const theme of ["light", "dark"]) {
         name: "Refresh table",
         exact: true,
       });
+
       await refresh.focus();
       await page.keyboard.press("Space");
       await expect(page.getByTestId("refreshes")).toHaveText("1");
+
       if (width >= 640) {
         await toolbar
           .getByRole("button", { name: "Export table", exact: true })
@@ -239,11 +261,13 @@ for (const theme of ["light", "dark"]) {
         await page.keyboard.press("Enter");
         await expect(page.getByTestId("exports")).toHaveText("1");
       }
+
       await page.getByRole("button", { name: "Toggle pending" }).click();
       await expect(size).toBeDisabled();
       await expect(columnTrigger).toBeDisabled();
       await expect(search).toBeDisabled();
       await expect(refresh).toBeDisabled();
+
       if (width < 640)
         await expect(
           toolbar.getByRole("button", { name: "Close search", exact: true }),

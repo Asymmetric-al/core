@@ -168,6 +168,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       const consoleSpy = vi
         .spyOn(console, "error")
         .mockImplementation(() => undefined);
+
       try {
         state.sessionClient.mockResolvedValue({
           rpc: vi.fn().mockResolvedValue({
@@ -186,14 +187,18 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
         expect(rawBody).not.toContain("tenant_memberships");
         expect(rawBody).not.toContain("secret@example.test");
         expect(rawBody).not.toContain(rawMessage);
+
         const parsed = JSON.parse(rawBody) as {
           error: string;
           code?: string;
         };
+
         expect(parsed.error.length).toBeGreaterThan(0);
+
         if (expectedCode) {
           expect(parsed.code).toBe(expectedCode);
         }
+
         expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain(
           "secret@example.test",
         );
@@ -229,18 +234,21 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
     const consoleSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       const postError = {
         code: "42501",
         message: 'permission denied for table "posts"',
         details: "Key (email)=(secret@example.test) already exists.",
       };
+
       const chain = {
         eq: () => chain,
         maybeSingle: vi
           .fn()
           .mockResolvedValue({ data: null, error: postError }),
       };
+
       state.sessionClient.mockResolvedValue({
         from: () => ({ select: () => chain }),
         rpc: vi.fn(),
@@ -250,6 +258,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
         new NextRequest(`http://localhost/api/posts/${POST_ID}/comments`),
         { params: Promise.resolve({ postId: POST_ID }) },
       );
+
       expect(response.status).toBe(500);
       const rawBody = await response.text();
       expect(rawBody).not.toContain("permission denied");
@@ -261,12 +270,14 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
       expect(logged).toContain("42501");
 
       consoleSpy.mockClear();
+
       const postOkChain = {
         eq: () => postOkChain,
         maybeSingle: vi
           .fn()
           .mockResolvedValue({ data: { id: POST_ID }, error: null }),
       };
+
       state.sessionClient.mockResolvedValue({
         from: () => ({ select: () => postOkChain }),
         rpc: vi.fn().mockResolvedValue({
@@ -284,6 +295,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
         new NextRequest(`http://localhost/api/posts/${POST_ID}/comments`),
         { params: Promise.resolve({ postId: POST_ID }) },
       );
+
       expect(rpcFailRes.status).toBe(500);
       const rpcFailBody = await rpcFailRes.text();
       expect(rpcFailBody).not.toContain("row-level security");
@@ -300,6 +312,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
     const consoleSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       state.adminClient.mockReturnValue({
         client: {
@@ -326,6 +339,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
           headers: { authorization: "Bearer cron-secret-value" },
         }),
       );
+
       expect(listFailRes.status).toBe(500);
       const listFailBody = await listFailRes.text();
       expect(listFailBody).not.toContain("auth.users");
@@ -337,11 +351,13 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
 
       consoleSpy.mockClear();
       const old = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+
       const emptyQuery = {
         select: () => emptyQuery,
         eq: () => Promise.resolve({ data: [], error: null }),
         in: () => Promise.resolve({ data: [], count: 0, error: null }),
       };
+
       state.adminClient.mockReturnValue({
         client: {
           from: () => emptyQuery,
@@ -380,6 +396,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
           headers: { authorization: "Bearer cron-secret-value" },
         }),
       );
+
       expect(delFailRes.status).toBe(500);
       const delFailBody = await delFailRes.text();
       expect(delFailBody).not.toContain("account_links_user_id_fkey");

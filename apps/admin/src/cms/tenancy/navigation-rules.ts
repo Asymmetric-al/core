@@ -7,8 +7,10 @@ const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 function hasControlOrSpace(text: string): boolean {
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0;
+
     if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
   }
+
   return false;
 }
 
@@ -16,12 +18,15 @@ export function isSafeExternalHref(href: string): boolean {
   if (!ABSOLUTE_WITH_AUTHORITY.test(href) || hasControlOrSpace(href)) {
     return false;
   }
+
   let url: URL;
+
   try {
     url = new URL(href);
   } catch {
     return false;
   }
+
   return WEB_PROTOCOLS.has(url.protocol) && url.hostname !== "";
 }
 
@@ -33,14 +38,17 @@ export const navigationItemsRule: DocumentRule = ({ merged }) => {
     const hasPage = row.page !== null && row.page !== undefined;
     const hasHref = row.href !== null && row.href !== undefined;
     const path = `items.${index}`;
+
     if (hasPage === hasHref) {
       refusals.push({
         path,
         message:
           "Each link points at one page of this Site or one web address.",
       });
+
       return;
     }
+
     if (
       hasHref &&
       (typeof row.href !== "string" || !isSafeExternalHref(row.href))
@@ -51,5 +59,6 @@ export const navigationItemsRule: DocumentRule = ({ merged }) => {
       });
     }
   });
+
   return refusals;
 };

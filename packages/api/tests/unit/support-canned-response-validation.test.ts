@@ -1,21 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixtures = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn() }));
+
 vi.mock("../../src/admin/support-hub/adapter", () => ({
   supportHubAdapter: { cannedResponses: fixtures },
 }));
+
 import { saveSupportCannedResponse } from "../../src/admin/support-hub/mutations/registry";
+
 const input = {
   shortCode: "receipt",
   title: "Receipt",
   ownerAgentId: null,
   bodyText: "Thank you",
 };
+
 beforeEach(() => {
   vi.clearAllMocks();
   fixtures.list.mockResolvedValue([]);
   fixtures.save.mockImplementation(async (value) => value);
 });
+
 describe("canned response shortcode saves", () => {
   it("normalizes a slash prefix and rejects malformed new codes", async () => {
     await expect(

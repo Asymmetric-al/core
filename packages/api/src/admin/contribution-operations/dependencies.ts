@@ -27,6 +27,7 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const DEFAULT_APPROVAL_REASON = "Approved and posted from Mission Control";
 
 type RpcQueryError = { code?: string; message: string } | null;
@@ -52,15 +53,19 @@ function normalizeApproveIdempotencyKey(
   stagedGiftId: string,
 ): string {
   const trimmed = rawKey?.trim() ?? "";
+
   if (!trimmed) {
     return randomUUID();
   }
+
   if (UUID_PATTERN.test(trimmed)) {
     return trimmed;
   }
+
   const hex = createHash("sha256")
     .update(`approve_staged_gift:${tenantId}:${stagedGiftId}:${trimmed}`)
     .digest("hex");
+
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -75,21 +80,27 @@ async function loadStagedGiftIdentityForRelink(input: {
     .select("id, donor_id")
     .eq("tenant_id", input.tenantId)
     .eq("donation_id", input.contributionId);
+
   if (input.stagedGiftId) {
     query = query.eq("id", input.stagedGiftId);
   }
+
   const { data, error } = await query.maybeSingle();
+
   if (error) {
     throw new ApiHttpError(500, "Failed to load staged gift.");
   }
+
   const row = isRecord(data) ? data : null;
   const id = asString(row?.id);
+
   if (!id) {
     throw new ApiHttpError(
       404,
       "This staged gift could not be found in your organization. Reload the list and try again.",
     );
   }
+
   return {
     id,
     donorId: asString(row?.donor_id),
@@ -126,15 +137,19 @@ export function createContributionActionDependencies(
             idempotencyKey,
           }) => {
             const expectedUpdatedAt = expectedStagedGiftUpdatedAt?.trim() ?? "";
+
             if (!expectedUpdatedAt) {
               throw new ApiHttpError(
                 400,
                 "Required approval details are missing. Reload the gift detail and try again.",
               );
             }
+
             const trimmedNote = note?.trim() ?? "";
+
             const reason =
               trimmedNote.length > 0 ? trimmedNote : DEFAULT_APPROVAL_REASON;
+
             const { data, error } = await sessionRpc.rpc(
               "approve_and_post_staged_gift",
               {
@@ -149,12 +164,14 @@ export function createContributionActionDependencies(
                 p_reason: reason,
               },
             );
+
             if (error) {
               throwPostingRpcError(
                 error,
                 "Failed to approve and post staged gift.",
               );
             }
+
             return data;
           },
           relinkDonor: async ({
@@ -166,25 +183,30 @@ export function createContributionActionDependencies(
             expectedStagedGiftUpdatedAt,
           }) => {
             const expectedUpdatedAt = expectedStagedGiftUpdatedAt?.trim() ?? "";
+
             if (!expectedUpdatedAt) {
               throw new ApiHttpError(
                 400,
                 "Required donor relink details are missing. Reload the gift detail and try again.",
               );
             }
+
             const staged = await loadStagedGiftIdentityForRelink({
               supabaseAdmin,
               tenantId,
               contributionId,
               stagedGiftId,
             });
+
             const trimmedReason = reason?.trim() ?? "";
+
             if (trimmedReason.length < 3 || trimmedReason.length > 500) {
               throw new ApiHttpError(
                 400,
                 "Enter a relink reason between 3 and 500 characters before saving.",
               );
             }
+
             const { error } = await sessionRpc.rpc("relink_staged_gift_donor", {
               p_tenant_id: tenantId,
               p_staged_gift_id: staged.id,
@@ -192,12 +214,14 @@ export function createContributionActionDependencies(
               p_expected_updated_at: expectedUpdatedAt,
               p_reason: trimmedReason,
             });
+
             if (error) {
               throwPostingRpcError(
                 error,
                 "Failed to relink staged gift donor.",
               );
             }
+
             return {
               before: { donorId: staged.donorId },
               after: { donorId },
@@ -214,6 +238,7 @@ export function createContributionActionDependencies(
         supabaseAdmin,
         ...linkInput,
       });
+
       try {
         await reconcileStripeRefundByProviderId({
           supabaseAdmin,
@@ -235,15 +260,18 @@ export function createContributionActionDependencies(
           actionType: request.actionType,
         });
       }
+
       const requestId = await createContributionCorrectionRequestInSupabase({
         supabaseAdmin,
         request,
       });
+
       await ensureCorrectionApprovalWorkflow({
         supabaseAdmin,
         tenantId: request.tenantId,
         requestId,
       });
+
       return requestId;
     },
     appendAuditEvent: (event) =>

@@ -17,13 +17,17 @@ test("the directory meets its budgets before and after withdrawal with one admis
   expect(isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL)).toBe(
     true,
   );
+
   const db = new pg.Client({
     connectionString: process.env.PUBLIC_RELEASE_E2E_DB_URL,
   });
+
   await db.connect();
+
   try {
     const world = await seedDirectory(db);
     const origin = releaseOrigin(world.host);
+
     const live = spawnSync(
       "bun",
       [
@@ -37,6 +41,7 @@ test("the directory meets its budgets before and after withdrawal with one admis
       ],
       { encoding: "utf8", timeout: 90000 },
     );
+
     process.stdout.write(live.stdout ?? "");
     expect(live.status, live.stderr || live.error?.message).toBe(0);
     const report: Awaited<ReturnType<typeof runLoad>> = JSON.parse(live.stdout);
@@ -45,19 +50,23 @@ test("the directory meets its budgets before and after withdrawal with one admis
     expect(report.page.admitted.readsPerRequest).toBe(1);
     expect(report.image.readsPerRequest).toBe(1);
     expect(report.prefetch.readsPerRequest).toBe(1);
+
     const observation = await observeDirectoryPrefetch(
       page,
       origin,
       directoryPath,
       report.prefetch.readsPerRequest,
     );
+
     console.log(JSON.stringify(observation));
     await page.close();
+
     const result = spawnSync("bun", ["tests/perf/local-proof.ts"], {
       input: JSON.stringify(world),
       encoding: "utf8",
       timeout: 90000,
     });
+
     process.stdout.write(result.stdout ?? "");
     expect(result.status, result.stderr || result.error?.message).toBe(0);
   } finally {

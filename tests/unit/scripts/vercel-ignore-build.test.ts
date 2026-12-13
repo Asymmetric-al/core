@@ -137,6 +137,7 @@ describe.each([false, true])(
     let foreign: string;
     let foreignConfigBefore: string;
     const script = path.resolve("scripts/vercel/should-ignore-build.mjs");
+
     const baseEnv = repositoryGitEnvironment({
       ...process.env,
       GIT_AUTHOR_NAME: "Fixture",
@@ -144,7 +145,9 @@ describe.each([false, true])(
       GIT_COMMITTER_NAME: "Fixture",
       GIT_COMMITTER_EMAIL: "fixture@example.test",
     });
+
     let fixtureEnv = baseEnv;
+
     function git(...args: string[]) {
       return execFileSync("git", args, {
         cwd: root,
@@ -152,6 +155,7 @@ describe.each([false, true])(
         encoding: "utf8",
       }).trim();
     }
+
     function check(
       previous: string | undefined,
       patch: Record<string, string | undefined> = {},
@@ -163,14 +167,17 @@ describe.each([false, true])(
       delete env.CORE_RELEASE_FORCE_BUILD_SHA;
       delete env.VERCEL_GIT_COMMIT_SHA;
       delete env.VERCEL_ENV;
+
       if (previous !== undefined) env.VERCEL_GIT_PREVIOUS_SHA = previous;
       Object.assign(env, patch);
+
       return spawnSync(process.execPath, [script, app], {
         cwd: root,
         env,
         encoding: "utf8",
       });
     }
+
     beforeAll(() => {
       root = mkdtempSync(path.join(os.tmpdir(), "core-deploy-baseline-"));
       foreign = mkdtempSync(path.join(os.tmpdir(), "core-deploy-foreign-"));
@@ -216,6 +223,7 @@ describe.each([false, true])(
     });
     afterAll(() => {
       if (root) rmSync(root, { recursive: true, force: true });
+
       if (foreign) rmSync(foreign, { recursive: true, force: true });
     });
     it("keeps the foreign hook repository unchanged", () => {
@@ -241,6 +249,7 @@ describe.each([false, true])(
       "forces a docs-only QA Preview for %s when the marker matches provider SHA and actual Git HEAD",
       (app) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(
           product,
           {
@@ -250,6 +259,7 @@ describe.each([false, true])(
           },
           app,
         );
+
         expect(result.status).toBe(1);
         expect(result.stdout).toBe(
           "[vercel-ignore] QA Preview marker matched\n",
@@ -284,12 +294,14 @@ describe.each([false, true])(
       "preserves a docs-only skip for %s and logs no marker value",
       (_label, patch) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(product, {
           VERCEL_ENV: "preview",
           VERCEL_GIT_COMMIT_SHA: head,
           CORE_QA_FORCE_BUILD_SHA: head,
           ...patch,
         });
+
         expect(result.status).toBe(0);
         expect(result.stdout).toBe(
           "[vercel-ignore] QA Preview marker not matched\n" +
@@ -303,6 +315,7 @@ describe.each([false, true])(
         VERCEL_ENV: "preview",
         VERCEL_GIT_COMMIT_SHA: git("rev-parse", "HEAD"),
       });
+
       expect(result.status).toBe(0);
       expect(result.stdout).toBe(
         "[vercel-ignore] skipping admin: changed files do not affect this Vercel app\n",
@@ -312,6 +325,7 @@ describe.each([false, true])(
       "builds %s when the release job's marker matches the production provider SHA and Git HEAD",
       (app) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(
           product,
           {
@@ -321,6 +335,7 @@ describe.each([false, true])(
           },
           app,
         );
+
         expect(result.status).toBe(1);
         expect(result.stdout).toBe(
           "[vercel-ignore] release job marker matched\n",
@@ -331,6 +346,7 @@ describe.each([false, true])(
       "characterises the release marker: builds %s even when previous deployment matches HEAD",
       (app) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(
           head,
           {
@@ -340,6 +356,7 @@ describe.each([false, true])(
           },
           app,
         );
+
         expect(result.status).toBe(1);
         expect(result.stdout).toBe(
           "[vercel-ignore] release job marker matched\n",
@@ -357,12 +374,14 @@ describe.each([false, true])(
       "keeps the ordinary decision when the release marker does not match (%s)",
       (_label, patch) => {
         const head = git("rev-parse", "HEAD");
+
         const result = check(product, {
           VERCEL_ENV: "production",
           VERCEL_GIT_COMMIT_SHA: head,
           CORE_RELEASE_FORCE_BUILD_SHA: head,
           ...patch,
         });
+
         expect(result.status).toBe(0);
         expect(result.stdout).not.toContain("release-marker-value");
         expect(result.stdout).toContain("skipping admin");
@@ -371,6 +390,7 @@ describe.each([false, true])(
     it("does not force an unknown app and retains its ordinary decision", () => {
       const head = git("rev-parse", "HEAD");
       const normal = check(product, {}, "unknown");
+
       const marked = check(
         product,
         {
@@ -380,6 +400,7 @@ describe.each([false, true])(
         },
         "unknown",
       );
+
       expect(marked.status).toBe(normal.status);
       expect(marked.stdout).toBe(
         "[vercel-ignore] QA Preview marker not matched\n" + normal.stdout,
@@ -388,11 +409,13 @@ describe.each([false, true])(
     it("still builds normal production product changes when a QA marker is rejected", () => {
       const head = git("rev-parse", "HEAD");
       const normal = check(baseline);
+
       const marked = check(baseline, {
         VERCEL_ENV: "production",
         VERCEL_GIT_COMMIT_SHA: head,
         CORE_QA_FORCE_BUILD_SHA: head,
       });
+
       expect(marked.status).toBe(normal.status);
       expect(marked.status).toBe(1);
       expect(marked.stdout).toBe(

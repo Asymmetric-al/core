@@ -16,6 +16,7 @@ import { Rating } from "../../../../../../packages/ui/components/primitives/rati
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let hydrated: Root | undefined;
+
 afterEach(async () => {
   cleanup();
   await act(async () => hydrated?.unmount());
@@ -86,6 +87,7 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
     const items = Array.from(
       document.querySelectorAll('[data-slot="rating-item"]'),
     );
+
     expect(items).toHaveLength(5);
     expect(items.map((item) => item.hasAttribute("data-filled"))).toEqual([
       true,
@@ -94,6 +96,7 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
       false,
       false,
     ]);
+
     for (const icon of document.querySelectorAll(
       '[data-slot="rating-item"] svg',
     )) {
@@ -124,9 +127,11 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
     expect(serverStar?.getAttribute("tabindex")).toBe("0");
 
     const errors: unknown[] = [];
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     await act(async () => {
       hydrated = hydrateRoot(
         container,

@@ -15,6 +15,7 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const requireFromRoot = createRequire(path.join(root, "package.json"));
 const linters = new Map<string, ESLint>();
 
@@ -22,6 +23,7 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
   const policyUrl = pathToFileURL(
     path.join(root, "tooling/eslint-config/design-system.mjs"),
   ).href;
+
   const script = `
     import { ESLint } from ${JSON.stringify(pathToFileURL(requireFromRoot.resolve("eslint")).href)};
     import parser from ${JSON.stringify(pathToFileURL(requireFromRoot.resolve("@typescript-eslint/parser")).href)};
@@ -29,7 +31,7 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
     const cwd = ${JSON.stringify(fixture ?? root)};
     const eslint = new ESLint({
       cwd,
-      ${fixture ? `overrideConfigFile: true,` : ""}
+      overrideConfigFile: ${fixture ? "true" : JSON.stringify(uiConfig)},
       overrideConfig: [
         ${fixture ? `{ files: ["**/*.tsx"], languageOptions: { parser } }, ...designSystemConfig({ rootDir: cwd }),` : ""}
         { languageOptions: { parserOptions: { projectService: false } }, rules: {
@@ -40,17 +42,22 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
     const [result] = await eslint.lintText(${JSON.stringify(source)}, { filePath: cwd + "/apps/donor/components/contract-probe.tsx" });
     console.log(JSON.stringify(result.messages));
   `;
+
   const directory = mkdtempSync(path.join(os.tmpdir(), "core-contract-probe-"));
+
   try {
     const scriptPath = path.join(directory, "probe.mjs");
     writeFileSync(scriptPath, script);
+
     const result = spawnSync(process.execPath, [scriptPath], {
       cwd: root,
       encoding: "utf8",
       timeout: 20_000,
     });
+
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
+
     return {
       stderr: result.stderr,
       messages: JSON.parse(result.stdout) as ESLint.LintResult["messages"],
@@ -66,19 +73,24 @@ async function lint(
   relativeFile = "components/content-boundary-probe.tsx",
 ) {
   let eslint = linters.get(workspace);
+
   if (!eslint) {
     eslint = new ESLint({
-      cwd: path.join(root, workspace),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
     linters.set(workspace, eslint);
   }
+
   const [result] = await eslint.lintText(source, {
     filePath: path.join(root, workspace, relativeFile),
   });
+
   expect(result.fatalErrorCount).toBe(0);
+
   return result.messages.filter((message) =>
     message.ruleId?.startsWith("shadcn/"),
   );
@@ -91,25 +103,30 @@ describe("design-system icon and authored-content boundaries", () => {
       "packages/ui",
       "components/studio/legacy/UnlayerEmailEditor.tsx",
     );
+
     expect(messages).toEqual([]);
   });
 
   it("keeps ordinary DOM, other editor properties and sibling files outside the external editor contract", async () => {
     const source =
       'import dynamic from "next/dynamic"; const EmailEditor = dynamic(() => import("react-email-editor"), { ssr: false }); export const Probe = () => <><EmailEditor style={{ height: "100%", color: "red" }} /><div style={{ width: "100%", opacity: 0, transition: "opacity 0.3s ease-in-out" }} /></>;';
+
     const owner = await lint(
       source,
       "packages/ui",
       "components/studio/legacy/UnlayerEmailEditor.tsx",
     );
+
     expect(
       owner.filter((message) => message.ruleId === "shadcn/no-inline-styles"),
     ).toHaveLength(5);
+
     const sibling = await lint(
       'const EmailEditor = () => null; export const Probe = () => <EmailEditor style={{ width: "100%", opacity: 0, transition: "opacity 0.3s ease-in-out" }} />;',
       "packages/ui",
       "components/studio/legacy/unrelated-editor.tsx",
     );
+
     expect(
       sibling.filter((message) => message.ruleId === "shadcn/no-inline-styles"),
     ).toHaveLength(3);
@@ -121,6 +138,7 @@ describe("design-system icon and authored-content boundaries", () => {
       const messages =
         await lint(`import { Search as SearchGlyph } from "${specifier}";
         export const Probe = () => <SearchGlyph className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />;`);
+
       expect(messages).toEqual([]);
     },
   );
@@ -129,6 +147,7 @@ describe("design-system icon and authored-content boundaries", () => {
     const messages = await lint(
       'import { Button as Search } from "@asym/ui/components/shadcn/button"; export const Probe = () => <Search className="size-4 text-muted-foreground" />;',
     );
+
     expect(
       messages.filter((message) => message.ruleId === "shadcn/no-restyle"),
     ).toHaveLength(2);
@@ -139,6 +158,7 @@ describe("design-system icon and authored-content boundaries", () => {
     async (specifier) => {
       const messages = await lint(`import { Search } from "${specifier}";
         export const Probe = () => <Search className="text-red-500 size-[13px] hovr:flex" style={{ opacity: 0.5 }} />;`);
+
       expect(messages.map((message) => message.ruleId).sort()).toEqual(
         [
           "shadcn/no-raw-colors",
@@ -155,6 +175,7 @@ describe("design-system icon and authored-content boundaries", () => {
       'import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor/post-content"; export const Probe = () => <PostContent value="A note" richTextClassName="prose prose-sm sm:prose-base max-w-none leading-relaxed dark:prose-invert" htmlClassName="prose prose-sm max-w-none leading-relaxed" />;',
       "apps/donor",
     );
+
     expect(messages).toEqual([]);
   });
 
@@ -163,6 +184,7 @@ describe("design-system icon and authored-content boundaries", () => {
       'import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor/post-content"; export const Probe = () => <PostContent value="A note" htmlClassName="bg-red-500 text-[13px] hovr:prose rounded-xl shadow-lg" />;',
       "apps/donor",
     );
+
     expect(messages.map((message) => message.ruleId)).toEqual(
       expect.arrayContaining([
         "shadcn/no-raw-colors",
@@ -178,6 +200,7 @@ describe("design-system icon and authored-content boundaries", () => {
       'import { PostContent } from "@asym/ui/components/shadcn/rich-text-editor/post-content"; export const Probe = ({ classes }) => <PostContent value="A note" richTextClassName="prose-zinc text-foreground" htmlClassName={classes} />;',
       "apps/donor",
     );
+
     expect(
       messages.filter((message) => message.ruleId === "shadcn/no-restyle"),
     ).toHaveLength(2);
@@ -202,6 +225,7 @@ describe("design-system icon and authored-content boundaries", () => {
       ],
       { cwd: root, encoding: "utf8", timeout: 20_000 },
     );
+
     expect(result.error).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).not.toContain("[@shadcn/lint]");
@@ -215,6 +239,7 @@ describe("design-system icon and authored-content boundaries", () => {
       ["prose-core-undeclared"],
       'export const Probe = () => <div className="prose-core-undeclared" />;',
     );
+
     expect(result.stderr).toContain(
       '[@shadcn/lint] Contract entry "prose-core-undeclared"',
     );
@@ -230,6 +255,7 @@ describe("design-system icon and authored-content boundaries", () => {
       ["spcing"],
       "export const Probe = () => <div />;",
     );
+
     expect(
       result.messages.some(
         (message) =>
@@ -243,6 +269,7 @@ describe("design-system icon and authored-content boundaries", () => {
     const fixture = mkdtempSync(
       path.join(os.tmpdir(), "core-contract-broken-theme-"),
     );
+
     try {
       mkdirSync(path.join(fixture, "apps/donor"), { recursive: true });
       writeFileSync(
@@ -262,11 +289,13 @@ describe("design-system icon and authored-content boundaries", () => {
         path.join(fixture, "node_modules"),
         process.platform === "win32" ? "junction" : "dir",
       );
+
       const result = contractProbe(
         ["prose"],
         'export const Probe = () => <div className="prose" />;',
         fixture,
       );
+
       expect(result.stderr).toContain("[@shadcn/lint]");
       expect(result.stderr).toContain("core-missing-theme.css");
     } finally {
@@ -288,6 +317,7 @@ describe("portaled content width delegation", () => {
       export const Probe = () => <${component} className="w-80 min-w-64 sm:max-w-lg" />;`,
       "apps/donor",
     );
+
     expect(messages).toEqual([]);
   });
 
@@ -299,10 +329,13 @@ describe("portaled content width delegation", () => {
       export const Probe = () => <${component} className="bg-primary rounded-full focus:ring-4 h-32 overflow-y-auto duration-500" />;`,
         "apps/donor",
       );
+
       const restyles = messages.filter(
         (message) => message.ruleId === "shadcn/no-restyle",
       );
+
       expect(restyles).toHaveLength(6);
+
       for (const token of [
         "bg-primary",
         "rounded-full",
@@ -322,6 +355,7 @@ describe("portaled content width delegation", () => {
       'import { DialogContent } from "@asym/ui/components/shadcn/dialog"; import { Button } from "@asym/ui/components/shadcn/button"; export const Probe = () => <><DialogContent className="w-[513px]" /><Button className="w-80" /></>;',
       "apps/donor",
     );
+
     expect(
       messages.filter(
         (message) => message.ruleId === "shadcn/no-arbitrary-values",
@@ -361,6 +395,7 @@ describe("shared dialog scrolling geometry", () => {
       "packages/ui",
       relativeFile,
     );
+
     expect(messages.map((message) => message.ruleId)).toEqual([
       "shadcn/no-arbitrary-values",
     ]);
@@ -371,6 +406,7 @@ describe("shared dialog scrolling geometry", () => {
       `import { DialogContent } from "@asym/ui/components/shadcn/dialog"; export const Probe = () => <DialogContent scrollable className="${viewportCap} overflow-y-auto" />;`,
       "apps/admin",
     );
+
     expect(
       messages.filter((message) => message.ruleId === "shadcn/no-restyle"),
     ).toHaveLength(2);

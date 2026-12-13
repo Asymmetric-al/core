@@ -31,15 +31,18 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
     const serviceClient = state.service as ReturnType<typeof serviceKey> | null;
+
     return {
       from: (table: string) => {
         if (!serviceClient) {
           throw new Error(`unexpected from(${table})`);
         }
+
         return serviceClient.from(table);
       },
       rpc: (name: string, args: Record<string, unknown> = {}) => {
         state.sessionCalls.push({ name, args });
+
         const reply =
           name in state.replies
             ? state.replies[name]!
@@ -47,33 +50,42 @@ vi.mock("@asym/database/supabase/server", () => ({
                 data: null,
                 error: { message: `unexpected ${name}` },
               };
+
         if (name !== "tenant_member_directory") {
           return Promise.resolve(reply);
         }
+
         const filters: Array<[string, unknown]> = [];
         let pageFrom: number | null = null;
         let pageTo: number | null = null;
+
         const execute = async () => {
           if (reply.error || !Array.isArray(reply.data)) {
             return reply;
           }
+
           let rows = (reply.data as Array<Record<string, unknown>>).filter(
             (row) => filters.every(([col, val]) => row[col] === val),
           );
+
           if (pageFrom !== null && pageTo !== null) {
             rows = rows.slice(pageFrom, pageTo + 1);
           }
+
           return { data: rows, error: null };
         };
+
         const builder = {
           eq: (column: string, value: unknown) => {
             filters.push([column, value]);
+
             return builder;
           },
           order: () => builder,
           range: (from: number, to: number) => {
             pageFrom = from;
             pageTo = to;
+
             return builder;
           },
           then: (
@@ -81,6 +93,7 @@ vi.mock("@asym/database/supabase/server", () => ({
             onRejected?: (reason: unknown) => unknown,
           ) => execute().then(onFulfilled, onRejected),
         };
+
         return builder;
       },
     };
@@ -292,6 +305,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       data: { channel: "discord", updated: true },
       error: null,
     }));
+
     await updateEveNotificationChannel({
       channel: "discord",
       paused: false,
@@ -311,6 +325,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       data: { profileId: RECIPIENT, enabled: false, optedOut: true },
       error: null,
     }));
+
     await setEveNotificationRecipient({
       profileId: RECIPIENT,
       enabled: false,
@@ -366,6 +381,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       data: null,
       error: { code: "42501", message: "proof", hint: "FRESH_PROOF_REQUIRED" },
     }));
+
     await expect(
       updateEveNotificationChannel({
         channel: "email",
@@ -382,9 +398,11 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
   it("the page's read writes nothing, and shows the defaults for a channel with no stored row", async () => {
     const response = await GET(request("GET"));
     expect(response.status).toBe(200);
+
     const body = (await response.json()) as {
       channels: Array<Record<string, unknown>>;
     };
+
     expect(body.channels).toEqual([
       expect.objectContaining({
         channel: "discord",
@@ -413,11 +431,14 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     const channel = await PATCH(
       request("PATCH", { kind: "channel", channel: "email", enabled: false }),
     );
+
     expect(channel.status).toBe(200);
+
     const saved = (await channel.json()) as {
       requestId: string;
       channels: Array<Record<string, unknown>>;
     };
+
     const { requestId } = saved;
     expect(emailRows(saved)).toEqual([expect.objectContaining(onlyOwnEmail)]);
     expect(JSON.stringify(saved)).not.toContain("other-organization-owners");
@@ -440,6 +461,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
     });
 
     state.sessionCalls.length = 0;
+
     const recipient = await PATCH(
       request("PATCH", {
         kind: "recipient",
@@ -448,6 +470,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         optedOut: false,
       }),
     );
+
     expect(recipient.status).toBe(200);
     expect(commandCalls()).toEqual([
       {
@@ -468,6 +491,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
       data: null,
       error: { code: "P0002", message: "missing_eve_notification_recipient" },
     };
+
     const response = await PATCH(
       request("PATCH", {
         kind: "recipient",
@@ -476,6 +500,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         optedOut: false,
       }),
     );
+
     expect(response.status).toBe(404);
     expect(commandCalls().map((call) => call.name)).toEqual([
       "set_eve_notification_recipient",
@@ -484,12 +509,15 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
 
   it("refuses a save with no selected assignment, or no session, before any command", async () => {
     state.auth = { ...scopedOperator, assignment: null } as AuthContext;
+
     const unscoped = await PATCH(
       request("PATCH", { kind: "channel", channel: "email", enabled: true }),
     );
+
     expect(unscoped.status).toBe(403);
 
     state.auth = scopedOperator;
+
     const signedOut = await PATCH(
       request(
         "PATCH",
@@ -497,6 +525,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         false,
       ),
     );
+
     expect([401, 403]).toContain(signedOut.status);
     expect(commandCalls()).toEqual([]);
   });
@@ -504,6 +533,7 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
   it("pages tenant_member_directory past 1,000 rows so no eligible admin recipient is dropped", async () => {
     const manyAdmins = Array.from({ length: 1_050 }, (_, index) => {
       const hex = (index + 1).toString(16).padStart(12, "0");
+
       return {
         membership_id: `00000000-0000-4000-8000-${hex}`,
         profile_id: `10000000-0000-4000-8000-${hex}`,
@@ -516,13 +546,16 @@ describe("Eve notification settings run as the caller's own command (AL-2681, B)
         is_active: true,
       };
     });
+
     state.replies.tenant_member_directory = { data: manyAdmins, error: null };
 
     const response = await GET(request("GET"));
     expect(response.status).toBe(200);
+
     const body = (await response.json()) as {
       recipients: Array<{ profileId: string; email: string }>;
     };
+
     expect(body.recipients).toHaveLength(1_050);
     expect(body.recipients[1_049]?.email).toBe("admin-1050@example.test");
   });

@@ -59,22 +59,28 @@ const AMOUNT_PATTERN = /^\$?(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d{1,2}))?$/;
  */
 export function parseAmountToCents(text: string | undefined): number | null {
   const match = AMOUNT_PATTERN.exec((text ?? "").trim());
+
   if (!match) return null;
   const [, whole = "", fraction] = match;
+
   if (whole === "" && fraction === undefined) return null;
+
   const cents =
     Number(whole.replaceAll(",", "") || "0") * 100 +
     Number((fraction ?? "").padEnd(2, "0") || "0");
+
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
 function dollarsToCents(amountDollars: string | undefined): number {
   const cents = parseAmountToCents(amountDollars);
+
   if (cents === null) {
     // The shell validates the amount before it builds a payload; a payload
     // is never built from text that is not one whole amount.
     throw new Error("The amount is not a valid money amount.");
   }
+
   return cents;
 }
 
@@ -256,7 +262,9 @@ export function giftTakesCorrectedReceipt(
   after: { paymentStatus?: string } = {},
 ): boolean {
   if (gift.shared.receiptStatus === "sent") return true;
+
   if (!gift.stagedGift || gift.stagedGift.status === "refunded") return false;
+
   return isCompletedContributionPaymentStatus(
     after.paymentStatus ?? gift.shared.paymentStatus ?? null,
   );
@@ -270,6 +278,7 @@ export const CORRECTED_RECEIPT_BOUNDARY_MESSAGE =
 
 export const UNPOSTED_LINE_BASED_RECEIPT_REASON =
   "Receipts cannot be sent for a line-based gift until it is approved and posted.";
+
 export const UNPOSTED_LINE_BASED_RECEIPT_NEXT_STEP =
   "Approve and post this gift before sending a receipt.";
 
@@ -450,9 +459,11 @@ export function describePostingCommandRefusal(
 ): PostingCommandRefusalDescriptor {
   const key = error.message.trim();
   const known = POSTING_COMMAND_REFUSAL_MAP[key];
+
   if (known) {
     return known;
   }
+
   if (error.code === "42501" || key.startsWith("tenant_guard:")) {
     return {
       status: 403,
@@ -460,6 +471,7 @@ export function describePostingCommandRefusal(
       stale: false,
     };
   }
+
   if (error.code === "P0002") {
     return {
       status: 404,
@@ -468,6 +480,7 @@ export function describePostingCommandRefusal(
       stale: false,
     };
   }
+
   if (
     error.code === "22023" ||
     error.code === "22P02" ||
@@ -482,6 +495,7 @@ export function describePostingCommandRefusal(
       stale: false,
     };
   }
+
   if (
     error.code === "40001" ||
     error.code === "23505" ||
@@ -495,6 +509,7 @@ export function describePostingCommandRefusal(
       stale: error.code === "40001",
     };
   }
+
   return {
     status: 500,
     message: fallback,

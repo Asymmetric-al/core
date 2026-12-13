@@ -8,13 +8,17 @@ import { repositoryGitEnvironment } from "../../scripts/git/environment.mjs";
  * helpers cannot write into the launching checkout (#2526).
  */
 const repositoryEnvironment = repositoryGitEnvironment(process.env);
+
 for (const name of Object.keys(process.env)) {
   if (!Object.hasOwn(repositoryEnvironment, name)) delete process.env[name];
 }
 
 process.env.SKIP_ENV_VALIDATION ??= "1";
+
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://example.supabase.co";
+
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "example-anon-key";
+
 process.env.PAYLOAD_SECRET = "unit-test-payload-secret";
 
 /** Prevent CMS/auth unit tests from opening real Supabase when .env.local sets a service role key. */

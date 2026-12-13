@@ -29,6 +29,7 @@ function fixture() {
   let nextInode = 1n;
   let nextDescriptor = 10;
   const events: string[] = [];
+
   const entry = (kind: Entry["kind"]): Entry => ({
     kind,
     ino: nextInode++,
@@ -37,6 +38,7 @@ function fixture() {
     data: Buffer.alloc(0),
     children: new Map(),
   });
+
   const root = entry("directory");
   const factory = entry("directory");
   const state = entry("directory");
@@ -46,6 +48,7 @@ function fixture() {
   factory.children.set("artifacts", artifacts);
   const descriptors = new Map<number, Entry>();
   const closed: number[] = [];
+
   const stats = {
     type: 1n,
     bsize: 4096n,
@@ -55,6 +58,7 @@ function fixture() {
     files: 100n,
     ffree: 20n,
   };
+
   const info = (node: Entry) => ({
     isDirectory: () => node.kind === "directory",
     isFile: () => node.kind === "file",
@@ -64,27 +68,37 @@ function fixture() {
     nlink: node.nlink,
     size: BigInt(node.data.length),
   });
+
   function locate(filename: string) {
     const anchor = /^\/proc\/self\/fd\/(\d+)(?:\/|$)/.exec(filename);
     let parent = anchor ? descriptors.get(Number(anchor[1])) : root;
+
     if (!parent) throw new Error("closed descriptor");
+
     const segments = filename
       .slice(anchor?.[0].length ?? 1)
       .split("/")
       .filter(Boolean);
+
     const name = segments.pop();
+
     for (const segment of segments) {
       const child = parent.children.get(segment);
+
       if (!child || child.kind !== "directory")
         throw new Error("missing directory");
       parent = child;
     }
+
     return { parent, name, node: name ? parent.children.get(name) : parent };
   }
+
   const io = {
     lstat: vi.fn(async (filename: string) => {
       const node = locate(filename).node;
+
       if (!node) throw new Error("missing entry");
+
       return info(node);
     }),
     statfs: vi.fn(async (_filename: string, _options: unknown) => ({
@@ -93,17 +107,21 @@ function fixture() {
     open: vi.fn(async (filename: string, flags: number, _mode?: number) => {
       const located = locate(filename);
       let node = located.node;
+
       if (flags & LINUX.O_CREAT) {
         if (node && flags & LINUX.O_EXCL) throw new Error("already exists");
+
         if (!located.name) throw new Error("no filename");
         node = entry("file");
         located.parent.children.set(located.name, node);
       }
+
       if (!node || node.kind === "symlink") throw new Error("unsafe entry");
       const opened = node;
       const descriptor = nextDescriptor++;
       descriptors.set(descriptor, opened);
       events.push(`open:${opened.kind}`);
+
       return {
         fd: descriptor,
         stat: vi.fn(async () => info(opened)),
@@ -118,12 +136,15 @@ function fixture() {
             position: number,
           ) => {
             events.push("write");
+
             const content = Buffer.alloc(
               Math.max(opened.data.length, position + length),
             );
+
             opened.data.copy(content);
             buffer.copy(content, position, offset, offset + length);
             opened.data = content;
+
             return { bytesWritten: length, buffer };
           },
         ),
@@ -135,11 +156,14 @@ function fixture() {
             position: number,
           ) => {
             events.push("read");
+
             const bytesRead = Math.min(
               length,
               Math.max(0, opened.data.length - position),
             );
+
             opened.data.copy(buffer, offset, position, position + bytesRead);
+
             return { bytesRead, buffer };
           },
         ),
@@ -151,17 +175,20 @@ function fixture() {
     }),
     unlink: vi.fn(async (filename: string) => {
       const { parent, name } = locate(filename);
+
       if (!name) throw new Error("no filename");
       events.push("unlink");
       parent.children.delete(name);
     }),
   };
+
   const checkStorage = createStorageGuard({
     io,
     filesystemConstants: LINUX,
     platform: "linux",
     randomBytes: () => Buffer.alloc(32, 11),
   });
+
   const request = {
     operation: "admission",
     targets: [
@@ -172,6 +199,7 @@ function fixture() {
       },
     ],
   };
+
   return {
     checkStorage,
     request,
@@ -188,6 +216,7 @@ function fixture() {
 }
 
 type Fixture = ReturnType<typeof fixture>;
+
 type Handle = Awaited<ReturnType<Fixture["io"]["open"]>>;
 
 function onOpen(
@@ -198,6 +227,7 @@ function onOpen(
   current.io.open.mockImplementation(async (filename, flags, mode) => {
     const handle = await original(filename, flags, mode);
     configure(handle, filename, flags);
+
     return handle;
   });
 }
@@ -220,6 +250,7 @@ describe("factory storage guard", () => {
     "requires durable fresh evidence for %s",
     async (operation) => {
       const current = fixture();
+
       const result = await current.checkStorage({
         ...current.request,
         operation,
@@ -382,6 +413,7 @@ describe("factory storage guard", () => {
 
   it("cannot opt out of persistence or inject cached evidence", async () => {
     const current = fixture();
+
     for (const extra of [
       { probe: false },
       { evidence: current.stats },
@@ -487,6 +519,7 @@ describe("factory storage guard", () => {
       .mockResolvedValueOnce(current.stats)
       .mockImplementationOnce(async () => {
         current.factory.children.set("state", current.entry("directory"));
+
         return current.stats;
       });
 
@@ -501,6 +534,7 @@ describe("factory storage guard", () => {
     "refuses symlinks in the %s directory before statfs or writes",
     async (segment) => {
       const current = fixture();
+
       if (segment === "state") current.state.kind = "symlink";
       else current.factory.kind = "symlink";
 
@@ -520,6 +554,7 @@ describe("factory storage guard", () => {
 
     const calls = current.io.open.mock.calls;
     expect(calls[0][0]).toBe("/");
+
     for (const [filename, flags] of calls) {
       expect(flags & LINUX.O_NOFOLLOW).toBe(LINUX.O_NOFOLLOW);
       expect(flags & LINUX.O_NONBLOCK).toBe(LINUX.O_NONBLOCK);
@@ -527,6 +562,7 @@ describe("factory storage guard", () => {
         true,
       );
     }
+
     const creation = calls.find(([, flags]) => flags & LINUX.O_CREAT);
     expect(creation?.[1] && creation[1] & LINUX.O_EXCL).toBe(LINUX.O_EXCL);
     expect(creation?.[2]).toBe(0o600);
@@ -534,11 +570,13 @@ describe("factory storage guard", () => {
 
   it("refuses an unsupported platform instead of using a following fallback", async () => {
     const current = fixture();
+
     const checkStorage = createStorageGuard({
       io: current.io,
       platform: "win32",
       filesystemConstants: LINUX,
     });
+
     expect(
       await checkStorage({
         ...current.request,
@@ -552,6 +590,7 @@ describe("factory storage guard", () => {
 
   it("uses real Node 24 IO on the host without an unsafe Windows fallback", async () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "archon-storage-"));
+
     try {
       const result = await createStorageGuard()({
         operation: "publish",
@@ -559,6 +598,7 @@ describe("factory storage guard", () => {
           { path: directory, minAvailableBytes: 1, minAvailableInodes: 1 },
         ],
       });
+
       if (process.platform === "linux") expect(result.ok).toBe(true);
       else
         expect(result).toEqual({
@@ -575,6 +615,7 @@ describe("factory storage guard", () => {
     const current = fixture();
     current.io.statfs.mockImplementation(async () => {
       current.request.operation = "secret\n".repeat(10000);
+
       return current.stats;
     });
 
@@ -596,6 +637,7 @@ describe("factory storage guard", () => {
       .mockResolvedValueOnce(current.stats)
       .mockImplementationOnce(async () => {
         current.factory.children.set("state", current.entry("directory"));
+
         return current.stats;
       });
 
@@ -633,8 +675,10 @@ describe("factory storage guard", () => {
     const original = current.io.lstat.getMockImplementation()!;
     current.io.lstat.mockImplementation(async (filename) => {
       const before = await original(filename);
+
       if (filename.endsWith("/state"))
         current.factory.children.set("state", current.entry("directory"));
+
       return before;
     });
 
@@ -651,6 +695,7 @@ describe("factory storage guard", () => {
     "refuses a configured directory that is %s",
     async (kind) => {
       const current = fixture();
+
       if (kind === "absent") current.factory.children.delete("state");
       else current.state.kind = "file";
 
@@ -672,12 +717,16 @@ describe("factory storage guard", () => {
       const current = fixture();
       onOpen(current, (handle, filename, flags) => {
         const createdFile = Boolean(flags & LINUX.O_CREAT);
+
         if (stage === "write" && createdFile)
           handle.write.mockRejectedValueOnce(new Error("ENOSPC secret"));
+
         if (stage === "file-sync" && createdFile)
           handle.sync.mockRejectedValueOnce(new Error("EIO secret"));
+
         if (stage === "directory-sync" && filename.endsWith("/state"))
           handle.sync.mockRejectedValueOnce(new Error("EROFS secret"));
+
         if (
           stage === "read" &&
           filename.includes(".archon-storage-") &&
@@ -685,11 +734,13 @@ describe("factory storage guard", () => {
         )
           handle.read.mockRejectedValueOnce(new Error("EIO secret"));
       });
+
       if (stage === "reopen") {
         const original = current.io.open.getMockImplementation()!;
         current.io.open.mockImplementation(async (filename, flags, mode) => {
           if (filename.includes(".archon-storage-") && !(flags & LINUX.O_CREAT))
             throw new Error("reopen unavailable");
+
           return original(filename, flags, mode);
         });
       }
@@ -779,7 +830,9 @@ describe("factory storage guard", () => {
           async (buffer, offset, length, position) => {
             if (kind === "short") return { bytesRead: 0, buffer };
             const result = await original(buffer, offset, length, position);
+
             if (result.bytesRead > 0) buffer[0] ^= 1;
+
             return result;
           },
         );
@@ -824,9 +877,11 @@ describe("factory storage guard", () => {
       current.io.lstat.mockImplementation(async (filename) => {
         if (filename.includes(".archon-storage-") && !replacement) {
           replacement = current.entry(kind === "symlink" ? "symlink" : "file");
+
           if (kind === "hardlink") replacement.nlink = 2n;
           current.state.children.set(filename.split("/").at(-1)!, replacement);
         }
+
         return original(filename);
       });
 
@@ -918,6 +973,7 @@ describe("factory storage guard", () => {
       files: available,
       ffree: available,
     });
+
     const target = {
       path: "/factory/state",
       minAvailableBytes: String(available),
@@ -988,11 +1044,13 @@ describe("factory storage guard", () => {
     "requires the native %s capability before touching storage",
     async (flag) => {
       const current = fixture();
+
       const checkStorage = createStorageGuard({
         io: current.io,
         platform: "linux",
         filesystemConstants: { ...LINUX, [flag]: undefined },
       });
+
       expect(await checkStorage(current.request)).toEqual({
         ok: false,
         code: "STORAGE_NOFOLLOW_UNAVAILABLE",
@@ -1005,11 +1063,13 @@ describe("factory storage guard", () => {
     "refuses missing injected %s evidence capability",
     async (method) => {
       const current = fixture();
+
       const checkStorage = createStorageGuard({
         io: { ...current.io, [method]: null },
         platform: "linux",
         filesystemConstants: LINUX,
       });
+
       expect(await checkStorage(current.request)).toEqual({
         ok: false,
         code: "STORAGE_IO_UNAVAILABLE",
@@ -1039,12 +1099,14 @@ describe("factory storage guard", () => {
     "refuses malformed random probe identity: %s",
     async (nonce) => {
       const current = fixture();
+
       const checkStorage = createStorageGuard({
         io: current.io,
         platform: "linux",
         filesystemConstants: LINUX,
         randomBytes: () => nonce,
       });
+
       expect(await checkStorage(current.request)).toEqual({
         ok: false,
         code: "STORAGE_PROBE_FAILED",
@@ -1097,6 +1159,7 @@ describe("factory storage guard", () => {
         if (!filename.includes(".archon-storage-") || flags & LINUX.O_CREAT)
           return;
         const original = handle.stat.getMockImplementation()!;
+
         if (stage === "readback") handle.stat.mockImplementationOnce(original);
         handle.stat.mockImplementationOnce(async () => ({
           ...(await original()),

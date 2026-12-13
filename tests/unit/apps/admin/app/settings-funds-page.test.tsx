@@ -107,11 +107,13 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
+
       if (method === "GET" && url === "/api/admin/organization-funds") {
         return h.listStatus === 200
           ? respond(200, { funds })
           : respond(h.listStatus, { error: "Forbidden" });
       }
+
       return respond(method === "POST" ? 201 : 200, { fund: funds[0] });
     });
   vi.stubGlobal(
@@ -147,11 +149,13 @@ function show() {
 async function loaded() {
   const view = show();
   await view.findByRole("list", { name: "Organization funds" });
+
   return view;
 }
 
 function itemOf(view: ReturnType<typeof show>, name: string) {
   const list = view.getByRole("list", { name: "Organization funds" });
+
   return within(list)
     .getAllByRole("listitem")
     .find((item) => item.textContent?.includes(name))!;
@@ -265,6 +269,7 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     const save = within(dialog).getByRole("button", {
       name: "Save visibility",
     });
+
     fireEvent.click(save);
     expect(writes("POST")).toHaveLength(0);
     expect(within(dialog).getByText(/Give a reason/)).toBeTruthy();

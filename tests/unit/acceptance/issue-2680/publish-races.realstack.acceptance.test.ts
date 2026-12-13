@@ -30,6 +30,7 @@ const settle = (promise: Promise<unknown>) =>
     () => ({ ok: true as const, code: null as string | null, message: "" }),
     (error: unknown) => {
       const err = error as { code?: string; message?: string };
+
       return {
         ok: false as const,
         code: err.code ?? null,
@@ -84,6 +85,7 @@ async function requestIntent(
   },
 ): Promise<string> {
   await beginAsUser(client, f.publisher, f.tenant, f.devAssignment);
+
   const res = await client.query(
     `select public.request_site_publish(
        $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::text,
@@ -103,7 +105,9 @@ async function requestIntent(
       opts.reach ?? "listed",
     ],
   );
+
   await client.query("commit");
+
   return (res.rows[0].res as { intent_id: string }).intent_id;
 }
 
@@ -153,6 +157,7 @@ describe.skipIf(!ADMIN_URL)(
       const admin = new pg.Client({ connectionString: ADMIN_URL });
       const first = new pg.Client({ connectionString: ADMIN_URL });
       const second = new pg.Client({ connectionString: ADMIN_URL });
+
       const f: RaceFixture = {
         tenant: randomUUID(),
         site: randomUUID(),
@@ -164,8 +169,10 @@ describe.skipIf(!ADMIN_URL)(
         party: randomUUID(),
         worker: randomUUID(),
       };
+
       const users = [f.publisher, f.admin];
       await admin.connect();
+
       try {
         await admin.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2680 pub race', 'acc2680-pub-race-' || $1::text)",
@@ -217,6 +224,7 @@ describe.skipIf(!ADMIN_URL)(
           await first.end().catch(() => undefined);
           await second.end().catch(() => undefined);
           await admin.query("rollback").catch(() => undefined);
+
           for (const sql of [
             "delete from public.audit_logs where tenant_id = $1",
             "delete from public.media_uses where tenant_id = $1",
@@ -236,6 +244,7 @@ describe.skipIf(!ADMIN_URL)(
           ]) {
             await admin.query(sql, [f.tenant]);
           }
+
           await admin.query(
             "delete from authz.memberships where user_id = any($1::uuid[])",
             [users],
@@ -266,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
           navDoc,
           navUpdatedAt: oldTs,
         });
+
         await beginAsService(admin);
         await fulfilQuery(admin, {
           intentId: initIntent,
@@ -303,6 +313,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await beginAsUser(reader, f.publisher, f.tenant, f.devAssignment);
+
         const beforeHeads = (
           await reader.query(
             `select h.doc_kind, h.path, r.content_digest
@@ -313,6 +324,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenant, f.site],
           )
         ).rows;
+
         await reader.query("commit");
         expect(beforeHeads).toHaveLength(1);
         expect(beforeHeads[0]).toMatchObject({
@@ -324,6 +336,7 @@ describe.skipIf(!ADMIN_URL)(
         await writer.query("commit");
 
         await beginAsUser(reader, f.publisher, f.tenant, f.devAssignment);
+
         const afterHeads = (
           await reader.query(
             `select h.doc_kind, h.path, r.content_digest
@@ -334,6 +347,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenant, f.site],
           )
         ).rows;
+
         await reader.query("commit");
         expect(afterHeads).toHaveLength(2);
         expect(afterHeads[0]).toMatchObject({
@@ -352,6 +366,7 @@ describe.skipIf(!ADMIN_URL)(
       await withFixture(async (f, [revoker, fulfiller, admin]) => {
         const pageDoc = randomUUID();
         const pageVer = randomUUID();
+
         const intentId = await requestIntent(admin, f, {
           pageDoc,
           pageVersion: pageVer,
@@ -369,6 +384,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await beginAsService(fulfiller);
+
         const pendingFulfil = settle(
           fulfilQuery(fulfiller, {
             intentId,
@@ -379,6 +395,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256("revoked-dev"),
           }),
         );
+
         await waitsOn(admin, fulfillerPid, revokerPid);
         await revoker.query("commit");
 
@@ -391,6 +408,7 @@ describe.skipIf(!ADMIN_URL)(
           "select is_active from authz.memberships where id = $1",
           [f.financeAssignment],
         );
+
         expect(financeAlive.rows[0].is_active).toBe(true);
       });
     }, 60_000);
@@ -429,12 +447,14 @@ describe.skipIf(!ADMIN_URL)(
         for (const c of cases) {
           const pageDoc = randomUUID();
           const pageVer = randomUUID();
+
           const intentId = await requestIntent(admin, f, {
             pageDoc,
             pageVersion: pageVer,
             pageSlug: c.slug,
             subjectKind: "standard",
           });
+
           const changerPid = await backendPid(changer);
           const fulfillerPid = await backendPid(fulfiller);
 
@@ -442,6 +462,7 @@ describe.skipIf(!ADMIN_URL)(
           await changer.query(c.mutateSql, [c.mutateArg]);
 
           await beginAsService(fulfiller);
+
           const pending = settle(
             fulfilQuery(fulfiller, {
               intentId,
@@ -452,6 +473,7 @@ describe.skipIf(!ADMIN_URL)(
               digest: sha256(c.slug),
             }),
           );
+
           await waitsOn(admin, fulfillerPid, changerPid);
           await changer.query("commit");
 
@@ -488,6 +510,7 @@ describe.skipIf(!ADMIN_URL)(
           pageSlug: "cas-page",
           subjectKind: "standard",
         });
+
         await beginAsService(admin);
         await fulfilQuery(admin, {
           intentId: intent1,
@@ -510,16 +533,19 @@ describe.skipIf(!ADMIN_URL)(
         const fulfillerPid = await backendPid(fulfiller);
 
         await beginAsUser(withdrawer, f.publisher, f.tenant, f.devAssignment);
+
         const confirmed = await admin.query(
           "select release_id::text as release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en' and status = 'live'",
           [f.tenant, f.site, pageDoc],
         );
+
         await withdrawer.query(
           "select public.withdraw_site_release($1, $2, 'page', $3, 'en', 'Urgent takedown', $4)",
           [f.tenant, f.site, pageDoc, confirmed.rows[0]?.release_id ?? null],
         );
 
         await beginAsService(fulfiller);
+
         const pendingFulfil = settle(
           fulfilQuery(fulfiller, {
             intentId: intent2,
@@ -530,6 +556,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256("cas-v2"),
           }),
         );
+
         await waitsOn(admin, fulfillerPid, withdrawerPid);
         await withdrawer.query("commit");
 
@@ -544,6 +571,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenant, pageDoc],
           )
         ).rows[0];
+
         expect(head).toEqual({ status: "withdrawn", release_id: null });
       });
     }, 60_000);
@@ -561,6 +589,7 @@ describe.skipIf(!ADMIN_URL)(
           pageSlug: "shared-slug",
           subjectKind: "standard",
         });
+
         const intent2 = await requestIntent(admin, f, {
           pageDoc: doc2,
           pageVersion: ver2,
@@ -582,6 +611,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await beginAsService(second);
+
         const pendingSecond = settle(
           fulfilQuery(second, {
             intentId: intent2,
@@ -592,6 +622,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256("doc2"),
           }),
         );
+
         await waitsOn(admin, secondPid, firstPid);
         await first.query("commit");
 
@@ -606,6 +637,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenant, f.site],
           )
         ).rows;
+
         expect(heads).toEqual([{ doc_id: doc1, status: "live" }]);
       });
     }, 60_000);
@@ -614,6 +646,7 @@ describe.skipIf(!ADMIN_URL)(
       await withFixture(async (f, [s1, s2, admin]) => {
         const docA = randomUUID();
         const verA = randomUUID();
+
         const intentA = await requestIntent(admin, f, {
           pageDoc: docA,
           pageVersion: verA,
@@ -633,6 +666,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await beginAsService(s2);
+
         const pendingA = settle(
           fulfilQuery(s2, {
             intentId: intentA,
@@ -643,6 +677,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256("worker-race-a"),
           }),
         );
+
         await waitsOn(admin, s2Pid, s1Pid);
         await s1.query("commit");
 
@@ -658,6 +693,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const docB = randomUUID();
         const verB = randomUUID();
+
         const intentB = await requestIntent(admin, f, {
           pageDoc: docB,
           pageVersion: verB,
@@ -678,12 +714,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await beginAsUser(s2, f.admin, f.tenant, f.adminAssignment);
+
         const pendingRestrict = settle(
           s2.query(
             "select public.restrict_worker_publication($1, $2, 'restricted', 'Birch', null, 'Order B restriction')",
             [f.tenant, f.party],
           ),
         );
+
         await waitsOn(admin, s2Pid, s1Pid);
         await s1.query("commit");
 
@@ -699,6 +737,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].c,
         );
+
         expect(liveCount).toBe(0);
       });
     }, 60_000);
@@ -707,6 +746,7 @@ describe.skipIf(!ADMIN_URL)(
       await withFixture(async (f, [s1, s2, admin]) => {
         const docA = randomUUID();
         const verA = randomUUID();
+
         const intentA = await requestIntent(admin, f, {
           pageDoc: docA,
           pageVersion: verA,
@@ -725,6 +765,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await beginAsService(s2);
+
         const pendingA = settle(
           fulfilQuery(s2, {
             intentId: intentA,
@@ -743,6 +784,7 @@ describe.skipIf(!ADMIN_URL)(
             digest: sha256("a3-caption-race-a"),
           }),
         );
+
         await waitsOn(admin, s2Pid, s1Pid);
         await s1.query("commit");
 
@@ -758,6 +800,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const docB = randomUUID();
         const verB = randomUUID();
+
         const intentB = await requestIntent(admin, f, {
           pageDoc: docB,
           pageVersion: verB,
@@ -785,12 +828,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await beginAsUser(s2, f.admin, f.tenant, f.adminAssignment);
+
         const pendingRestrict = settle(
           s2.query(
             "select public.restrict_worker_publication($1, $2, 'restricted', 'Birch Race', null, 'A3 order B')",
             [f.tenant, f.party],
           ),
         );
+
         await waitsOn(admin, s2Pid, s1Pid);
         await s1.query("commit");
 
@@ -804,6 +849,7 @@ describe.skipIf(!ADMIN_URL)(
             [f.tenant, docB],
           )
         ).rows;
+
         expect(heads).toHaveLength(1);
         expect(heads[0]).toEqual({
           status: "withdrawn",
@@ -818,6 +864,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].c,
         );
+
         expect(liveCount).toBe(0);
       });
     }, 60_000);

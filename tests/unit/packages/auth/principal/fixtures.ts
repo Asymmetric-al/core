@@ -7,6 +7,7 @@ import type {
 /** Fixed ids so failures read clearly. */
 export const id = (n: number) =>
   `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
 export const TA = id(0xa);
 export const TB = id(0xb);
 export const TC = id(0xc);
@@ -14,6 +15,7 @@ export const U1 = id(0x1);
 export const U2 = id(0x2);
 
 let next = 0x100;
+
 export function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
@@ -22,6 +24,7 @@ export function row(
   isTenantAdmin = false,
 ): AssignmentRow {
   next += 1;
+
   return {
     id: id(next),
     user_id: user,
@@ -54,9 +57,11 @@ export function fakeReader(...pages: ReadonlyArray<unknown>[]): CountingReader {
     async listActiveAssignments() {
       const page = pages[Math.min(reader.calls, pages.length - 1)] ?? [];
       reader.calls += 1;
+
       return page as AssignmentRow[];
     },
   };
+
   return reader;
 }
 
@@ -70,5 +75,6 @@ export function failingReader(
       throw error;
     },
   };
+
   return reader;
 }

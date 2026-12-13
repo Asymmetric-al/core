@@ -12,9 +12,11 @@ function requireReferenceIdOrNull(
   if (value === null) {
     return null;
   }
+
   if (typeof value === "string" && value.trim().length > 0) {
     return value.trim();
   }
+
   throw new ApiHttpError(
     400,
     `${field} must be a non-empty id string or null.`,
@@ -28,6 +30,7 @@ function optionalReferenceIdOrNull(
   if (value === undefined) {
     return null;
   }
+
   return requireReferenceIdOrNull(value, field);
 }
 
@@ -43,6 +46,7 @@ export function correctionEffectiveValues(
 ): ContributionAdjustmentEffectiveValues {
   if (actionType === "amount_correction") {
     const amount = payload.amount;
+
     if (
       typeof amount !== "number" ||
       !Number.isSafeInteger(amount) ||
@@ -53,6 +57,7 @@ export function correctionEffectiveValues(
         "amount must be a non-negative safe integer.",
       );
     }
+
     return { amountCents: amount };
   }
 
@@ -65,12 +70,15 @@ export function correctionEffectiveValues(
 
   if (actionType === "allocation_correction") {
     const designationLines = payload.designationLines;
+
     if (Array.isArray(designationLines)) {
       const lines = designationLines.map((line, index) => {
         if (!isRecord(line)) {
           throw new ApiHttpError(400, "designationLines must be objects.");
         }
+
         const amountCents = line.amountCents;
+
         if (
           typeof amountCents !== "number" ||
           !Number.isSafeInteger(amountCents) ||
@@ -81,6 +89,7 @@ export function correctionEffectiveValues(
             "Each designation line needs a non-negative amountCents safe integer.",
           );
         }
+
         return {
           id:
             typeof line.id === "string" && line.id.trim()
@@ -95,6 +104,7 @@ export function correctionEffectiveValues(
           memo: typeof line.memo === "string" ? line.memo : null,
         };
       });
+
       return { designationLines: lines };
     }
 
@@ -109,11 +119,14 @@ export function correctionEffectiveValues(
 
   if (actionType === "payment_state_correction") {
     const status = payload.status;
+
     if (typeof status !== "string" || status.trim().length === 0) {
       throw new ApiHttpError(400, "status is required.");
     }
+
     const normalizedStatus = status.trim();
     assertAllowedPaymentStateCorrectionStatus(normalizedStatus);
+
     return { paymentStatus: normalizedStatus };
   }
 

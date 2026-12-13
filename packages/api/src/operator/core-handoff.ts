@@ -26,27 +26,32 @@ const inputSchema = z.strictObject({
   targetId: z.guid().toLowerCase(),
   email: z.email().max(320),
 });
+
 const targetSchema = z.object({
   surface: z.enum(["staff", "missionary", "donor_account"]),
   email: z.email(),
   user_id: z.guid().nullable(),
   invitation_selector: z.string().nullable(),
 });
+
 const issuedSchema = z.object({
   host: z.string().min(1),
   expires_at: z.string(),
 });
+
 interface HandoffClient {
   rpc(
     name: "operator_handoff_target" | "issue_operator_handoff",
     args: Record<string, string | null>,
   ): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 }
+
 const fail = (status: number) =>
   NextResponse.json(
     { error: status === 403 ? "Handoff refused." : "Handoff unavailable." },
     { status },
   );
+
 const bytea = (value: Buffer) => "\\x" + value.toString("hex");
 
 async function issueHandoff(
@@ -59,21 +64,29 @@ async function issueHandoff(
     p_tenant_id: input.tenantId,
     p_email: input.email,
   };
+
   const before = await client.rpc("operator_handoff_target", args);
+
   if (before.error) return fail(before.error.code === "42501" ? 403 : 503);
   const target = targetSchema.parse(before.data);
   const { email, surface } = target;
   const lease = await takeLinkIssuanceLease(email);
+
   if (!lease) return fail(409);
+
   try {
     let userId = target.user_id;
     let credential: string;
     let innerDigest: string | null = null;
+
     if (input.kind === "invitation") {
       const selector = target.invitation_selector;
+
       if (!selector) return fail(403);
+
       if (!userId) {
         const token = await generateProviderToken("signup", email, null);
+
         if (
           !token ||
           token === "unavailable" ||
@@ -82,6 +95,7 @@ async function issueHandoff(
           return fail(503);
         userId = token.userId;
       }
+
       const { verifier } = newLinkSecrets();
       credential = JSON.stringify({ email, selector, verifier });
       innerDigest = bytea(
@@ -92,6 +106,7 @@ async function issueHandoff(
     } else {
       if (!userId) return fail(403);
       const token = await generateProviderToken("recovery", email, null);
+
       if (
         !token ||
         token === "unavailable" ||
@@ -101,7 +116,9 @@ async function issueHandoff(
         return fail(503);
       credential = token.tokenHash;
     }
+
     const { selector, verifier } = newLinkSecrets();
+
     const sealed = sealWithVerifier(credential, verifier, {
       tenantId: input.tenantId,
       nameGeneration: CORE_LINK_GENERATION,
@@ -109,6 +126,7 @@ async function issueHandoff(
       kind: input.kind,
       selector,
     });
+
     const finish = await client.rpc("issue_operator_handoff", {
       ...args,
       p_user_id: userId,
@@ -117,14 +135,17 @@ async function issueHandoff(
       p_sealed: bytea(sealed),
       p_invite_digest: innerDigest,
     });
+
     if (finish.error) return fail(finish.error.code === "42501" ? 403 : 503);
     const { host } = issuedSchema.parse(finish.data);
+
     const app =
       surface === "staff"
         ? "admin"
         : surface === "donor_account"
           ? "donor"
           : "missionary";
+
     return NextResponse.json(
       {
         url:
@@ -151,13 +172,17 @@ export const POST = withOperatorOperation(
   async ({ sessionClient, request }) => {
     if (!trustedMutationSource(request)) return fail(403);
     let body: unknown;
+
     try {
       body = await ensureJsonBody(request);
     } catch (error) {
       return fail(error instanceof ApiHttpError ? error.status : 400);
     }
+
     const input = inputSchema.safeParse(body);
+
     if (!input.success) return fail(400);
+
     return issueHandoff(sessionClient, input.data);
   },
 );

@@ -30,17 +30,21 @@ const recordBoundary = vi.hoisted(() => ({
   createReconciler: vi.fn(),
   fire: vi.fn(),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   openRound: recordBoundary.openRound,
   emit: recordBoundary.emit,
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs",
   () => ({ createCleanupReconciler: recordBoundary.createReconciler }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
   fireRound: recordBoundary.fire,
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/native-faults.mjs",
   async (importOriginal) => ({
@@ -66,8 +70,10 @@ const NOW = "2026-11-12T03:00:00.000Z";
 const STATE_LIMIT = 65_536;
 const TEMP_PREFIX = "archon-mcp-budget-";
 const roots: string[] = [];
+
 const jsonBytes = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
+
 const digest = (content: Buffer) =>
   createHash("sha256").update(content).digest("hex");
 
@@ -80,6 +86,7 @@ type Receipt = {
   stdout: string;
   stderr: string;
 };
+
 type Cleanup = {
   step: string;
   runId: string;
@@ -87,13 +94,16 @@ type Cleanup = {
   issue: number;
   receipt: Receipt;
 };
+
 type Ledger = Record<string, { cleanup?: Cleanup; [key: string]: unknown }>;
+
 type Artifact = {
   run: string;
   path: string;
   bytes?: number;
   sha256?: string;
 };
+
 type HeldValue = {
   status: string;
   run: { id: string };
@@ -111,6 +121,7 @@ type HeldValue = {
   cleanupReconciliation?: { confirmed: boolean };
   blocker: { code: string; recovery: string };
 };
+
 type Document = {
   revision: number;
   value: unknown;
@@ -145,6 +156,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+
   for (const root of roots.splice(0)) {
     if (
       path.dirname(root) !== realpathSync(os.tmpdir()) ||
@@ -169,11 +181,13 @@ function fixture(slots = 3) {
     candidate,
     "Uncommitted mounted candidate; preserve exactly.\n",
   );
+
   const config = {
     root: root.replaceAll("\\", "/"),
     executor: { docker: path.join(root, "fake-docker"), image: "test-image" },
     limits: { heavyCheckSlots: slots, checkQueueMs: 0 },
   };
+
   writeRunContext(
     {
       v: 1,
@@ -190,6 +204,7 @@ function fixture(slots = 3) {
     },
     path.join(root, "runs"),
   );
+
   return { root, artifactsDir, roundDir, runDir, views, candidate, config };
 }
 
@@ -212,6 +227,7 @@ async function runAttempts(
 ) {
   const receipts = new Map<string, Receipt>();
   const originals = new Map<string, Buffer>();
+
   const execute = vi.fn(async ({ attempt }: { attempt: string }) => {
     const file = path.join(current.roundDir, `mcp-cleanup-${attempt}.json`);
     const pending = JSON.parse(readFileSync(file, "utf8"));
@@ -220,6 +236,7 @@ async function runAttempts(
       reusable: false,
       labels: { "core.archon.attempt": attempt },
     });
+
     const receipt: Receipt = {
       status: "failed",
       exitCode: null,
@@ -234,15 +251,20 @@ async function runAttempts(
       stdout: `BEGIN:${attempt}\n${payload}\nEND:${attempt}`,
       stderr: `Exact diagnostic for ${attempt}`,
     };
+
     receipts.set(file, structuredClone(receipt));
+
     if (thrown)
       throw Object.assign(new Error("Executor interrupted"), { receipt });
+
     return receipt;
   });
+
   const reconcile = vi.fn(async () => ({
     ok: false,
     remaining: ["owned-container"],
   }));
+
   for (let index = 0; index < count; index += 1) {
     const result = await runCheck({
       args: { command: ["bun", "run", "check"], reason: "budget fixture" },
@@ -257,9 +279,11 @@ async function runAttempts(
       execute,
       reconcile,
     });
+
     expect(result.isError).toBe(false);
     expect(result.text).toContain("container cleanup unconfirmed");
     expect(Buffer.byteLength(result.text, "utf8")).toBeLessThan(24_000);
+
     for (const [file, receipt] of receipts) {
       const content = readFileSync(file);
       expect(JSON.parse(content.toString("utf8"))).toMatchObject({
@@ -272,10 +296,12 @@ async function runAttempts(
         },
         blocked: { code: "cleanup-unconfirmed" },
       });
+
       if (originals.has(file)) expect(content).toEqual(originals.get(file));
       else originals.set(file, content);
     }
   }
+
   expect(execute).toHaveBeenCalledTimes(count);
   expect(receipts.size).toBe(count);
   expect(
@@ -283,6 +309,7 @@ async function runAttempts(
       /^mcp-cleanup-[a-f0-9-]{36}\.json$/.test(file),
     ),
   ).toHaveLength(count);
+
   return { ledger: readLedger(current.roundDir), receipts, originals };
 }
 
@@ -299,6 +326,7 @@ function stateStore() {
     by: "selector:budget",
     now: NOW,
   });
+
   const claimed = planClaim(
     {
       name: ISSUE,
@@ -313,6 +341,7 @@ function stateStore() {
       now: NOW,
     },
   );
+
   const documents = new Map<string, Document>([
     [
       ISSUE,
@@ -339,7 +368,9 @@ function stateStore() {
       },
     ],
   ]);
+
   const writtenBytes: number[] = [];
+
   const archon = {
     get: vi.fn(async (name: string) => ({
       name,
@@ -354,9 +385,11 @@ function stateStore() {
         options: { ifRevision: number; lease?: string },
       ) => {
         const current = documents.get(name)!;
+
         if (current.revision !== options.ifRevision)
           throw new StateConflict("test CAS conflict", null);
         const bytes = jsonBytes(value);
+
         if (bytes > STATE_LIMIT)
           throw new Error(`StateDocumentTooLarge: ${bytes}`);
         writtenBytes.push(bytes);
@@ -368,20 +401,25 @@ function stateStore() {
               ? { ...current.lease, live: false }
               : current.lease,
         });
+
         return { name, revision: current.revision + 1, value };
       },
     ),
   };
+
   return { archon, documents, writtenBytes };
 }
 
 function settlement(current: ReturnType<typeof fixture>) {
   const state = stateStore();
+
   const reservations = structuredClone(
     state.documents.get("core/reservations"),
   );
+
   const candidate = readFileSync(current.candidate);
   const fire = vi.fn(async () => ({ ok: true }));
+
   const reconcileCleanup = vi.fn(
     async ({
       cleanup,
@@ -400,6 +438,7 @@ function settlement(current: ReturnType<typeof fixture>) {
         : {}),
     }),
   );
+
   const run = (
     ledger: Ledger,
     artifactsDir: string | null = current.artifactsDir,
@@ -416,6 +455,7 @@ function settlement(current: ReturnType<typeof fixture>) {
       reconcileCleanup,
       fire,
     });
+
   return { ...state, reservations, candidate, fire, reconcileCleanup, run };
 }
 
@@ -435,18 +475,23 @@ function expectOwnershipHeld(
   });
   expect(hasUnconfirmedCleanup(value)).toBe(true);
   expect(state.writtenBytes.length).toBeGreaterThanOrEqual(2);
+
   for (const bytes of state.writtenBytes)
     expect(bytes).toBeLessThanOrEqual(STATE_LIMIT);
+
   for (const [name, , options] of state.archon.put.mock.calls) {
     expect(name).toBe(ISSUE);
     expect(options.lease).not.toBe("release");
   }
+
   expect(state.documents.get("core/reservations")).toEqual(state.reservations);
   expect(readFileSync(current.candidate)).toEqual(state.candidate);
   expect(state.reconcileCleanup).not.toHaveBeenCalled();
   expect(state.fire).not.toHaveBeenCalled();
+
   for (const [file, original] of originals)
     expect(readFileSync(file)).toEqual(original);
+
   for (let index = 0; index < originals.size; index += 1) {
     const owner = JSON.parse(
       readFileSync(
@@ -454,6 +499,7 @@ function expectOwnershipHeld(
         "utf8",
       ),
     );
+
     expect(owner).toMatchObject({ runId: RUN_ID, state: "unconfirmed" });
     expect(
       originals.has(
@@ -461,6 +507,7 @@ function expectOwnershipHeld(
       ),
     ).toBe(true);
   }
+
   return value;
 }
 
@@ -469,10 +516,12 @@ describe("MCP cleanup receipt and state byte budgets", () => {
     "keeps unique full receipts beyond 65536 bytes when execution throws=%s",
     async (thrown) => {
       const current = fixture();
+
       const { receipts, originals } = await runAttempts(current, {
         payload: "x".repeat(70_000),
         thrown,
       });
+
       for (const [file, receipt] of receipts) {
         expect(jsonBytes(receipt)).toBeGreaterThan(STATE_LIMIT);
         expect(readFileSync(file)).toEqual(originals.get(file));
@@ -493,6 +542,7 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       const attempts = await runAttempts(current, { payload });
       const originalLedger = JSON.stringify(attempts.ledger);
       expect(jsonBytes(attempts.ledger)).toBeGreaterThan(STATE_LIMIT);
+
       for (const receipt of attempts.receipts.values()) {
         if (name === "individually bounded receipts")
           expect(jsonBytes(receipt)).toBeLessThan(STATE_LIMIT);
@@ -501,6 +551,7 @@ describe("MCP cleanup receipt and state byte budgets", () => {
           expect(jsonBytes(receipt)).toBeGreaterThan(STATE_LIMIT);
         }
       }
+
       const state = settlement(current);
       await expect(state.run(attempts.ledger)).resolves.toMatchObject({
         outcome: "cleanup-unconfirmed",
@@ -513,9 +564,11 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       const artifact = held.cleanup.additionalCleanupArtifact!;
       expect(artifact).toEqual(held.cleanupStateArtifact);
       expect(artifact.run).toBe(RUN_ID);
+
       const snapshot = readFileSync(
         path.join(current.artifactsDir, artifact.path),
       );
+
       expect(artifact.bytes).toBe(snapshot.byteLength);
       expect(artifact.sha256).toBe(digest(snapshot));
       const archived = JSON.parse(snapshot.toString("utf8"));
@@ -526,13 +579,16 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       expect(digest(Buffer.from(JSON.stringify(archived.ledger), "utf8"))).toBe(
         digest(Buffer.from(originalLedger, "utf8")),
       );
+
       const archivedIdentities = [
         archived.workItem.cleanup,
         ...archived.workItem.cleanup.additionalCleanups,
       ].map(cleanupIdentity);
+
       const expectedIdentities = Object.values(attempts.ledger).map((entry) =>
         cleanupIdentity(entry.cleanup!),
       );
+
       expect(
         new Set(archivedIdentities.map((identity) => JSON.stringify(identity))),
       ).toEqual(
@@ -559,9 +615,11 @@ describe("MCP cleanup receipt and state byte budgets", () => {
     await state.run(attempts.ledger);
     const initial = expectOwnershipHeld(current, state, attempts.originals);
     const artifact = initial.cleanup.additionalCleanupArtifact!;
+
     const snapshot = readFileSync(
       path.join(current.artifactsDir, artifact.path),
     );
+
     const compact = structuredClone(initial.cleanup);
     await expect(state.run({})).resolves.toMatchObject({
       outcome: "cleanup-unconfirmed",
@@ -584,8 +642,10 @@ describe("MCP cleanup receipt and state byte budgets", () => {
     async (fault) => {
       const current = fixture();
       const attempts = await runAttempts(current);
+
       if (fault !== "artifacts-unavailable")
         mkdirSync(path.join(current.roundDir, "cleanup-item-state.json"));
+
       if (fault === "receipt-and-snapshot-blocked")
         mkdirSync(path.join(current.roundDir, "cleanup-state.json"));
       const state = settlement(current);
@@ -609,8 +669,10 @@ describe("MCP cleanup receipt and state byte budgets", () => {
       });
       expect(held.cleanup.additionalCleanupArtifact!.sha256).toBeUndefined();
       expect(held.cleanup.additionalCleanupArtifact!.bytes).toBeUndefined();
+
       if (fault !== "artifacts-unavailable")
         expect(held.blocker.recovery).toContain("State archival failed");
+
       if (fault !== "snapshot-blocked")
         expect(held.blocker.recovery).toContain("Receipt archival failed");
     },
@@ -654,6 +716,7 @@ describe("record view cleanup with real settlement", () => {
     async (archiveFails) => {
       const current = fixture();
       const attempts = await runAttempts(current);
+
       if (archiveFails)
         mkdirSync(path.join(current.roundDir, "cleanup-item-state.json"));
       const state = settlement(current);
@@ -674,17 +737,21 @@ describe("record view cleanup with real settlement", () => {
 
   it("releases the lease and prunes views for a small batch only after every attempt is independently confirmed", async () => {
     const current = fixture(2);
+
     const attempts = await runAttempts(current, {
       payload: "small diagnostic",
       count: 2,
     });
+
     expect(jsonBytes(attempts.ledger)).toBeLessThan(STATE_LIMIT);
     const state = settlement(current);
     await record(current, state);
     expect(state.reconcileCleanup).toHaveBeenCalledTimes(2);
+
     const expectedAttempts = [...attempts.receipts.values()]
       .map((receipt) => receipt.labels["core.archon.attempt"])
       .sort();
+
     expect(
       state.reconcileCleanup.mock.calls
         .map(([input]) => input.labels["core.archon.attempt"])
@@ -699,6 +766,7 @@ describe("record view cleanup with real settlement", () => {
       expect.objectContaining({ outcome: "continue" }),
     );
     expect(existsSync(path.join(current.views, RUN_ID))).toBe(false);
+
     for (const [file, original] of attempts.originals)
       expect(readFileSync(file)).toEqual(original);
   });

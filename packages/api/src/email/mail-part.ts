@@ -50,6 +50,7 @@ interface SweptRecord {
 
 function sweptRecord(value: unknown): SweptRecord | null {
   if (!isRecord(value)) return null;
+
   const record = {
     id: asString(value.id),
     tenantId: asString(value.tenant_id),
@@ -60,6 +61,7 @@ function sweptRecord(value: unknown): SweptRecord | null {
     recipientId: asString(value.recipient_id),
     submissionKey: asString(value.submission_key),
   };
+
   return Object.values(record).every((field) => field !== null)
     ? (record as SweptRecord)
     : null;
@@ -71,6 +73,7 @@ export async function runMailPart(input: {
   limit?: number;
 }): Promise<MailPartResult> {
   const client = mailClient(input.supabaseAdmin);
+
   const result: MailPartResult = {
     expired: 0,
     listed: 0,
@@ -81,33 +84,39 @@ export async function runMailPart(input: {
     skipped: 0,
     failures: 0,
   };
+
   const { data, error } = await client.rpc("mail_delivery_sweep", {
     p_limit: input.limit ?? MAIL_PART_LIMIT,
     p_purpose: "receipt",
     p_source_kind: "staged_gift",
   });
+
   if (error || !isRecord(data)) {
     return {
       ...result,
       error: `mail_delivery_sweep: ${error?.message ?? "no answer"}`,
     };
   }
+
   result.expired = typeof data.expired === "number" ? data.expired : 0;
   const rows = Array.isArray(data.rows) ? data.rows : [];
   result.listed = rows.length;
 
   for (const value of rows) {
     const row = sweptRecord(value);
+
     if (!row || row.purpose !== "receipt" || row.sourceKind !== "staged_gift") {
       result.skipped += 1;
       continue;
     }
+
     try {
       const { withheld, submission: rebuilt } = await rebuildStagedGiftReceipt({
         supabaseAdmin: input.supabaseAdmin as never,
         tenantId: row.tenantId,
         stagedGiftId: row.sourceId,
       });
+
       if (withheld !== null) {
         const ended = await withholdMail(client, {
           tenantId: row.tenantId,
@@ -115,9 +124,11 @@ export async function runMailPart(input: {
           sourceId: row.sourceId,
           code: withheld,
         });
+
         if (ended.withheld) result.withheld += 1;
         continue;
       }
+
       if (
         rebuilt.recipient.kind !== row.recipientKind ||
         rebuilt.recipient.id !== row.recipientId
@@ -130,6 +141,7 @@ export async function runMailPart(input: {
         result.abandoned += 1;
         continue;
       }
+
       const outcome = await deliverMail(
         client,
         {
@@ -141,8 +153,11 @@ export async function runMailPart(input: {
         },
         input.deps,
       );
+
       if (outcome.called) result.called += 1;
+
       if (outcome.status === "sent") result.sent += 1;
+
       if (
         (outcome.errorCode === "receipt_superseded" ||
           outcome.errorCode === "gift_refunded") &&
@@ -166,14 +181,17 @@ export async function runMailPart(input: {
       );
     }
   }
+
   for (const task of Array.isArray(data.reissues) ? data.reissues : []) {
     if (!isReissueDue(task)) continue;
+
     try {
       const submission = await prepareStagedGiftReceipt({
         supabaseAdmin: input.supabaseAdmin as never,
         tenantId: task.tenant_id,
         stagedGiftId: task.staged_gift_id,
       });
+
       const outcome = await deliverMail(
         client,
         {
@@ -187,8 +205,11 @@ export async function runMailPart(input: {
         },
         input.deps,
       );
+
       result.listed++;
+
       if (outcome.called) result.called++;
+
       if (outcome.called && outcome.status === "sent") result.sent++;
     } catch (error) {
       result.failures++;
@@ -200,5 +221,6 @@ export async function runMailPart(input: {
       });
     }
   }
+
   return result;
 }

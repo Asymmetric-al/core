@@ -9,7 +9,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Exercise the actual app-local exit controls at the session-action boundary.
 import NoAccessPage from "../../../../../apps/admin/app/(auth)/no-access/page";
 
 import type {
@@ -25,6 +24,7 @@ const session = vi.hoisted(() => ({
       ) => Promise<SignOutClientSessionResult>
     >(),
 }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: session.signOut,
 }));
@@ -32,6 +32,7 @@ vi.mock("@asym/auth/client-session", () => ({
 beforeEach(() => {
   session.signOut.mockReset();
 });
+
 afterEach(() => cleanup());
 
 it("draws both exits as buttons, not plain text links", () => {
@@ -78,6 +79,7 @@ it("signs out to switch account, since /login sends a signed-in user back", asyn
 it("reports a failed sign-out and lets the person try again", async () => {
   session.signOut.mockImplementationOnce(async (options) => {
     options?.notify?.("Could not sign out. Try again.");
+
     return {
       ok: false,
       message: "Could not sign out. Try again.",

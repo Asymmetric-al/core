@@ -35,6 +35,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "record_export_audit")
         throw new Error(`Unexpected privileged call ${fn}`);
+
       return createClient(url!, process.env.CRM_READ_IT_AUDIT_KEY!, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).rpc(fn, args);
@@ -87,8 +88,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     beforeAll(async () => {
       const database = process.env.CRM_READ_IT_ADMIN_DATABASE_URL;
       const key = process.env.CRM_READ_IT_ANON_KEY;
+
       const local = (value?: string) =>
         value && ["127.0.0.1", "localhost"].includes(new URL(value).hostname);
+
       if (
         !local(url) ||
         !local(database) ||
@@ -102,10 +105,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
       db = new pg.Client({ connectionString: database });
       await db.connect();
+
       const entities = await db.query<{ id: string; tenant_id: string }>(
         "select id,tenant_id from public.legal_entities where tenant_id=any($1::uuid[]) order by tenant_id",
         [[tenantA, tenantB]],
       );
+
       expect(entities.rows.map((row) => row.tenant_id)).toEqual([
         tenantA,
         tenantB,
@@ -118,10 +123,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "insert into authz.memberships (id,user_id,tenant_id,role,staff_role,is_active,revoked_at) values ($1,$2,$3,'staff','development',false,now())",
         [revokedOwner, "33333333-3333-3333-3333-333333333333", tenantA],
       );
+
       const dualParty = await db.query<{ party_id: string }>(
         "select party_id from public.account_links where tenant_id=$1 and user_id=$2",
         [tenantA, dualUser],
       );
+
       expect(dualParty.rows).toHaveLength(1);
       await db.query(
         "with party as (insert into public.parties (id,tenant_id,display_name) values ($2,$4,'Fixture Beta') returning id) insert into public.missionaries (id,tenant_id,location,legal_entity_id,party_id) values ($1,$3,'Fixture Alpha',$5,$7),($2,$4,'Fixture Beta',$6,$2)",
@@ -161,6 +168,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "insert into public.crm_notes (tenant_id,id,title,body,visibility) values ($1,$3,'Fixture A','Local test','standard'),($2,$4,'Fixture B','Local test','standard'),($1,$5,'Restricted A','Local test','restricted')",
         [tenantA, tenantB, noteA, noteB, restrictedA],
       );
+
       for (const [index, [tenant, profile]] of [
         [tenantA, dualUser],
         [tenantA, otherProfile],
@@ -181,6 +189,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [viewIds[index], tenant, profile, tableId, `view-${index}`],
         );
       }
+
       for (const [index, tenant] of [tenantA, tenantB].entries()) {
         await db.query(
           "insert into public.crm_table_tenant_defaults (id,tenant_id,table_id,settings) values ($1,$2,$3,$4)",
@@ -195,6 +204,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ],
         );
       }
+
       await db.query(
         "insert into public.donor_merge_candidates (id,tenant_id,existing_donor_id,incoming_donor_id,confidence) values ($1,$2,$3,$4,'possible')",
         [candidateId, tenantA, donorIds[0], donorIds[1]],
@@ -219,37 +229,47 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "insert into public.field_policies (record_type,field_key,surface,tenant_id,visible,editable,exportable,sensitivity_category) values ($1,$2,'mission_control',$3,true,false,false,'internal')",
         [fieldPolicyRecordType, fieldPolicyKey, tenantB],
       );
+
       async function signIn(email: string, proofTenant?: string) {
         const client = createClient(url!, key!, {
           auth: { persistSession: false, autoRefreshToken: false },
         });
+
         const { data, error } = await client.auth.signInWithPassword({
           email,
           password: "demo-password",
         });
+
         if (error || !data.session) throw new Error("Fixture sign-in failed");
         const assignments = await client.rpc("current_user_assignments");
+
         if (assignments.error) throw assignments.error;
+
         const assignment = assignments.data.find(
           (row: { tenant_id: string; role: string }) =>
             row.role === "staff" && row.tenant_id === tenantA,
         );
+
         expect(assignment).toBeTruthy();
+
         if (proofTenant) {
           const current = await client.rpc("check_staff_session", {
             p_tenant_id: proofTenant,
             p_touch: false,
           });
+
           expect(current.error?.code).toBeUndefined();
           expect(current.data).toMatchObject({
             state: "active",
             user_id: data.user.id,
           });
           provedSession = current.data.session_id;
+
           const proof = await db.query(
             "select public.record_staff_proof($1,$2,$3,'password') as recorded",
             [data.user.id, provedSession, proofTenant],
           );
+
           expect(proof.rows[0].recorded).toBe(true);
         }
 
@@ -258,18 +278,22 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           assignment: assignment.id as string,
         };
       }
+
       sole = await signIn("demo-owner@givehope.test");
       dual = await signIn("two-organizations@donors.test", tenantA);
     });
     afterAll(async () => {
       vi.unstubAllEnvs();
+
       if (db) {
         const failedTables: string[] = [];
+
         if (provedSession)
           await db.query(
             "delete from auth.sessions where id=$1 and user_id=$2",
             [provedSession, dualUser],
           );
+
         const trackedDeletes: readonly [string, string, unknown[]][] = [
           ["public.donation_crm_links", "id=any($1::uuid[])", [syncIds]],
           ["public.donations", "id=any($1::uuid[])", [giftIds]],
@@ -329,6 +353,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [fieldPolicyRecordType, fieldPolicyKey, tenantB],
           ],
         ];
+
         try {
           for (const [table, predicate, params] of trackedDeletes) {
             try {
@@ -336,12 +361,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             } catch (error) {
               const reason =
                 error instanceof Error ? error.message : String(error);
+
               failedTables.push(`${table}: ${reason}`);
             }
           }
         } finally {
           await db.end();
         }
+
         if (failedTables.length > 0) {
           throw new Error(
             `Fixture cleanup failed for tables: ${failedTables.join("; ")}`,
@@ -349,6 +376,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         }
       }
     });
+
     function request(path: string, person = dual, tenant = tenantA) {
       return new NextRequest(new URL(path, url), {
         headers: {
@@ -364,6 +392,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     describe("CRM list continuation in PostgreSQL order", () => {
       const tag = randomUUID();
       const term = randomUUID();
+
       const names = [
         "Lee, Pat",
         "Lee  Pat",
@@ -374,6 +403,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         null,
         "Other organization",
       ];
+
       const ids = names.map(() => randomUUID()).sort();
       let partyIds: string[] = [];
 
@@ -393,6 +423,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
            returning party_id`,
           [tenantA, term, tag, ids, names],
         );
+
         partyIds = inserted.rows.map((row) => row.party_id);
       });
 
@@ -407,6 +438,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       const matching = ids.slice(0, 7);
       const active = matching.filter((_, i) => i !== 2 && i !== 6);
+
       const cases = [
         ["lastGiftAt", "last_gift_date", 1, { tag }, ids],
         ["lastGiftAt", "last_gift_date", 2, { q: term }, matching],
@@ -435,36 +467,44 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           async (sort, column, limit, filters, eligible) => {
             const nulls =
               sort === "lastGiftAt" && dir === "asc" ? "first" : "last";
+
             const ordered = await db.query<{ id: string }>(
               `select id from public.donors
                 where tenant_id = $1 and ($2::uuid[] is null or id = any($2))
                 order by ${column} ${dir} nulls ${nulls}, id ${dir}`,
               [tenantA, eligible],
             );
+
             const expected = ordered.rows.map((row) => row.id);
             expect(expected.length).toBeGreaterThan(limit);
+
             const client = await createRequestSessionClient(request("/"), {
               tenantId: tenantA,
               assignmentId: dual.assignment,
             });
+
             const query = new URLSearchParams({
               sort,
               dir,
               limit: String(limit),
               ...filters,
             });
+
             const seen: string[] = [];
+
             for (let offset = 0; offset < expected.length; offset += limit) {
               const page = await listAdminCrmRecords(
                 client,
                 tenantA,
                 parseAdminCrmParams(query),
               );
+
               const pageIds = page.rows.map((row) => row.id);
               expect(pageIds).toEqual(expected.slice(offset, offset + limit));
               seen.push(...pageIds);
               const more = seen.length < expected.length;
               expect(page.hasMore).toBe(more);
+
               if (more) {
                 expect(page.nextCursor).toBeTruthy();
                 query.set("after", page.nextCursor!);
@@ -472,6 +512,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
                 expect(page.nextCursor).toBeNull();
               }
             }
+
             expect(seen).toEqual(expected);
           },
         );
@@ -493,10 +534,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const req = request("/api/admin/crm/notes", person, tenant);
         const headers = new Headers(req.headers);
         headers.set("content-type", "application/json");
+
         if (key !== null) {
           keys.push(key);
           headers.set("idempotency-key", key);
         }
+
         return createNote(
           new NextRequest(req.url, {
             method: "POST",
@@ -511,10 +554,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "select * from public.crm_notes where idempotency_key=$1",
           [key],
         );
+
         const logs = await db.query(
           "select * from public.crm_command_logs where idempotency_key=$1",
           [key],
         );
+
         return { notes: notes.rows, logs: logs.rows };
       }
 
@@ -533,6 +578,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
       it("writes in the selected tenant only, by the session's person, whatever the body names", async () => {
         const key = randomUUID();
+
         const res = await post(key, {
           title: `About ${tenantB}`,
           body: `Tenant ${tenantB}`,
@@ -546,6 +592,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           actor_user_id: otherProfile,
           actor_profile_id: otherProfile,
         });
+
         expect(res.status).toBe(201);
         const reply = await res.json();
         const rows = await persisted(key);
@@ -590,6 +637,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           result_summary: {},
           error_message: null,
         });
+
         for (const value of [title, body, "restricted"])
           expect(JSON.stringify(logs)).not.toContain(value);
         expect(getAdminClient).not.toHaveBeenCalled();
@@ -601,6 +649,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "update public.tenants set status='suspended' where id=$1",
           [tenantA],
         );
+
         try {
           const refused = await post(key);
           expect(refused.status).toBe(401);
@@ -612,6 +661,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [tenantA],
           );
         }
+
         expect((await post(key)).status).toBe(201);
         expect(getAdminClient).not.toHaveBeenCalled();
       });
@@ -646,10 +696,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         titles.push(minted, malformed);
         const saved = await post(null, { title: minted });
         expect(saved.status).toBe(201);
+
         const stored = await db.query(
           "select idempotency_key from public.crm_notes where title=$1",
           [minted],
         );
+
         expect(stored.rows).toEqual([
           {
             idempotency_key: expect.stringMatching(
@@ -675,6 +727,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "select count(*)::int as n from public.audit_logs where tenant_id=$1 and action='crm_export_created'",
         [tenantA],
       );
+
       return count.rows[0]!.n;
     }
 
@@ -683,14 +736,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         "select status from public.tenants where id=$1",
         [tenantA],
       );
+
       expect(held.rows).toEqual([{ status: "active" }]);
       const before = await exportAuditCount();
+
       try {
         await db.query(
           "update public.tenants set status='suspended' where id=$1",
           [tenantA],
         );
         const settings = "/api/admin/crm/table-preferences";
+
         for (const [name, handler, path] of [
           ["records", records, "/api/admin/crm/records"],
           ["tags", tags, "/api/admin/crm/tags"],
@@ -704,6 +760,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ["tenant default", setDefault, settings + "/tenant-default"],
         ] as const) {
           const req = request(path);
+
           const res = await handler(
             handler === setDefault
               ? new NextRequest(req.url, {
@@ -719,9 +776,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
                 })
               : req,
           );
+
           expect(res.status, name).toBe(401);
           expect(res.headers.has("x-asym-scope-refused"), name).toBe(true);
         }
+
         expect(await exportAuditCount()).toBe(before);
       } finally {
         await db.query("update public.tenants set status=$2 where id=$1", [
@@ -740,10 +799,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             person,
             tenant,
           );
+
           if (operation === "preferences") return preferences(req);
+
           if (operation === "views") return views(req);
           const headers = new Headers(req.headers);
           headers.set("content-type", "application/json");
+
           return setDefault(
             new NextRequest(req.url, {
               method: "PUT",
@@ -752,6 +814,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             }),
           );
         };
+
         const auditCount = async () =>
           (
             await db.query(
@@ -759,14 +822,18 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               [tenantB],
             )
           ).rows[0].n;
+
         const before = await auditCount();
         const refused = await invoke(sole, tenantB);
         expect(refused.status).toBe(401);
         expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
         expect(await auditCount()).toBe(before);
+
         const stamp = (await db.query("select clock_timestamp()::text as ts"))
           .rows[0].ts;
+
         const res = await invoke(dual, tenantA);
+
         if (operation === "default pre-check")
           auditIds.push(
             ...(
@@ -778,6 +845,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           );
         expect(res.status).toBe(200);
         const body = await res.json();
+
         if (operation === "preferences")
           expect(body).toMatchObject({
             user: {
@@ -788,10 +856,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             },
             canManageTenantDefaults: true,
           });
+
         if (operation === "views")
           expect(body.views.map((view: { id: string }) => view.id)).toEqual([
             viewIds[0],
           ]);
+
         if (operation === "default pre-check")
           expect(body.tenantDefault.settings.columns.statusLine).toBe(true);
         expect(getAdminClient).not.toHaveBeenCalled();
@@ -803,6 +873,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         tenantId: tenantA,
         assignmentId: dual.assignment,
       });
+
       for (const [table, cols] of [
         ["crm_table_user_preferences", "profile_id,tenant_id"],
         ["crm_table_named_views", "profile_id,tenant_id"],
@@ -832,13 +903,16 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const list = await handler(req);
         expect(list.status).toBe(200);
         const body = await list.json();
+
         if (kind === "records") {
           expect(body.rows.map((r: { id: string }) => r.id).sort()).toEqual(
             donorIds.slice(0, 2).sort(),
           );
+
           const named = body.rows.find(
             (r: { id: string }) => r.id === donorIds[0],
           );
+
           expect(named.assignedMissionaryName).toBeTruthy();
           expect(named.ownerAssignmentId).toBe(otherProfile);
           expect(
@@ -851,14 +925,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(body.tags).toContain(marker);
           expect(body.tags).not.toContain(marker + "-B");
         }
+
         const scoped = await createRequestSessionClient(req, {
           tenantId: tenantA,
           assignmentId: dual.assignment,
         });
+
         const direct = await scoped
           .from("donors")
           .select("id")
           .in("id", donorIds);
+
         expect(direct.error).toBeNull();
         expect(direct.data?.map((r) => r.id).sort()).toEqual(
           donorIds.slice(0, 2).sort(),
@@ -884,20 +961,25 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         }),
       );
       expect(JSON.stringify(body)).not.toContain(workerIds[1]);
+
       const scoped = await createRequestSessionClient(req, {
         tenantId: tenantA,
         assignmentId: dual.assignment,
       });
+
       const direct = await scoped
         .from("missionaries")
         .select("id")
         .in("id", workerIds);
+
       expect(direct.error).toBeNull();
       expect(direct.data).toEqual([{ id: workerIds[0] }]);
+
       const care = await scoped
         .from("missionaries")
         .select("health_status")
         .in("id", workerIds);
+
       expect(care.error?.code).toBe("42501");
       expect(getAdminClient).not.toHaveBeenCalled();
     });
@@ -910,6 +992,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const hidden = await detail(request(path(donorIds[2])));
       expect(hidden.status).toBe(404);
       expect((await detail(request(path(randomUUID())))).status).toBe(404);
+
       for (const side of [0, 1] as const) {
         const res = await detail(request(path(donorIds[side])));
         expect(res.status).toBe(200);
@@ -924,12 +1007,15 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             score: null,
           }),
         ]);
+
         if (side === 0) {
           expect(JSON.stringify(body.giftHistory)).toContain(giftIds[0]);
           expect(JSON.stringify(body)).toContain("Riley Okafor");
         }
+
         expect(JSON.stringify(body)).not.toContain(giftIds[1]);
       }
+
       expect(getAdminClient).not.toHaveBeenCalled();
     });
 
@@ -943,16 +1029,19 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const res = await report(request(path));
         expect(res.status).toBe(200);
         const body = await res.json();
+
         const ids = {
           donors: donorIds,
           funds: fundIds,
           missionaries: workerIds,
           "sync-failures": syncIds,
         }[slice];
+
         expect(body.rows.map((row: { id: string }) => row.id)).toContain(
           ids[0],
         );
         expect(JSON.stringify(body)).not.toContain(ids.at(-1));
+
         if (slice !== "sync-failures") {
           expect(body.rows).toHaveLength(1);
           expect(body.rows[0]).toMatchObject({
@@ -965,6 +1054,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           });
           expect(body.completeness.complete).toBe(true);
         }
+
         expect(getAdminClient).not.toHaveBeenCalled();
       },
     );
@@ -974,18 +1064,23 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const gifts = ids.map(() => randomUUID());
       const assignment = randomUUID();
       const auditMarker = randomUUID();
+
       const path =
         "/api/admin/crm/reports/export?slice=donors&dateFrom=2038-02-01&dateTo=2038-02-01";
+
       const names = [
         "Export choice 0",
         "Export choice 1",
         "Export choice 2",
       ] as const;
+
       const run = async (person: typeof dual, tenant: string, query = "") => {
         const req = request(path + query, person, tenant);
         req.headers.set("user-agent", auditMarker);
+
         return download(req);
       };
+
       const audit = async () =>
         (
           await db.query(
@@ -993,11 +1088,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [auditMarker],
           )
         ).rows;
+
       try {
         await db.query(
           "insert into authz.memberships(id,user_id,tenant_id,role,staff_role) values ($1,$2,$3,'staff','finance')",
           [assignment, dualUser, tenantA],
         );
+
         for (const [i, id] of ids.entries()) {
           await db.query(
             "insert into public.donors (id,name,tenant_id,party_id,giving_preferences) values ($1,$2,$3,public.donor_party_for_insert($3,null,$2,null),$4)",
@@ -1013,9 +1110,11 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [gifts[i], id, tenantA],
           );
         }
+
         const denied = await run(sole, tenantB);
         expect(denied.status).toBe(401);
         expect(await audit()).toEqual([]);
+
         for (const finance of [false, true]) {
           const person = finance ? { ...dual, assignment } : dual;
           const res = await run(person, tenantA);
@@ -1047,11 +1146,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             anonymousGroups: 1,
             rowCount: 3,
           });
+
           const searched = await run(
             person,
             tenantA,
             "&q=" + encodeURIComponent(names[1]),
           );
+
           expect(searched.status).toBe(200);
           expect((await searched.text()).includes(names[1])).toBe(finance);
           const searchedDetails = (await audit()).at(-1).details;
@@ -1074,6 +1175,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
                 },
           );
         }
+
         expect(getAdminClient).not.toHaveBeenCalled();
       } finally {
         await db.query("delete from public.audit_logs where user_agent=$1", [
@@ -1083,12 +1185,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "delete from public.donations where id=any($1::uuid[])",
           [gifts],
         );
+
         const reportParties = (
           await db.query(
             "select party_id from public.donors where id=any($1::uuid[])",
             [ids],
           )
         ).rows.map((row) => row.party_id as string);
+
         await db.query("delete from public.donors where id=any($1::uuid[])", [
           ids,
         ]);
@@ -1103,6 +1207,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
     it("keeps both tenants' populated CRM tables isolated without a caller-side tenant condition", async () => {
       const pairs = () => [randomUUID(), randomUUID()];
+
       const staged = pairs(),
         allocations = pairs(),
         commitments = pairs(),
@@ -1111,12 +1216,15 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         corrections = pairs(),
         requests = pairs(),
         adjustments = pairs();
+
       const secondCandidate = randomUUID();
       const addedPolicies: string[] = [];
+
       try {
         for (const [i, tenant] of [tenantA, tenantB].entries()) {
           const donor = donorIds[i === 0 ? 0 : 2],
             gift = giftIds[i];
+
           await db.query(
             "insert into public.staged_gifts(id,tenant_id,donation_id,amount) values ($1,$2,$3,123)",
             [staged[i], tenant, gift],
@@ -1154,21 +1262,26 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               { fundId: fundIds[1], missionaryId: workerIds[1] },
             ],
           );
+
           const policy = await db.query(
             "insert into public.contribution_approval_policies(tenant_id) values ($1) on conflict do nothing returning tenant_id",
             [tenant],
           );
+
           if (policy.rowCount) addedPolicies.push(tenant);
         }
+
         await db.query(
           "insert into public.donor_merge_candidates(id,tenant_id,existing_donor_id,confidence) values ($1,$2,$3,'low')",
           [secondCandidate, tenantB, donorIds[2]],
         );
+
         const req = request("/"),
           scoped = await createRequestSessionClient(req, {
             tenantId: tenantA,
             assignmentId: dual.assignment,
           });
+
         for (const [table, key, ids] of [
           ["donations", "id", giftIds],
           ["funds", "id", fundIds],
@@ -1187,10 +1300,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           expect(result.error, table).toBeNull();
           expect(result.data, table).toEqual([{ [key]: ids[0] }]);
         }
+
         const careAsDevelopment = await scoped
           .from("member_care_activities")
           .select("id")
           .in("id", care);
+
         expect(
           careAsDevelopment.error,
           "member_care_activities development",
@@ -1204,6 +1319,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "insert into authz.memberships (id,user_id,tenant_id,role,staff_role) values ($1,$2,$3,'staff','member_care')",
           [careAssignmentId, dualUser, tenantA],
         );
+
         try {
           const careScoped = await createRequestSessionClient(
             new NextRequest(new URL("/", url), {
@@ -1215,10 +1331,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             }),
             { tenantId: tenantA, assignmentId: careAssignmentId },
           );
+
           const careAsMemberCare = await careScoped
             .from("member_care_activities")
             .select("id")
             .in("id", care);
+
           expect(
             careAsMemberCare.error,
             "member_care_activities member_care",
@@ -1232,6 +1350,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             careAssignmentId,
           ]);
         }
+
         for (const [table, columns, withheld, id] of [
           [
             "staged_gifts",
@@ -1257,14 +1376,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             .select(columns)
             .eq("id", id)
             .single();
+
           expect(allowed.error, table).toBeNull();
           expect(allowed.data, table).toMatchObject({ id, tenant_id: tenantA });
           const denied = await scoped.from(table).select(withheld).limit(0);
           expect(denied.error?.code, `${table}.${withheld}`).toBe("42501");
         }
+
         const policies = await scoped
           .from("field_policies")
           .select("tenant_id,field_key");
+
         expect(policies.error).toBeNull();
         expect(policies.data?.length).toBeGreaterThan(0);
         expect(
@@ -1275,20 +1397,24 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         expect(
           policies.data?.some((row) => row.field_key === fieldPolicyKey),
         ).toBe(false);
+
         const sentinelPolicy = await scoped
           .from("field_policies")
           .select("tenant_id,field_key")
           .eq("record_type", fieldPolicyRecordType)
           .eq("field_key", fieldPolicyKey)
           .eq("surface", "mission_control");
+
         expect(sentinelPolicy.error).toBeNull();
         expect(sentinelPolicy.data).toEqual([]);
+
         for (const slice of ["funds", "missionaries"]) {
           const res = await report(
             request(
               `/api/admin/crm/reports?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`,
             ),
           );
+
           expect(res.status).toBe(200);
           const body = await res.json();
           expect(body.completeness.complete).toBe(false);
@@ -1296,15 +1422,18 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             slice === "funds" ? "Unnamed fund" : "Unassigned",
           ]);
           const before = await exportAuditCount();
+
           using serialize = vi.spyOn(
             exportProjection,
             "serializeAdminCrmReportCsv",
           );
+
           const refused = await download(
             request(
               `/api/admin/crm/reports/export?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`,
             ),
           );
+
           expect(refused.status).toBe(500);
           expect(refused.headers.get("content-type")).toContain(
             "application/json",
@@ -1334,6 +1463,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [ids],
           );
         }
+
         await db.query(
           "delete from public.contribution_approval_policies where tenant_id=any($1::uuid[])",
           [addedPolicies],
@@ -1344,6 +1474,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
     it("resolves every label across two lookup chunks through PostgREST (D-18, AL-2678: each fixture missionary names a Party, and its login reaches it through that Party's profile_backfill account link, as the migration history's backfill gives a real row, not through missionaries.profile_id)", async () => {
       const ids = Array.from({ length: 151 }, () => randomUUID());
       const source = "unnest($1::uuid[]) with ordinality as f(id,n)";
+
       try {
         await db.query("begin");
         await db.query(
@@ -1383,6 +1514,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [ids, tenantA],
         );
         await db.query("commit");
+
         for (const [slice, prefix] of [
           ["donors", "Donor"],
           ["funds", "Fund"],
@@ -1394,12 +1526,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           const body = await response.json();
           expect(body.completeness.complete).toBe(true);
           expect(body.totals.giftCount).toBe(ids.length);
+
           const labels = new Map(
             body.rows.map((row: { id: string; label: string }) => [
               row.id,
               row.label,
             ]),
           );
+
           ids.forEach((id, index) =>
             expect(labels.get(id)).toBe(
               slice === "missionaries" && index === 0
@@ -1418,12 +1552,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           "delete from public.giving_target_entity_locks where missionary_id=any($1::uuid[]) or fund_id=any($1::uuid[])",
           [ids],
         );
+
         const bulkParties = (
           await db.query(
             "select party_id from public.donors where id=any($1::uuid[])",
             [ids],
           )
         ).rows.map((row) => row.party_id as string);
+
         for (const table of ["donors", "funds", "missionaries"])
           await db.query(
             `delete from public.${table} where id=any($1::uuid[])`,
@@ -1447,6 +1583,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const refused = await notes(request(path, sole, tenantB));
       expect(refused.status).toBe(401);
       expect(refused.headers.has("x-asym-scope-refused")).toBe(true);
+
       for (const [person, visible] of [
         [dual, [noteA]],
         [sole, [noteA, restrictedA]],
@@ -1454,27 +1591,33 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const req = request(path, person);
         const res = await notes(req);
         expect(res.status).toBe(200);
+
         const ids = (await res.json()).rows.map(
           (row: { id: string }) => row.id,
         );
+
         expect(
           ids
             .filter((id: string) => [noteA, noteB, restrictedA].includes(id))
             .sort(),
         ).toEqual([...visible].sort());
+
         const client = await createRequestSessionClient(req, {
           tenantId: tenantA,
           assignmentId: person.assignment,
         });
+
         const direct = await client
           .from("crm_notes")
           .select("id")
           .in("id", [noteA, noteB, restrictedA]);
+
         expect(direct.error).toBeNull();
         expect(direct.data?.map((row) => row.id).sort()).toEqual(
           [...visible].sort(),
         );
       }
+
       expect(getAdminClient).not.toHaveBeenCalled();
     });
   },

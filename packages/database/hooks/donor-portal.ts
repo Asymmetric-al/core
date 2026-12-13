@@ -187,10 +187,13 @@ function storedNameParts(profile: DonorPortalSnapshot["profile"] | null) {
   const firstName = profile?.firstName?.trim() || null;
   const lastName = profile?.lastName?.trim() || null;
   const fullName = profile?.fullName?.trim() || null;
+
   if (firstName || lastName || !fullName) {
     return { firstName, lastName, fullName, fromFullName: false };
   }
+
   const [head = "", ...rest] = fullName.split(/\s+/);
+
   return {
     firstName: head || null,
     lastName: rest.join(" ") || null,
@@ -205,32 +208,41 @@ export function applyCommittedDonorPortalPatch(
 ): DonorPortalSnapshot {
   const personalNameChanged =
     patch.firstName !== undefined || patch.lastName !== undefined;
+
   const stored = storedNameParts(snapshot.profile);
+
   const keptFirstName =
     personalNameChanged && stored.fromFullName
       ? stored.firstName
       : (snapshot.profile?.firstName ?? null);
+
   const keptLastName =
     personalNameChanged && stored.fromFullName
       ? stored.lastName
       : (snapshot.profile?.lastName ?? null);
+
   const firstName =
     patch.firstName !== undefined
       ? patch.firstName.trim() || null
       : keptFirstName;
+
   const lastName =
     patch.lastName !== undefined ? patch.lastName.trim() || null : keptLastName;
+
   const nameShownBefore =
     stored.fullName ??
     ([stored.firstName, stored.lastName].filter(Boolean).join(" ") || null);
+
   const explicitDisplayName =
     nameShownBefore !== null &&
     snapshot.profile?.displayName !== nameShownBefore;
+
   const nextFullName =
     patch.displayName?.trim() ||
     (personalNameChanged
       ? [firstName, lastName].filter(Boolean).join(" ") || null
       : (snapshot.profile?.fullName ?? null));
+
   const nextProfile = snapshot.profile
     ? {
         ...snapshot.profile,
@@ -318,6 +330,7 @@ function getDonorPortalMutationGeneration(queryClient: QueryClient): number {
 function bumpDonorPortalMutationGeneration(queryClient: QueryClient): number {
   const next = getDonorPortalMutationGeneration(queryClient) + 1;
   donorPortalMutationGenerations.set(queryClient, next);
+
   return next;
 }
 
@@ -347,13 +360,16 @@ export async function fetchDonorPortalSnapshot(
  */
 export function knownDonorRecipient(missionaryId: string | null) {
   if (!missionaryId) return null;
+
   const snapshot = getQueryClient().getQueryData<DonorPortalSnapshot>(
     DONOR_PORTAL_QUERY_KEY,
   );
+
   const gifts = [
     ...(snapshot?.donations ?? []),
     ...(snapshot?.recurringGifts ?? []),
   ];
+
   return (
     gifts.find((gift) => gift.missionary?.id === missionaryId)?.missionary ??
     null
@@ -368,6 +384,7 @@ export function useDonorPortalSnapshot() {
     queryFn: async ({ signal }) => {
       const generationAtStart = getDonorPortalMutationGeneration(queryClient);
       const snapshot = await fetchDonorPortalSnapshot(signal);
+
       if (
         signal.aborted ||
         getDonorPortalMutationGeneration(queryClient) !== generationAtStart
@@ -375,8 +392,10 @@ export function useDonorPortalSnapshot() {
         const current = queryClient.getQueryData<DonorPortalSnapshot>(
           DONOR_PORTAL_QUERY_KEY,
         );
+
         if (current) return current;
       }
+
       return snapshot;
     },
   });
@@ -410,10 +429,13 @@ export function useUpdateDonorPortal() {
     onSuccess: async ({ portal }, patch) => {
       bumpDonorPortalMutationGeneration(queryClient);
       await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
+
       if (portal) {
         queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+
         return;
       }
+
       queryClient.setQueryData<DonorPortalSnapshot | undefined>(
         DONOR_PORTAL_QUERY_KEY,
         (current) =>

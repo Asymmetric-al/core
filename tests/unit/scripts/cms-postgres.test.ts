@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const spawnSync = vi.hoisted(() => vi.fn());
+
 vi.mock("node:child_process", () => ({ spawnSync }));
 
 import { runPsql, runPsqlFile } from "../../../scripts/cms/lib/postgres.mjs";
@@ -13,6 +14,7 @@ import { runPsql, runPsqlFile } from "../../../scripts/cms/lib/postgres.mjs";
  */
 const caFixture = (name: string) =>
   path.resolve("tests/unit/scripts/release/fixtures/ca", name);
+
 const CA_FILE = caFixture("ca.crt");
 
 /**
@@ -37,6 +39,7 @@ const databaseUrl =
 beforeEach(() => {
   vi.stubEnv("PGSSLROOTCERT", CA_FILE);
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
@@ -141,6 +144,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(env.PGHOST).toBe("db.example");
     expect(env.PGDATABASE).toBe("postgres");
     expect(env.PGSSLMODE).toBe("verify-full");
+
     for (const key of [
       "PGHOSTADDR",
       "PGPORT",
@@ -291,6 +295,7 @@ const HOSTILE_PG_ENV = {
   PGPASSWORD: "ambient-password",
   PGSSLROOTCERT: CA_FILE,
 };
+
 const pgOnly = (env: Record<string, string | undefined>) =>
   Object.fromEntries(
     Object.entries(env).filter(([key]) => key.startsWith("PG")),
@@ -381,6 +386,7 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
         vi.stubEnv(key, value);
       spawnSync.mockReset();
       answer({ status: 0, stdout: "1\n", stderr: "" });
+
       for (const call of [
         () => runPsql("SELECT 1;", { databaseUrl }),
         () => runPsqlFile("x.sql", { databaseUrl }),
@@ -388,6 +394,7 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
         expect(call).toThrow(/CMS database connection is refused/);
         expect(call).toThrow(words);
       }
+
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );
@@ -409,6 +416,7 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
       expect(process.env.PGSSLROOTCERT).toBe(ambient);
       spawnSync.mockReset();
       answer({ status: 0, stdout: "1\n", stderr: "" });
+
       for (const call of [
         () => runPsql("SELECT 1;", { databaseUrl }),
         () => runPsqlFile("x.sql", { databaseUrl }),

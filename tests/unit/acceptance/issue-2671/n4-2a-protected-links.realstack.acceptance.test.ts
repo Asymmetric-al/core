@@ -14,6 +14,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 2a: protected-action link records are bound to their organization's name, generation and surface, used once, replaced by a newer link and ended by the login's epoch; nothing reaches them but service_role's named calls (real stack)",
   () => {
     const f = protectedLinkFixtures(ADMIN_URL, "n4-2a");
+
     const {
       admin,
       tenantA,
@@ -56,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
                           'private.link_issuance_leases'::regclass)
           order by c.relname`,
       );
+
       expect(tables.rows).toEqual(
         [
           "link_issuance_leases",
@@ -67,6 +69,7 @@ describe.skipIf(!ADMIN_URL)(
           relforcerowsecurity: true,
         })),
       );
+
       const privileges = await admin.query(
         `select r.rolname, t.name, p.privilege,
                 has_table_privilege(r.rolname, t.name, p.privilege) as on_table,
@@ -77,28 +80,34 @@ describe.skipIf(!ADMIN_URL)(
                              ('private.link_issuance_leases')) as t(name)
           cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) as p(privilege)`,
       );
+
       const granted = privileges.rows
         .filter((row) => row.on_table || row.on_columns)
         .map((row) => `${row.rolname} ${row.name} ${row.privilege}`);
+
       expect(granted).toEqual([
         "service_role public.protected_action_links SELECT",
       ]);
+
       const columns = await admin.query(
         `select a.attname from pg_attribute a
           where a.attrelid = 'public.protected_action_links'::regclass and a.attnum > 0 and not a.attisdropped
             and has_column_privilege('service_role', 'public.protected_action_links', a.attname, 'SELECT')
           order by a.attname`,
       );
+
       expect(columns.rows.map((row) => row.attname)).toEqual([
         "selector",
         "tenant_id",
       ]);
+
       const nameColumns = await admin.query(
         `select a.attname from pg_attribute a
           where a.attrelid = 'public.site_domains'::regclass and a.attnum > 0 and not a.attisdropped
             and has_column_privilege('service_role', 'public.site_domains', a.attname, 'SELECT')
           order by a.attname`,
       );
+
       expect(nameColumns.rows.map((row) => row.attname)).toEqual([
         "generation",
         "tenant_id",
@@ -130,6 +139,7 @@ describe.skipIf(!ADMIN_URL)(
                               'take_link_issuance_lease', 'release_link_issuance_lease')
           order by 1`,
       );
+
       expect(calls.rows.length).toBe(25);
       expect(
         calls.rows
@@ -141,15 +151,18 @@ describe.skipIf(!ADMIN_URL)(
           ),
         "the generation-anchored wrappers are gone (N5 part 2)",
       ).toEqual([]);
+
       for (const row of calls.rows) {
         expect(row.anon, row.signature).toBe(false);
         expect(row.authenticated, row.signature).toBe(false);
         expect(row.service_role, row.signature).toBe(true);
       }
+
       const helper = await admin.query(
         `select has_function_privilege('service_role', 'private.login_by_email(text)', 'EXECUTE') as service,
                 has_function_privilege('tenant_guard', 'private.login_by_email(text)', 'EXECUTE') as guard`,
       );
+
       expect(helper.rows[0]).toEqual({ service: false, guard: true });
     });
 
@@ -157,10 +170,12 @@ describe.skipIf(!ADMIN_URL)(
       const who = await staff();
       const link = await issue(who);
       expect(link.answer).toMatchObject({ issued: true, host: core.staff });
+
       const row = await admin.query(
         "select tenant_id, name_generation, host, surface, kind, status, verifier_digest, recipient_user_id from public.protected_action_links where selector = $1",
         [link.selector],
       );
+
       expect(row.rows[0]).toMatchObject({
         tenant_id: tenantA,
         name_generation: String(CORE),
@@ -173,9 +188,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         (row.rows[0].verifier_digest as Buffer).includes(link.verifier),
       ).toBe(false);
+
       const anchored = await issue(who, {
         membership: await f.assignmentOf(who),
       });
+
       expect(anchored.answer).toMatchObject({ issued: true, host: core.staff });
 
       const refused = { issued: false };
@@ -198,6 +215,7 @@ describe.skipIf(!ADMIN_URL)(
         (await issue(inC, { tenant: tenantC })).answer,
         "an organization whose own names are not active",
       ).toMatchObject({ issued: true, host: core.staff });
+
       for (const surface of ["missionary", "donor_account"] as const)
         expect(
           (await issue(inC, { tenant: tenantC, surface })).answer,
@@ -226,6 +244,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await admit(tenantA, who.email), label).toBe(false);
         expect((await issue(who)).answer, label).toEqual({ issued: false });
       }
+
       expect(
         await admit(tenantA, `n4-2a-nobody-${randomUUID()}@example.test`),
       ).toBe(false);
@@ -238,10 +257,12 @@ describe.skipIf(!ADMIN_URL)(
         "a recipient whose address names another login",
       ).toEqual({ issued: false });
       expect((await issue(kept)).answer).toMatchObject({ issued: true });
+
       const rows = await admin.query(
         "select count(*)::int as n from public.protected_action_links where recipient_user_id = any($1::uuid[])",
         [[outsider.user, operator.user, revoked.user, stranger.user]],
       );
+
       expect(rows.rows[0].n).toBe(0);
     });
 
@@ -255,6 +276,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).toEqual(refused);
       expect(await redeem(first, g.B, landing())).toEqual(refused);
+
       for (const surface of ["missionary", "donor_account"])
         expect(
           await redeem(first, CORE, landing(), { surface }),
@@ -288,6 +310,7 @@ describe.skipIf(!ADMIN_URL)(
         "update public.donor_portal_hosts set primary_domain = null where tenant_id = $1",
         [tenantC],
       );
+
       try {
         expect(
           await redeem(link, CORE, landing(), { surface: "missionary" }),
@@ -338,6 +361,7 @@ describe.skipIf(!ADMIN_URL)(
       const { link, mine } = await redeemedAndSealed(who);
       const other = await issue(await staff());
       const refused = { status: "refused" };
+
       for (const options of [
         { selector: other.selector },
         { surface: "missionary" },
@@ -364,6 +388,7 @@ describe.skipIf(!ADMIN_URL)(
           label,
         ).toEqual(refused);
       }
+
       expect(await read(link, mine, CORE)).toEqual({
         status: "live",
         state: "redeemed",
@@ -385,9 +410,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(typeof first.sealed_credential).toBe("string");
       expect(first.landing_seconds).toBeGreaterThan(890);
       expect(first.landing_seconds).toBeLessThanOrEqual(900);
+
       const again = await redeem(link, CORE, landing(), {
         existing: mine,
       });
+
       expect(again).toEqual({
         status: "resumed",
         kind: "recovery",
@@ -441,10 +468,12 @@ describe.skipIf(!ADMIN_URL)(
       const moved = await issue(await staff());
       const movedLanding = landing();
       await redeem(moved, CORE, movedLanding);
+
       const movedOwner = await admin.query(
         "select recipient_user_id from public.protected_action_links where selector = $1",
         [moved.selector],
       );
+
       await asService((c) =>
         c.query("select public.advance_login_link_epoch($1)", [
           movedOwner.rows[0].recipient_user_id,
@@ -458,10 +487,12 @@ describe.skipIf(!ADMIN_URL)(
     it("lets two sessions press one link at once and redeems it for exactly one", async () => {
       const who = await staff();
       const link = await issue(who);
+
       const answers = await Promise.all([
         redeem(link, CORE, landing()),
         redeem(link, CORE, landing()),
       ]);
+
       expect(answers.map((a) => a.status).sort()).toEqual([
         "redeemed",
         "replayed",
@@ -482,6 +513,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const who = await login();
       await member(who, tenantM);
+
       try {
         const before = await name(hostM, tenantM, ["staff"], "active", true);
         const link = await issue(who, { site: siteM });
@@ -534,6 +566,7 @@ describe.skipIf(!ADMIN_URL)(
     it("ends a login's live links when its epoch advances", async () => {
       const who = await staff();
       const link = await issue(who);
+
       const advanced = await asService(
         async (c) =>
           (
@@ -542,6 +575,7 @@ describe.skipIf(!ADMIN_URL)(
             ])
           ).rows[0].r,
       );
+
       expect(Number(advanced)).toBe(1);
       expect(await redeem(link, CORE, landing())).toEqual({
         status: "refused",
@@ -551,6 +585,7 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps the sealed credential until the session it opens is confirmed, so an outage before that can be tried again; confirming opens the landing once (fix round F4)", async () => {
       const who = await staff();
       const { link, mine, resealed } = await redeemedAndSealed(who);
+
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const opening = await open(link, mine, CORE, ["recovery"]);
         expect(opening, `attempt ${attempt}`).toMatchObject({
@@ -563,6 +598,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toBe(true);
       }
+
       expect(await stored(link)).toMatchObject({
         status: "redeemed",
         seal_version: 2,
@@ -622,10 +658,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(await consume(link, mine, CORE, ["recovery", who.user])).toEqual({
         status: "landed",
       });
+
       const epoch = await admin.query(
         "select epoch from private.login_link_epochs where user_id = $1",
         [who.user],
       );
+
       expect(Number(epoch.rows[0].epoch)).toBe(1);
       expect(await consume(link, mine, CORE, ["recovery", who.user])).toEqual({
         status: "refused",
@@ -648,18 +686,22 @@ describe.skipIf(!ADMIN_URL)(
       const pressed = await issue(await staff());
       const { link: landed, mine } = await redeemedAndSealed(who);
       const opener = await staff();
+
       const { link: opened, mine: openedMine } =
         await redeemedAndSealed(opener);
+
       await open(opened, openedMine, CORE, ["recovery"]);
       expect(
         await confirm(opened, openedMine, CORE, ["recovery", opener.user]),
         "opened before the move",
       ).toEqual({ status: "opened" });
       const refused = { status: "refused" };
+
       for (const link of [fresh, pressed])
         expect((await stored(link)).status, "live before the move").toBe(
           "issued",
         );
+
       const origin = (selector: string) =>
         asService(
           async (c) =>
@@ -670,6 +712,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
         );
+
       expect(await origin(fresh.selector)).toEqual([
         { tenant_id: tenantA, host: core.staff, surface: "staff" },
       ]);
@@ -678,6 +721,7 @@ describe.skipIf(!ADMIN_URL)(
         "update private.core_surface_hosts set host = $1 where surface = 'staff'",
         [moved],
       );
+
       try {
         for (const link of [fresh, pressed, landed, opened])
           expect(await origin(link.selector), "no name answers it").toEqual([]);
@@ -704,6 +748,7 @@ describe.skipIf(!ADMIN_URL)(
           [core.staff],
         );
       }
+
       for (const link of [fresh, pressed, landed, opened])
         expect(await origin(link.selector)).toHaveLength(1);
       expect(
@@ -734,6 +779,7 @@ describe.skipIf(!ADMIN_URL)(
     it("answers whether a recovery that began at a given moment is still unused by any save since (issue 2877 item 9)", async () => {
       const who = await login();
       const began = new Date(Date.now() - 60_000).toISOString();
+
       const unused = (at: string) =>
         asService(
           async (c) =>
@@ -744,6 +790,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].r as boolean,
         );
+
       expect(await unused(began)).toBe(true);
       await asService((c) =>
         c.query("select public.advance_login_link_epoch($1)", [who.user]),
@@ -756,9 +803,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("limits link issuance per account and per address in a fifteen-minute window", async () => {
       const account = `n4-2a-limit-${randomUUID()}@example.test`;
+
       const take = (who: string, address: string) => {
         trackWindowKey(who);
         trackWindowKey(address);
+
         return asService(
           async (c) =>
             (
@@ -769,13 +818,16 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].r as boolean,
         );
       };
+
       const answers = [];
+
       for (let i = 0; i < 4; i += 1)
         answers.push(await take(account, `198.51.100.${i + 1}`));
       expect(answers).toEqual([true, true, true, false]);
 
       const address = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
       const byAddress = [];
+
       for (let i = 0; i < 11; i += 1)
         byAddress.push(
           await take(`n4-2a-addr-${randomUUID()}@example.test`, address),
@@ -790,6 +842,7 @@ describe.skipIf(!ADMIN_URL)(
     it("lets one issuance at a time hold a login's lease, releases it only to its holder, and frees it when it lapses (fix round F6)", async () => {
       const account = `n4-2a-lease-${randomUUID()}@example.test`;
       trackLeaseAccount(account);
+
       const take = (who = account) =>
         asService(
           async (c) =>
@@ -799,6 +852,7 @@ describe.skipIf(!ADMIN_URL)(
               ])
             ).rows[0].r as string | null,
         );
+
       const release = (token: string, who = account) =>
         asService((c) =>
           c.query("select public.release_link_issuance_lease($1, $2)", [
@@ -806,6 +860,7 @@ describe.skipIf(!ADMIN_URL)(
             token,
           ]),
         );
+
       const [first, second] = await Promise.all([take(), take()]);
       expect([first, second].filter(Boolean)).toHaveLength(1);
       const held = (first ?? second)!;
@@ -824,10 +879,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(after).toMatch(/^[0-9a-f-]{36}$/);
       expect(after).not.toBe(next);
       await release(after!);
+
       const stored = await admin.query(
         "select count(*)::int as n from private.link_issuance_leases where account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')",
         [account],
       );
+
       expect(stored.rows[0].n).toBe(0);
       expect(
         await callCode("select public.take_link_issuance_lease('')", []),

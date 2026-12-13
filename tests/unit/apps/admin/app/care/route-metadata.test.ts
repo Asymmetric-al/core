@@ -19,6 +19,7 @@ it.each([
       ),
       "utf8",
     );
+
     expect(source).toContain(`title: "${title}"`);
     expect(source).toContain("export const metadata: Metadata");
     expect(source).toContain("return <PageClient />");

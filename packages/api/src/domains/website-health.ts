@@ -49,14 +49,17 @@ async function inspectCertificate(host: string, address: string) {
         servername: host,
         rejectUnauthorized: true,
       });
+
       const timer = setTimeout(
         () => socket.destroy(new Error("Certificate check timed out")),
         PROBE_TIMEOUT_MS,
       );
+
       socket.once("secureConnect", () => {
         const cert = socket.getPeerCertificate();
         const problem = tls.checkServerIdentity(host, cert);
         const expiry = Date.parse(cert.valid_to);
+
         if (!socket.authorized || problem || !Number.isFinite(expiry))
           reject(new Error("Certificate does not verify for the website"));
         else
@@ -74,22 +77,27 @@ async function inspectCertificate(host: string, address: string) {
 
 export function websitePorts(): CutoverPorts {
   const resolver = new Resolver({ timeout: 2000, tries: 2 });
+
   const dns = createNodeDnsPort({
     resolveTxt: (name) => resolver.resolveTxt(name),
     resolve4: (name) => resolver.resolve4(name),
     resolve6: (name) => resolver.resolve6(name),
     resolveCname: (name) => resolver.resolveCname(name),
   });
+
   const transport = createDefaultProbeTransportPort();
+
   return {
     ...dns,
     certificate: inspectCertificate,
     probe(input) {
       if (!input.address) return transport.probeRefusal(input);
       const address = input.address;
+
       const pinned = createDefaultProbeTransportPort({
         lookup: async () => [{ address, family: isIP(address) === 6 ? 6 : 4 }],
       });
+
       return pinned.probeRefusal(input);
     },
   };
@@ -105,6 +113,7 @@ export async function checkWebsite(
     io
       .probe({ host, url: `https://${host}${path}`, method, address })
       .catch(() => ({ kind: "failed" as const, reason: "HTTPS unavailable" }));
+
   const [matches, root, refusals] = await Promise.all([
     control && control.name === "_asym-verify." + host
       ? io
@@ -121,6 +130,7 @@ export async function checkWebsite(
     check("GET", "/"),
     Promise.all(REFUSAL_PROBES.map(({ method, path }) => check(method, path))),
   ]);
+
   return {
     control: matches,
     https:
@@ -137,16 +147,19 @@ export async function inspectCutover(
   now = Date.now(),
 ) {
   const parsed = validateDomainHostForOnboarding(input.host);
+
   if (!parsed.ok || !isPublicIpAddress(input.address))
     throw new Error(
       "Supply an organization website hostname and a public destination IP.",
     );
   const { host } = parsed;
+
   const [records, certificate, health] = await Promise.all([
     io.resolveAddress(host).catch(() => null),
     io.certificate(host, input.address).catch(() => null),
     checkWebsite(host, input.control ?? null, io, input.address),
   ]);
+
   const pointed =
     !!records &&
     (records.a.includes(input.address) ||
@@ -158,7 +171,9 @@ export async function inspectCutover(
             (name) => name.toLowerCase().replace(/\.$/, "") === r.value,
           ),
       ));
+
   const dns = pointed || health.control;
+
   return {
     host,
     address: input.address,

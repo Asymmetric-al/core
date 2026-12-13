@@ -27,12 +27,14 @@ import {
 } from "../../../scripts/verify/seed-counts.mjs";
 
 const scratch = mkdtempSync(path.join(tmpdir(), "seed-counts-"));
+
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 function rootWith(content: string) {
   const root = mkdtempSync(path.join(scratch, "root-"));
   mkdirSync(path.join(root, "supabase"));
   writeFileSync(path.join(root, EXPECTATIONS_PATH), content);
+
   return root;
 }
 
@@ -52,33 +54,45 @@ describe("the tracked expectation file", () => {
     );
     const snippet = /\bnode -e '([^']+)'/.exec(script)?.[1];
     expect(snippet, "seed-demo.sh reads the counts with node -e").toBeTruthy();
+
     const printed = (file: string) => {
       const r = spawnSync(process.execPath, ["-e", snippet!, file], {
         encoding: "utf8",
       });
+
       expect(r.status, r.stderr).toBe(0);
+
       return r.stdout.trim();
     };
+
     const line = (c: Record<string, number>) =>
       `${c["public.profiles"]} profiles, ${c["public.tenants"]} tenants, ${c["authz.memberships"]} live memberships`;
+
     expect(printed(EXPECTATIONS_PATH)).toBe(line(expectations));
+
     const changed = {
       ...expectations,
       "public.profiles": 9,
       "public.tenants": 3,
       "authz.memberships": 11,
     };
+
     const root = rootWith(
       JSON.stringify({ description: "changed", counts: changed }),
     );
+
     expect(printed(path.join(root, EXPECTATIONS_PATH))).toBe(line(changed));
+
     const list = /WHERE id IN \(([^)]*)\)\) AS fixture_profile_rows/.exec(
       script,
     )?.[1];
+
     const ids = [...(list ?? "").matchAll(/'([0-9a-f-]{36})'/g)].map(
       ([, id]) => id!,
     );
+
     expect(ids).toHaveLength(expectations["public.profiles"]!);
+
     for (const id of ids) expect(seed).toContain(`('${id}', '`);
   });
 
@@ -86,16 +100,21 @@ describe("the tracked expectation file", () => {
     const script = readFileSync("scripts/seed-demo.sh", "utf8");
     const snippet = /\bnode -e '([^']+)'/.exec(script)?.[1];
     expect(snippet, "seed-demo.sh reads the counts with node -e").toBeTruthy();
+
     const run = (content: string) => {
       const file = path.join(rootWith(content), EXPECTATIONS_PATH);
+
       return spawnSync(process.execPath, ["-e", snippet!, file], {
         encoding: "utf8",
       });
     };
+
     const counts = readSeedExpectations();
+
     const without = Object.fromEntries(
       Object.entries(counts).filter(([key]) => key !== "authz.memberships"),
     );
+
     for (const [label, content, key] of [
       ["missing", JSON.stringify({ counts: without }), "authz.memberships"],
       [
@@ -124,6 +143,7 @@ describe("the tracked expectation file", () => {
       const r = run(content);
       expect(r.status, `${label}: ${r.stdout}${r.stderr}`).not.toBe(0);
       expect(r.stdout, label).toBe("");
+
       if (key) expect(r.stderr, label).toContain(key);
     }
   });
@@ -133,6 +153,7 @@ describe("the tracked expectation file", () => {
       ".github/workflows/ci-integration.yml",
       "utf8",
     );
+
     expect(workflow).toContain(
       `      - name: Verify seed counts\n        if: ${SEED_READY}\n        run: node scripts/verify/seed-counts.mjs\n`,
     );
@@ -205,6 +226,7 @@ describe("checkSeedCounts", () => {
       "public.profiles": "1",
       "public.tenants": "2",
     };
+
     expect(
       checkSeedCounts({ expectations, count: (table) => found[table]! }),
     ).toEqual({
@@ -221,6 +243,7 @@ describe("checkSeedCounts", () => {
       "public.profiles": "3",
       "public.tenants": "2",
     };
+
     expect(
       checkSeedCounts({ expectations, count: (table) => found[table]! }),
     ).toEqual({
@@ -249,6 +272,7 @@ describe("main", () => {
   const capture = () => {
     const out: string[] = [];
     const err: string[] = [];
+
     return {
       out,
       err,
@@ -256,6 +280,7 @@ describe("main", () => {
       printError: (line: string) => err.push(line),
     };
   };
+
   const root = () => rootWith('{"counts": {"public.profiles": 1}}\n');
 
   it("exits 0 when the counts match", () => {
@@ -288,6 +313,7 @@ describe("main", () => {
         root: bad,
         count: () => {
           counted = true;
+
           return "1";
         },
         ...io,
@@ -304,6 +330,7 @@ describe.runIf(process.platform !== "win32")(
   "node scripts/verify/seed-counts.mjs",
   () => {
     const expectations = readSeedExpectations();
+
     const databaseUrl =
       "postgresql://postgres:postgres@127.0.0.1:5432/seed_counts_fixture";
 
@@ -315,12 +342,14 @@ describe.runIf(process.platform !== "win32")(
         `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >> "${dir}/args"\nprintf '%s|%s\\n' "\${PGPASSWORD:-}" "\${PGHOSTADDR:-}" >> "${dir}/env"\n${body}\n`,
       );
       chmodSync(bin, 0o755);
+
       return {
         bin,
         args: () => readFileSync(path.join(dir, "args"), "utf8"),
         env: () => readFileSync(path.join(dir, "env"), "utf8"),
       };
     }
+
     const run = (bin: string, env: NodeJS.ProcessEnv = {}) =>
       spawnSync(process.execPath, ["scripts/verify/seed-counts.mjs"], {
         encoding: "utf8",
@@ -336,14 +365,18 @@ describe.runIf(process.platform !== "win32")(
       const cases = Object.entries(expectations)
         .map(([table, count]) => {
           const [schema, name] = table.split(".");
+
           return `  *'"${schema}"."${name}"'*) echo " ${count} " ;;`;
         })
         .join("\n");
+
       const psql = fakePsql(
         `sql="\${@: -1}"\ncase "$sql" in\n${cases}\n  *) exit 3 ;;\nesac`,
       );
+
       const result = run(psql.bin, { PGHOSTADDR: "10.9.9.9" });
       expect(result.status, result.stderr).toBe(0);
+
       for (const [table, count] of Object.entries(expectations))
         expect(result.stdout).toContain(
           `Verified ${table} seeded row count: ${count}`,

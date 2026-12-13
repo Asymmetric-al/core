@@ -43,6 +43,7 @@ export const THROUGH_HTTPS: Observation[] = [
 export async function codeOf(work: Promise<unknown>): Promise<string | null> {
   try {
     await work;
+
     return null;
   } catch (error) {
     return (error as { code?: string }).code ?? "unknown";
@@ -80,6 +81,7 @@ export function createDomainWorld(url: string) {
     ]);
     const tenants = orgs.map((o) => o.tenantId);
     const users = orgs.flatMap((o) => [o.userId, o.operatorId]);
+
     if (tenants.length > 0) {
       await observer.query("begin");
       await observer.query(
@@ -90,6 +92,7 @@ export function createDomainWorld(url: string) {
         "update public.donor_portal_hosts set primary_domain = null where tenant_id = any($1::uuid[])",
         [tenants],
       );
+
       for (const table of [
         "private.domain_onboarding_enabled_tenants",
         "public.site_domain_proof_evidence",
@@ -107,6 +110,7 @@ export function createDomainWorld(url: string) {
           [tenants],
         );
       }
+
       await observer.query(
         "delete from authz.platform_operators where user_id = any($1::uuid[])",
         [users],
@@ -129,6 +133,7 @@ export function createDomainWorld(url: string) {
       );
       await observer.query("commit");
     }
+
     await s1.end();
     await s2.end();
     await observer.end();
@@ -145,7 +150,9 @@ export function createDomainWorld(url: string) {
       opts.sub,
       opts.headers?.["x-asym-tenant"],
     );
+
     await client.query(`set local role ${role}`);
+
     const claims = opts.sub
       ? JSON.stringify({
           session_id: sessionId,
@@ -154,6 +161,7 @@ export function createDomainWorld(url: string) {
           ...(opts.aal ? { aal: opts.aal } : {}),
         })
       : "";
+
     await client.query(
       `select set_config('request.jwt.claims',$1,true),
               set_config('request.jwt.claim.sub','',true),
@@ -183,10 +191,12 @@ export function createDomainWorld(url: string) {
     params: unknown[] = [],
   ): Promise<T> {
     await client.query("begin");
+
     try {
       await enter(client);
       const res = await client.query(sql, params);
       await client.query("commit");
+
       return res.rows[0] as T;
     } catch (error) {
       await client.query("rollback").catch(() => {});
@@ -196,6 +206,7 @@ export function createDomainWorld(url: string) {
 
   async function seedOrganization(label: string): Promise<Org> {
     const tenantId = randomUUID();
+
     const org: Org = {
       tenantId,
       userId: randomUUID(),
@@ -205,6 +216,7 @@ export function createDomainWorld(url: string) {
       host: `${label}-${tenantId.slice(0, 8)}.hope-missions.org`,
       generation: 0,
     };
+
     orgs.push(org);
     await observer.query("begin");
     await observer.query(
@@ -249,23 +261,27 @@ export function createDomainWorld(url: string) {
       [tenantId],
     );
     await observer.query("commit");
+
     return org;
   }
 
   async function seedClaimedAndAttached(label: string): Promise<Org> {
     const org = await seedOrganization(label);
+
     const started = await inTx<{ result: { attempt: { id: string } } }>(
       s1,
       (c) => asStaff(c, org),
       "select public.start_domain_verification($1,$2,$3,array['website']::text[],'production') as result",
       [org.tenantId, org.host, org.siteId],
     );
+
     const claimed = await inTx<{ result: { domain: { generation: number } } }>(
       s1,
       (c) => asCaller(c, "service_role", {}),
       "select public.claim_verified_domain($1, null, '{\"fixture\":true}'::jsonb) as result",
       [started.result.attempt.id],
     );
+
     org.generation = claimed.result.domain.generation;
     await inTx(
       s1,
@@ -273,6 +289,7 @@ export function createDomainWorld(url: string) {
       "select public.record_domain_attachment($1,$2,$3)",
       [org.tenantId, org.host, "domain fixture"],
     );
+
     return org;
   }
 
@@ -284,6 +301,7 @@ export function createDomainWorld(url: string) {
     keepOpen = false,
   ) {
     await client.query("begin");
+
     try {
       await asCaller(client, "service_role", {});
       await client.query(
@@ -296,6 +314,7 @@ export function createDomainWorld(url: string) {
           JSON.stringify(observations),
         ],
       );
+
       if (!keepOpen) await client.query("commit");
     } catch (error) {
       await client.query("rollback").catch(() => {});
@@ -310,6 +329,7 @@ export function createDomainWorld(url: string) {
     seconds: number,
   ) {
     await client.query("begin");
+
     try {
       await asCaller(client, "service_role", {});
       await client.query(
@@ -336,6 +356,7 @@ export function createDomainWorld(url: string) {
     const org = await seedClaimedAndAttached(label);
     await record(s1, org, THROUGH_HTTPS);
     await record(s1, org, [PASS_REFUSALS]);
+
     return org;
   }
 
@@ -357,6 +378,7 @@ export function createDomainWorld(url: string) {
       "select sign_in_ready_at, activation_proved_at, state from public.site_domains where tenant_id=$1 and host=$2",
       [org.tenantId, org.host],
     );
+
     return res.rows[0]!;
   }
 
@@ -364,18 +386,22 @@ export function createDomainWorld(url: string) {
     return {
       rpc: async (fn, args = {}) => {
         const names = Object.keys(args);
+
         if (
           !/^[a-z_]+$/.test(fn) ||
           !names.every((name) => /^p_[a-z_]+$/.test(name))
         ) {
           throw new Error(`unexpected worker rpc: ${fn}`);
         }
+
         const values = names.map((name) => {
           const value = args[name];
+
           return value !== null && typeof value === "object"
             ? JSON.stringify(value)
             : value;
         });
+
         try {
           const row = await inTx<{ result: unknown }>(
             client,
@@ -385,12 +411,14 @@ export function createDomainWorld(url: string) {
               .join(", ")})) as result`,
             values,
           );
+
           return { data: row.result, error: null };
         } catch (error) {
           const { code, message } = error as {
             code?: string;
             message?: string;
           };
+
           return { data: null, error: { code, message } };
         }
       },
@@ -402,6 +430,7 @@ export function createDomainWorld(url: string) {
       "select to_jsonb(d) as row from public.site_domains d where d.tenant_id=$1 and d.host=$2",
       [org.tenantId, org.host],
     );
+
     return { ...res.rows[0]!.row, is_home: false };
   }
 
@@ -409,19 +438,23 @@ export function createDomainWorld(url: string) {
     const res = await observer.query<{ at: string }>(
       "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as at",
     );
+
     return res.rows[0]!.at;
   }
 
   async function waitForBlocker(waitingPid: number, blockerPid: number) {
     const deadline = Date.now() + 10_000;
+
     while (Date.now() < deadline) {
       const res = await observer.query<{ blockers: number[] | null }>(
         "select pg_blocking_pids($1) as blockers",
         [waitingPid],
       );
+
       if ((res.rows[0]?.blockers ?? []).includes(blockerPid)) return;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
+
     throw new Error(`expected pid ${waitingPid} to wait on pid ${blockerPid}`);
   }
 

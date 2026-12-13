@@ -1,0 +1,29 @@
+import type { Client } from "./client";
+
+type Expected = { id: string; party_id: string };
+
+declare const client: Pick<Client, "from">;
+declare const tenantId: string;
+declare const missionaryIds: string[];
+
+const workers = await client
+  .from("missionaries")
+  .select("id, party_id")
+  .eq("tenant_id", tenantId)
+  .in("id", missionaryIds);
+
+type Selected = NonNullable<typeof workers.data>[number];
+
+export const rows: Expected[] = workers.data ?? [];
+export const sample: Selected = { id: "worker", party_id: "party" };
+export const wrongId: Selected["id"] = 42;
+export const wrongParty: Selected["party_id"] = false;
+
+const other = await client
+  .from("missionaries")
+  .select("id, party_id:manual_attention")
+  .eq("tenant_id", tenantId)
+  .in("id", missionaryIds);
+
+export const flags: { id: string; party_id: boolean }[] = other.data ?? [];
+export const wrongRows: Expected[] = other.data ?? [];

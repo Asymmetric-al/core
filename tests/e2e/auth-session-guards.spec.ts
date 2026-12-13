@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 const expectedHomePath = process.env.E2E_EXPECTED_HOME_PATH;
+
 const expectedPostSignOutPath =
   process.env.E2E_EXPECTED_SIGNOUT_PATH || "/login";
 
@@ -38,11 +39,13 @@ test("session guard flow: login, persistence, /login redirect, sign out", async 
 
   const profileMenu = page.getByRole("button", { name: "Open profile menu" });
   const accountMenu = page.getByTestId("account-menu").first();
+
   if (await profileMenu.isVisible().catch(() => false)) {
     await profileMenu.click();
   } else if (await accountMenu.isVisible().catch(() => false)) {
     await accountMenu.click();
   }
+
   const signOutButton = page.getByTestId("auth-signout").first();
   await expect(signOutButton).toBeVisible({ timeout: 10000 });
   await signOutButton.click();

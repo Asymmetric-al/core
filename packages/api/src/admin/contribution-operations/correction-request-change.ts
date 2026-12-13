@@ -45,6 +45,7 @@ function describeNonAdjustment(
 ): CorrectionChangeLine[] | null | undefined {
   if (actionType === "refund") {
     const amount = payload.amount;
+
     if (
       typeof amount !== "number" ||
       !Number.isSafeInteger(amount) ||
@@ -52,6 +53,7 @@ function describeNonAdjustment(
     ) {
       return null;
     }
+
     return [
       {
         label: "Refund amount",
@@ -60,9 +62,12 @@ function describeNonAdjustment(
       },
     ];
   }
+
   if (actionType === "donor_relink") {
     const donorId = payload.donorId;
+
     if (typeof donorId !== "string" || !donorId.trim()) return null;
+
     return [
       {
         label: "Donor",
@@ -71,6 +76,7 @@ function describeNonAdjustment(
       },
     ];
   }
+
   return undefined;
 }
 
@@ -90,11 +96,13 @@ function readProposed(
 
 function sentenceCase(value: string): string {
   const words = value.replace(/[_-]+/g, " ").trim().toLowerCase();
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function fundLabel(id: string | null, names: CorrectionChangeNames): string {
   if (!id) return "None";
+
   return names.funds.get(id) ?? "Unknown fund";
 }
 
@@ -103,6 +111,7 @@ function missionaryLabel(
   names: CorrectionChangeNames,
 ): string {
   if (!id) return "None";
+
   return names.missionaries.get(id) ?? "Unknown missionary";
 }
 
@@ -126,8 +135,10 @@ export function describeCorrectionRequestChange(input: {
     input.current,
     input.names,
   );
+
   if (direct !== undefined) return direct;
   const proposed = readProposed(input.actionType, input.payload);
+
   if (!proposed) return null;
   const { current, names } = input;
   const lines: CorrectionChangeLine[] = [];
@@ -145,6 +156,7 @@ export function describeCorrectionRequestChange(input: {
       ),
     });
   }
+
   if (proposed.designationLines !== undefined) {
     const count = current.designationLineCount;
     lines.push({
@@ -153,9 +165,11 @@ export function describeCorrectionRequestChange(input: {
       to: proposed.designationLines
         .map((line) => {
           const fund = fundLabel(line.fundId, names);
+
           const missionary = line.missionaryId
             ? ` (${missionaryLabel(line.missionaryId, names)})`
             : "";
+
           return `${fund}${missionary} ${formatSharedContributionAmount(
             line.amountCents,
             current.currencyCode,
@@ -164,6 +178,7 @@ export function describeCorrectionRequestChange(input: {
         .join("; "),
     });
   }
+
   if (proposed.fundId !== undefined) {
     lines.push({
       label: "Fund",
@@ -171,6 +186,7 @@ export function describeCorrectionRequestChange(input: {
       to: fundLabel(proposed.fundId, names),
     });
   }
+
   if (proposed.missionaryId !== undefined) {
     lines.push({
       label: "Missionary",
@@ -179,6 +195,7 @@ export function describeCorrectionRequestChange(input: {
       to: missionaryLabel(proposed.missionaryId, names),
     });
   }
+
   if (proposed.paymentStatus !== undefined) {
     lines.push({
       label: "Payment status",
@@ -186,6 +203,7 @@ export function describeCorrectionRequestChange(input: {
       to: sentenceCase(proposed.paymentStatus),
     });
   }
+
   return lines.length > 0 ? lines : null;
 }
 
@@ -203,23 +221,33 @@ export function correctionRequestReferenceIds(
   const fundIds = new Set<string>();
   const missionaryIds = new Set<string>();
   const donorIds = new Set<string>();
+
   for (const request of requests) {
     if (request.actionType === "donor_relink") {
       const donorId = request.payload.donorId;
+
       if (typeof donorId === "string" && donorId.trim()) {
         donorIds.add(donorId.trim());
       }
+
       continue;
     }
+
     const proposed = readProposed(request.actionType, request.payload);
+
     if (!proposed) continue;
+
     if (proposed.fundId) fundIds.add(proposed.fundId);
+
     if (proposed.missionaryId) missionaryIds.add(proposed.missionaryId);
+
     for (const line of proposed.designationLines ?? []) {
       if (line.fundId) fundIds.add(line.fundId);
+
       if (line.missionaryId) missionaryIds.add(line.missionaryId);
     }
   }
+
   return {
     fundIds: [...fundIds],
     missionaryIds: [...missionaryIds],

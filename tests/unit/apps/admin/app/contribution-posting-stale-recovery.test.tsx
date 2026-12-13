@@ -159,6 +159,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     cleanup();
     getQueryClient().clear();
     vi.restoreAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
@@ -169,6 +170,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   it("sends expectedStagedGiftUpdatedAt on overlay Approve and refetches detail when another person changed the gift", async () => {
     let detailReads = 0;
     const actionBodies: Array<Record<string, unknown>> = [];
+
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
@@ -176,6 +178,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           actionBodies.push(
             JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
           );
+
           return {
             ok: false,
             status: 409,
@@ -185,7 +188,9 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
             }),
           };
         }
+
         detailReads += 1;
+
         return {
           ok: true,
           status: 200,
@@ -202,6 +207,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           }),
         };
       });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -222,6 +228,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       { name: /approve/i },
       { timeout: 10_000 },
     );
+
     fireEvent.click(approveButton);
 
     await waitFor(() => {
@@ -239,12 +246,14 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
   it("sends expectedRevision and expectedStagedGiftUpdatedAt when approving a correction request and invalidates queries on stale refusal", async () => {
     const decisionBodies: Array<Record<string, unknown>> = [];
+
     const fetchMock = vi
       .fn()
       .mockImplementation(async (_url: string, init?: RequestInit) => {
         decisionBodies.push(
           JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
         );
+
         return new Response(
           JSON.stringify({
             error:
@@ -253,6 +262,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           { status: 409, headers: { "content-type": "application/json" } },
         );
       });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -302,6 +312,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {
     const detail = makeDetailPayload();
     const actionBodies: Array<Record<string, unknown>> = [];
+
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
@@ -309,6 +320,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           actionBodies.push(
             JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
           );
+
           return {
             ok: true,
             status: 200,
@@ -322,6 +334,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
             }),
           };
         }
+
         return {
           ok: true,
           status: 200,
@@ -331,6 +344,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
           }),
         };
       });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -353,6 +367,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       { name: "Approve and post gift" },
       { timeout: 10_000 },
     );
+
     fireEvent.click(submit);
 
     await waitFor(() => {

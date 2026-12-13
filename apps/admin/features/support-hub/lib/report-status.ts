@@ -6,11 +6,14 @@ interface ReportStatus {
   isReady?: boolean;
   refetch?: () => unknown;
 }
+
 export function useReportStatus(states: ReportStatus[]) {
   const isError = states.some((state) => state.isError);
+
   const isLoading = states.some(
     (state) => state.isLoading || state.isReady === false,
   );
+
   const rootRef = React.useRef<HTMLDivElement>(null);
   const retryFocusRef = React.useRef(false);
   const [isRetrying, setIsRetrying] = React.useState(false);
@@ -24,6 +27,7 @@ export function useReportStatus(states: ReportStatus[]) {
       states.filter((state) => state.isError).map((state) => state.refetch?.()),
     ).then((results) => {
       setIsRetrying(false);
+
       if (!results.some(refetchFailed)) return;
       // Still failing: Try again stays, so a later recovery must not move focus.
       retryFocusRef.current = false;
@@ -34,6 +38,7 @@ export function useReportStatus(states: ReportStatus[]) {
   React.useLayoutEffect(() => {
     if (isError || isLoading || !retryFocusRef.current) return;
     retryFocusRef.current = false;
+
     // Try again went with the alert; focus the person moved stays where it is.
     if (document.activeElement === document.body) {
       focusReportStart(rootRef.current);
@@ -45,10 +50,12 @@ export function useReportStatus(states: ReportStatus[]) {
 
 function focusReportStart(root: HTMLElement | null) {
   if (!root) return;
+
   const target =
     root.querySelector<HTMLElement>(
       "h1, h2, h3, h4, h5, h6, [role='heading']",
     ) ?? root;
+
   // A heading takes focus only with a tabindex; drop it once focus leaves.
   if (!target.hasAttribute("tabindex")) {
     target.tabIndex = -1;
@@ -56,6 +63,7 @@ function focusReportStart(root: HTMLElement | null) {
       once: true,
     });
   }
+
   target.focus();
 }
 
@@ -63,6 +71,7 @@ function focusReportStart(root: HTMLElement | null) {
 // useSupportTeams' resolves a single one.
 function isFailedResult(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(isFailedResult);
+
   return (
     typeof value === "object" &&
     value !== null &&

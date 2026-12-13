@@ -9,12 +9,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import { CarePersonnelGrid } from "../../../../../../../apps/admin/features/mission-control/care/components/care-personnel-grid";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import { CareOverview } from "../../../../../../../apps/admin/features/mission-control/care/components/CareDashboard";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import type {
   ActivityLogEntry,
   CarePersonnel,
@@ -25,10 +22,12 @@ vi.mock("next/navigation", () => ({
 }));
 
 const DAY = 86_400_000;
+
 /** A local calendar date `daysAgo` days back (the grid counts local days). */
 const dateOnly = (daysAgo: number) => {
   const date = new Date();
   date.setDate(date.getDate() - daysAgo);
+
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 };
 
@@ -115,6 +114,7 @@ describe("Member Care personnel grid", () => {
       configurable: true,
       value: 390,
     });
+
     try {
       render(
         <CarePersonnelGrid
@@ -133,9 +133,11 @@ describe("Member Care personnel grid", () => {
       expect(nameLink.nextElementSibling?.textContent).toContain("Flagged");
       const sort = screen.getByRole("combobox", { name: "Sort personnel" });
       fireEvent.mouseDown(sort);
+
       const option = await screen.findByRole("option", {
         name: "Name: A to Z",
       });
+
       fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
       fireEvent.click(option);
       expect(
@@ -286,14 +288,17 @@ describe("Member Care overview", () => {
   });
   it("clears routine follow-up after logged contact but never after a thread post", () => {
     const overdue = person({ lastCheckIn: dateOnly(60) });
+
     const contact = {
       ...ACTIVITY[0]!,
       personnelId: overdue.id,
       kind: "activity" as const,
     };
+
     const { rerender } = render(
       <CareOverview personnel={[overdue]} activities={[contact]} />,
     );
+
     expect(screen.getByText("Everyone is up to date")).toBeTruthy();
     rerender(
       <CareOverview
@@ -341,11 +346,13 @@ describe("Member Care overview", () => {
     expect(
       within(followUp).queryByRole("link", { name: /Ruth Achieng/ }),
     ).toBeNull();
+
     // The one-line description names who is listed; Care rules explains the
     // rest, including that a Needs attention status alone does not list them.
     const description = within(followUp).getByText(
       /^Flagged, in crisis or at risk, or due for contact under their contact schedule\./,
     );
+
     expect(description.textContent).not.toMatch(/needs attention/i);
     const rules = within(description).getByRole("link", { name: "Care rules" });
     expect(rules.getAttribute("href")).toBe("/care/settings");
@@ -353,6 +360,7 @@ describe("Member Care overview", () => {
 
   it("offers no actions that do nothing", () => {
     render(<CareOverview personnel={PEOPLE} activities={ACTIVITY} />);
+
     for (const name of [
       /review all alerts/i,
       /view history/i,
@@ -360,6 +368,7 @@ describe("Member Care overview", () => {
     ]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
+
     expect(screen.queryByText(/coming soon/i)).toBeNull();
   });
 });

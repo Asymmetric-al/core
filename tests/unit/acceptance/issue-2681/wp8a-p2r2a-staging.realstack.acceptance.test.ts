@@ -55,11 +55,13 @@ describe.skipIf(!ADMIN_URL)(
       else await role(db, who === "postgres" ? null : who);
       const r = await attempt(db, sql, params);
       await role(db, null);
+
       return r;
     };
 
     const atCommit = async (...steps: (() => Promise<unknown>)[]) => {
       await db.query("SAVEPOINT r2a_commit");
+
       for (const [index, step] of steps.entries()) {
         try {
           await step();
@@ -68,6 +70,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT r2a_commit");
           throw error;
         }
+
         try {
           await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} IMMEDIATE`);
         } catch (error) {
@@ -75,17 +78,22 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} DEFERRED`);
           const e = error as { code?: string; message?: string };
           const at = steps.length > 1 ? `at step ${index + 1}: ` : "";
+
           return `${at}${e.code} ${(e.message ?? "").replace(/^(\w+).*$/, "$1")}`;
         }
+
         await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} DEFERRED`);
       }
+
       await db.query("RELEASE SAVEPOINT r2a_commit");
+
       return "ok";
     };
 
     const GIFT = `INSERT INTO public.staged_gifts
       (tenant_id, donation_id, legal_entity_id, amount, currency, status, donor_match_status, allocation_status)
       VALUES ($1, $2, $3, $4, $5, 'needs_review', 'needs_review', 'split') RETURNING id`;
+
     const ALLOCATION = `INSERT INTO public.staged_gift_allocations
       (tenant_id, staged_gift_id, legal_entity_id, line_number, fund_id, missionary_id, is_fee_cover, amount)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`;
@@ -98,8 +106,10 @@ describe.skipIf(!ADMIN_URL)(
         intake.amount,
         "usd",
       ]);
+
       if (!g.ok) throw new Error(`stage refused: ${g.code} ${g.message}`);
       const giftId = g.rows[0]!.id as string;
+
       for (const [i, line] of intake.lines.entries()) {
         const r = await as("tenant_guard", fx, ALLOCATION, [
           fx.A.tenant,
@@ -111,9 +121,11 @@ describe.skipIf(!ADMIN_URL)(
           line.fee ?? false,
           line.amount,
         ]);
+
         if (!r.ok)
           throw new Error(`allocation refused: ${r.code} ${r.message}`);
       }
+
       return giftId;
     }
 
@@ -126,20 +138,24 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const intake = await lineIntake(db, fx.A);
         await role(db, null);
+
         const legacy = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
             [fx.A.tenant],
           )
         ).rows[0].id as string;
+
         const legacyGift = (
           await db.query(
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id, intake_format",
             [fx.A.tenant, legacy],
           )
         ).rows[0] as { id: string; intake_format: string };
+
         await role(db, null);
         expect(legacyGift.intake_format).toBe("legacy_header");
+
         const got = [
           short(
             await as(
@@ -213,6 +229,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         ];
+
         expect(got).toEqual([
           "42501 staged_gift_generation_owner",
           "42501 staged_gift_generation_owner",
@@ -232,12 +249,15 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO tenant_guard",
         ]);
         const fee = await feeFund(db, fx.A);
+
         const lines = [
           { amount: 600 },
           { amount: 400 },
           { fund: fee, fee: true, amount: 50 },
         ];
+
         const verdicts: string[] = [];
+
         const tryCommit = async (
           label: string,
           make: (giftId: string) => Promise<unknown>,
@@ -250,16 +270,19 @@ describe.skipIf(!ADMIN_URL)(
                 const intake = await lineIntake(db, fx.A, {
                   lines: intakeLines,
                 });
+
                 giftId = await stage(fx, intake);
               },
               () => make(giftId),
             )}`,
           );
         };
+
         const update = (sql: string) => async (giftId: string) => {
           await role(db, null);
           expect((await db.query(sql, [giftId])).rowCount).toBeGreaterThan(0);
         };
+
         await tryCommit("as copied", async () => {});
         await tryCommit(
           "one cent off",
@@ -285,6 +308,7 @@ describe.skipIf(!ADMIN_URL)(
             await update(
               "UPDATE public.staged_gift_allocations SET amount = amount - 50 WHERE staged_gift_id = $1 AND line_number = 1",
             )(giftId);
+
             const r = await as("tenant_guard", fx, ALLOCATION, [
               fx.A.tenant,
               giftId,
@@ -295,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
               true,
               50,
             ]);
+
             if (!r.ok)
               throw Object.assign(new Error(r.message), { code: r.code });
           },
@@ -333,6 +358,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await lineIntake(db, fx.A, { lines });
         const giftId = await stage(fx, intake);
         const sealed: string[] = [];
+
         for (const who of ["postgres", "tenant_guard"] as const)
           for (const set of [
             "amount = amount + 1",
@@ -361,6 +387,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         );
+
         for (const set of [
           "line_number = 7",
           "is_fee_cover = NOT is_fee_cover",
@@ -398,23 +425,28 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gift_allocations TO service_role",
         ]);
         const worker = await missionary(db, fx.A);
+
         const verdict = await atCommit(async () => {
           const intake = await lineIntake(db, fx.A, {
             lines: [{ amount: 600 }, { amount: 400 }],
           });
+
           const giftId = await stage(fx, intake);
+
           const r = await as(
             "service_role",
             fx,
             "UPDATE public.staged_gift_allocations SET fund_id = NULL, missionary_id = $2, amount = amount + 50 WHERE staged_gift_id = $1 AND line_number = 1 RETURNING line_number, fund_id, missionary_id, amount",
             [giftId, worker],
           );
+
           const s = await as(
             "service_role",
             fx,
             "UPDATE public.staged_gift_allocations SET amount = amount - 50 WHERE staged_gift_id = $1 AND line_number = 2 RETURNING line_number, fund_id, missionary_id, amount",
             [giftId],
           );
+
           expect([r.rows, s.rows]).toEqual([
             [
               {
@@ -434,6 +466,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ]);
         });
+
         expect(verdict).toBe("ok");
       }));
 
@@ -444,35 +477,44 @@ describe.skipIf(!ADMIN_URL)(
           ...HOSTED_SERVICE_GRANTS,
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
+
         const legacyGift = async (tenant: string, fund: string) => {
           await role(db, null);
+
           const donation = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
               [tenant],
             )
           ).rows[0].id as string;
+
           const gift = (
             await db.query(
               "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
               [tenant, donation],
             )
           ).rows[0].id as string;
+
           const allocation = (
             await db.query(
               "INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, amount) VALUES ($1, $2, $3, 200) RETURNING id",
               [tenant, gift, fund],
             )
           ).rows[0].id as string;
+
           await role(db, null);
+
           return { gift, allocation };
         };
+
         const first = await legacyGift(fx.A.tenant, fx.A.fund);
         const second = await legacyGift(fx.A.tenant, fx.A.fund);
         const theirs = await legacyGift(fx.B.tenant, fx.B.fund);
+
         const intake = await lineIntake(db, fx.A, {
           lines: [{ amount: 600 }, { amount: 400 }],
         });
+
         const lineGift = await stage(fx, intake);
         await role(db, null);
         await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} IMMEDIATE`);
@@ -485,6 +527,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.staged_gift_allocations SET staged_gift_id = $2 WHERE id = $1 RETURNING staged_gift_id, intake_format",
             [allocation, gift],
           );
+
         const onto = await move(first.allocation, lineGift);
         const across = await move(first.allocation, theirs.gift);
         const between = await move(first.allocation, second.gift);
@@ -510,6 +553,7 @@ describe.skipIf(!ADMIN_URL)(
           as("postgres", fx, sql, [id]).then((r) =>
             r.ok ? "ok" : `${r.code}`,
           );
+
         expect([
           await gift(
             "UPDATE public.staged_gifts SET intake_format = 'line_based' WHERE id = $1",
@@ -537,27 +581,34 @@ describe.skipIf(!ADMIN_URL)(
           ...HOSTED_SERVICE_GRANTS,
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
+
         const legacyIntake = async (tenant: string) => {
           await role(db, null);
+
           const id = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
               [tenant],
             )
           ).rows[0].id as string;
+
           await role(db, null);
+
           return id;
         };
+
         const first = await legacyIntake(fx.A.tenant);
         const second = await legacyIntake(fx.A.tenant);
         const theirs = await legacyIntake(fx.B.tenant);
         await role(db, null);
+
         const gift = (
           await db.query(
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
             [fx.A.tenant, first],
           )
         ).rows[0].id as string;
+
         await role(db, null);
         const intake = await lineIntake(db, fx.A);
         const pi = paymentIntent();
@@ -570,6 +621,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.staged_gifts SET donation_id = $2 WHERE id = $1 RETURNING donation_id, intake_format",
             [gift, donation],
           );
+
         const onto = await repoint(intake.donationId);
         const across = await repoint(theirs);
         const between = await repoint(second);
@@ -610,6 +662,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await lineIntake(db, fx.A);
+
         const g = await as("tenant_guard", fx, GIFT, [
           fx.A.tenant,
           intake.donationId,
@@ -617,6 +670,7 @@ describe.skipIf(!ADMIN_URL)(
           intake.amount,
           "usd",
         ]);
+
         expect(g.ok).toBe(true);
         expect(
           short(
@@ -636,9 +690,11 @@ describe.skipIf(!ADMIN_URL)(
         await grant(db, [
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
+
         const intake = await lineIntake(db, fx.A, {
           lines: [{ amount: 600 }, { amount: 400 }],
         });
+
         const gift = await stage(fx, intake);
         await role(db, null);
         await db.query(`SET CONSTRAINTS ${STAGING_BALANCE} IMMEDIATE`);
@@ -650,11 +706,13 @@ describe.skipIf(!ADMIN_URL)(
           "DELETE FROM public.staged_gift_allocations WHERE staged_gift_id = $1",
           [gift],
         );
+
         const renamed = await attempt(
           db,
           "UPDATE public.staged_gifts SET id = gen_random_uuid() WHERE id = $1",
           [gift],
         );
+
         await db.query("ROLLBACK TO SAVEPOINT r2a_reparent");
         await role(db, null);
         expect(short(renamed)).toBe("23514 staged_gift_line_sealed");
@@ -690,42 +748,53 @@ describe.skipIf(!ADMIN_URL)(
           ...HOSTED_SERVICE_GRANTS,
           "GRANT INSERT, UPDATE, DELETE ON TABLE public.staged_gifts, public.staged_gift_allocations TO service_role",
         ]);
+
         const legacyGift = async (tenant: string, fund: string) => {
           await role(db, null);
+
           const donation = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
               [tenant],
             )
           ).rows[0].id as string;
+
           const gift = (
             await db.query(
               "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd') RETURNING id",
               [tenant, donation],
             )
           ).rows[0].id as string;
+
           const allocation = (
             await db.query(
               "INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, amount) VALUES ($1, $2, $3, 500) RETURNING id",
               [tenant, gift, fund],
             )
           ).rows[0].id as string;
+
           await role(db, null);
+
           return { donation, gift, allocation };
         };
+
         const ours = await legacyGift(fx.A.tenant, fx.A.fund);
         const theirs = await legacyGift(fx.B.tenant, fx.B.fund);
         const intake = await lineIntake(db, fx.A);
         const lineGift = await stage(fx, intake);
+
         const service = (sql: string, params: unknown[]) =>
           as("service_role", fx, sql, params);
+
         await role(db, null);
+
         const unstaged = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
             [fx.B.tenant],
           )
         ).rows[0].id as string;
+
         await role(db, null);
         expect([
           short(
@@ -776,11 +845,14 @@ describe.skipIf(!ADMIN_URL)(
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
         const mine = await storeEvent(db, fx.A, { pi });
+
         const again = await storeEvent(db, fx.A, {
           pi,
           type: "payment_intent.canceled",
         });
+
         const theirs = await storeEvent(db, fx.B, { pi });
+
         const observe = (eventId: string, effect: string, object = pi) =>
           as(
             "tenant_guard",
@@ -798,7 +870,9 @@ describe.skipIf(!ADMIN_URL)(
               effect,
             ],
           );
+
         expect(short(await observe(mine.id, "succeeded"))).toBe("ok");
+
         const got = [
           short(await observe(again.id, "canceled")),
           short(await observe(theirs.id, "processing")),
@@ -820,6 +894,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         ];
+
         expect(
           got.map((g) => g.replace(/^(\d{5}) (?:.* )?(\w+)$/, "$1 $2")),
         ).toEqual([

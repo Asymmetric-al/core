@@ -9,7 +9,9 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { SaveViewDialog } from "../../../../../../../apps/admin/features/support-hub/components/views/SaveViewDialog";
 import { SavedViewItem } from "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewItem";
+
 const mocks = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue("view-1") }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -19,6 +21,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
   () => ({
@@ -27,10 +30,12 @@ vi.mock(
     }),
   }),
 );
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
 it("restricts workspace scope and gives personal non-Latin views a slug and owner", async () => {
   render(
     <SaveViewDialog
@@ -69,6 +74,7 @@ it("restricts workspace scope and gives personal non-Latin views a slug and owne
     ),
   );
 });
+
 it("omits unavailable saved-view actions", () => {
   render(
     <SavedViewItem
@@ -81,6 +87,7 @@ it("omits unavailable saved-view actions", () => {
     screen.queryByRole("button", { name: /Saved view actions/ }),
   ).toBeNull();
 });
+
 const ROUTE_STATE = {
   view: "mine",
   layout: "board",
@@ -89,6 +96,7 @@ const ROUTE_STATE = {
   labelSlugs: [],
   assignee: "",
 } as never;
+
 it("submits the save view form once from the name field", async () => {
   render(
     <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
@@ -105,6 +113,7 @@ it("submits the save view form once from the name field", async () => {
     expect.objectContaining({ name: "Mine open", scope: "personal" }),
   );
 });
+
 it("keeps Save available and ties the missing name error to the field", () => {
   render(
     <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,
@@ -128,6 +137,7 @@ it("keeps Save available and ties the missing name error to the field", () => {
   expect(name.getAttribute("aria-invalid")).not.toBe("true");
   expect(name.hasAttribute("aria-describedby")).toBe(false);
 });
+
 it("names the scope choice once, from its visible title", () => {
   render(
     <SaveViewDialog open onOpenChange={() => {}} routeState={ROUTE_STATE} />,

@@ -30,6 +30,7 @@ export async function executeDonorRelink<TContribution>(
       "Unsupported contribution action: donor_relink",
     );
   }
+
   const donorId = requireNonEmptyString(input.command.donorId, "donorId");
 
   if (requiresCorrectionApproval(input)) {
@@ -47,6 +48,7 @@ export async function executeDonorRelink<TContribution>(
   }
 
   const relinkDonor = requireDependency(input.dependencies, "relinkDonor");
+
   const relink = await relinkDonor({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
@@ -61,6 +63,7 @@ export async function executeDonorRelink<TContribution>(
     idempotencyKey: providerIdempotencyKey(input),
     reason: input.reason ?? null,
   });
+
   const correctionId = await createCorrectionRecord(
     input,
     correctionInput(input, {
@@ -69,6 +72,7 @@ export async function executeDonorRelink<TContribution>(
       afterSummary: relink.after ?? { donorId },
     }),
   );
+
   const auditEventId = await appendAuditEvent(
     input,
     auditInput(input, {
@@ -77,6 +81,7 @@ export async function executeDonorRelink<TContribution>(
       afterSummary: relink.after ?? { donorId },
     }),
   );
+
   const notification = await sendCorrectionNotification(input, {
     auditEventId,
     correctionId,

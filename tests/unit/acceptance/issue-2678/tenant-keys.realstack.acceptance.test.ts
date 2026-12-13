@@ -37,8 +37,10 @@ describe.skipIf(!ADMIN_URL)(
 
     async function code(sql: string, params: unknown[] = []) {
       await db.query("savepoint probe");
+
       try {
         await db.query(sql, params);
+
         return null;
       } catch (e) {
         return (e as { code?: string }).code ?? "?";
@@ -52,6 +54,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`select table_name, column_name, is_nullable, data_type from information_schema.columns
          where table_schema = 'public' and ((column_name = 'tenant_id' and table_name in ('donor_activities', 'follower_requests', 'missionary_tasks'))
             or (table_name = 'missionary_tasks' and column_name = 'sort_key')) order by 1, 2`);
+
       expect(columns.rows).toEqual([
         {
           table_name: "donor_activities",
@@ -78,11 +81,13 @@ describe.skipIf(!ADMIN_URL)(
           data_type: "uuid",
         },
       ]);
+
       const keys =
         await db.query(`select c.conrelid::regclass::text t, c.conname, c.confrelid::regclass::text target, c.confdeltype,
           (select array_agg(a.attname::text order by k.n) from unnest(c.conkey) with ordinality k(attnum, n) join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum) cols
         from pg_constraint c where c.contype = 'f' and c.conrelid in ('public.donor_activities'::regclass, 'public.follower_requests'::regclass, 'public.missionary_tasks'::regclass)
           and c.confrelid in ('public.tenants'::regclass, 'public.donors'::regclass) order by 1, 2`);
+
       expect(keys.rows).toEqual([
         {
           t: "donor_activities",
@@ -127,24 +132,30 @@ describe.skipIf(!ADMIN_URL)(
           cols: ["tenant_id"],
         },
       ]);
+
       const rls =
         await db.query(`select relname, relrowsecurity, relforcerowsecurity from pg_class
         where oid in ('public.donor_activities'::regclass, 'public.follower_requests'::regclass, 'public.missionary_tasks'::regclass, 'private.missionary_tasks_unresolved_tenant'::regclass) order by 1`);
+
       for (const row of rls.rows)
         expect(
           [row.relrowsecurity, row.relforcerowsecurity],
           row.relname,
         ).toEqual([true, true]);
+
       const grants =
         await db.query(`select has_table_privilege('authenticated', 'private.missionary_tasks_unresolved_tenant', 'SELECT') a,
         has_table_privilege('anon', 'private.missionary_tasks_unresolved_tenant', 'SELECT') b,
         to_regprocedure('authz.missionary_task_single_tenant(uuid, uuid)') helper`);
+
       expect(grants.rows).toEqual([{ a: false, b: false, helper: null }]);
+
       const acl = await db.query(
         `select coalesce(string_agg(distinct a.grantee::regrole::text, ',' order by a.grantee::regrole::text), '') grantees
            from pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
           where c.oid = 'private.missionary_tasks_unresolved_tenant'::regclass and a.grantee <> c.relowner`,
       );
+
       expect(
         acl.rows,
         "no role but the owner holds a privilege on the set-aside tasks, service_role and tenant_guard named in the revoke",
@@ -166,20 +177,26 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe("23503");
       await db.query("savepoint stray_request");
       await db.query("set local session_replication_role = replica");
+
       const stray = await db.query(
         "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $3, $4) returning id",
         [id.TB, id.dA, id.UM, id.mB],
       );
+
       await db.query("set local session_replication_role = origin");
+
       const listed = await db.query(
         "select id from public.missionary_follower_requests($1, $2, $3)",
         [id.UM, id.TB, id.mMB],
       );
+
       expect(listed.rows.map((r) => r.id)).not.toContain(stray.rows[0].id);
+
       const written = await db.query(
         "select id from public.missionary_follower_request_write($1, $2, $3, 'update', $4, 'approved', 'comment')",
         [id.UM, id.TB, id.mMB, stray.rows[0].id],
       );
+
       expect(written.rows).toEqual([]);
       await db.query("rollback to savepoint stray_request");
       expect(
@@ -210,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.UM, tenant, assignment, op, taskId, JSON.stringify(patch)],
           )
         ).rows;
+
       const read = async (tenant: string, assignment: string) =>
         (
           await db.query(
@@ -223,14 +241,17 @@ describe.skipIf(!ADMIN_URL)(
         donor_id: id.dA,
         sort_key: 100,
       });
+
       const [donorlessA] = await write(id.TA, id.mM, "create", null, {
         title: "Pray A",
         sort_key: 15.5,
       });
+
       const [donorlessB] = await write(id.TB, id.mMB, "create", null, {
         title: "Pray B",
         sort_key: 7.25,
       });
+
       expect([
         withDonor.tenant_id,
         withDonor.donor_id,
@@ -267,6 +288,7 @@ describe.skipIf(!ADMIN_URL)(
         sort_key: 57.75,
         title: "Pray A again",
       });
+
       expect([moved.sort_key, moved.title, moved.tenant_id]).toEqual([
         57.75,
         "Pray A again",
@@ -277,9 +299,11 @@ describe.skipIf(!ADMIN_URL)(
           title: "Across",
         }),
       ).toEqual([]);
+
       const [cleared] = await write(id.TA, id.mM, "update", withDonor.id, {
         donor_id: null,
       });
+
       expect(cleared.donor_id).toBeNull();
       expect(await write(id.TB, id.mMB, "delete", donorlessA.id, {})).toEqual(
         [],
@@ -298,6 +322,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.UM, id.TA, id.mM, id.dA],
         )
       ).rows;
+
       expect([activity.tenant_id, activity.donor_id, activity.title]).toEqual([
         id.TA,
         id.dA,
@@ -311,10 +336,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows,
       ).toEqual([]);
+
       const listed = await db.query(
         "select id, tenant_id from public.missionary_activities($1, $2, $3, $4::uuid[])",
         [id.UM, id.TA, id.mM, [id.dA, id.dAB]],
       );
+
       expect(listed.rows.every((r) => r.tenant_id === id.TA)).toBe(true);
       expect(listed.rows.map((r) => r.id)).toContain(activity.id);
 
@@ -322,7 +349,9 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.follower_requests (tenant_id, donor_id, missionary_id, ministry_assignment_id) values ($1, $2, $4, $6), ($3, $5, $4, $7) returning id, tenant_id",
         [id.TA, id.dA, id.TB, id.UM, id.dAB, id.mA, id.mB],
       );
+
       const [inA, inB] = requests.rows as { id: string; tenant_id: string }[];
+
       const list = async (tenant: string, assignment: string) =>
         (
           await db.query(
@@ -330,8 +359,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.UM, tenant, assignment],
           )
         ).rows.map((r) => r.id);
+
       expect(await list(id.TA, id.mM)).toEqual([inA!.id]);
       expect(await list(id.TB, id.mMB)).toEqual([inB!.id]);
+
       const resolve = async (
         tenant: string,
         assignment: string,
@@ -344,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.UM, tenant, assignment, op, request],
           )
         ).rows;
+
       expect(await resolve(id.TA, id.mM, inB!.id, "update")).toEqual([]);
       expect(await resolve(id.TA, id.mM, inA!.id, "update")).toEqual([
         { id: inA!.id, status: "approved" },
@@ -354,6 +386,7 @@ describe.skipIf(!ADMIN_URL)(
     it("the migration's preflight refuses an activity whose donor names no tenant, with counts only", async () => {
       await db.query("savepoint planted");
       let error: { code?: string; message?: string } = {};
+
       try {
         await db.query(
           "alter table public.donor_activities drop constraint donor_activities_donor_same_tenant_fk",
@@ -368,6 +401,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await db.query("rollback to savepoint planted");
       }
+
       expect(error.code).toBe("23502");
       expect(error.message).toMatch(
         /^preflight failed: 1 donor activities, 0 follower requests and 0 tasks/,

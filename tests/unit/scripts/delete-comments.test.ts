@@ -24,24 +24,29 @@ function repository(files: Record<string, string>) {
   const root = mkdtempSync(path.join(tmpdir(), "delete-comments-"));
   repositories.push(root);
   execFileSync("git", ["init", "--quiet"], { cwd: root });
+
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), text);
   }
+
   execFileSync("git", ["-c", "core.autocrlf=false", "add", "--all"], {
     cwd: root,
   });
+
   return root;
 }
 
 async function run(root: string, ...args: string[]) {
   const output: string[] = [];
+
   const status = await runDeleteComments({
     root,
     args,
     log: (line: string) => output.push(line),
     error: (line: string) => output.push(line),
   });
+
   return { status, output: output.join("\n") };
 }
 
@@ -79,6 +84,7 @@ describe("stripComments", () => {
   it("keeps machine-read comments", () => {
     const text =
       "// eslint-disable-next-line no-console -- TODO(AL-1): use the logger\nconsole.log(1);\n// prettier-ignore\nexport const m = [1,0];\n";
+
     expect(stripComments(text, "packages/api/src/a.ts")).toEqual({
       removed: 0,
       text,
@@ -118,12 +124,14 @@ describe("stripComments", () => {
   it("keeps a JSDoc modifier that TypeScript reads in a JavaScript file", () => {
     const text =
       "export class A {\n  /** @readonly */\n  name = 1;\n  /** @arg {string} value */\n  set(value) {}\n}\n";
+
     expect(stripComments(text, "scripts/a.mjs")).toEqual({ removed: 0, text });
   });
 
   it("leaves text that only looks like a comment", () => {
     const text =
       'export const url = "https://example.org/a"; export const re = /\\/\\*/;\n';
+
     expect(stripComments(text, "packages/api/src/a.ts")).toEqual({
       removed: 0,
       text,
@@ -279,6 +287,7 @@ describe("the delete-comments command", () => {
 
   it("names a file it cannot parse and still strips the others", async () => {
     const broken = "// note\nexport const = ;\n";
+
     const root = repository({
       "packages/api/src/a.ts": broken,
       "packages/api/src/b.ts": "// gone\nexport const b = 2;\n",

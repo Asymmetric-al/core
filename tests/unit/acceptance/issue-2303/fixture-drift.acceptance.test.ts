@@ -26,6 +26,7 @@ const FIXTURE = "authenticated-context.ts";
 const TAGGED = `${FIXTURE}:7 TS2345`;
 const CONTEXT = "packages/auth/context.ts";
 const EFF = `${H.CAP_DIR}/effective-capabilities.ts`;
+
 /** §2.1 prototyped fixture text, byte for byte (with the final newline). */
 const SPEC_FIXTURE = [
   'import { resolveEffectiveCapabilities as resolve } from "../../../packages/auth/capabilities/effective-capabilities";',
@@ -37,6 +38,7 @@ const SPEC_FIXTURE = [
   "export const fromAuth = resolve(auth); // error TS2345",
   "",
 ].join("\n");
+
 /** The fixture tsconfig at develop 88eefbd9. §2.1 / §7: only `lib` changes. */
 const DEVELOP_TSCONFIG = {
   compilerOptions: {
@@ -53,7 +55,9 @@ const DEVELOP_TSCONFIG = {
   },
   include: ["*.ts"],
 };
+
 type Rewrite = Record<string, (src: string) => string>;
+
 /** M1 (§0): AuthenticatedContext gains `sources`. Same line, so no line moves. */
 const M1: Rewrite = {
   [CONTEXT]: (s) =>
@@ -62,6 +66,7 @@ const M1: Rewrite = {
       '$& sources: readonly import("./capabilities/effective-capabilities").GrantSource[];',
     ),
 };
+
 /** M2 (§0): the resolver parameter is loosened to an optional `sources`. */
 const M2: Rewrite = {
   [EFF]: (s) =>
@@ -72,6 +77,7 @@ const M2: Rewrite = {
 };
 
 const TAG = /\/\/ error TS(\d+)$/;
+
 /** `file:line TScode` for every `// error TSxxxx` tag (as fixtures.test.ts reads them). */
 function tags() {
   return readdirSync(DIR)
@@ -81,6 +87,7 @@ function tags() {
         .split("\n")
         .flatMap((line, i) => {
           const m = TAG.exec(line);
+
           return m ? [`${f}:${i + 1} TS${m[1]}`] : [];
         }),
     )
@@ -94,30 +101,40 @@ function compile(rewrite: Rewrite = {}) {
     {},
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
   );
+
   if (!config) throw new Error("fixture tsconfig did not parse");
   const edits = new Map<string, string>();
+
   for (const [file, edit] of Object.entries(rewrite)) {
     const src = H.read(file);
     const out = edit(src);
     expect(out, `${file}: the drift rewrite must apply`).not.toBe(src);
     edits.set(resolve(file), out);
   }
+
   const host = ts.createCompilerHost(config.options);
   const { getSourceFile, readFile } = host;
   host.readFile = (f) => edits.get(resolve(f)) ?? readFile(f);
   host.getSourceFile = (f, lang, ...rest) => {
     const text = edits.get(resolve(f));
+
     if (text === undefined) return getSourceFile(f, lang, ...rest);
+
     return ts.createSourceFile(f, text, lang);
   };
+
   const program = ts.createProgram(config.fileNames, config.options, host);
+
   const diags = ts.getPreEmitDiagnostics(program).map((d) => {
     if (!d.file) return `global TS${d.code}`;
     const { line } = d.file.getLineAndCharacterOfPosition(d.start ?? 0);
+
     return `${relative(DIR, d.file.fileName)}:${line + 1} TS${d.code}`;
   });
+
   return { program, diags: diags.sort() };
 }
+
 let cached: ReturnType<typeof compile> | undefined;
 const baseline = () => (cached ??= compile());
 
@@ -144,22 +161,28 @@ describe("#2303 criterion 2: fixture tsconfig and workspace isolation", () => {
     const listed = spawnSync("git", ["ls-files", "*tsconfig.json"], {
       encoding: "utf8",
     });
+
     expect(listed.status, listed.stderr).toBe(0);
+
     const configs = listed.stdout
       .split("\n")
       .filter((f) => /^(apps|packages|tests)\//.test(f))
       .filter((f) => !f.startsWith("tests/fixtures/"));
+
     expect(configs.length).toBeGreaterThan(10);
     const dir = resolve(DIR);
+
     for (const f of configs) {
       const parsed = ts.getParsedCommandLineOfConfigFile(
         f,
         {},
         { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
       );
+
       const hits = (parsed?.fileNames ?? []).filter((n) =>
         resolve(n).startsWith(`${dir}/`),
       );
+
       expect(hits, f).toEqual([]);
     }
   });
@@ -189,8 +212,10 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
     const { program } = baseline();
     const sf = program.getSourceFile(resolve(DIR, FIXTURE));
     expect(sf, `${FIXTURE} must be in the fixture program`).toBeDefined();
+
     if (!sf) return;
     expect(sf.text).not.toMatch(/RoleSnapshot|permissions/);
+
     const imported = sf.statements
       .filter(ts.isImportDeclaration)
       .filter((d) => d.importClause?.isTypeOnly)
@@ -201,18 +226,22 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
       )
       .flatMap((d) => {
         const b = d.importClause?.namedBindings;
+
         return b && ts.isNamedImports(b)
           ? b.elements.map((e) => e.name.text)
           : [];
       });
+
     expect(imported).toEqual(["AuthenticatedContext"]);
 
     const checker = program.getTypeChecker();
     const calls: ts.CallExpression[] = [];
+
     const visit = (n: ts.Node): void => {
       if (ts.isCallExpression(n)) calls.push(n);
       ts.forEachChild(n, visit);
     };
+
     visit(sf);
     expect(calls).toHaveLength(1);
     const [call] = calls as [ts.CallExpression];
@@ -229,6 +258,7 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
 
   it("criterion 8: a runtime AuthenticatedContext accepted by requireAuth is rejected by the resolver with missing_context", async () => {
     const context = await import("../../../../packages/auth/context");
+
     const auth: AuthenticatedContext = {
       userId: "usr-2303",
       email: null,
@@ -238,6 +268,7 @@ describe("#2303 criterion 8: the fixture fails on both drifts", () => {
       profileId: "prf-2303",
       isAuthenticated: true,
     };
+
     expect(() => context.requireAuth(auth)).not.toThrow();
     expect((await H.thrown(auth)).code).toBe("missing_context");
   });

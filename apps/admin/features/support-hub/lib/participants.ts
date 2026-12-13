@@ -10,7 +10,9 @@ export function findSupportAgentParticipant(
   agentId: string,
 ): SupportParticipant | undefined {
   const agent = agents.find((row) => row.id === agentId);
+
   if (!agent) return undefined;
+
   return toSupportParticipant(agent);
 }
 

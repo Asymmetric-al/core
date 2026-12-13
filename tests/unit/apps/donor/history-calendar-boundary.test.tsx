@@ -47,6 +47,7 @@ class MeasuredResizeObserver implements ResizeObserver {
 
 function answer(input: RequestInfo | URL): Response {
   const url = input instanceof Request ? input.url : String(input);
+
   if (url.endsWith("/api/donor/portal")) {
     return Response.json({
       portal: {
@@ -57,6 +58,7 @@ function answer(input: RequestInfo | URL): Response {
       },
     });
   }
+
   throw new Error(`Unexpected request: ${url}`);
 }
 
@@ -80,6 +82,7 @@ async function mountAt(now: Date) {
       <DonorHistoryPage />
     </QueryProvider>,
   );
+
   for (let step = 0; step < 50 && chartMonthLabels().length === 0; step += 1) {
     await settle(10);
   }

@@ -1,28 +1,18 @@
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
 const root = process.cwd();
-const RULE = "tenant-navigation/no-prefixless-navigation";
-
-function eslintFor(workspace: string) {
-  return new ESLint({
-    cwd: path.join(root, workspace),
-    overrideConfigFile: path.join(root, workspace, "eslint.config.mjs"),
-    overrideConfig: {
-      languageOptions: { parserOptions: { projectService: false } },
-    },
-  });
-}
-
-async function ruleMessages(workspace: string, file: string, code: string) {
-  const [result] = await eslintFor(workspace).lintText(code, {
-    filePath: path.join(root, workspace, file),
-  });
-  return result!.messages.filter((message) => message.ruleId === RULE);
-}
+const RULE = "tenant-navigation(no-prefixless-navigation)";
 
 const BUILT_WITH_AN_ID: ReadonlyArray<[string, string]> = [
   [
@@ -80,72 +70,117 @@ const NOT_AN_ID_PATH: ReadonlyArray<[string, string]> = [
   ],
 ];
 
+const ID_TARGETS = [
+  ["apps/admin", "features/probe"],
+  ["apps/missionary", "components/probe"],
+  ["packages/api", "src/probe"],
+  ["packages/ui", "components/probe"],
+] as const;
+
+const OFF_MODE_SITES = [
+  ["packages/auth", "tenant-address.ts"],
+  ["packages/api", "src/invitations/accept.ts"],
+  ["packages/ui", "components/auth/InvitationDoorway.tsx"],
+] as const;
+
 describe("an organization ID built into a path", () => {
-  it.each(BUILT_WITH_AN_ID)(
+  let directory: string;
+  let findings: ReturnType<typeof lintSamples>;
+
+  beforeAll(() => {
+    directory = policyFixture();
+    const samples = new Map<string, string>();
+
+    for (const [workspace, dir] of ID_TARGETS) {
+      BUILT_WITH_AN_ID.forEach(([, code], index) => {
+        samples.set(`${workspace}/${dir}/id-${index}.ts`, code);
+      });
+    }
+
+    NOT_AN_ID_PATH.forEach(([, code], index) => {
+      samples.set(`apps/admin/features/probe/not-id-${index}.ts`, code);
+    });
+
+    for (const [workspace, file] of OFF_MODE_SITES) {
+      samples.set(
+        `${workspace}/${file}`,
+        readFileSync(path.join(root, workspace, file), "utf8"),
+      );
+    }
+
+    samples.set(
+      "packages/auth/tenant-probe.ts",
+      "export const a = (tenantId: string) => `/${tenantId}`;",
+    );
+    samples.set("apps/donor/components/probe.ts", BUILT_WITH_AN_ID[0]![1]);
+    findings = lintSamples(directory, samples, 1);
+  }, timeout);
+
+  afterAll(() => removeFixture(tmpdir(), directory));
+
+  const messagesFor = (file: string) =>
+    findings.filter((row) => row.filename === file && row.code === RULE);
+
+  it.each(BUILT_WITH_AN_ID.map(([label], index) => [label, index] as const))(
     "is reported under the existing rule: %s (base: allowed)",
-    async (_label, code) => {
-      for (const [workspace, file] of [
-        ["apps/admin", "features/probe/probe.ts"],
-        ["apps/missionary", "components/probe.ts"],
-        ["packages/api", "src/probe.ts"],
-        ["packages/ui", "components/probe.ts"],
-      ] as const) {
-        const messages = await ruleMessages(workspace, file, code);
-        expect(messages.length, `${workspace}/${file}`).toBe(1);
-        expect(messages[0]!.severity).toBe(2);
+    (_label, index) => {
+      for (const [workspace, dir] of ID_TARGETS) {
+        const messages = messagesFor(`${workspace}/${dir}/id-${index}.ts`);
+        expect(messages.length, `${workspace}/${dir}`).toBe(1);
         expect(messages[0]!.message).not.toMatch(/<tenant>|<org/);
       }
     },
   );
 
-  it.each(NOT_AN_ID_PATH)("is not reported: %s", async (_label, code) => {
-    expect(
-      await ruleMessages("apps/admin", "features/probe/probe.ts", code),
-    ).toEqual([]);
-  });
-
-  it.each([
-    ["packages/auth", "tenant-address.ts"],
-    ["packages/api", "src/invitations/accept.ts"],
-    ["packages/ui", "components/auth/InvitationDoorway.tsx"],
-  ])(
-    "allows the off-mode site %s/%s, as it stands (guard)",
-    async (workspace, file) => {
-      const code = readFileSync(path.join(root, workspace, file), "utf8");
-      expect(await ruleMessages(workspace, file, code)).toEqual([]);
+  it.each(NOT_AN_ID_PATH.map(([label], index) => [label, index] as const))(
+    "is not reported: %s",
+    (_label, index) => {
+      expect(
+        messagesFor(`apps/admin/features/probe/not-id-${index}.ts`),
+      ).toEqual([]);
     },
   );
 
-  it("reports the same template in another file of the same workspace, or in another function of an allowed file", async () => {
-    expect(
-      await ruleMessages(
-        "packages/auth",
-        "tenant-probe.ts",
-        "export const a = (tenantId: string) => `/${tenantId}`;",
-      ),
-    ).toHaveLength(1);
-    expect(
-      await ruleMessages(
-        "packages/auth",
-        "tenant-address.ts",
-        "export function other(tenantId: string) { return `/${tenantId}`; }",
-      ),
-    ).toHaveLength(1);
-  });
+  it.each(OFF_MODE_SITES)(
+    "allows the off-mode site %s/%s, as it stands (guard)",
+    (workspace, file) => {
+      expect(messagesFor(`${workspace}/${file}`)).toEqual([]);
+    },
+  );
 
-  it("does not lint the donor app (guard)", async () => {
-    const eslint = new ESLint({
-      cwd: root,
-      overrideConfigFile: path.join(root, "eslint.config.mjs"),
-      overrideConfig: {
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    const [donor] = await eslint.lintText(BUILT_WITH_AN_ID[0]![1], {
-      filePath: path.join(root, "apps/donor/components/probe.ts"),
-    });
-    expect(donor!.messages.some((message) => message.ruleId === RULE)).toBe(
-      false,
-    );
+  it(
+    "reports the same template in another file of the same workspace, or in another function of an allowed file",
+    () => {
+      expect(messagesFor("packages/auth/tenant-probe.ts")).toHaveLength(1);
+      const otherDir = policyFixture();
+
+      try {
+        const otherFindings = lintSamples(
+          otherDir,
+          new Map([
+            [
+              "packages/auth/tenant-address.ts",
+              "export function other(tenantId: string) { return `/${tenantId}`; }",
+            ],
+          ]),
+          1,
+        );
+
+        expect(
+          otherFindings.filter(
+            (row) =>
+              row.filename === "packages/auth/tenant-address.ts" &&
+              row.code === RULE,
+          ),
+        ).toHaveLength(1);
+      } finally {
+        removeFixture(tmpdir(), otherDir);
+      }
+    },
+    timeout,
+  );
+
+  it("does not lint the donor app (guard)", () => {
+    expect(messagesFor("apps/donor/components/probe.ts")).toEqual([]);
   });
 });

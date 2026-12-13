@@ -99,6 +99,7 @@ function Grid({
   virtual?: DataGridPanelProps<Person>["virtual"];
 }) {
   const [rowSelection, setRowSelection] = useState({});
+
   const columns: DataGridColumnDef<Person>[] = [
     ...(namedSelection
       ? [
@@ -159,6 +160,7 @@ function Grid({
         ]
       : []),
   ];
+
   const table = useTable({
     features: dataGridFeatures,
     data,
@@ -169,7 +171,9 @@ function Grid({
     state: { rowSelection },
     onRowSelectionChange: setRowSelection,
   });
+
   const selected = Object.keys(rowSelection).length;
+
   return (
     <DataGridPanel
       table={table}
@@ -234,9 +238,11 @@ describe("DataGridPanel", () => {
   it("renders a named data region with one primary control per row", () => {
     render(<Grid />);
     expect(screen.getByRole("region", { name: "People" })).toBeTruthy();
+
     for (const person of PEOPLE) {
       expect(screen.getByRole("button", { name: person.name })).toBeTruthy();
     }
+
     expect(screen.getByText("Denver")).toBeTruthy();
   });
 
@@ -271,8 +277,10 @@ describe("DataGridPanel", () => {
     // A stand-in virtual body: only a window of rows is mounted, and
     // scrolling the body swaps which rows are in the DOM.
     const ALL = Array.from({ length: 100 }, (_, index) => `Person ${index}`);
+
     function VirtualList() {
       const [start, setStart] = useState(0);
+
       return (
         <div
           onKeyDown={(event) => {
@@ -297,6 +305,7 @@ describe("DataGridPanel", () => {
         </div>
       );
     }
+
     render(<VirtualList />);
     const scroller = screen.getByTestId("scroller");
     Object.defineProperty(scroller, "scrollHeight", { value: 4000 });
@@ -338,6 +347,7 @@ describe("DataGridPanel", () => {
     render(<Grid selectable onRowAction={onRowAction} />);
     const action = screen.getByRole("button", { name: "More for Maya Chen" });
     action.focus();
+
     for (const init of [
       { key: " " },
       { key: "ArrowDown" },
@@ -350,7 +360,9 @@ describe("DataGridPanel", () => {
       expect(fireEvent.keyDown(action, init)).toBe(true);
       expect(document.activeElement).toBe(action);
     }
+
     expect(screen.queryByText(/selected$/)).toBeNull();
+
     for (const box of screen.getAllByRole("checkbox")) {
       expect(box.getAttribute("aria-checked")).toBe("false");
     }
@@ -379,9 +391,11 @@ describe("DataGridPanel", () => {
     fireEvent.keyDown(middle, { key: " " });
     fireEvent.keyUp(middle, { key: " " });
     expect(screen.getByText("1 person record selected")).toBeTruthy();
+
     const middleAgain = screen.getByRole("checkbox", {
       name: "Select Maya Chen",
     });
+
     expect(middleAgain.getAttribute("aria-checked")).toBe("true");
 
     middleAgain.focus();
@@ -391,18 +405,23 @@ describe("DataGridPanel", () => {
 
   it("opens a row menu with Space and leaves the row selection unchanged", async () => {
     render(<Grid selectable rowMenu />);
+
     const trigger = screen.getByRole("button", {
       name: "Actions for Maya Chen",
     });
+
     trigger.focus();
+
     // A browser presses a focused button on Space unless keydown was cancelled.
     if (fireEvent.keyDown(trigger, { key: " " })) {
       fireEvent.keyUp(trigger, { key: " " });
       fireEvent.click(trigger);
     }
+
     expect(await screen.findByRole("menu")).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Edit" })).toBeTruthy();
     expect(screen.queryByText(/selected$/)).toBeNull();
+
     for (const box of screen.getAllByRole("checkbox")) {
       expect(box.getAttribute("aria-checked")).toBe("false");
     }
@@ -410,27 +429,33 @@ describe("DataGridPanel", () => {
 
   it("announces the count from a live region that is already in the page", () => {
     const { container } = render(<Grid selectable />);
+
     // A live region mounted already filled is not announced; this one waits,
     // empty, before anything is selected.
     const live = container.querySelector(
       '[data-slot="data-grid-selection-bar"] [aria-live="polite"]',
     );
+
     expect(live).not.toBeNull();
     expect(live!.textContent).toBe("");
     expect(screen.queryByRole("toolbar")).toBeNull();
+
     // Inactive, the bar makes no box, so the panel's gap adds no empty band
     // above the toolbar.
     const bar = container.querySelector(
       '[data-slot="data-grid-selection-bar"]',
     )!;
+
     expect(bar.className.split(" ")).toContain("contents");
 
     const first = screen.getByRole("button", { name: "Avery Lopez" });
     first.focus();
     fireEvent.keyDown(first, { key: " " });
+
     const after = container.querySelector(
       '[data-slot="data-grid-selection-bar"] [aria-live="polite"]',
     );
+
     expect(after).toBe(live);
     expect(after!.textContent).toBe("1 person record selected");
   });
@@ -494,9 +519,11 @@ describe("DataGridPanel", () => {
   it("keeps the selection bar short on phones: Clear is an icon with its name", () => {
     render(<Grid namedSelection />);
     fireEvent.click(screen.getAllByRole("checkbox")[1]!);
+
     const bar = screen.getByRole("toolbar", {
       name: "Selected record actions",
     });
+
     const clear = within(bar).getByRole("button", { name: "Clear selection" });
     // The visible words show from sm up; phones keep the X and the name.
     const words = within(clear).getByText("Clear selection");
@@ -528,6 +555,7 @@ describe("DataGridPanel", () => {
         onSortingChange={() => {}}
       />
     );
+
     const { unmount } = render(<Grid view="table" toolbar={sort} />);
     // The table's own headers sort; the select would only repeat them.
     expect(screen.queryByRole("combobox", { name: "Sort people" })).toBeNull();
@@ -565,6 +593,7 @@ describe("DataGridPanel", () => {
   it("stretches each card to its grid row so cards side by side match in height", () => {
     render(<Grid view="list" />);
     const list = screen.getByRole("list", { name: "People" });
+
     for (const row of list.querySelectorAll(
       '[data-slot="data-grid-panel-row"]',
     )) {
@@ -579,9 +608,11 @@ describe("DataGridPanel", () => {
 
   it("keeps two card columns until 2xl so a 1440 viewport leaves no orphan card", () => {
     render(<Grid view="list" />);
+
     const classes = screen
       .getByRole("list", { name: "People" })
       .className.split(" ");
+
     expect(classes).toEqual(
       expect.arrayContaining(["md:grid-cols-2", "2xl:grid-cols-3"]),
     );
@@ -601,6 +632,7 @@ describe("DataGridPanel", () => {
       ]),
     );
     expect(list.children).toHaveLength(6);
+
     for (const row of list.children) {
       expect(row.className.split(" ")).toContain("xl:col-span-2");
     }
@@ -652,10 +684,12 @@ describe("DataGridPanel", () => {
     const { rerender } = render(
       <Grid data={makePeople(5)} view="list" cardLayout="balanced" />,
     );
+
     const rows = () =>
       within(screen.getByRole("list", { name: "People" })).getAllByRole(
         "listitem",
       );
+
     expect(
       rows().map((row) => row.classList.contains("md:col-span-2")),
     ).toEqual([false, false, false, false, true]);
@@ -674,6 +708,7 @@ describe("DataGridPanel", () => {
       render(<Grid view="list" cardLayout="balanced" />);
       const list = screen.getByRole("list", { name: "People" });
       expect(list.className.split(" ")).toEqual(["flex", "flex-col", "gap-2"]);
+
       for (const row of within(list).getAllByRole("listitem")) {
         expect(row.getAttribute("class")).toBeNull();
       }
@@ -709,9 +744,11 @@ describe("DataGridPanel", () => {
 
   it("preserves loading, empty, error and pagination states with balanced cards", () => {
     const onRetry = vi.fn();
+
     const { rerender } = render(
       <Grid data={[]} isLoading view="list" cardLayout="balanced" pagination />,
     );
+
     const region = screen.getByRole("region", { name: "People" });
     expect(region.querySelector('[aria-busy="true"]')).toBeTruthy();
     expect(screen.queryByRole("list", { name: "People" })).toBeNull();
@@ -758,6 +795,7 @@ describe("DataGridPanel", () => {
 
   it("preserves the card list's load-more action while a balanced layout is enabled", () => {
     const onFetchMore = vi.fn();
+
     const { rerender } = render(
       <Grid
         view="list"
@@ -765,6 +803,7 @@ describe("DataGridPanel", () => {
         virtual={{ hasMore: true, onFetchMore }}
       />,
     );
+
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(onFetchMore).toHaveBeenCalledTimes(1);
     rerender(
@@ -794,10 +833,12 @@ describe("DataGridPanel", () => {
 
   it("closes the grid with a bottom rule only when content follows it in the card", () => {
     const { unmount } = render(<Grid />);
+
     const container = () =>
       document.querySelector(
         '[data-slot="data-grid-panel"] > [data-slot="data-grid"]',
       );
+
     expect(container()?.className).toContain("border-t");
     expect(container()?.className).not.toContain("border-b");
     unmount();
@@ -811,6 +852,7 @@ describe("Checkbox", () => {
     const { rerender } = render(
       <Checkbox aria-label="Select all" checked={false} indeterminate />,
     );
+
     const box = screen.getByRole("checkbox", { name: "Select all" });
     expect(box.getAttribute("aria-checked")).toBe("mixed");
     expect(box.querySelector("svg.lucide-minus")).toBeTruthy();
@@ -847,6 +889,7 @@ describe("DataGridViewOptions", () => {
         columns: [{ accessorKey: "name", header: "Name" }],
         getRowId: (row) => row.id,
       });
+
       return (
         <DataGridPanel
           table={table}
@@ -856,6 +899,7 @@ describe("DataGridViewOptions", () => {
         />
       );
     }
+
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "View" });
     const wrapper = trigger.closest("[data-slot='data-grid-view-options']");
@@ -877,6 +921,7 @@ describe("DataGridViewOptions in card mode", () => {
         columns: [{ accessorKey: "name", header: "Name" }],
         getRowId: (row) => row.id,
       });
+
       return (
         <DataGridPanel
           table={table}
@@ -888,6 +933,7 @@ describe("DataGridViewOptions in card mode", () => {
         />
       );
     }
+
     const { rerender } = render(<Harness view="table" />);
     expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
     rerender(<Harness view="list" />);
@@ -899,6 +945,7 @@ describe("DataGridViewToggle", () => {
   it("switches between the table and card views as a pressed toggle pair", () => {
     function Harness() {
       const [view, setView] = useState<"table" | "list">("table");
+
       return (
         <>
           <DataGridViewToggle value={view} onValueChange={setView} />
@@ -906,6 +953,7 @@ describe("DataGridViewToggle", () => {
         </>
       );
     }
+
     render(<Harness />);
     const table = screen.getByRole("button", { name: "Table view" });
     const cards = screen.getByRole("button", { name: "Card view" });
@@ -925,6 +973,7 @@ describe("DataGridSearch", () => {
   it("debounces typing, clears immediately and adopts external resets", () => {
     vi.useFakeTimers();
     const onValueChange = vi.fn();
+
     const { rerender } = render(
       <DataGridSearch
         label="Search people"
@@ -933,6 +982,7 @@ describe("DataGridSearch", () => {
         debounceMs={250}
       />,
     );
+
     const input = screen.getByRole("searchbox", { name: "Search people" });
     fireEvent.change(input, { target: { value: "may" } });
     expect(onValueChange).not.toHaveBeenCalled();

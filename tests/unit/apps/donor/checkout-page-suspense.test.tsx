@@ -5,6 +5,7 @@ import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
 const reads = vi.hoisted(() => ({ headers: 0, host: 0, user: 0 }));
 const answers = vi.hoisted(() => ({ rows: [] as unknown[] }));
+
 const request = vi.hoisted(() => ({
   host: "give.example.test",
   order: [] as string[],
@@ -15,6 +16,7 @@ const request = vi.hoisted(() => ({
 vi.mock("next/headers", () => ({
   headers: async () => {
     reads.headers += 1;
+
     return new Headers({ host: request.host });
   },
 }));
@@ -31,6 +33,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
     rpc: async () => {
       reads.host += 1;
+
       return { data: answers.rows, error: null };
     },
   }),
@@ -39,7 +42,9 @@ vi.mock("@asym/database/supabase/server", () => ({
       getUser: async () => {
         reads.user += 1;
         request.order.push("user");
+
         if (request.session?.throws) throw new TypeError("fetch failed");
+
         return request.session?.answer ?? { data: { user: null } };
       },
     },
@@ -48,6 +53,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 
 const { default: CheckoutPage } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/page");
+
 const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
 
@@ -57,13 +63,18 @@ function suspenseIn(node: unknown): Element | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = suspenseIn(child);
+
       if (found) return found;
     }
+
     return null;
   }
+
   if (!isValidElement(node)) return null;
   const element = node as Element;
+
   if (element.type === Suspense) return element;
+
   return suspenseIn(element.props.children);
 }
 
@@ -76,6 +87,7 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     const page: unknown = CheckoutPage({
       searchParams: Promise.resolve({ fund_id: FUND }),
     });
+
     expect(page).not.toBeInstanceOf(Promise);
     const boundary = suspenseIn(page);
     expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
@@ -87,10 +99,13 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
     const boundary = suspenseIn(
       CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
     );
+
     expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
+
     const rendered = (await resolveAsyncElement(boundary)) as ReactElement<{
       link: { target: unknown };
     }>;
+
     expect(rendered.type).toBe(CheckoutPageClient);
     expect(rendered.props.link.target).toEqual({ kind: "fund", id: FUND });
     expect(
@@ -113,18 +128,22 @@ describe("N5 part 2 invariant 2, test 2 (AL-2671): on an organization's name the
       },
     ];
     const before = reads.user;
+
     const boundary = suspenseIn(
       CheckoutPage({
         searchParams: Promise.resolve({ fund_id: FUND, sourceSiteId: SITE }),
       }),
     )!;
+
     const body = boundary.props.children as ReactElement<object>;
     const render = body.type as (props: object) => Promise<unknown>;
+
     const rendered = (await render(body.props)) as ReactElement<{
       surface: string;
       siteId: string | null;
       signedInEmail?: string | null;
     }>;
+
     answers.rows = [];
     expect(rendered.props).not.toHaveProperty("isHome");
     expect(rendered.props.surface).toBe("website");
@@ -142,14 +161,17 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
       request.host = "give.asymmetric.al";
       request.order.length = 0;
       let open = () => {};
+
       request.ready = new Promise<void>((resolve) => {
         open = resolve;
       });
       const before = reads.user;
+
       try {
         const boundary = suspenseIn(
           CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
         )!;
+
         const resolving = resolveAsyncElement(boundary);
         await vi.waitFor(() => expect(request.order).toEqual(["connection"]));
         await new Promise((resolve) => setTimeout(resolve, 20));
@@ -163,6 +185,7 @@ describe("AL-2671 N5 part 2 PR 2: on Core's donor name the checkout reads the si
         request.host = "give.example.test";
         vi.unstubAllEnvs();
       }
+
       expect(request.order).toEqual(["connection", "user"]);
       expect(reads.user - before).toBe(1);
     },
@@ -178,12 +201,15 @@ describe("AL-2671 N5 part 2 PR 3 rule 9 (T-7ARWeh): on Core's donor name a read 
   async function coreCheckout(session: NonNullable<typeof request.session>) {
     request.host = "give.asymmetric.al";
     request.session = session;
+
     try {
       const boundary = suspenseIn(
         CheckoutPage({ searchParams: Promise.resolve({ fund_id: FUND }) }),
       )!;
+
       const body = boundary.props.children as ReactElement<object>;
       const render = body.type as (props: object) => Promise<unknown>;
+
       return (await render(body.props)) as Rendered;
     } finally {
       request.host = "give.example.test";

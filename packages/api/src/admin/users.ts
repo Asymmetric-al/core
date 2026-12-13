@@ -33,6 +33,7 @@ interface DirectoryQuery extends PromiseLike<DirectoryResult> {
   ): DirectoryQuery;
   range(from: number, to: number): DirectoryQuery;
 }
+
 interface DirectoryClient {
   rpc(
     fn: "tenant_member_directory",
@@ -51,21 +52,26 @@ interface DirectoryClient {
 export const GET = withOperation(
   async ({ auth: ctx, request, sessionClient }) => {
     const { searchParams } = new URL(request.url);
+
     const parsed = adminUsersListQuerySchema.safeParse({
       limit: searchParams.get("limit") ?? "50",
       offset: searchParams.get("offset") ?? "0",
       role: searchParams.get("role")?.trim() || undefined,
     });
+
     if (!parsed.success) {
       const first = parsed.error.issues[0];
+
       return NextResponse.json(
         { error: first?.message ?? "Invalid query parameters" },
         { status: 400 },
       );
     }
+
     const { limit, offset, role } = parsed.data;
 
     const filters = roleLabelFilters(role);
+
     if (!filters)
       return NextResponse.json({ users: [] } satisfies DirectoryUsersAnswer);
 
@@ -73,10 +79,13 @@ export const GET = withOperation(
     // assignment (WP2b, AL-2675), so the directory reads the row the
     // resolver selected.
     const session = sessionClient as unknown as DirectoryClient;
+
     let query = session.rpc("tenant_member_directory", {
       p_tenant_id: ctx.tenantId,
     });
+
     for (const [column, value] of filters) query = query.eq(column, value);
+
     const { data, error } = await query
       .order("display_name", { ascending: true, nullsFirst: false })
       .order("membership_id", { ascending: true })
@@ -89,12 +98,15 @@ export const GET = withOperation(
           { status: 403 },
         );
       }
+
       logApiError("admin.users.list", error);
+
       return NextResponse.json(
         { error: "Failed to load users." },
         { status: 500 },
       );
     }
+
     return NextResponse.json({
       users: (data ?? []).map((row) => ({
         // A login with no profile is listed under its login id.
@@ -135,18 +147,22 @@ function roleLabelFilters(
   label: string | undefined,
 ): [string, string | boolean][] | null {
   if (!label) return [];
+
   if (label === "admin")
     return [
       ["role", "staff"],
       ["is_tenant_admin", true],
     ];
+
   if (label === "staff")
     return [
       ["role", "staff"],
       ["is_tenant_admin", false],
     ];
+
   if (label === "donor" || label === "missionary") return [["role", label]];
   const staffRole = STAFF_SUBROLE_LABELS[label];
+
   return staffRole
     ? [
         ["role", "staff"],

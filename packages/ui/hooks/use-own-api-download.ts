@@ -10,12 +10,16 @@ function downloadFailureDescription(error: unknown): string {
     if (error.status === 401) {
       return "Your session has ended. Sign in again, then try once more.";
     }
+
     if (error.status === 403) {
       return "This file isn't available to your account.";
     }
+
     if (error.status === 404) return "This file couldn't be found.";
+
     return "Something went wrong on our side. Try again in a moment.";
   }
+
   return "Check your connection and try again.";
 }
 
@@ -33,9 +37,11 @@ function downloadFailureDescription(error: unknown): string {
  */
 export function useOwnApiDownload() {
   const [pending, setPending] = useState(false);
+
   const download = useCallback(
     async (path: string, options: { fileName?: string } = {}) => {
       setPending(true);
+
       try {
         await ownApiDownload(path, options);
       } catch (error) {
@@ -48,10 +54,12 @@ export function useOwnApiDownload() {
     },
     [],
   );
+
   const buttonProps = {
     disabled: pending,
     focusableWhenDisabled: true,
     "aria-busy": pending || undefined,
   } as const;
+
   return { download, pending, buttonProps };
 }

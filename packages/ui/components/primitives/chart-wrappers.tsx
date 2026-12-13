@@ -72,6 +72,7 @@ export function ChartCard({
   const titleId = React.useId();
   const summaryId = React.useId();
   const noteId = React.useId();
+
   const describedBy =
     [summary ? summaryId : null, note ? noteId : null]
       .filter(Boolean)
@@ -309,6 +310,7 @@ function kpiDeltaBadgeClass(trend: KpiDeltaTrend): string {
       return "bg-muted text-muted-foreground";
     default: {
       const _exhaustive: never = trend;
+
       return _exhaustive;
     }
   }

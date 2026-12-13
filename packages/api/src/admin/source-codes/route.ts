@@ -77,18 +77,26 @@ const updateSourceCodeSchema = z
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
   if (code === "42501") return 403;
+
   if (code === "P0002") return 404;
+
   if (code === "22023") return 400;
+
   if (code === "23505" || code === "23503") return 409;
+
   return 500;
 }
 
 function safeSourceCodeErrorMessage(status: number, fallback: string): string {
   if (status === 403)
     return "You do not have permission to manage source codes.";
+
   if (status === 404) return "Source code not found.";
+
   if (status === 400) return "Invalid source code request.";
+
   if (status === 409) return "Conflict with an existing source code.";
+
   return fallback;
 }
 
@@ -96,6 +104,7 @@ export const GET = withOperation(
   async ({ sessionClient, requestId }) => {
     try {
       const session = sessionClient as unknown as SourceCodesSessionClient;
+
       const { data, error } = await session
         .from("giving_source_codes")
         .select("id, tenant_id, code, label, is_active, created_at, updated_at")
@@ -103,9 +112,11 @@ export const GET = withOperation(
 
       if (error) {
         const status = mapDatabaseErrorStatus(error.code);
+
         if (status >= 500) {
           logApiError("admin.source_codes.list", error);
         }
+
         return NextResponse.json(
           {
             error: safeSourceCodeErrorMessage(
@@ -134,6 +145,7 @@ export const POST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = createSourceCodeSchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -145,6 +157,7 @@ export const POST = withOperation(
       }
 
       const session = sessionClient as unknown as SourceCodesSessionClient;
+
       const { data, error } = await session.rpc("create_giving_source_code", {
         p_tenant_id: auth.tenantId,
         p_code: parsed.data.code,
@@ -154,9 +167,11 @@ export const POST = withOperation(
 
       if (error || !data) {
         const status = mapDatabaseErrorStatus(error?.code);
+
         if (status >= 500 && error) {
           logApiError("admin.source_codes.create", error);
         }
+
         return NextResponse.json(
           {
             error: safeSourceCodeErrorMessage(
@@ -185,6 +200,7 @@ export const PATCH = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = updateSourceCodeSchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -196,6 +212,7 @@ export const PATCH = withOperation(
       }
 
       const session = sessionClient as unknown as SourceCodesSessionClient;
+
       const { data, error } = await session.rpc("update_giving_source_code", {
         p_tenant_id: auth.tenantId,
         p_source_code_id: parsed.data.id,
@@ -206,9 +223,11 @@ export const PATCH = withOperation(
 
       if (error || !data) {
         const status = mapDatabaseErrorStatus(error?.code);
+
         if (status >= 500 && error) {
           logApiError("admin.source_codes.update", error);
         }
+
         return NextResponse.json(
           {
             error: safeSourceCodeErrorMessage(

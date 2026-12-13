@@ -10,6 +10,7 @@ import {
 } from "../../../tooling/eslint-config/design-system.mjs";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const linters = new Map<string, ESLint>();
 
 async function lint(
@@ -18,19 +19,24 @@ async function lint(
   relativeFile = "components/message-probe.tsx",
 ) {
   let eslint = linters.get(workspace);
+
   if (!eslint) {
     eslint = new ESLint({
-      cwd: path.join(root, workspace),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
     linters.set(workspace, eslint);
   }
+
   const [result] = await eslint.lintText(source, {
     filePath: path.join(root, workspace, relativeFile),
   });
+
   expect(result.fatalErrorCount).toBe(0);
+
   return result.messages.filter((message) =>
     message.ruleId?.startsWith("shadcn/"),
   );
@@ -43,6 +49,7 @@ function only(messages: ESLint.LintResult["messages"], ruleId: string) {
 // Every configured message string, including contract and category messages.
 function configuredMessages() {
   const found: string[] = [];
+
   const visit = (value: unknown) => {
     if (Array.isArray(value)) value.forEach(visit);
     else if (value && typeof value === "object")
@@ -53,17 +60,22 @@ function configuredMessages() {
         else visit(entry);
       }
   };
+
   for (const config of designSystemConfig()) visit(config.rules);
+
   return found;
 }
 
 describe("design-system lint messages for agents", () => {
   it("links every finding to the short fix guide", async () => {
     expect(existsSync(path.join(root, fixGuide))).toBe(true);
+
     const messages = await lint(
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Probe = () => <Button className="p-8 bg-zinc-500 max-w-[200px]">Save</Button>;',
     );
+
     expect(messages.length).toBeGreaterThanOrEqual(3);
+
     for (const message of messages)
       expect(message.message.endsWith(`Fix guide: ${fixGuide}.`)).toBe(true);
   });
@@ -75,6 +87,7 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-restyle",
     );
+
     expect(spacing.message).toContain('"p-8"');
     expect(spacing.message).toContain("icon-xs");
   });
@@ -86,13 +99,16 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-raw-colors",
     );
+
     expect(messages).toHaveLength(2);
+
     for (const message of messages) {
       expect(message.message).toContain("packages/ui/styles/globals.css");
       expect(message.message).not.toMatch(/apps\/[a-z]+\/app\/globals\.css/);
       expect(message.message).not.toContain("app/globals.css");
       expect(message.message).toMatch(/success, warning, info or destructive/);
     }
+
     expect(messages[0].message).toContain("bg-emerald-600");
     expect(messages[1].message).toContain("text-zinc-500");
     expect(messages[1].message).toContain("text-muted-foreground");
@@ -105,6 +121,7 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-raw-colors",
     );
+
     expect(message.message).toContain('fill="#ff0000"');
     expect(message.message).toContain("currentColor");
   });
@@ -116,7 +133,9 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-restyle",
     );
+
     expect(messages).toHaveLength(2);
+
     for (const message of messages) {
       expect(message.message).toContain("<DialogContent scrollable>");
       expect(message.message).not.toContain("put layout classes on a parent");
@@ -132,7 +151,9 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-restyle",
     );
+
     expect(messages).toHaveLength(2);
+
     for (const message of messages) {
       expect(message.message).toContain(
         "For flex, grid or positioning, put the classes on an element inside the dialog.",
@@ -154,7 +175,9 @@ describe("design-system lint messages for agents", () => {
         ),
         "shadcn/no-restyle",
       );
+
       expect(messages).toHaveLength(2);
+
       for (const message of messages) {
         expect(message.message).toContain(`<${component}>`);
         expect(message.message).toContain(
@@ -169,6 +192,7 @@ describe("design-system lint messages for agents", () => {
     const messages = await lint(
       'import { DialogContent } from "@asym/ui/components/shadcn/dialog"; import { SheetContent } from "@asym/ui/components/shadcn/sheet"; export const Probe = () => <><DialogContent className="max-w-lg">A</DialogContent><SheetContent className="w-96 sm:max-w-md">B</SheetContent></>;',
     );
+
     expect(only(messages, "shadcn/no-restyle")).toEqual([]);
   });
 
@@ -179,6 +203,7 @@ describe("design-system lint messages for agents", () => {
       ),
       "shadcn/no-arbitrary-values",
     );
+
     expect(message.message).toContain(
       'Use "max-w-50" instead (same value, on the scale).',
     );
@@ -188,12 +213,14 @@ describe("design-system lint messages for agents", () => {
     const messages = await lint(
       'export const Probe = () => <div className="transition-colors duration-(--duration-standard) ease-(--ease-out-soft)">x</div>;',
     );
+
     expect(messages).toEqual([]);
   });
 
   it("keeps every configured message within upstream's 500-character limit", () => {
     const messages = configuredMessages();
     expect(messages.length).toBeGreaterThan(0);
+
     for (const message of messages)
       expect(message.length).toBeLessThanOrEqual(500);
   });

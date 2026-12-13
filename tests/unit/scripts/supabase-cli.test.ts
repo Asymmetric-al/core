@@ -31,6 +31,7 @@ function dispatch(env: Record<string, string> = {}, args = ["db", "--help"]) {
   const root = mkdtempSync(path.join(tmpdir(), "core-supabase-dispatch-"));
   roots.add(root);
   const log = path.join(root, "commands.jsonl");
+
   for (const command of ["supabase", "npx"]) {
     writeFileSync(
       path.join(root, command),
@@ -47,16 +48,19 @@ process.exit(Number(process.env.TEST_DISPATCH_STATUS || 0));
       { mode: 0o755 },
     );
   }
+
   const result = spawnSync(process.execPath, [wrapper, ...args], {
     cwd: root,
     env: { PATH: root, TEST_COMMAND_LOG: log, ...env },
     encoding: "utf8",
   });
+
   const commands = (existsSync(log) ? readFileSync(log, "utf8") : "")
     .trim()
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as { command: string; args: string[] });
+
   return { result, commands };
 }
 
@@ -110,6 +114,7 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
       SUPABASE_CLI_FORCE_PINNED: "1",
       TEST_DISPATCH_STATUS: "19",
     });
+
     expect(result.status).toBe(19);
     expect(commands).toEqual([
       { command: "supabase", args: ["--version"] },
@@ -127,6 +132,7 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
         SUPABASE_CLI_FORCE_PINNED: "1",
         ...env,
       });
+
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(
         `the Supabase CLI 2.121.0 must be installed on the PATH (found ${found})`,
@@ -149,6 +155,7 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
       SUPABASE_CLI_FORCE_PINNED: "1",
       SUPABASE_CLI_VERSION: "2.119.1",
     });
+
     expect(result.status).toBe(0);
     expect(commands).toEqual([
       { command: "supabase", args: ["--version"] },
@@ -162,6 +169,7 @@ describe.skipIf(process.platform === "win32")("Supabase CLI dispatch", () => {
       SUPABASE_CLI_VERSION: "2.119.1",
       TEST_GLOBAL_VERSION: "2.119.1",
     });
+
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
       "the Supabase CLI 2.121.0 must be installed on the PATH (found 2.119.1)",
@@ -255,20 +263,25 @@ describe("parseResetTarget", () => {
 describe("guardReset", () => {
   const deps = (kind: string | null | Error) => {
     const seen: string[] = [];
+
     return {
       seen,
       deps: {
         requireUrl: ({ databaseUrl }: { databaseUrl: string }) => {
           seen.push(`url ${databaseUrl}`);
+
           if (kind !== "disposable") throw new Error(`refusing: ${kind}`);
         },
         localUrl: (target: { workdir: string | null }) => {
           seen.push(`local ${target.workdir}`);
+
           return "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
         },
         readLinked: (target: { projectRef: string | null }) => {
           seen.push(`linked ${target.projectRef}`);
+
           if (kind instanceof Error) throw kind;
+
           return kind;
         },
       },
@@ -310,8 +323,10 @@ describe("guardReset", () => {
     "reads a linked project's marker through the CLI: %s",
     (_n, kind, refusal) => {
       const { seen, deps: d } = deps(kind);
+
       const run = () =>
         guardReset(["db", "reset", "--linked", "--project-ref", "abc"], d);
+
       if (refusal)
         expect(run).toThrow(
           new RegExp(
@@ -387,6 +402,7 @@ describe.skipIf(process.platform === "win32")(
       roots.add(root);
       const log = path.join(root, "commands.jsonl");
       writeFileSync(log, "");
+
       const fake = (name: string, body: string) =>
         writeFileSync(
           path.join(root, name),
@@ -397,6 +413,7 @@ fs.appendFileSync(process.env.TEST_COMMAND_LOG, JSON.stringify({ command: ${JSON
 ${body}`,
           { mode: 0o755 },
         );
+
       fake(
         "supabase",
         `if (args[0] === "--version") { console.log("2.121.0"); process.exit(0); }
@@ -417,6 +434,7 @@ process.exit(0);`,
 if (sql.includes("to_regprocedure")) { console.log("t"); process.exit(0); }
 console.log(process.env.TEST_DB_KIND || "");`,
       );
+
       const result = spawnSync(process.execPath, [wrapper, ...args], {
         cwd: root,
         env: {
@@ -427,6 +445,7 @@ console.log(process.env.TEST_DB_KIND || "");`,
         },
         encoding: "utf8",
       });
+
       const commands = readFileSync(log, "utf8")
         .trim()
         .split("\n")
@@ -439,9 +458,11 @@ console.log(process.env.TEST_DB_KIND || "");`,
               password: string | null;
             },
         );
+
       const resets = commands.filter(
         (c) => c.command === "supabase" && c.args.includes("reset"),
       );
+
       return { result, commands, resets };
     }
 
@@ -484,6 +505,7 @@ console.log(process.env.TEST_DB_KIND || "");`,
       expect(result.stderr).toMatch(/refusing to reset/);
       expect(resets).toEqual([]);
       expect(`${result.stdout}${result.stderr}`).not.toContain("s3cret");
+
       for (const c of commands.filter((x) => x.command === "psql"))
         expect(JSON.stringify(c.args)).not.toContain("s3cret");
     });
@@ -492,6 +514,7 @@ console.log(process.env.TEST_DB_KIND || "");`,
       const local = reset(["db", "reset", "--local"], {
         TEST_DB_KIND: "disposable",
       });
+
       expect(local.result.status, local.result.stderr).toBe(0);
       expect(local.resets.map((c) => c.args)).toEqual([
         ["db", "reset", "--local"],
@@ -506,10 +529,13 @@ console.log(process.env.TEST_DB_KIND || "");`,
           TEST_LINKED_KIND: "disposable",
         },
       );
+
       expect(linked.result.status, linked.result.stderr).toBe(0);
+
       const query = linked.commands.find(
         (c) => c.command === "supabase" && c.args[1] === "query",
       );
+
       expect(query?.args.slice(0, 5)).toEqual([
         "db",
         "query",

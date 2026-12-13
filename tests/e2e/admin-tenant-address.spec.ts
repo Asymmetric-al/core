@@ -29,6 +29,7 @@ import {
  * fixtures served at the network boundary; no product code reads them.
  */
 const { demo: DEMO, second: SECOND, foreign: FOREIGN } = TENANTS;
+
 // A first visit compiles the route in `next dev`, which takes more than the
 // default five seconds on a loaded machine.
 const expect = baseExpect.configure({ timeout: 90_000 });
@@ -43,6 +44,7 @@ test.beforeEach(({}, testInfo) => {
 
 const PERSONNEL = Array.from({ length: 12 }, (_, index) => {
   const n = String(index + 1).padStart(2, "0");
+
   return {
     id: `p-${n}`,
     name: `Person ${n}`,
@@ -75,6 +77,7 @@ async function serveMemberCareFixtures(page: Page) {
   await page.route("**/api/admin/member-care/directory/*", (route) => {
     const id = new URL(route.request().url()).pathname.split("/").pop();
     const personnel = PERSONNEL.find((person) => person.id === id) ?? null;
+
     return route.fulfill({
       status: personnel ? 200 : 404,
       json: {
@@ -128,6 +131,7 @@ test("a deep link to a tenant the person does not belong to is refused before th
     const raw = await page.request.get(tenantPath(tenant, "/care/directory"), {
       maxRedirects: 0,
     });
+
     const body = await raw.text();
     expect(raw.status()).toBe(307);
     expect(new URL(raw.headers()["location"]!, baseURL()).pathname).toBe(
@@ -205,6 +209,7 @@ test("a page address that names a sub-role the person does not hold opens under 
     tenantPath(DEMO, "/care?tab=open", "finance"),
     { maxRedirects: 0 },
   );
+
   expect(raw.status()).toBe(307);
   expect(raw.headers()["location"]).toMatch(
     new RegExp(`/${DEMO}/care\\?tab=open$`),
@@ -351,10 +356,12 @@ test("navigation between the list and a detail page stays soft, with every addre
   await expect(
     page.getByRole("heading", { level: 1, name: "Person 01" }),
   ).toBeVisible();
+
   const breadcrumbs = await page
     .getByRole("navigation", { name: /breadcrumb/i })
     .getByRole("link")
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+
   expect(breadcrumbs).toContain(`${prefix}/care`);
 
   // Back through the sidebar; the active entry is found on the route path.
@@ -411,6 +418,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   const signIn = await page.request.get(tenantPath(DEMO, "/care?tab=open"), {
     maxRedirects: 0,
   });
+
   expect(signIn.status()).toBe(307);
   expect(signIn.headers()["location"]).toBe(
     `/login?next=${encodeURIComponent(`/${DEMO}/care?tab=open`)}`,
@@ -432,6 +440,7 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
     const prefixed = await page.request.get(`/${DEMO}${path}`, {
       maxRedirects: 0,
     });
+
     expect(prefixed.status(), path).toBe(307);
     expect(prefixed.headers()["location"], path).toBe(path);
   }
@@ -460,9 +469,11 @@ test.describe("production build", () => {
       literalPort,
       async (literal) => {
         await signInAs(page, "admin", "demoAdmin", literal);
+
         const refused = await page.request.get(`${literal}${home}`, {
           maxRedirects: 0,
         });
+
         expect(refused.status()).toBe(500);
         expect(await refused.text()).toMatch(/rewrite left the server/);
       },
@@ -544,23 +555,28 @@ test.describe("production build", () => {
       process.cwd(),
       "apps/admin/.next/server/app/care/directory.html",
     );
+
     const shell = readFileSync(shellFile, "utf8");
     // The one shell holds no tenant at all (A15).
     expect(tenantFreeShellProblems(shell)).toEqual([]);
     const served: string[] = [];
+
     for (const [person, tenant] of [
       ["demoAdmin", DEMO],
       ["twoTenants", SECOND],
     ] as const) {
       await signInAs(page, "admin", person, baseURL());
+
       const response = await page.request.get(
         tenantPath(tenant, "/care/directory"),
       );
+
       expect(response.status()).toBe(200);
       expect(response.headers()["x-nextjs-prerender"]).toBe("1");
       expect(response.headers()["x-nextjs-postponed"]).toBe("1");
       served.push(await response.text());
     }
+
     for (const body of served) {
       expect(body.startsWith(shell)).toBe(true);
     }
@@ -602,6 +618,7 @@ test.describe("production build", () => {
     const prefetches: Array<{ path: string; body: Promise<string> }> = [];
     page.on("response", (response) => {
       const request = response.request();
+
       if (!request.headers()["next-router-prefetch"]) return;
       prefetches.push({
         path: new URL(request.url()).pathname,
@@ -609,11 +626,14 @@ test.describe("production build", () => {
       });
     });
     await signInAs(page, "admin", "demoCare", baseURL());
+
     try {
       await page.goto(tenantPath(DEMO, "/"));
+
       const memberCare = page
         .getByRole("link", { name: "Member Care", exact: true })
         .first();
+
       await expect(memberCare).toBeVisible();
       await expect
         .poll(() => prefetches.some(({ path }) => path === `/${DEMO}/care`))
@@ -628,21 +648,26 @@ test.describe("production build", () => {
       await page.exposeBinding("__reportCareRow", (_source, text: string) => {
         recorded.push(text);
       });
+
       const watchCareRows = () => {
         const report = (
           window as unknown as { __reportCareRow(text: string): void }
         ).__reportCareRow;
+
         const check = () => {
           const text = document.documentElement.innerText ?? "";
           const row = /Person \d\d/.exec(text);
+
           if (row) report(row[0]);
         };
+
         new MutationObserver(check).observe(document.documentElement, {
           subtree: true,
           childList: true,
           characterData: true,
         });
       };
+
       await page.addInitScript(watchCareRows);
       await page.evaluate(watchCareRows);
       await revokeMembership(page, "admin", "demoCare", only!.id, baseURL());
@@ -655,6 +680,7 @@ test.describe("production build", () => {
 
       // Nothing the router prefetched holds the organization or its rows.
       const names = Object.values(TENANTS).map(organizationLabel);
+
       for (const { path: prefetched, body } of prefetches) {
         const text = await body;
         expect
@@ -667,6 +693,7 @@ test.describe("production build", () => {
           )
           .toEqual([]);
       }
+
       test.info().annotations.push({
         type: "prefetches",
         description: prefetches.map(({ path: p }) => p).join(" "),
@@ -696,6 +723,7 @@ test.describe("production build", () => {
     const prefetches: Array<{ path: string; body: Promise<string> }> = [];
     page.on("response", (response) => {
       const request = response.request();
+
       if (!request.headers()["next-router-prefetch"]) return;
       prefetches.push({
         path: new URL(request.url()).pathname,
@@ -715,7 +743,9 @@ test.describe("production build", () => {
       "totalDonationsThisMonth",
       "crmRecordCount",
     ];
+
     const homePrefetches = prefetches.filter(({ path }) => path === home);
+
     for (const { path: prefetched, body } of homePrefetches) {
       const text = await body;
       // The body was read: an unread one would hold no mark either.
@@ -735,6 +765,7 @@ test.describe("production build", () => {
     const payload = await page.request.get(`${baseURL()}${home}`, {
       headers: { RSC: "1" },
     });
+
     expect(payload.ok()).toBe(true);
     expect(await payload.text()).toContain("MissionControlHome");
 

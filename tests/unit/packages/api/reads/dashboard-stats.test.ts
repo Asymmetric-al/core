@@ -137,6 +137,7 @@ function mockClient(
   adjustmentPages: Array<ReturnType<typeof createThenableQuery>> = [],
 ) {
   const [firstPage, ...laterPages] = giftPages;
+
   const queries = [
     count(counts.donors ?? 0),
     count(counts.missionaries ?? 0),
@@ -144,13 +145,16 @@ function mockClient(
     count(0),
     ...laterPages,
   ];
+
   const from = vi.fn((table: string) =>
     table === "contribution_adjustments"
       ? (adjustmentPages.shift() ?? adjustmentPage())
       : queries.shift(),
   );
+
   const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
   activeClient = { from, rpc } as unknown as DashboardStatsClient;
+
   return from;
 }
 
@@ -174,6 +178,7 @@ describe("api/reads/dashboard-stats", () => {
     const missionaryCountQuery = count(2);
     const revenueQuery = giftPage([gift(120), gift(80), gift(null)]);
     const activeFundsQuery = count(4);
+
     const queries = [
       donorCountQuery,
       missionaryCountQuery,
@@ -182,9 +187,11 @@ describe("api/reads/dashboard-stats", () => {
     ];
 
     const adjQuery = adjustmentPage();
+
     const from = vi.fn((table: string) =>
       table === "contribution_adjustments" ? adjQuery : queries.shift(),
     );
+
     const rpc = vi.fn(() => createThenableQuery({ data: [], error: null }));
     activeClient = { from, rpc } as unknown as DashboardStatsClient;
 
@@ -229,6 +236,7 @@ describe("api/reads/dashboard-stats", () => {
       ),
       "utf8",
     );
+
     expect(src).not.toContain('"use cache"');
     expect(src).not.toContain("'use cache'");
     expect(src).not.toContain("getAdminClient");
@@ -285,6 +293,7 @@ describe("api/reads/dashboard-stats", () => {
       }),
       gift(7800, { id: "future-gift", at: THIS_MONTH, giftDate: "2026-12-01" }),
     ]);
+
     mockClient([page]);
 
     const stats = await getDashboardStats(activeClient, "tenant-1");
@@ -586,6 +595,7 @@ describe("api/reads/dashboard-stats", () => {
         data: null,
         error: { message: "Correction page unavailable" },
       });
+
       mockClient(
         [giftPage([gift(10000, { refund: 1000 })])],
         {},
@@ -607,6 +617,7 @@ describe("api/reads/dashboard-stats", () => {
         adjustment({ amountCents: 9000 }, { id: `adjustment-${index}` }),
       ),
     );
+
     const last = adjustmentPage([
       adjustment(
         { amountCents: 8000, currency: "cad" },
@@ -616,6 +627,7 @@ describe("api/reads/dashboard-stats", () => {
         },
       ),
     ]);
+
     const end = adjustmentPage();
     mockClient([giftPage([gift(10000, { refund: 1000 })])], {}, [
       first,
@@ -628,6 +640,7 @@ describe("api/reads/dashboard-stats", () => {
     expect(stats.revenueThisMonthCents).toBe(7000);
     expect(stats.givingTrend.months.at(-1)?.netCents).toBe(7000);
     expect(stats.givingTrend.currency).toBe("CAD");
+
     for (const page of [first, last, end]) {
       expect(page.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
       expect(page.eq).toHaveBeenCalledWith("status", "applied");
@@ -637,6 +650,7 @@ describe("api/reads/dashboard-stats", () => {
       });
       expect(page.order).toHaveBeenCalledWith("id", { ascending: true });
     }
+
     expect(first.range).toHaveBeenCalledWith(0, 999);
     expect(last.range).toHaveBeenCalledWith(1000, 1999);
     expect(end.range).toHaveBeenCalledWith(1001, 2000);
@@ -646,11 +660,14 @@ describe("api/reads/dashboard-stats", () => {
     const gifts = Array.from({ length: 151 }, (_, index) =>
       gift(100, { id: `gift-${index}` }),
     );
+
     gifts[150] = gift(10000, { id: "gift-150", refund: 1000 });
     const first = adjustmentPage();
+
     const second = adjustmentPage([
       adjustment({ amountCents: 8000 }, { donationId: "gift-150" }),
     ]);
+
     const end = adjustmentPage();
     mockClient([giftPage(gifts)], {}, [first, second, end]);
 
@@ -662,6 +679,7 @@ describe("api/reads/dashboard-stats", () => {
       "donation_id",
       gifts.slice(0, 150).map((row) => row.id),
     );
+
     for (const page of [second, end]) {
       expect(page.in).toHaveBeenCalledWith("donation_id", ["gift-150"]);
       expect(page.eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
@@ -695,12 +713,16 @@ describe("api/reads/dashboard-stats", () => {
     const firstPage = giftPage(
       Array.from({ length: 1000 }, () => gift(100, { refund: 0 })),
     );
+
     const secondPage = giftPage([gift(500, { refund: 100 })]);
+
     const from = mockClient([firstPage, secondPage], {
       donors: 3,
     });
+
     const stats = await getDashboardStats(activeClient, "tenant-1");
     expect(stats.revenueThisMonthCents).toBe(100400);
+
     for (const page of [firstPage, secondPage]) {
       expect(page.select).toHaveBeenCalledWith(
         "id, amount, refund_amount, currency, status, gift_date, created_at",
@@ -713,6 +735,7 @@ describe("api/reads/dashboard-stats", () => {
         "gift_date.gte.2025-11-01,and(gift_date.is.null,created_at.gte.2025-11-01T00:00:00.000Z)",
       );
     }
+
     expect(firstPage.range).toHaveBeenCalledWith(0, 999);
     expect(secondPage.range).toHaveBeenCalledWith(1000, 1999);
     expect(from).toHaveBeenCalledTimes(6);
@@ -724,6 +747,7 @@ describe("api/reads/dashboard-stats", () => {
         gift(100, { id: `gift-${index}` }),
       ),
     );
+
     const last = giftPage([gift(10000, { id: "gift-1000", refund: 1000 })]);
     mockClient([first, last], {}, [
       ...Array.from({ length: 6 }, () => adjustmentPage()),
@@ -852,10 +876,12 @@ describe("api/reads/dashboard-stats", () => {
           gift(1200, { at: THIS_MONTH }),
         ]),
       ]);
+
       const { givingTrend, revenueThisMonthCents } = await getDashboardStats(
         activeClient,
         "tenant-1",
       );
+
       const byMonth = Object.fromEntries(
         givingTrend.months.map((month) => [month.month, month]),
       );
@@ -888,10 +914,12 @@ describe("api/reads/dashboard-stats", () => {
           gift(800, { at: "2025-11-01T00:00:00+00:00" }),
         ]),
       ]);
+
       const { givingTrend, revenueThisMonthCents } = await getDashboardStats(
         activeClient,
         "tenant-1",
       );
+
       const net = Object.fromEntries(
         givingTrend.months.map((month) => [month.month, month.netCents]),
       );
@@ -917,9 +945,11 @@ describe("api/reads/dashboard-stats", () => {
       expect(givingTrend.months.every((month) => month.netCents === null)).toBe(
         true,
       );
+
       const september = givingTrend.months.find(
         (month) => month.month === "2026-09",
       );
+
       expect(september?.giftCount).toBe(2);
     });
 
@@ -942,6 +972,7 @@ describe("api/reads/dashboard-stats", () => {
 
     it("keeps a gift stamped after now in the current month, as Net giving this month does", async () => {
       mockClient([giftPage([gift(900, { at: "2026-12-02T00:00:00.000Z" })])]);
+
       const { givingTrend, revenueThisMonthCents } = await getDashboardStats(
         activeClient,
         "tenant-1",

@@ -36,7 +36,9 @@ const states = {
 
 function workerLabel(revision: ModerationProfile): string {
   const staffName = revision.worker?.display_name?.trim();
+
   if (staffName) return staffName;
+
   return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
 }
 
@@ -56,14 +58,17 @@ function ProfileCard({
   const workerName = workerLabel(revision);
   const revisionTarget = `${revision.review_state === "approved" ? "approved revision" : "waiting revision"} for ${workerName}`;
   const image = custodyImageSource(`/api/media/${revision.photo_asset_id}`);
+
   const approve = async () => {
     setPending(true);
+
     try {
       setError(await decideProfile(revision, "approve"));
     } finally {
       setPending(false);
     }
   };
+
   return (
     <Card>
       <CardHeader className="gap-2">
@@ -205,6 +210,7 @@ export function ProfileReviewList({
 }) {
   const [offset, setOffset] = useState(0);
   const query = useProfileReviews(offset);
+
   return (
     <section aria-label="Profile revisions" className="space-y-3">
       {query.isPending ? (
@@ -229,6 +235,7 @@ export function ProfileReviewList({
                   item.ministry_assignment_id ===
                     revision.ministry_assignment_id && item.path === "profile",
               )?.mode ?? "review";
+
             return (
               <ProfileCard
                 key={revision.id}

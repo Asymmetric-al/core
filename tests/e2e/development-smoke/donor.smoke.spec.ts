@@ -45,11 +45,13 @@ test.describe("development-donor smoke", () => {
     const givingSummary = page
       .getByRole("heading", { name: /^given in [0-9]{4}$/i })
       .first();
+
     await expect(givingSummary).toBeVisible();
 
     const updates = page
       .getByRole("heading", { name: "More updates", exact: true })
       .first();
+
     await expect(updates).toBeVisible();
 
     await assertNoErrorBanner(page);
@@ -58,6 +60,7 @@ test.describe("development-donor smoke", () => {
     const history = page.getByRole("link", {
       name: /donation history|giving history/i,
     });
+
     if (await history.count()) {
       await history.first().click();
       await page.waitForURL(/\/donor-dashboard\/history(\/|$)/, {

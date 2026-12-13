@@ -54,11 +54,14 @@ function SelectTrigger({
   size?: "sm" | "default";
 }) {
   const trigger = React.use(SelectTriggerContext);
+
   return (
     <SelectPrimitive.Trigger
       ref={(element) => {
         trigger?.register(element);
+
         if (typeof ref === "function") return ref(element);
+
         if (ref) ref.current = element;
       }}
       data-slot="select-trigger"
@@ -92,6 +95,7 @@ function nameListboxAfterTrigger(
     return;
   const label = trigger.getAttribute("aria-label");
   const labelledBy = trigger.getAttribute("aria-labelledby") || trigger.id;
+
   if (label) list.setAttribute("aria-label", label);
   else if (labelledBy) list.setAttribute("aria-labelledby", labelledBy);
 }
@@ -111,6 +115,7 @@ function SelectContent({
     "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger"
   >) {
   const trigger = React.use(SelectTriggerContext);
+
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Positioner

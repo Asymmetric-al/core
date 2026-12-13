@@ -149,6 +149,7 @@ const pathSegments = new Map<string, DocumentSegment>();
 /** The segment of a plain path: the path itself and every page below it. One object for each path. */
 function pathSegment(path: string): DocumentSegment {
   let segment = pathSegments.get(path);
+
   if (!segment) {
     segment = {
       name: path,
@@ -157,6 +158,7 @@ function pathSegment(path: string): DocumentSegment {
     };
     pathSegments.set(path, segment);
   }
+
   return segment;
 }
 
@@ -209,10 +211,13 @@ const fixedScopeListeners = new Set<() => void>();
  */
 function sessionChanged(): boolean {
   const now = readBrowserSessionSignal();
+
   if (now === undefined || (!fixedScope && !sessionBound)) return false;
+
   if (fixedSessionUser === undefined) {
     fixedSessionUser = fixedScope ? sessionBaseline(fixedScope, now) : now;
   }
+
   return now !== fixedSessionUser;
 }
 
@@ -234,6 +239,7 @@ function notifyScopeRetired(): void {
     retiringSessionUser !== undefined
       ? retiringSessionUser
       : (fixedSessionUser ?? null);
+
   clearScopedBrowserStorage({
     reloadClaims: "crossing",
     owner,
@@ -244,10 +250,13 @@ function notifyScopeRetired(): void {
         : (fixedScope?.userId ?? null),
   });
   fixedScopeListeners.forEach((listener) => listener());
+
   if (retiredListeners.size === 0) {
     requestDocumentReload("refused");
+
     return;
   }
+
   retiredListeners.forEach((listener) => listener());
 }
 
@@ -261,8 +270,11 @@ function notifyScopeRetired(): void {
  */
 export function isDocumentSessionAuthorityWithheld(): boolean {
   if (typeof window === "undefined") return false;
+
   if (retired || pendingRetirement) return true;
+
   if (!fixedScope && !sessionBound) return false;
+
   return sessionChanged();
 }
 
@@ -290,21 +302,27 @@ function noteRetiringPerson(
   userId: string | null,
 ): void {
   if (retiringSessionUser !== undefined) return;
+
   if (signal === undefined || sessionChanged()) {
     retiringSessionUser = fixedSessionUser ?? null;
+
     return;
   }
+
   retiringSessionUser = signal;
   retiringUserId = userId;
 }
 
 function sessionChangedSinceFixed(): boolean {
   const now = readBrowserSessionSignal();
+
   if (now === undefined || fixedScope === null) return false;
+
   const baseline =
     fixedSessionUser === undefined
       ? sessionBaseline(fixedScope, now)
       : fixedSessionUser;
+
   return now !== baseline;
 }
 
@@ -324,10 +342,12 @@ function watchSessionPerson(): void {
 
 function subscribeRetired(listener: () => void) {
   retiredListeners.add(listener);
+
   return () => {
     retiredListeners.delete(listener);
   };
 }
+
 const readRetired = () => retired;
 const readNotRetired = () => false;
 
@@ -359,6 +379,7 @@ function fixDocumentScope(
   if (fixedScope === null) {
     fixedScope = Object.freeze({ ...scope });
     fixedSegment = segment;
+
     // The baseline (JR1); a cookie that cannot be read leaves it to the
     // next check (L2).
     if (!sessionBound) {
@@ -536,8 +557,10 @@ export function BrowserSessionDocument({ children }: { children: ReactNode }) {
   const [signal] = useState(() =>
     typeof window === "undefined" ? null : readBrowserSessionSignal(),
   );
+
   useEffect(() => {
     if (window.cookieStore) return;
+
     const timer = window.setInterval(() => {
       if (
         (sessionBound || fixedScope) &&
@@ -545,8 +568,10 @@ export function BrowserSessionDocument({ children }: { children: ReactNode }) {
       )
         checkSessionPerson();
     }, 1500);
+
     return () => window.clearInterval(timer);
   }, []);
+
   return signal ? (
     <SessionDocument signal={signal}>{children}</SessionDocument>
   ) : (
@@ -570,9 +595,12 @@ export class DocumentScopeSegmentError extends Error {
  */
 function loadedOutside(segment: DocumentSegment): boolean {
   if (typeof window === "undefined") return false;
+
   try {
     const [entry] = performance.getEntriesByType("navigation");
+
     if (!entry) return false;
+
     return !segment.contains(appPathname(new URL(entry.name).pathname));
   } catch {
     return false;
@@ -633,14 +661,17 @@ export function DocumentScopeProvider({
       "A document scope's segment is never empty: pass the path that bounds it, such as /donor-dashboard.",
     );
   }
+
   if (segment === undefined && scope.addressPrefix === "") {
     throw new DocumentScopeSegmentError(
       "A document scope whose address names no tenant needs the segment that bounds it, such as /donor-dashboard.",
     );
   }
+
   const given = segment ?? scope.addressPrefix;
   const validIn = typeof given === "string" ? pathSegment(given) : given;
   const guarded = segment !== undefined;
+
   // Entered without a document load: never fix the scope here (BR1).
   const enteredSoftly =
     guarded && !isDocumentScopeFixed() && loadedOutside(validIn);
@@ -663,6 +694,7 @@ export function DocumentScopeProvider({
     readRetired,
     readNotRetired,
   );
+
   const shown = fixed && !isRetired;
 
   // A document rendered in its scope: a later crossing is a new one (JB2).
@@ -682,6 +714,7 @@ export function DocumentScopeProvider({
   // through the bounded reload (JB2).
   useEffect(() => {
     if (!guarded || !fixed) return;
+
     return () => {
       // Next writes the new address in an insertion effect, before this
       // clean-up runs, so a soft navigation that unmounts the provider is
@@ -714,6 +747,7 @@ export function DocumentScopeProvider({
 /** The live scope inside its provider, or `null` outside it or after retirement. */
 export function useDocumentScope(): DocumentScope | null {
   const scope = useContext(DocumentScopeContext);
+
   return retired ? null : scope;
 }
 
@@ -731,11 +765,14 @@ export function getDocumentScope(): DocumentScope | null {
   if (typeof window === "undefined" || fixedScope === null || retired) {
     return null;
   }
+
   if (sessionChangedSinceFixed()) {
     retired = true;
     queueMicrotask(notifyScopeRetired);
+
     return null;
   }
+
   return fixedSegment?.contains(appPathname(window.location.pathname))
     ? fixedScope
     : null;
@@ -761,11 +798,16 @@ export type DocumentScopeForSend =
 
 export function readDocumentScopeForSend(): DocumentScopeForSend {
   if (typeof window === "undefined") return { kind: "unscoped" };
+
   if (retired || pendingRetirement) return { kind: "retired" };
+
   if (!fixedScope && !sessionBound) return { kind: "unscoped" };
   checkSessionPerson();
+
   if (retired) return { kind: "retired" };
+
   if (!fixedScope) return { kind: "unscoped" };
+
   return fixedSegment?.contains(appPathname(window.location.pathname))
     ? { kind: "scoped", scope: fixedScope }
     : { kind: "unscoped" };
@@ -781,6 +823,7 @@ export function isDocumentScopeFixed(): boolean {
 
 function subscribeFixedScope(listener: () => void) {
   fixedScopeListeners.add(listener);
+
   return () => {
     fixedScopeListeners.delete(listener);
   };
@@ -788,6 +831,7 @@ function subscribeFixedScope(listener: () => void) {
 
 const readFixedScope = () =>
   typeof window === "undefined" || retired ? null : fixedScope;
+
 const readNoScope = () => null;
 
 /**

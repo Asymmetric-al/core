@@ -33,8 +33,11 @@ export const receiptFileInputSchema = z.object({
 });
 
 export type ReceiptFileLine = z.infer<typeof receiptFileLineSchema>;
+
 export type ReceiptFileLineKind = ReceiptFileLine["kind"];
+
 export type ReceiptFileFacts = z.infer<typeof receiptFileFactsSchema>;
+
 export type ReceiptFileInput = z.infer<typeof receiptFileInputSchema>;
 
 export interface ReceiptFileHtml {
@@ -76,7 +79,9 @@ function escapeHtml(value: string) {
 
 function formatDate(value: string) {
   const parsed = new Date(value);
+
   if (Number.isNaN(parsed.getTime())) return value;
+
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "long",
     timeZone: "UTC",
@@ -85,17 +90,23 @@ function formatDate(value: string) {
 
 function addressText(address: Record<string, unknown> | null): string[] {
   if (!address) return [];
+
   const pick = (keys: ReadonlyArray<string>) => {
     for (const key of keys) {
       const value = address[key];
+
       if (typeof value === "string" && value.trim()) return value.trim();
     }
+
     return null;
   };
+
   const [line1, line2, city, state, postal, country] = ADDRESS_KEYS.map(pick);
+
   const locality = [city, [state, postal].filter(Boolean).join(" ")]
     .filter(Boolean)
     .join(", ");
+
   return [line1, line2, locality, country].filter(
     (part): part is string => typeof part === "string" && part.length > 0,
   );
@@ -103,8 +114,11 @@ function addressText(address: Record<string, unknown> | null): string[] {
 
 export function receiptFileLineName(line: ReceiptFileLine): string {
   const name = line.name?.trim() ? line.name.trim() : null;
+
   if (line.kind === "worker") return name ?? HIDDEN_WORKER_FUND_NAME;
+
   if (line.kind === "fee") return name ?? "Processing costs";
+
   return name ?? "General fund";
 }
 
@@ -113,13 +127,16 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
   const heading = REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt";
   const title = `${heading} ${facts.receipt_number}`;
   const money = (cents: number) => formatMoney(cents, facts.currency, "en-US");
+
   const replaces =
     facts.facts_version > 1
       ? `<p class="subtitle">Version ${facts.facts_version}. This receipt replaces any earlier receipt for this gift.</p>`
       : "";
+
   const address = addressText(facts.donor_address)
     .map((part) => `<br />${escapeHtml(part)}`)
     .join("");
+
   const rows = [...input.lines]
     .sort((a, b) => a.line_number - b.line_number)
     .map((line) => {
@@ -127,9 +144,11 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
         line.kind === "organization" && line.restriction_class
           ? RESTRICTION_PHRASES[line.restriction_class]
           : undefined;
+
       const note = phrase
         ? `<div class="phrase">${escapeHtml(phrase)}</div>`
         : "";
+
       return `<tr><td>${escapeHtml(receiptFileLineName(line))}${note}</td><td class="amount">${escapeHtml(money(line.amount_cents))}</td></tr>`;
     })
     .join("\n        ");

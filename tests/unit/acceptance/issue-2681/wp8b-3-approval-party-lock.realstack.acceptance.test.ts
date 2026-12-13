@@ -53,6 +53,7 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
         [party, side.tenant, LEGAL],
       );
+
       const worker = (
         await db.query(
           `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -60,6 +61,7 @@ describe.skipIf(!ADMIN_URL)(
           [side.tenant, side.entity, party],
         )
       ).rows[0].id as string;
+
       const fund = (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -67,12 +69,15 @@ describe.skipIf(!ADMIN_URL)(
           [side.tenant, side.entity, FREE_TEXT, worker],
         )
       ).rows[0].id as string;
+
       const intake = await giftIntake(db, side, {
         lines: [{ fund, amount }],
       });
+
       await pay(db, intake);
       const gift = (await giftOf(db, intake.donationId))!.id as string;
       await role(db, null);
+
       return { party, worker, gift };
     }
 
@@ -81,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("Unexpected external fetch in the approval lock test");
       });
       await db.connect();
+
       if (!ADMIN_URL) return;
       fx = await seedTwoTenants(db);
       await db.query(
@@ -93,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       first = await publishableWorker(fx.A, 2500);
       second = await publishableWorker(fx.A, 3500);
       await role(db, null);
+
       for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
       await db.query("COMMIT");
     });
@@ -100,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       await db.query("ROLLBACK").catch(() => undefined);
+
       if (fx) await removeTwoTenants(db, fx);
       await db.end();
     });
@@ -111,6 +119,7 @@ describe.skipIf(!ADMIN_URL)(
           [giftId],
         )
       ).rows[0].updated_at as string;
+
       return asCaller(
         client,
         financeA,
@@ -129,6 +138,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function labelsOf(giftId: string) {
       await role(db, null);
+
       const rows = (
         await db.query(
           `SELECT f.lines_snapshot
@@ -138,6 +148,7 @@ describe.skipIf(!ADMIN_URL)(
           [giftId],
         )
       ).rows as Row[];
+
       return rows.flatMap((row) =>
         (row.lines_snapshot as Array<Record<string, unknown>>).map((line) => ({
           missionary_id: line.missionary_id,
@@ -151,6 +162,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const a = new pg.Client({ connectionString: ADMIN_URL });
       const r = new pg.Client({ connectionString: ADMIN_URL });
+
       try {
         await Promise.all([a.connect(), r.connect()]);
         await fn(a, r);
@@ -197,12 +209,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(await labelsOf(second.gift)).toEqual([]);
 
         await role(db, null);
+
         const holds = (
           await db.query(
             "SELECT id, reason, resolved_at FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND resolved_at IS NULL",
             [second.gift],
           )
         ).rows as Row[];
+
         expect(holds).toHaveLength(1);
         expect(holds[0]!.reason).toBe("restricted_worker");
 
@@ -238,6 +252,7 @@ describe.skipIf(!ADMIN_URL)(
                VALUES ($1, $2, $3, NULL, 'standard', 'manual')`,
             [party, fx!.A.tenant, name],
           );
+
           const workerId = (
             await db.query(
               `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -245,6 +260,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx!.A.tenant, fx!.A.entity, party],
             )
           ).rows[0].id as string;
+
           const fund = (
             await db.query(
               `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -252,18 +268,21 @@ describe.skipIf(!ADMIN_URL)(
               [fx!.A.tenant, fx!.A.entity, FREE_TEXT, workerId],
             )
           ).rows[0].id as string;
+
           return { party, worker: workerId, fund };
         };
 
         await db.query("BEGIN");
         const w1 = await makeWorker("First legal name");
         const w2 = await makeWorker("Second legal name");
+
         const intake = await giftIntake(db, fx!.A, {
           lines: [
             { fund: w1.fund, amount: 1500 },
             { fund: w2.fund, amount: 2000 },
           ],
         });
+
         await pay(db, intake);
         const giftId = (await giftOf(db, intake.donationId))!.id as string;
         await role(db, null);
@@ -283,10 +302,12 @@ describe.skipIf(!ADMIN_URL)(
             [giftId],
           )
         ).rows as Row[];
+
         expect(openBefore).toHaveLength(1);
         expect(openBefore[0]!.details).toEqual({ missionary_ids: [w1.worker] });
 
         await a.query("BEGIN");
+
         const firstResolve = outcomeOf(
           await asCaller(
             a,
@@ -299,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         await a.query("COMMIT");
         expect(firstResolve.open_holds).toBe(1);
 
@@ -308,6 +330,7 @@ describe.skipIf(!ADMIN_URL)(
             [giftId],
           )
         ).rows as Row[];
+
         expect(openAfterFirst).toHaveLength(1);
         expect(openAfterFirst[0]!.id).not.toBe(openBefore[0]!.id);
         expect(openAfterFirst[0]!.details).toEqual({
@@ -321,15 +344,19 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("BEGIN");
         const w3 = await makeWorker("Third legal name");
+
         const raceIntake = await giftIntake(db, fx!.A, {
           lines: [
             { fund: w1.fund, amount: 1200 },
             { fund: w3.fund, amount: 1800 },
           ],
         });
+
         await pay(db, raceIntake);
+
         const raceGiftId = (await giftOf(db, raceIntake.donationId))!
           .id as string;
+
         await role(db, null);
         await db.query("COMMIT");
 
@@ -339,6 +366,7 @@ describe.skipIf(!ADMIN_URL)(
             [raceGiftId],
           )
         ).rows as Row[];
+
         expect(raceHold).toHaveLength(1);
 
         await a.query("BEGIN");
@@ -366,12 +394,14 @@ describe.skipIf(!ADMIN_URL)(
             [raceGiftId],
           )
         ).rows as Row[];
+
         expect(postRaceOpen).toHaveLength(1);
         expect(postRaceOpen[0]!.details).toEqual({
           missionary_ids: [w1.worker, w3.worker].sort(),
         });
 
         await a.query("BEGIN");
+
         const secondResolve = outcomeOf(
           await asCaller(
             a,
@@ -384,6 +414,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(secondResolve.open_holds).toBe(0);
         expect(outcomeOf(await approveIn(a, giftId))).toMatchObject({
           duplicate: false,

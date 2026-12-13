@@ -82,6 +82,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
         if (expected === "workflow-call") {
           expect(job.uses).toBe("./.github/workflows/shadscan.yml");
           expect(job["runs-on"]).toBeUndefined();
+
           return;
         }
 
@@ -127,6 +128,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
       it(`${jobId} checkouts set persist-credentials: false`, () => {
         const checkouts = checkoutSteps(jobs[jobId]);
         expect(checkouts.length).toBeGreaterThan(0);
+
         for (const step of checkouts) {
           expect(step.with?.["persist-credentials"]).toBe(false);
         }
@@ -227,6 +229,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
         { build: "skipped", "test-unit": "skipped" },
         "false",
       );
+
       expect(result.status, result.stdout + result.stderr).not.toBe(0);
     });
 
@@ -270,6 +273,7 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
 
     it("discovery finds no self-hosted jobs; both former local jobs are present and literal hosted", () => {
       expect(selfHosted).toEqual([]);
+
       for (const jobId of MOVED_JOBS) {
         expect(jobs[jobId]).toBeDefined();
         expect(jobRunsOn(jobs[jobId])).toBe("ubuntu-latest");

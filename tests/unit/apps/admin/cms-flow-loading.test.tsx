@@ -13,6 +13,7 @@ vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
     throw new Promise(() => {});
   },
 }));
+
 afterEach(cleanup);
 
 describe("Web Studio route-state loading (D-18: WP6 part 2b folds the giving, project and update create views into New page)", () => {

@@ -88,6 +88,7 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
     ['the string "false"', "false"],
     ["0", 0],
   ];
+
   it.each(notFalse)(
     "restrictedParty %s hides a donor who chose to be named",
     (_label, restrictedParty) => {
@@ -115,6 +116,7 @@ describe("AL-2678 WP5 part 2-r2s: a donor whose Party, or a Party of the same lo
     const signal = {
       givingPreferences: { defaultAnonymousToRecipient: false },
     } as unknown as Parameters<typeof isAnonymousToRecipient>[0];
+
     expect(isAnonymousToRecipient(signal)).toBe(true);
   });
   it("only false with an explicit false preference shows", () => {
@@ -264,6 +266,7 @@ describe("redactTaskDonorForMissionary", () => {
     email: "ada@example.com",
     avatar_url: "https://cdn/x.png",
   };
+
   it("anonymous → Anonymous partner, no email/avatar", () => {
     const out = redactTaskDonorForMissionary(donor, true);
     expect(out?.name).toBe(ANONYMOUS_DONOR_LABEL);
@@ -282,13 +285,16 @@ describe("AL-2678 WP5 part 2-r2s: the seam the package exports is server-only, a
     const manifest = JSON.parse(
       readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
     ) as { exports: Record<string, unknown> };
+
     expect(manifest.exports["./missionary-portal/redaction"]).toBe(
       "./src/missionary-portal/redaction.ts",
     );
+
     const source = readFileSync(
       new URL("../../src/missionary-portal/redaction.ts", import.meta.url),
       "utf8",
     );
+
     expect(source.split("\n")[0]).toBe('import "server-only";');
   });
 });

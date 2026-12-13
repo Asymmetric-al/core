@@ -8,6 +8,7 @@ export async function expectSecondDonorRefused(
   party: string,
 ) {
   await db.query("SAVEPOINT second_donor");
+
   try {
     await expect(
       db.query(

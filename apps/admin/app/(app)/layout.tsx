@@ -39,14 +39,17 @@ async function ProtectedShell({ children }: { children: React.ReactNode }) {
   const incoming = await headers();
   const pathname = incoming.get("x-asym-pathname") ?? "/";
   let resolved: Awaited<ReturnType<typeof getTenantShell>>;
+
   try {
     resolved = await getTenantShell(pathname);
   } catch (error) {
     if (error instanceof Error && error.name === "AdminShellUnavailableError") {
       return <AdminShellUnavailable message={error.message} />;
     }
+
     throw error;
   }
+
   const { scope, shellState } = resolved;
 
   return (

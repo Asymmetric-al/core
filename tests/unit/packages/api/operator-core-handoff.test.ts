@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   lease: vi.fn(),
   rpc: vi.fn(),
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -17,29 +18,36 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.generate,
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: h.lease,
   releaseLinkIssuanceLease: vi.fn(),
 }));
+
 import { POST } from "../../../../packages/api/src/operator/core-handoff";
 
 const tenantId = crypto.randomUUID();
 const targetId = crypto.randomUUID();
 const operatorId = crypto.randomUUID();
 const email = "alex@missions.org";
+
 function call(kind: string, admitted = true, valid = true, newLogin = false) {
   vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
   const rpc = h.rpc.mockImplementation(async (name: string) => {
     if (name === "platform_operator_session")
       return {
         data: admitted ? { operator_id: operatorId } : null,
         error: null,
       };
+
     if (!valid) return { data: null, error: { code: "42501" } };
+
     if (name === "operator_handoff_target")
       return {
         data: {
@@ -50,11 +58,13 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
         },
         error: null,
       };
+
     return {
       data: { host: "admin.core.org", expires_at: "2026-01-01T00:15:00Z" },
       error: null,
     };
   });
+
   h.session.mockResolvedValue({
     auth: { getUser: async () => ({ data: { user: { id: operatorId } } }) },
     rpc,
@@ -65,6 +75,7 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
     tokenHash: "provider-only",
   });
   h.lease.mockResolvedValue("leased");
+
   return POST(
     new NextRequest("https://internal-proxy.local/api/operator/core-handoff", {
       method: "POST",
@@ -83,10 +94,12 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
     }),
   );
 }
+
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
 });
+
 it.each(["invitation", "recovery"])(
   "returns only a Core protected %s URL in an uncached response",
   async (kind) => {
@@ -100,6 +113,7 @@ it.each(["invitation", "recovery"])(
     });
   },
 );
+
 it.each([
   [false, true],
   [true, false],
@@ -131,9 +145,11 @@ it("opens a handoff issued with uppercase UUIDs using the database tenant ID", a
     "issue_operator_handoff",
     expect.objectContaining(ids),
   );
+
   const [, args] = h.rpc.mock.calls.find(
     ([name]) => name === "issue_operator_handoff",
   )!;
+
   expect(
     openWithVerifier(Buffer.from(args.p_sealed.slice(2), "hex"), verifier, {
       tenantId,

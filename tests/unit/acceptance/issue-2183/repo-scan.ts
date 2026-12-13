@@ -47,7 +47,9 @@ export function git(args: string[]): { status: number; stdout: string } {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
+
   if (result.error) throw result.error;
+
   return { status: result.status ?? 1, stdout: result.stdout };
 }
 
@@ -63,14 +65,19 @@ export interface GrepHit {
  */
 export function grepTracked(pattern: string): GrepHit[] {
   const result = git(["grep", "-n", "-I", "-E", "-e", pattern]);
+
   if (result.status === 1) return [];
+
   if (result.status !== 0) throw new Error(`git grep failed for ${pattern}`);
+
   return result.stdout
     .split("\n")
     .filter(Boolean)
     .map((raw) => {
       const match = /^(.*?):(\d+):(.*)$/.exec(raw);
+
       if (!match) throw new Error(`unparseable git grep line: ${raw}`);
+
       return {
         file: match[1] as string,
         line: Number(match[2]),
@@ -81,9 +88,11 @@ export function grepTracked(pattern: string): GrepHit[] {
 
 export function readRepoFile(relative: string): string {
   const absolute = path.join(REPO_ROOT, relative);
+
   if (!existsSync(absolute)) {
     throw new Error(`${relative} does not exist`);
   }
+
   return readFileSync(absolute, "utf8");
 }
 
@@ -125,19 +134,26 @@ export function markdownBlocks(file: string, source: string): Block[] {
   source.split("\n").forEach((line, index) => {
     const startsItem = /^\s*(?:[-*+]|\d+\.)\s/.test(line);
     const heading = /^#{1,6}\s/.test(line);
+
     if (line.trim() === "" || startsItem || heading) {
       if (current) blocks.push(current);
       current = undefined;
     }
+
     if (line.trim() === "") return;
+
     if (heading) {
       blocks.push({ file, startLine: index + 1, text: line });
+
       return;
     }
+
     if (!current) current = { file, startLine: index + 1, text: line };
     else current.text += `\n${line}`;
   });
+
   if (current) blocks.push(current);
+
   return blocks;
 }
 
@@ -161,5 +177,6 @@ export function markdownSections(
       (sections.at(-1) as { body: string }).body += `${line}\n`;
     }
   });
+
   return sections;
 }

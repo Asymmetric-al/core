@@ -41,6 +41,7 @@ vi.mock(
     ...(await original<typeof RequestSessionClientModule>()),
     createRequestSessionClient: async (_request: Request, scope: unknown) => {
       h.scopes.push(scope);
+
       return { rpc: h.rpc };
     },
   }),
@@ -90,6 +91,7 @@ function request() {
 }
 
 const OPERATOR = { data: { operator_id: USER }, error: null };
+
 const NOT_OPERATOR = {
   data: null,
   error: {
@@ -104,6 +106,7 @@ function answer(
 ) {
   h.rpc.mockImplementation(async (fn: string) => {
     if (fn === "platform_operator_session") return session;
+
     if (fn === "tenant_operators") return operators;
     throw new Error(`unexpected rpc ${fn}`);
   });
@@ -154,6 +157,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
       p_tenant_id: TENANT,
     });
     expect(h.scopes.length).toBeGreaterThan(0);
+
     for (const scope of h.scopes)
       expect(scope).toEqual({ tenantId: TENANT, assignmentId: ROW });
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
@@ -218,13 +222,16 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
       "apps/admin/app/api/admin/eve/launch-readiness/operators/route.ts",
       "utf8",
     );
+
     expect(route.trim()).toBe(
       'export { GET } from "@asym/api/eve/launch-readiness/operators";',
     );
+
     const handler = readFileSync(
       "packages/api/src/eve/launch-readiness/operators.ts",
       "utf8",
     );
+
     expect(handler).toMatch(/withOperation\(/);
     expect(handler).not.toMatch(
       /withPlatformOperation|supabase\/admin|getAdminClient|createAdminClient/,
@@ -236,6 +243,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
       "packages/api/src/eve/launch-readiness/operators.ts",
       "utf8",
     );
+
     expect(handler).not.toMatch(/as unknown as/);
     expect(handler).toMatch(/sessionClient\.rpc\(\s*"tenant_operators"/);
     expect(handler).toMatch(/\.safeParse\(/);

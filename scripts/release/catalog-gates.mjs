@@ -41,6 +41,7 @@ export function evaluateNameCollisions(
           sameSchemas([...exception.schemas].sort(), [...row.schemas].sort()),
       ),
   );
+
   const stale = exceptions.filter(
     (exception) =>
       !collisions.some(
@@ -49,6 +50,7 @@ export function evaluateNameCollisions(
           sameSchemas([...exception.schemas].sort(), [...row.schemas].sort()),
       ),
   );
+
   return {
     ok: unexpected.length === 0 && stale.length === 0,
     unexpected,
@@ -62,20 +64,24 @@ export function runNameCollisionGate({ databaseUrl, query = queryJson }) {
     sql: NAME_COLLISION_SQL,
     label: "name-collision gate",
   });
+
   return evaluateNameCollisions(collisions);
 }
 
 export function formatNameCollisionResult(result) {
   if (result.ok) return "PASS: name-collision gate (recorded exceptions only).";
   const lines = ["FAIL: name-collision gate"];
+
   for (const row of result.unexpected) {
     lines.push(`- ${row.name} exists in ${row.schemas.join(", ")}`);
   }
+
   for (const exception of result.stale) {
     lines.push(
       `- the recorded exception for ${exception.name} (${exception.schemas.join(", ")}) no longer applies; remove it`,
     );
   }
+
   return lines.join("\n");
 }
 
@@ -85,6 +91,7 @@ export function runInvalidIndexGate({ databaseUrl, query = queryJson }) {
     sql: INVALID_INDEX_SQL,
     label: "invalid-index gate",
   });
+
   return { ok: invalid.length === 0, invalid };
 }
 
@@ -97,20 +104,24 @@ export function runCatalogGates({
 }) {
   const report = [];
   const rls = rlsGate({ databaseUrl });
+
   if (rls.ok) {
     report.push(formatTenantRlsCatalogSummary(rls));
   } else {
     report.push("FAIL: tenant RLS catalog gate");
+
     for (const failure of rls.failures ?? []) {
       report.push(
         `- ${failure.code} ${failure.table ?? failure.function ?? "-"}: ${failure.detail}`,
       );
     }
   }
+
   const collisions = collisionGate({ databaseUrl });
   report.push(formatNameCollisionResult(collisions));
   const indexes = indexGate({ databaseUrl });
   report.push(formatInvalidIndexResult(indexes));
+
   return {
     ok: rls.ok && collisions.ok && indexes.ok,
     report: report.join("\n"),

@@ -47,6 +47,7 @@ export default function YearOverYearChart({
   currency: string;
 }) {
   if (!moneyCurrency(currency)) return <p>{MONEY_UNAVAILABLE}</p>;
+
   return (
     <ChartContainer config={chartConfig} layout="fill" className="w-full">
       <BarChart

@@ -14,10 +14,13 @@ const LABEL_OK: Reply = { status: 0, stdout: '{"name":"release-blocker"}' };
 
 function fakeRun(...replies: Reply[]) {
   const calls: string[][] = [];
+
   const run = (command: string, args: string[]) => {
     calls.push([command, ...args]);
+
     return { stdout: "", stderr: "", ...replies[calls.length - 1] };
   };
+
   return { run, calls };
 }
 
@@ -37,6 +40,7 @@ describe("release blockers query edge cases", () => {
       status: 1,
       stderr: "gh: Not Found (HTTP 404)",
     });
+
     const result = queryReleaseBlockers({ run });
     expect(result).toEqual({
       ok: false,
@@ -52,6 +56,7 @@ describe("release blockers query edge cases", () => {
       status: 1,
       stderr: '\nHTTP 401: Bad credentials\n{"message":"Bad credentials"}\n',
     });
+
     expect(queryReleaseBlockers({ run })).toEqual({
       ok: false,
       reason: "gh api failed: HTTP 401: Bad credentials",
@@ -98,6 +103,7 @@ describe("release blockers query edge cases", () => {
         issue({ number: 3, pull_request: { url: "https://example.invalid" } }),
       ].join("\n"),
     });
+
     expect(queryReleaseBlockers({ run })).toEqual({ ok: true, blockers: [] });
   });
 
@@ -161,6 +167,7 @@ describe("the blocker lookup refuses what it cannot read (AL-2671, fix round 2, 
       { status: 0, stdout: '{"name":"Release-Blocker"}' },
       { status: 0, stdout: "" },
     );
+
     expect(queryReleaseBlockers({ run })).toEqual({ ok: true, blockers: [] });
   });
 
@@ -174,6 +181,7 @@ describe("the blocker lookup refuses what it cannot read (AL-2671, fix round 2, 
       status: 0,
       stdout: `${issue({ number: 7, ...fields })}\n`,
     });
+
     const result = queryReleaseBlockers({ run });
     expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
     expect(evaluateReleaseBlockers(result).allowed).toBe(false);
@@ -188,6 +196,7 @@ describe("the blocker lookup refuses what it cannot read (AL-2671, fix round 2, 
         issue({ number: 5 }),
       ].join("\n"),
     });
+
     expect(queryReleaseBlockers({ run })).toMatchObject({
       ok: true,
       blockers: [{ number: 5 }],
@@ -209,6 +218,7 @@ describe("the blocker lookup refuses an answer of the wrong shape (AL-2671, the 
         { status: 0, stdout },
         { status: 0, stdout: "" },
       );
+
       const result = queryReleaseBlockers({ run });
       expect(result).toEqual({ ok: false, reason: "unexpected gh output" });
       expect(calls).toHaveLength(1);

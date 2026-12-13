@@ -93,6 +93,7 @@ export function renderPublicBlocks(
   }
 
   const rendered: ReactNode[] = [];
+
   for (const entry of layout) {
     if (!isRawBlock(entry) || !isPublicBlockType(entry.blockType)) {
       continue;
@@ -100,6 +101,7 @@ export function renderPublicBlocks(
 
     const definition: PublicBlockDefinition<unknown> =
       publicBlockRegistry[entry.blockType];
+
     rendered.push(
       definition.render(entry, {
         key: `${options.keyPrefix}-layout-${rendered.length}`,

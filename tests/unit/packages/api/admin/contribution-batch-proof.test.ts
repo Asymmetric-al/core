@@ -8,7 +8,9 @@ import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withPlatformOperation: (handler: unknown) => handler,
 }));
+
 const proof = vi.hoisted(() => vi.fn());
+
 vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
   requireFreshProof: proof,
 }));
@@ -18,6 +20,7 @@ it.each(["create", "process"])(
   async (mode) => {
     const { POST, POST_PROCESS_BATCH, createContributionBatchSelectionHash } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
     const auth = {
       tenantId: "tenant_1",
       profileId: "profile_1",
@@ -26,6 +29,7 @@ it.each(["create", "process"])(
       isAuthenticated: true,
       memberships: membershipsForRole("admin", "tenant_1"),
     };
+
     const records = [
       {
         id: "00000000-0000-4000-8000-000000000001",
@@ -33,6 +37,7 @@ it.each(["create", "process"])(
         payload: {},
       },
     ];
+
     const request = new Request(
       "https://admin.example.test/api/admin/contribution-batches",
       {
@@ -54,9 +59,11 @@ it.each(["create", "process"])(
         }),
       },
     );
+
     const write = vi.fn(() => {
       throw Error("unexpected mutation");
     });
+
     const batch = {
       select() {
         return this;
@@ -76,7 +83,9 @@ it.each(["create", "process"])(
       insert: write,
       update: write,
     };
+
     const supabaseAdmin = { from: vi.fn(() => batch), rpc: write };
+
     const refusal = NextResponse.json(
       { code: "FRESH_PROOF_REQUIRED" },
       {
@@ -87,12 +96,15 @@ it.each(["create", "process"])(
         },
       },
     );
+
     proof.mockReset().mockResolvedValue(refusal);
+
     const handler = (mode === "create"
       ? POST
       : POST_PROCESS_BATCH) as unknown as (
       context: unknown,
     ) => Promise<Response>;
+
     const response = await handler({
       auth,
       request,
@@ -100,6 +112,7 @@ it.each(["create", "process"])(
       supabaseAdmin,
       routeContext: { params: { batchId: "fixture" } },
     });
+
     expect(await response.json()).toMatchObject({
       code: "FRESH_PROOF_REQUIRED",
     });
@@ -112,22 +125,26 @@ it.each(["create", "process"])(
 
 it("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate", () => {
   const checked: string[] = [];
+
   for (const file of readdirSync("packages/api/src", { recursive: true })
     .map(String)
     .filter((name) => name.endsWith("route.ts"))) {
     const source = readFileSync(path.join("packages/api/src", file), "utf8");
+
     if (
       !/executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest/.test(
         source,
       )
     )
       continue;
+
     const tree = ts.createSourceFile(
       file,
       source,
       ts.ScriptTarget.Latest,
       true,
     );
+
     for (const statement of tree.statements) {
       if (
         !ts.isVariableStatement(statement) ||
@@ -136,8 +153,10 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
         )
       )
         continue;
+
       for (const decl of statement.declarationList.declarations) {
         const body = decl.initializer?.getText(tree) ?? "";
+
         if (
           !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest)\s*\(/.test(
             body,
@@ -151,5 +170,6 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
       }
     }
   }
+
   expect(checked.length).toBeGreaterThanOrEqual(4);
 });

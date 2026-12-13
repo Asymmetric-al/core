@@ -18,6 +18,7 @@ const MATERIALS = `/srv/core-factory/runs/${RUN}/materials`;
 const VIEW = `/srv/core-factory/views/${RUN}/micaiah`;
 const CONTROL_FILE = "/srv/core-factory/control/core-factory.json";
 const CHECK_TOOL = "mcp__core-check__run_check";
+
 const REPO_CHECK = {
   workspaceRoot: ISSUE,
   workspaceDirectory: REPO,
@@ -48,21 +49,27 @@ type Links = Record<string, string>;
 /** A realpath over a fixed tree: `links` maps a symlink path to its target. */
 function realpathOver(existing: string[] = EXISTING, links: Links = {}) {
   const present = new Set<string>(["/"]);
+
   for (const entry of existing) {
     for (let at = entry; at !== "/"; at = posix.dirname(at)) present.add(at);
   }
+
   return (target: string): string => {
     let resolved = target;
+
     for (let hops = 0; hops < 40; hops += 1) {
       const link = Object.keys(links).find(
         (candidate) =>
           resolved === candidate || resolved.startsWith(`${candidate}/`),
       );
+
       if (!link) break;
       resolved = links[link] + resolved.slice(link.length);
     }
+
     if (!present.has(resolved))
       throw Object.assign(new Error(`ENOENT: ${target}`), { code: "ENOENT" });
+
     return resolved;
   };
 }
@@ -73,12 +80,15 @@ function realpathOver(existing: string[] = EXISTING, links: Links = {}) {
  */
 function lstatOver(existing: string[] = EXISTING, links: Links = {}) {
   const realpath = realpathOver(existing, links);
+
   return (target: string) => {
     if (Object.hasOwn(links, target))
       return { isSymbolicLink: () => true, isDirectory: () => false };
     const real = realpath(target);
+
     const directory =
       real === "/" || existing.some((entry) => entry.startsWith(`${real}/`));
+
     return { isSymbolicLink: () => false, isDirectory: () => directory };
   };
 }
@@ -299,10 +309,12 @@ describe("decide: role tool lists", () => {
       Object.fromEntries(
         Object.entries(table).map(([role, tools]) => [role, [...tools].sort()]),
       );
+
     expect(sorted(ROLE_TOOLS)).toEqual(sorted(expectedTools));
   });
 
   const editable = `${REPO}/apps/admin/page.tsx`;
+
   const toolInputs: Record<string, unknown> = {
     Read: { file_path: editable },
     Grep: { pattern: "donation", path: REPO },
@@ -362,6 +374,7 @@ describe("decide: role tool lists", () => {
       const result = decideFor("node", tool, toolInputs[tool], {
         context: openNode(role),
       });
+
       expect(result).toEqual(
         granted
           ? { decision: "allow", reason: grantReason[tool] }
@@ -570,6 +583,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/apps/config.json`]: CONTROL_FILE,
     });
+
     expect(
       decideFor(
         "build",
@@ -586,6 +600,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/control`]: "/srv/core-factory/control",
     });
+
     expect(
       decideFor(
         "build",
@@ -600,6 +615,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       "/srv/shortcut": `${REPO}/apps`,
     });
+
     expect(
       decideFor(
         "build",
@@ -616,6 +632,7 @@ describe("decide: symlinks", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/packages/api/src/linked.ts`]: `${REPO}/apps/admin/page.tsx`,
     });
+
     expect(
       decideFor(
         "build",
@@ -654,6 +671,7 @@ describe("decide: Git metadata", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/apps/notes.txt`]: `${REPO}/.git/config`,
     });
+
     expect(
       decideFor(
         "build",
@@ -881,9 +899,11 @@ describe("decide: write globs", () => {
   it("denies creating a new file whose parent symlink escapes the write root", () => {
     const context = runContext();
     context.nodes.build.write = [{ root: REPO, globs: ["**"] }];
+
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/packages/api/out`]: "/srv/core-factory/control",
     });
+
     expect(
       decideFor(
         "build",
@@ -931,6 +951,7 @@ describe("decide: write globs", () => {
     const lstat = () => {
       throw Object.assign(new Error("EACCES"), { code: "EACCES" });
     };
+
     expect(
       decideFor(
         "build",
@@ -980,9 +1001,11 @@ describe("decide: write globs", () => {
     const realpath = realpathOver(EXISTING, {
       [`${REPO}/packages/api/src`]: "/srv/core-factory/control",
     });
+
     const lstat = lstatOver(EXISTING, {
       [`${REPO}/packages/api/src`]: "/srv/core-factory/control",
     });
+
     expect(
       decideFor(
         "build",

@@ -43,13 +43,16 @@ vi.mock("sonner", () => ({
 }));
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000f1";
+
 const UNKNOWN =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const NO_CONNECTED_ACCOUNT =
   "This organization has no connected Stripe account for this gift, so no refund was sent. Process the refund in Stripe and record it with a contribution correction.";
 
 function refundableDetailAnswer() {
   const base = fullContributionDetail(DONATION_ID);
+
   return {
     requestId: "req-shell",
     contribution: {
@@ -74,9 +77,11 @@ function refundableDetailAnswer() {
 
 function gate() {
   let open: () => void = () => {};
+
   const opened = new Promise<void>((resolve) => {
     open = resolve;
   });
+
   return { open, opened };
 }
 
@@ -88,10 +93,13 @@ function stubRoutes(answerAction: () => Promise<Response>) {
     vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes("/actions")) return answerAction();
       detailReads += 1;
+
       if (detailReads > 1) await reread.opened;
+
       return Response.json(refundableDetailAnswer());
     }),
   );
+
   return { reread, detailReads: () => detailReads };
 }
 
@@ -122,6 +130,7 @@ async function submitRefund() {
   });
   fireEvent.click(view.getByRole("checkbox"));
   fireEvent.click(view.getByRole("button", { name: "Refund gift" }));
+
   return view;
 }
 
@@ -206,7 +215,9 @@ describe("A refund reads its route's answer (rule A, money)", () => {
             { status: 500 },
           );
         }
+
         detailReads += 1;
+
         return detailReads > 1 && readsFail
           ? Response.json({ error: "Unavailable" }, { status: 503 })
           : Response.json(refundableDetailAnswer());
@@ -240,23 +251,30 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
+
         if (url.includes("/actions")) {
           await action.opened;
+
           return Response.json(
             { error: "Internal error", requestId: "req-late" },
             { status: 500 },
           );
         }
+
         if (url.includes(OTHER_ID)) {
           reads.other += 1;
           const other = refundableDetailAnswer();
+
           return Response.json({
             ...other,
             contribution: { ...other.contribution, id: OTHER_ID },
           });
         }
+
         reads.own += 1;
+
         if (reads.own > 1) await heldRead.opened;
+
         return Response.json(refundableDetailAnswer());
       }),
     );
@@ -284,8 +302,10 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         { status: 500 },
       ),
     );
+
     const view = await submitRefund();
     await view.findByText(UNKNOWN);
+
     const figure = (label: string) =>
       view.getByText(label).nextElementSibling?.textContent;
 
@@ -301,11 +321,13 @@ describe("A refund reads its route's answer (rule A, money)", () => {
 
   it("a refund stays available while another act on the gift is unconfirmed, and the shell speaks only of its own (note 4)", async () => {
     stubRoutes(async () => Response.json(actionAnswer()));
+
     function HeldElsewhere() {
       const reread = useRereadAfterUnknown(
         contributionDetailQueryKey(DONATION_ID),
         { refetch: () => new Promise<never>(() => {}) },
       );
+
       return (
         <button
           type="button"
@@ -320,6 +342,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         </button>
       );
     }
+
     const view = render(
       <>
         {shell(true)}
@@ -328,6 +351,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         </QueryProvider>
       </>,
     );
+
     await view.findByText("Refunded so far");
     fireEvent.click(view.getByText("Hold the receipt"));
     fireEvent.change(view.getByLabelText("Reason"), {
@@ -355,6 +379,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
             { status: 500 },
           );
         }
+
         return Response.json(
           readsFail ? { unexpected: true } : refundableDetailAnswer(),
         );
@@ -418,6 +443,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
         }),
       ),
     );
+
     routes.reread.open();
     const view = await submitRefund();
 

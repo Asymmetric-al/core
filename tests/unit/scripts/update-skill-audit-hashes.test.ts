@@ -17,7 +17,9 @@ const script = path.join(
   process.cwd(),
   "scripts/update-skill-audit-hashes.mjs",
 );
+
 const roots: string[] = [];
+
 const selected = {
   name: "example",
   ownership: "canonical",
@@ -28,11 +30,13 @@ const selected = {
   entrypointHash: "old-entrypoint",
   treeHash: "old-tree",
 };
+
 const unrelated = {
   name: "unrelated",
   ownership: "canonical",
   treeHash: "keep",
 };
+
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), "core-skill-audit-"));
   roots.push(root);
@@ -59,15 +63,19 @@ async function fixture() {
     path.join(root, "docs/ai/skills/example/references/raw.md"),
     "Original upstream bytes\n",
   );
+
   const audit = {
     schemaVersion: 1,
     reviewedAt: "historical-date",
     skills: [selected, unrelated],
   };
+
   const auditPath = path.join(root, "docs/ai/skill-source-audit.json");
   await writeFile(auditPath, JSON.stringify(audit, null, 2) + "\n");
+
   return { root, auditPath, audit };
 }
+
 function update(root: string, ...names: string[]) {
   return spawnSync(
     process.execPath,
@@ -80,23 +88,28 @@ function update(root: string, ...names: string[]) {
     { encoding: "utf8" },
   );
 }
+
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
 });
+
 describe("targeted installed skill audit hashes", () => {
   it("updates only selected payload hashes without changing historical review or permission decisions", async () => {
     const { root, auditPath, audit } = await fixture();
     const result = update(root, "example");
     expect(result.status, result.stdout + result.stderr).toBe(0);
     const updated = JSON.parse(await readFile(auditPath, "utf8"));
+
     const entrypointHash = createHash("sha256")
       .update("# Reviewed Core guidance\n")
       .digest("hex");
+
     const treeHash = createHash("sha256")
       .update("SKILL.md\0# Reviewed Core guidance\n\0")
       .update("references/raw.md\0Original upstream bytes\n\0")
       .digest("hex");
+
     expect(updated).toEqual({
       ...audit,
       skills: [{ ...selected, entrypointHash, treeHash }, unrelated],
@@ -111,13 +124,16 @@ describe("targeted installed skill audit hashes", () => {
       const { root, auditPath } = await fixture();
       const original = await readFile(auditPath, "utf8");
       const canonical = path.join(root, "docs/ai/skills/example");
+
       if (difference === "changed")
         await writeFile(
           path.join(canonical, "SKILL.md"),
           "# Raw upstream guidance\n",
         );
+
       if (difference === "missing")
         await rm(path.join(canonical, "references/raw.md"));
+
       if (difference === "extra")
         await writeFile(
           path.join(canonical, "references/extra.md"),

@@ -16,8 +16,11 @@ import type { NextConfig } from "next";
 
 /** Load the repo-root `.env.local`; app-local files should be symlinks only when needed by external tooling. */
 const WORKSPACE_ROOT = resolveMonorepoRoot(import.meta.url);
+
 loadWorkspaceEnvironment(WORKSPACE_ROOT);
+
 normalizeEveVercelEnvironment(process.env);
+
 copyMaplibreWorkerAssetsForApp({
   workspaceRoot: WORKSPACE_ROOT,
   fromConfigUrl: import.meta.url,
@@ -49,6 +52,7 @@ export const nextConfig: NextConfig & {
   poweredByHeader: false,
   async headers() {
     const noReferrer = { key: "Referrer-Policy", value: "no-referrer" };
+
     const protectedActionHeaders = [
       {
         key: "Cache-Control",
@@ -58,6 +62,7 @@ export const nextConfig: NextConfig & {
       { key: "Vercel-CDN-Cache-Control", value: "no-store" },
       noReferrer,
     ];
+
     return [
       ...securityHeaderRules("admin", { basePath: underPaths.basePath }),
       { source: "/api/admin/members/invitations", headers: [noReferrer] },
@@ -146,6 +151,7 @@ export const nextConfig: NextConfig & {
 const payloadConfig = withPayload(nextConfig, {
   devBundleServerPackages: false,
 });
+
 const sentryConfig = withSentryConfig(
   payloadConfig,
   buildSentryNextConfigOptions(),

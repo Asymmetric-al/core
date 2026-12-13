@@ -41,10 +41,12 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type World = Awaited<ReturnType<typeof rest2aWorld>>;
+
 type Side = World["A"];
 
 const CHECK =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'check', $2::jsonb) AS r";
+
 const CHECKED =
   "SELECT public.signed_in_gift_for_fund($1::uuid, 'checked_begin', $2::jsonb) AS r";
 
@@ -59,6 +61,7 @@ async function eventTime(client: pg.Client, agoSeconds = 0) {
   const clock = await client.query<{ seconds: string }>(
     "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
   );
+
   return Number(clock.rows[0]!.seconds) - agoSeconds;
 }
 
@@ -102,6 +105,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(client, "service_role");
       const a = await attempt(client, sql, params);
       await role(client, null);
+
       return a;
     }
 
@@ -109,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
       r.lines[0]?.fund ?? null,
       JSON.stringify(signedInRequest(r, { provider })),
     ];
+
     const checkedArgs = (r: GiftRequest, decision: string) => [
       r.lines[0]?.fund ?? null,
       JSON.stringify(signedInRequest(r, { repeat_check: decision })),
@@ -125,13 +130,16 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
         [login.user, side.tenant],
       );
+
       return login;
     }
 
     const answer = (a: Awaited<ReturnType<typeof asService>>) => {
       if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+
       return a.rows[0]!.r as Outcome;
     };
+
     const refusal = (a: Awaited<ReturnType<typeof asService>>) =>
       a.ok ? "answered" : `${a.code} ${a.message}`;
 
@@ -154,6 +162,7 @@ describe.skipIf(!ADMIN_URL)(
       const g = begun(await begin(client, { ...r, key: randomUUID() }));
       const pi = paymentIntent();
       await recordReference(client, g.donation_id, pi);
+
       if (effect) {
         await work(
           client,
@@ -167,11 +176,13 @@ describe.skipIf(!ADMIN_URL)(
           ).id,
         );
       }
+
       return { ...g, pi };
     }
 
     async function pauseRow(client: pg.Client, tenant: string) {
       await role(client, null);
+
       return (
         await client.query(
           "SELECT outcome, prior_donation_id, actor_user_id FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
@@ -182,6 +193,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function repeatAudits(client: pg.Client, tenant: string) {
       await role(client, null);
+
       return (
         await client.query(
           `SELECT resource_id, user_id, details FROM public.audit_logs
@@ -291,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const typed = await donorLogin(db, w.A);
+
         const guest = begun(
           await begin(db, {
             host: w.hostsA.site,
@@ -298,6 +311,7 @@ describe.skipIf(!ADMIN_URL)(
             contact: { ...guestContact(), email: typed.email },
           }),
         );
+
         const pi = paymentIntent();
         await recordReference(db, guest.donation_id, pi);
         await work(
@@ -322,6 +336,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const linked = await donorLogin(db, w.A, { link: true, donor: true });
         const r = signed(w.hostsA.home, w.A.fund, linked);
+
         const earlier = await prior(
           db,
           w.A,
@@ -334,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
           "succeeded",
           120,
         );
+
         await role(db, null);
         await db.query(
           "UPDATE public.donations SET donor_id = $2 WHERE id = $1",
@@ -387,12 +403,14 @@ describe.skipIf(!ADMIN_URL)(
         const r = signed(w.hostsA.home, w.A.fund, unlinked);
         const paid = await prior(db, w.A, r, "succeeded", 120);
         await role(db, null);
+
         const settled = (
           await db.query(
             "SELECT donor_id FROM public.donations WHERE id = $1",
             [paid.donation_id],
           )
         ).rows[0].donor_id;
+
         expect(settled).not.toBeNull();
         expect(await check(db, r)).toMatchObject({ prior_state: "paid" });
         const someoneElse = await donorLogin(db, w.A);
@@ -413,6 +431,7 @@ describe.skipIf(!ADMIN_URL)(
           reads: [{ payment_intent: open.pi, account: w.A.account }],
         });
         expect(await pauseRow(db, w.A.tenant)).toEqual([]);
+
         const reading = (
           status: string,
           over: Record<string, unknown> = {},
@@ -426,10 +445,12 @@ describe.skipIf(!ADMIN_URL)(
             ...over,
           },
         });
+
         expect(await check(db, r, reading("succeeded"))).toMatchObject({
           outcome: "match_found",
           prior_state: "paid",
         });
+
         for (const unclear of [
           reading("requires_action"),
           reading("requires_confirmation"),
@@ -440,6 +461,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             await check(db, { ...r, key: randomUUID() }, unclear),
           ).toMatchObject({ outcome: "check_unavailable" });
+
         for (const none of [
           reading("requires_payment_method"),
           reading("canceled"),
@@ -456,12 +478,14 @@ describe.skipIf(!ADMIN_URL)(
         const r = signed(w.hostsA.home, w.A.fund, login);
         const open = await prior(db, w.A, r, null);
         expect(await check(db, r)).toMatchObject({ state: "needs_provider" });
+
         const base = {
           id: open.pi,
           amount: AMOUNT,
           currency: "usd",
           livemode: false,
         };
+
         for (const [label, reading] of [
           ["absent", base],
           ["null", { ...base, status: null }],
@@ -584,6 +608,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await check(db, r);
         const other = await donorLogin(db, w.A);
+
         for (const [decision, request, expected] of [
           [
             "confirmed_repeat",
@@ -631,9 +656,11 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const login = await donorLogin(db, w.A);
         const r = signed(w.hostsA.home, w.A.fund, login);
+
         for (const name of ["anon", "authenticated"]) {
           await role(db, null);
           await role(db, name);
+
           for (const [sql, params] of [
             [CHECK, checkArgs(r)],
             [CHECKED, checkedArgs(r, "clear")],
@@ -642,14 +669,18 @@ describe.skipIf(!ADMIN_URL)(
             const a = await attempt(db, sql, [...params]);
             expect(a.ok ? "answered" : a.code).toBe("42501");
           }
+
           await role(db, null);
         }
+
         await role(db, "service_role");
+
         const read = await attempt(
           db,
           "SELECT count(*) AS r FROM public.signed_in_repeat_checks",
           [],
         );
+
         expect(read.ok ? "answered" : read.code).toBe("42501");
         await role(db, null);
 
@@ -674,6 +705,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       await s.query("BEGIN");
       await s.query("SET LOCAL ROLE service_role");
+
       return launch(s, CHECKED, checkedArgs(r, decision));
     };
 
@@ -699,9 +731,11 @@ describe.skipIf(!ADMIN_URL)(
           first: "committed",
           second: "committed",
         });
+
         const outcomes = [first, answer2].map((a) =>
           a.ok ? (a.rows[0]!.r as Outcome).outcome : "refused",
         );
+
         expect(outcomes.sort()).toEqual(["created", "replayed"]);
         expect(await repeatAudits(db, fx.A.tenant)).toHaveLength(1);
       }));
@@ -712,23 +746,27 @@ describe.skipIf(!ADMIN_URL)(
         const login = await donorLogin(db, fx.A);
         const r = signed(hosts.home, fx.A.fund, login);
         const pending = await prior(db, fx.A, r, null);
+
         const success = await storeEvent(db, fx.A, {
           type: "payment_intent.succeeded",
           pi: pending.pi,
           amount: pending.amount,
           created: await eventTime(db),
         });
+
         await role(db, null);
         await db.query("COMMIT");
 
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE tenant_guard");
         await s1.query("SELECT tenant_guard.enter($1::uuid)", [fx.A.tenant]);
+
         const settling = await launch(
           s1,
           "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r",
           [success.id],
         );
+
         const pid2 = await pidOf(s2);
         const racing = continueIn(s2, r, "clear");
         const waited = await blockedBy(db, pid2);
@@ -755,8 +793,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
+
         const paused = (await s1.query(CHECK, checkArgs(r))).rows[0]
           .r as Outcome;
+
         await s1.query("COMMIT");
         expect(paused).toMatchObject({ outcome: "match_found" });
 
@@ -783,6 +823,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(await repeatAudits(db, fx.A.tenant)).toHaveLength(1);
       }));
+
     async function staffAbandon(
       client: pg.Client,
       tenant: string,
@@ -813,6 +854,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function caseKinds(client: pg.Client, donationId: string) {
       await role(client, null);
+
       return (
         await client.query(
           "SELECT kind FROM public.payment_event_cases WHERE donation_id = $1 ORDER BY kind",
@@ -856,6 +898,7 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const login = await donorLogin(db, w.A);
         const r = signed(w.hostsA.home, w.A.fund, login);
+
         for (let n = 0; n < 4; n += 1) {
           const g = await prior(db, w.A, r, null);
           await work(
@@ -870,6 +913,7 @@ describe.skipIf(!ADMIN_URL)(
             ).id,
           );
         }
+
         expect(await check(db, r)).toEqual({ state: "clear" });
       }));
 
@@ -965,6 +1009,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const many = await donorLogin(db, w.A);
         const rm = signed(w.hostsA.home, w.A.fund, many);
+
         for (let n = 0; n < 4; n += 1) await prior(db, w.A, rm, null);
         expect(await check(db, rm)).toMatchObject({
           outcome: "check_unavailable",
@@ -972,6 +1017,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const crowd = await donorLogin(db, w.A);
         const rc = signed(w.hostsA.home, w.A.fund, crowd);
+
         for (let n = 0; n < 21; n += 1)
           begun(await begin(db, { ...rc, key: randomUUID() }));
         expect(await check(db, rc)).toMatchObject({
@@ -984,6 +1030,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const login = await donorLogin(db, w.A);
+
         const take = async (key: string) =>
           answer(
             await signedInStep(
@@ -992,9 +1039,11 @@ describe.skipIf(!ADMIN_URL)(
               "limit",
             ),
           );
+
         const kept = randomUUID();
         expect(await take(kept)).toMatchObject({ admitted: true });
         let refused = false;
+
         for (let n = 0; n < 40 && !refused; n += 1)
           refused = (await take(randomUUID())).admitted === false;
         expect(refused).toBe(true);
@@ -1005,6 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
+
         const columns = (
           await db.query(
             `SELECT column_name FROM information_schema.columns
@@ -1012,6 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
                 AND column_name ILIKE '%repeat%'`,
           )
         ).rows;
+
         expect(columns).toEqual([]);
 
         const login = await donorLogin(db, w.A, { link: true, donor: true });
@@ -1019,15 +1070,19 @@ describe.skipIf(!ADMIN_URL)(
         const made = answer(await checked(db, r, "clear"));
         const admin = await staff(db, w.A, "admin");
         const otherOrg = await staff(db, w.B, "admin");
+
         const read =
           "SELECT count(*)::int AS n FROM public.audit_logs WHERE action = 'gift_repeat_checked' AND resource_id = $1";
+
         const seen = async (
           who: Parameters<typeof asCaller>[1],
           headers?: Record<string, string> | null,
         ) => {
           const a = await asCaller(db, who, read, [made.donation_id], headers);
+
           return a.ok ? (a.rows[0]!.n as number) : a.code;
         };
+
         expect(await seen(admin)).toBe(1);
         expect(await seen(otherOrg)).toBe(0);
         expect(
@@ -1039,6 +1094,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await expectSecondDonorRefused(db, w.A.tenant, login.party!);
+
         for (const bad of [
           { ...r, key: randomUUID(), lines: [{ fund: w.A.fund, amount: 10 }] },
           {
@@ -1050,6 +1106,7 @@ describe.skipIf(!ADMIN_URL)(
           const a = await asService(db, CHECK, checkArgs(bad));
           expect(a.ok ? "answered" : a.code).toBe("22023");
         }
+
         expect(await pauseRow(db, w.A.tenant)).toEqual([]);
       }));
 
@@ -1062,23 +1119,27 @@ describe.skipIf(!ADMIN_URL)(
         const pi = paymentIntent();
         await recordReference(db, g.donation_id, pi);
         await staffAbandon(db, fx.A.tenant, g.donation_id);
+
         const success = await storeEvent(db, fx.A, {
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
           created: await eventTime(db),
         });
+
         await role(db, null);
         await db.query("COMMIT");
 
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE tenant_guard");
         await s1.query("SELECT tenant_guard.enter($1::uuid)", [fx.A.tenant]);
+
         const settling = await launch(
           s1,
           "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r",
           [success.id],
         );
+
         const pid2 = await pidOf(s2);
         const racing = continueIn(s2, { ...r, key: randomUUID() }, "clear");
         const waited = await blockedBy(db, pid2);
@@ -1103,12 +1164,14 @@ describe.skipIf(!ADMIN_URL)(
         const pi = paymentIntent();
         await recordReference(db, g.donation_id, pi);
         await staffAbandon(db, fx.A.tenant, g.donation_id);
+
         const success = await storeEvent(db, fx.A, {
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
           created: await eventTime(db),
         });
+
         await role(db, null);
         await db.query("COMMIT");
 
@@ -1117,15 +1180,18 @@ describe.skipIf(!ADMIN_URL)(
           { ...r, key: randomUUID() },
           "clear",
         );
+
         await s2.query("BEGIN");
         await s2.query("SET LOCAL ROLE tenant_guard");
         await s2.query("SELECT tenant_guard.enter($1::uuid)", [fx.A.tenant]);
         const pid2 = await pidOf(s2);
+
         const settling = launch(
           s2,
           "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r",
           [success.id],
         );
+
         const waited = await blockedBy(db, pid2);
         await s1.query("COMMIT");
         const settled = await settling;
@@ -1154,11 +1220,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
+
         const claimed = await launch(
           s1,
           "SELECT public.claim_provider_operation($1::uuid, 300) AS r",
           [g.operation_id],
         );
+
         const pid2 = await pidOf(s2);
         const racing = continueIn(s2, r, "clear");
         const waited = await blockedBy(db, pid2);
@@ -1199,15 +1267,18 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT 1 FROM public.signed_in_repeat_checks WHERE tenant_id = $1 FOR UPDATE",
           [fx.A.tenant],
         );
+
         const liveAtStart = (
           await db.query(
             "SELECT clock_timestamp() < expires_at AS live FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
             [fx.A.tenant],
           )
         ).rows[0].live as boolean;
+
         const pid2 = await pidOf(s2);
         const racing = continueIn(s2, r, "confirmed_repeat");
         const waited = await blockedBy(db, pid2);
+
         for (let i = 0; i < 200; i += 1) {
           const past = (
             await db.query(
@@ -1215,9 +1286,11 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant],
             )
           ).rows[0].past as boolean;
+
           if (past) break;
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
+
         await s1.query("COMMIT");
         const answer2 = await racing;
         await s2.query("ROLLBACK");
@@ -1232,6 +1305,7 @@ describe.skipIf(!ADMIN_URL)(
           intakes: 1,
         });
       }));
+
     async function lockRequestFirst(s: pg.Client, operationId: string) {
       await s.query("BEGIN");
       await s.query(
@@ -1250,15 +1324,18 @@ describe.skipIf(!ADMIN_URL)(
           let sql: string;
           let params: unknown[];
           let asGuard: boolean;
+
           if (writer === "settlement") {
             const pi = paymentIntent();
             await recordReference(db, g.donation_id, pi);
+
             const e = await storeEvent(db, fx.A, {
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
               created: await eventTime(db, 60),
             });
+
             sql =
               "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
             params = [e.id];
@@ -1283,6 +1360,7 @@ describe.skipIf(!ADMIN_URL)(
             params = [fx.A.tenant, g.donation_id];
             asGuard = true;
           }
+
           await role(db, null);
           await db.query("COMMIT");
 
@@ -1290,6 +1368,7 @@ describe.skipIf(!ADMIN_URL)(
           const pid2 = await pidOf(s2);
           const racing = continueIn(s2, r, "clear");
           const waited = await blockedBy(db, pid2);
+
           if (asGuard) {
             await s1.query("SET LOCAL ROLE tenant_guard");
             await s1.query("SELECT tenant_guard.enter($1::uuid)", [
@@ -1298,6 +1377,7 @@ describe.skipIf(!ADMIN_URL)(
           } else {
             await s1.query("SET LOCAL ROLE service_role");
           }
+
           const first = await launch(s1, sql, params);
           await s1.query(first.ok ? "COMMIT" : "ROLLBACK");
           const second = await racing;
@@ -1305,6 +1385,7 @@ describe.skipIf(!ADMIN_URL)(
           const code = (a: typeof first) => (a.ok ? "ok" : `${a.code}`);
           expect([code(first), code(second)]).not.toContain("40P01");
           expect(code(first)).toBe("ok");
+
           if (writer === "settlement") {
             expect(waited).toBe(true);
             expect(
@@ -1328,12 +1409,14 @@ describe.skipIf(!ADMIN_URL)(
         const pi = paymentIntent();
         await recordReference(db, g.donation_id, pi);
         await backdate(db, g.donation_id, 22);
+
         const e = await storeEvent(db, w.A, {
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
           created: await eventTime(db, 120),
         });
+
         await role(db, null);
         await db.query("SET LOCAL session_replication_role = replica");
         await db.query(
@@ -1365,14 +1448,17 @@ describe.skipIf(!ADMIN_URL)(
           const g = begun(await begin(db, { ...r, key: randomUUID() }));
           let sql: string;
           let params: unknown[];
+
           if (other === "a settlement") {
             const pi = paymentIntent();
             await recordReference(db, g.donation_id, pi);
+
             const e = await storeEvent(db, fx.A, {
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
             });
+
             sql =
               "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
             params = [e.id];
@@ -1380,12 +1466,14 @@ describe.skipIf(!ADMIN_URL)(
             sql = "SELECT public.claim_provider_operation($1::uuid, 300) AS r";
             params = [g.operation_id];
           }
+
           await role(db, null);
           await db.query("COMMIT");
 
           const first = await continueIn(s1, r, "clear");
           const pid2 = await pidOf(s2);
           await s2.query("BEGIN");
+
           if (other === "a settlement") {
             await s2.query("SET LOCAL ROLE tenant_guard");
             await s2.query("SELECT tenant_guard.enter($1::uuid)", [
@@ -1394,6 +1482,7 @@ describe.skipIf(!ADMIN_URL)(
           } else {
             await s2.query("SET LOCAL ROLE service_role");
           }
+
           const second = launch(s2, sql, params);
           const waited = await blockedBy(db, pid2);
           await s1.query("COMMIT");
@@ -1459,11 +1548,13 @@ describe.skipIf(!ADMIN_URL)(
         const racing = continueIn(s2, r, "clear");
         const waited = await blockedBy(db, pid2);
         await s1.query("SET LOCAL ROLE service_role");
+
         const first = await launch(
           s1,
           "SELECT public.apply_account_event($1, 1, NULL) AS r",
           [closed],
         );
+
         await s1.query(first.ok ? "COMMIT" : "ROLLBACK");
         const second = await racing;
         await s2.query(second.ok ? "COMMIT" : "ROLLBACK");

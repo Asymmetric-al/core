@@ -19,14 +19,18 @@ const MIGRATIONS = path.join(ROOT, "supabase/migrations");
 
 function screeningFiles() {
   const files = readdirSync(MIGRATIONS);
+
   const forward = files.filter(
     (f) => f.startsWith(`${VERSION}_`) && f.endsWith(".sql"),
   );
+
   const down = files.filter(
     (f) => f.startsWith(`rollback_${VERSION}_`) && f.endsWith(".sql"),
   );
+
   expect(forward, `one forward migration ${VERSION}_*.sql`).toHaveLength(1);
   expect(down, `one standalone rollback_${VERSION}_*.sql`).toHaveLength(1);
+
   return {
     forward: path.join(MIGRATIONS, forward[0]!),
     down: path.join(MIGRATIONS, down[0]!),
@@ -37,9 +41,11 @@ function checkBlockOf(text: string) {
   const lines = text.split("\n");
   const start = lines.indexOf("-- Check begins");
   const end = lines.indexOf("-- Check ends");
+
   if (start < 0 || end < start) {
     throw new Error("missing Check block in migration header");
   }
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -223,6 +229,7 @@ async function seed(replay: Replay): Promise<Seeded> {
         assignment,
       ],
     );
+
     const headId = (
       await db.query<{ id: string }>(
         `insert into public.site_release_heads (tenant_id, site_id, doc_kind, doc_id, locale, path, release_id, status)
@@ -237,12 +244,14 @@ async function seed(replay: Replay): Promise<Seeded> {
         ],
       )
     ).rows[0]!.id;
+
     if (opts.source) {
       await db.query(
         `insert into cms.${page ? "pages" : "navigation"} (id, tenant, site_id) values ($1, $2, $3)`,
         [doc, opts.tenant, opts.site],
       );
     }
+
     return headId;
   };
 
@@ -368,6 +377,7 @@ async function seed(replay: Replay): Promise<Seeded> {
       source: true,
     }),
   };
+
   return { tenantA, tenantB, heads };
 }
 
@@ -376,10 +386,13 @@ async function statuses(replay: Replay, seeded: Seeded) {
     "select id, status, withdrawal_cause, head_revision::int as rev from public.site_release_heads where id = any($1::uuid[])",
     [Object.values(seeded.heads)],
   );
+
   const byId = new Map(rows.map((r) => [String(r.id), r]));
+
   return Object.fromEntries(
     Object.entries(seeded.heads).map(([key, headId]) => {
       const r = byId.get(headId)!;
+
       return [
         key,
         `${String(r.status)}:${String(r.withdrawal_cause ?? "-")}:${String(r.rev)}`,
@@ -407,6 +420,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("withdraws the five seeded heads once each (three 2929 matches, a name written with percent escapes in a link address, and a link whose host cannot be read), keeps every clean control live, writes no name, address or content, and the release job prints 5", async () => {
       const seeded = await base.clone();
+
       try {
         const state = await seed(seeded);
         expect(await statuses(seeded, state)).toEqual({
@@ -441,6 +455,7 @@ describe.skipIf(!ADMIN_URL)(
         const audits = await seeded.rows(
           "select resource_type, resource_id, user_id, details::text as details from public.audit_logs where action = 'site_release.withdrawn_on_rescreen' order by resource_id",
         );
+
         expect(audits.map((a) => a.resource_id).sort()).toEqual(
           [
             state.heads.state2,
@@ -450,6 +465,7 @@ describe.skipIf(!ADMIN_URL)(
             state.heads.unreadableB,
           ].sort(),
         );
+
         for (const audit of audits) {
           expect(audit.resource_type).toBe("site_release_head");
           expect(audit.user_id).toBeNull();
@@ -459,6 +475,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const lines: string[] = [];
+
         const withdrawn = releaseDatabase.reportRescreenWithdrawals({
           databaseUrl: seeded.url,
           log: (line: string) => {
@@ -466,6 +483,7 @@ describe.skipIf(!ADMIN_URL)(
             console.log(line);
           },
         });
+
         expect(withdrawn).toBe(5);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toMatch(/\b5 live release\(s\) withdrawn\b/);
@@ -480,11 +498,13 @@ describe.skipIf(!ADMIN_URL)(
         );
         await seeded.disconnect();
         const seededPsql = psqlConnection(seeded.url);
+
         const down = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [seededPsql.connection, "-X", "-f", files.down],
           { encoding: "utf8", env: seededPsql.env, timeout: 60_000 },
         );
+
         expect(down.error).toBeUndefined();
         expect(down.status, down.stderr).toBe(0);
         expect((await seeded.rows(check))[0]!.committed).toBe(false);
@@ -524,9 +544,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(sql).not.toContain("-- Down begins");
 
       const clean = await base.clone();
+
       try {
         await (await clean.db()).query(sql);
         const lines: string[] = [];
+
         const withdrawn = releaseDatabase.reportRescreenWithdrawals({
           databaseUrl: clean.url,
           log: (line: string) => {
@@ -534,6 +556,7 @@ describe.skipIf(!ADMIN_URL)(
             console.log(line);
           },
         });
+
         expect(withdrawn).toBe(0);
         expect(lines).toHaveLength(1);
         expect(lines[0]).toMatch(/\b0 live release\(s\) withdrawn\b/);
@@ -546,12 +569,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         await clean.disconnect();
         const cleanPsql = psqlConnection(clean.url);
+
         const runDown = () =>
           spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [cleanPsql.connection, "-X", "-f", files.down],
             { encoding: "utf8", env: cleanPsql.env, timeout: 60_000 },
           );
+
         const refused = runDown();
         expect(refused.status).not.toBe(0);
         expect(refused.stderr).toMatch(/wp7_3b_screening_down_refused/);
@@ -584,6 +609,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const unreadable = await base.clone();
+
       try {
         const state = await seed(unreadable);
         const db = await unreadable.db();

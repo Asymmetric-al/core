@@ -50,7 +50,9 @@ describe.skipIf(!ADMIN_URL)(
     let plain: H.Replay;
     let hosted: H.Replay;
     const replays = () => ({ plain, hosted });
+
     type Kind = "plain" | "hosted";
+
     const KINDS: Kind[] = ["plain", "hosted"];
 
     beforeAll(async () => {
@@ -105,10 +107,13 @@ describe.skipIf(!ADMIN_URL)(
           DEFAULTS_MIGRATION,
           "default privileges and table grants",
         );
+
         const db = await plain.db();
         await db.query("begin");
+
         try {
           await db.query(ASSERT);
+
           for (const role of ["anon", "authenticated"]) {
             await db.query("savepoint s");
             await db.query(
@@ -129,15 +134,18 @@ describe.skipIf(!ADMIN_URL)(
       it("hosted replay: a table, sequence and function created after the chain carry no anon or authenticated grant", async () => {
         const db = await hosted.db();
         await db.query("begin");
+
         try {
           await db.query(`create table public.acc2674_probe (id int);
           create sequence public.acc2674_probe_seq;
           create function public.acc2674_probe_fn() returns int language sql as 'select 1';`);
+
           const { rows } =
             await db.query(`select coalesce(c.relacl::text, '') as acl from pg_class c
           where c.oid in ('public.acc2674_probe'::regclass, 'public.acc2674_probe_seq'::regclass)
           union all select coalesce(p.proacl::text, '') from pg_proc p
           where p.oid = 'public.acc2674_probe_fn()'::regprocedure`);
+
           for (const { acl } of rows) {
             expect(acl).not.toMatch(/\banon=/);
             expect(acl).not.toMatch(/\bauthenticated=/);
@@ -178,8 +186,10 @@ describe.skipIf(!ADMIN_URL)(
         async (kind) => {
           const grants = H.list(await replays()[kind].rows(H.TABLE_GRANTS_SQL));
           const anon = grants.filter((g) => g.split(" ")[1] === "anon");
+
           for (const table of H.DEMO_GRANT_RESIDUE)
             expect(anon.filter((g) => g.startsWith(`${table} `))).toEqual([]);
+
           for (const g of anon) {
             const [table, , privilege] = g.split(" ");
             expect(privilege, g).toBe("SELECT");
@@ -211,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).code,
           ).toBeNull();
+
           for (const table of [
             "posts",
             "post_comments",
@@ -224,6 +235,7 @@ describe.skipIf(!ADMIN_URL)(
                 .code,
               `anon: ${table}`,
             ).toBe("42501");
+
           for (const sql of [
             "select count(*) from public.profiles",
             "select count(*) from public.donors",
@@ -238,6 +250,7 @@ describe.skipIf(!ADMIN_URL)(
               (await r.as("authenticated", sql)).code,
               `authenticated: ${sql}`,
             ).toBeNull();
+
           // The demo residue: anonymous reads of these tables were empty under RLS
           // and are now refused outright.
           for (const table of H.DEMO_GRANT_RESIDUE)
@@ -257,7 +270,9 @@ describe.skipIf(!ADMIN_URL)(
             `select id, public, file_size_limit::text as size, allowed_mime_types::text[] as types
          from storage.buckets order by id`,
           );
+
           const by = Object.fromEntries(rows.map((b) => [b.id, b]));
+
           for (const [id, isPublic] of [
             ["document-uploads", false],
             ["profiles", false],
@@ -271,6 +286,7 @@ describe.skipIf(!ADMIN_URL)(
               H.IMAGE_TYPES,
             );
           }
+
           expect(by["eve-replay-artifacts"]).toMatchObject({ public: false });
         },
       );
@@ -282,6 +298,7 @@ describe.skipIf(!ADMIN_URL)(
             `select policyname, cmd, roles::text[] as roles, coalesce(qual, '') || coalesce(with_check, '') as rule
          from pg_policies where schemaname = 'storage' and tablename = 'objects' order by policyname`,
           );
+
           expect(
             rows.filter((p) => String(p.rule).includes("email-assets")),
           ).toEqual([]);
@@ -308,10 +325,12 @@ describe.skipIf(!ADMIN_URL)(
     describe("D06: owner-folder writes on document-uploads and profiles", () => {
       const FOLDER_IS_CALLER =
         "((string_to_array(name, '/'::text))[3] = (( SELECT auth.uid() AS uid))::text)";
+
       const PATH_SEGMENT = (bucket: string) =>
         bucket === "profiles"
           ? "((string_to_array(name, '/'::text))[1] = ANY (ARRAY['avatars'::text, 'covers'::text]))"
           : "((string_to_array(name, '/'::text))[1] = 'editor'::text)";
+
       // Amended by AL-2675 (WP2b, second release; record D-18; plan 5.2;
       // activation review Q10): the folder's tenant is any tenant where the
       // caller holds a live membership, no longer profiles.tenant_id with a
@@ -319,8 +338,10 @@ describe.skipIf(!ADMIN_URL)(
       // layout, beside the owner. Each expression is still compared whole.
       const FOLDER_IS_CALLERS_TENANT =
         "((string_to_array(name, '/'::text))[2] IN ( SELECT (t.t)::text AS t FROM authz.caller_tenant_ids() t(t)))";
+
       const FILE_IS_NAMED =
         "((string_to_array(name, '/'::text))[4] <> ''::text)";
+
       const collapse = (sql: unknown) => String(sql).replace(/\s+/g, " ");
 
       it.each(KINDS)(
@@ -331,6 +352,7 @@ describe.skipIf(!ADMIN_URL)(
          from pg_policies where schemaname = 'storage' and tablename = 'objects' and cmd <> 'SELECT'
          order by policyname`,
           );
+
           expect(rows.map((p) => [p.policyname, p.cmd, p.roles])).toEqual([
             ["Owner delete document-uploads", "DELETE", ["authenticated"]],
             ["Owner delete profiles", "DELETE", ["authenticated"]],
@@ -340,6 +362,7 @@ describe.skipIf(!ADMIN_URL)(
             ["profiles owner folder update", "UPDATE", ["authenticated"]],
           ]);
           const by = Object.fromEntries(rows.map((p) => [p.policyname, p]));
+
           for (const [bucket, prefix] of [
             ["document-uploads", "editor images owner folder"],
             ["profiles", "profiles owner folder"],
@@ -349,12 +372,14 @@ describe.skipIf(!ADMIN_URL)(
             const insert = by[`${prefix} insert`]!;
             const update = by[`${prefix} update`]!;
             const remove = by[`Owner delete ${bucket}`]!;
+
             const inCallersFolder = [
               PATH_SEGMENT(bucket),
               FOLDER_IS_CALLERS_TENANT,
               FOLDER_IS_CALLER,
               FILE_IS_NAMED,
             ];
+
             expect(collapse(insert.checks), `${bucket} insert`).toBe(
               `(${[bucketIs, ...inCallersFolder].join(" AND ")})`,
             );
@@ -382,6 +407,7 @@ describe.skipIf(!ADMIN_URL)(
         "%s replay: no backup_* or retired Twenty-era crm_* table exists; the kept CRM tables do",
         async (kind) => {
           const r = replays()[kind];
+
           const present = H.list(
             await r.rows(
               `select c.relname as g from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -396,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           );
+
           expect(present).toEqual([...H.KEPT_CRM_TABLES].sort());
           expect(
             await r.rows(
@@ -409,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
         "%s replay: no enum type of the retired Twenty-era tables exists; the two crm_record_links uses do",
         async (kind) => {
           const r = replays()[kind];
+
           const present = H.list(
             await r.rows(
               `select t.typname as g from pg_type t join pg_namespace n on n.oid = t.typnamespace
@@ -416,7 +444,9 @@ describe.skipIf(!ADMIN_URL)(
               [[...H.TWENTY_TYPES, ...H.KEPT_CRM_TYPES]],
             ),
           );
+
           expect(present).toEqual([...H.KEPT_CRM_TYPES].sort());
+
           const used = H.list(
             await r.rows(
               `select distinct format_type(a.atttypid, null) as g from pg_attribute a
@@ -425,6 +455,7 @@ describe.skipIf(!ADMIN_URL)(
               [H.KEPT_CRM_TYPES],
             ),
           );
+
           expect(
             used,
             "crm_record_links still holds a column of each kept type",
@@ -437,23 +468,30 @@ describe.skipIf(!ADMIN_URL)(
           path.join(H.ROOT, H.TWENTY_TYPES_DROP),
           "utf8",
         ).split("\n");
+
         const start = lines.indexOf("-- Down begins");
         const end = lines.indexOf("-- Down ends");
         expect(start, "the header holds a Down").toBeGreaterThan(-1);
+
         const outsideTransaction = (line: string) =>
           !/^(BEGIN|COMMIT);$/.test(line);
+
         const down = lines
           .slice(start + 1, end)
           .map((line) => line.replace(/^-- ?/, ""))
           .filter(outsideTransaction)
           .join("\n");
+
         const body = lines.filter(outsideTransaction).join("\n");
+
         const labels = `select t.typname as name, array_agg(e.enumlabel::text order by e.enumsortorder) as labels
           from pg_type t join pg_enum e on e.enumtypid = t.oid
           where t.typnamespace = 'public'::regnamespace and t.typname = any($1)
           group by t.typname order by 1`;
+
         const db = await plain.db();
         await db.query("begin");
+
         try {
           await db.query(down);
           const back = (await db.query(labels, [H.TWENTY_TYPES])).rows;
@@ -494,6 +532,7 @@ describe.skipIf(!ADMIN_URL)(
          unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) p
          where has_table_privilege(r, 'public.crm_record_links', p) order by 1, 2`,
           );
+
           const held = rows.map((x) => `${x.role} ${x.privilege}`);
           expect(held.filter((g) => !g.startsWith("service_role "))).toEqual([
             "authenticated SELECT",
@@ -525,11 +564,14 @@ describe.skipIf(!ADMIN_URL)(
       type ManifestFile = {
         record_types: Record<string, Record<string, unknown>>;
       };
+
       function gate(editManifest?: (m: ManifestFile) => void) {
         let root = H.ROOT;
+
         if (editManifest) {
           root = mkdtempSync(path.join(os.tmpdir(), "acc-2674-gate-"));
           temps.push(root);
+
           // scripts/lib holds the psql runner the gate imports (AL-2674 E3).
           // PR #2714 review (record D-18): that runner now imports the one
           // local-database decision from the routing rule it shares with the
@@ -550,12 +592,14 @@ describe.skipIf(!ADMIN_URL)(
           editManifest(manifest);
           writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
         }
+
         return spawnSync(process.execPath, [path.join(root, H.GATE)], {
           cwd: root,
           encoding: "utf8",
           env: { ...process.env, DATABASE_URL: copy.url },
         });
       }
+
       const sql = async (text: string) => (await copy.db()).query(text);
 
       it("passes on the migrated chain", () => {
@@ -568,6 +612,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a column with no manifest row fails, and passes once classified with its rows", async () => {
         await sql("alter table public.donors add column acc2674_probe text");
+
         try {
           const unclassified = gate();
           expect(unclassified.status).not.toBe(0);
@@ -597,6 +642,7 @@ describe.skipIf(!ADMIN_URL)(
               export: "---",
             };
           });
+
           expect(classified.status, classified.stderr).toBe(0);
         } finally {
           await sql(`delete from public.field_policies where field_key = 'acc2674_probe';
@@ -614,6 +660,7 @@ describe.skipIf(!ADMIN_URL)(
           processor_identifiers: string[];
           record_types: Record<string, Record<string, unknown>>;
         };
+
         const [{ name: column }] = (await copy.rows(
           `select a.attname as name from pg_attribute a
             where a.attrelid = 'public.donors'::regclass and a.attnum > 0 and not a.attisdropped
@@ -626,6 +673,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ],
         )) as { name: string }[];
+
         expect(column).toBeTruthy();
         await sql(`alter table public.donors drop column ${column};
         delete from public.field_policies where record_type = 'donors' and field_key = '${column}'`);
@@ -636,6 +684,7 @@ describe.skipIf(!ADMIN_URL)(
         const dropped = gate((m) => {
           delete m.record_types.donors![column!];
         });
+
         expect(dropped.status, dropped.stderr).toBe(0);
         // D-18: dropping a real column changes the physical count, not the derived inventory.
         expect(dropped.stdout).toContain(
@@ -644,6 +693,7 @@ describe.skipIf(!ADMIN_URL)(
 
         // The field-policy database tests CI runs accept the drop as well.
         const { connection, env } = psqlConnection(copy.url);
+
         for (const file of [
           "field_policies_foundation.sql",
           "field_policies_rls.sql",
@@ -664,6 +714,7 @@ describe.skipIf(!ADMIN_URL)(
               env: { ...env, PGCLIENTENCODING: "UTF8" },
             },
           );
+
           expect(r.status, `${file}: ${r.stderr}`).toBe(0);
         }
       });

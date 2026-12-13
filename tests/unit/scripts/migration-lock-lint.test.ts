@@ -26,8 +26,10 @@ afterEach(removeTempDirs);
 describe("SET NOT NULL behind a validated check", () => {
   const ADD_CHECK =
     "ALTER TABLE public.donors ADD CONSTRAINT donors_email_not_null CHECK (email IS NOT NULL) NOT VALID;\n";
+
   const VALIDATE =
     "ALTER TABLE public.donors VALIDATE CONSTRAINT donors_email_not_null;\n";
+
   const SET_NOT_NULL =
     "ALTER TABLE public.donors ALTER COLUMN email SET NOT NULL;\n";
 
@@ -40,6 +42,7 @@ describe("SET NOT NULL behind a validated check", () => {
       "20270201010000_add_check.sql": ADD_CHECK,
       "20270202010000_validate_check.sql": VALIDATE,
     });
+
     expect(output).toBe("");
     expect(result.ok).toBe(true);
   });
@@ -48,6 +51,7 @@ describe("SET NOT NULL behind a validated check", () => {
     const { result } = verifyNew(VALIDATE + SET_NOT_NULL, {
       "20270201010000_add_check.sql": ADD_CHECK,
     });
+
     expect(result.ok).toBe(true);
   });
 
@@ -120,6 +124,7 @@ describe("the LOCK-REVIEWED header", () => {
       expect(hasLockReviewedAnnotation(VALID + sql)).toBe(true);
       const { result } = verifyNew(VALID + sql);
       expect(result.lockViolations).toEqual([]);
+
       if (sql.startsWith("DROP INDEX CONCURRENTLY")) {
         expect(result.ok).toBe(false);
         expect(result.violations).toMatchObject([
@@ -129,12 +134,16 @@ describe("the LOCK-REVIEWED header", () => {
             detail: expect.stringContaining("public.donors_state_idx"),
           },
         ]);
+
         const expand =
           "-- EXPAND-EXCEPTION: the state index is unused issue=AL-2671\n";
+
         expect(verifyNew(expand + sql).result.ok).toBe(false);
         expect(verifyNew(expand + VALID + sql).result.ok).toBe(true);
+
         return;
       }
+
       expect(result.ok).toBe(true);
     },
   );
@@ -165,9 +174,12 @@ describe("the LOCK-REVIEWED header", () => {
       "-- Adds a city index.\n" +
       VALID +
       "CREATE INDEX donors_city_idx ON public.donors (city);\n";
+
     expect(hasLockReviewedAnnotation(sql)).toBe(true);
+
     const late =
       "CREATE INDEX donors_city_idx ON public.donors (city);\n" + VALID;
+
     expect(hasLockReviewedAnnotation(late)).toBe(false);
     expect(verifyNew(late).output).toContain(
       "LOCK-REVIEWED line does not count",
@@ -177,6 +189,7 @@ describe("the LOCK-REVIEWED header", () => {
   it("is not the expand-only exception, and neither header stands in for the other", () => {
     const expand =
       "-- EXPAND-EXCEPTION: rebuild the index issue=AL-2671\nCREATE INDEX donors_city_idx ON public.donors (city);\n";
+
     expect(verifyNew(expand).result.ok).toBe(false);
     const reviewed = VALID + "ALTER TABLE public.donors DROP COLUMN legacy;\n";
     const { result } = verifyNew(reviewed);
@@ -188,6 +201,7 @@ describe("the LOCK-REVIEWED header", () => {
   it("asks for both headers before a column of a listed table changes its type", () => {
     const change =
       "ALTER TABLE public.donations ALTER COLUMN amount TYPE numeric(14,2);\n";
+
     const expand = "-- EXPAND-EXCEPTION: widen the amount issue=AL-2671\n";
     const expandOnly = verifyNew(expand + change).result;
     expect(expandOnly.ok).toBe(false);
@@ -209,15 +223,18 @@ describe("the LOCK-REVIEWED header", () => {
         VALID +
         "CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n",
     });
+
     const file = paths["20270301010000_city_index.sql"]!;
     const logs: string[] = [];
     const errors: string[] = [];
+
     const result = verifyMigrationExpandOnly({
       files: [file],
       repoRoot: dir,
       log: (line: string) => logs.push(line),
       error: (line: string) => errors.push(line),
     });
+
     expect(result.ok).toBe(true);
     expect(errors).toEqual([]);
     expect(
@@ -278,6 +295,7 @@ describe("the lock check in the migration lint", () => {
       file,
       "-- Adds a city index.\nCREATE INDEX donors_city_idx ON public.donors (city);\n",
     );
+
     const cli = spawnSync(
       process.execPath,
       [
@@ -287,6 +305,7 @@ describe("the lock check in the migration lint", () => {
       ],
       { cwd: repoRoot, encoding: "utf8" },
     );
+
     expect(cli.status).toBe(1);
     expect(cli.stderr).toContain(
       `${file}:2 [INDEX_NOT_CONCURRENT] public.donors`,
@@ -305,6 +324,7 @@ describe("the lock check in the migration lint", () => {
           "CREATE INDEX donors_city_idx ON public.donors (city);\n",
       },
     );
+
     expect(result.ok).toBe(false);
     expect(result.checkedFiles).toBe(1);
     expect(result.violations.map((v) => [v.line, v.kind])).toEqual([
@@ -324,16 +344,19 @@ describe("the lock check in the migration lint", () => {
 
   it("passes a new migration on the safe forms and says it checked it", () => {
     const logs: string[] = [];
+
     const { dir, paths } = migrationsRepo({
       "20270301010000_city_index.sql":
         "DROP INDEX CONCURRENTLY IF EXISTS public.donors_city_idx;\nCREATE INDEX CONCURRENTLY donors_city_idx ON public.donors (city);\n",
     });
+
     const result = verifyMigrationExpandOnly({
       files: Object.values(paths),
       repoRoot: dir,
       log: (line: string) => logs.push(line),
       error: (line: string) => logs.push(line),
     });
+
     expect(result.ok).toBe(true);
     expect(result.lockViolations).toEqual([]);
     expect(logs.join("\n")).toContain("0 lock findings");
@@ -348,6 +371,7 @@ describe("the lock check in the migration lint", () => {
       ],
       { cwd: repoRoot, encoding: "utf8" },
     );
+
     expect(findLockHazards(sql).map((f) => [f.line, f.kind])).toEqual([
       [13, "CONCURRENT_INDEX_NOT_ALONE"],
       [13, "CONCURRENT_INDEX_IF_NOT_EXISTS"],

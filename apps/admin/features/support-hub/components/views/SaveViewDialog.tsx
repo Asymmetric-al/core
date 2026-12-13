@@ -70,6 +70,7 @@ function SaveViewForm({
   const { access } = useSupportSavedViews();
   const saveSavedView = useSaveSupportSavedView();
   const [name, setName] = React.useState(editingView?.name ?? "");
+
   const [scope, setScope] = React.useState<"personal" | "workspace">(
     editingView?.scope ?? "personal",
   );
@@ -82,9 +83,12 @@ function SaveViewForm({
     if (trimmed.length === 0) {
       setNameError("Enter a view name.");
       nameRef.current?.focus();
+
       return;
     }
+
     if (scope === "workspace" && !access.canManageAll) return;
+
     try {
       await saveSavedView.mutateAsync({
         id: editingView?.id,
@@ -131,6 +135,7 @@ function SaveViewForm({
         className="contents"
         onSubmit={(event) => {
           event.preventDefault();
+
           if (!saveSavedView.isPending) void handleSave();
         }}
       >

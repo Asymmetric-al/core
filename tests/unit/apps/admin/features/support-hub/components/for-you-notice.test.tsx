@@ -3,7 +3,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the inbox notice's public UI boundary.
 import { ForYouNotice } from "../../../../../../../apps/admin/features/support-hub/components/alerts/ForYouNotice";
 
 const NOW = "2026-04-15T12:00:00.000Z";
@@ -20,6 +19,7 @@ vi.mock(
     useSupportConversations: () => ({ data: state.conversations }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
   () => ({
@@ -29,10 +29,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => state.agentId }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => NOW,
 }));
@@ -102,17 +104,21 @@ describe("ForYouNotice", () => {
       inAppSlaWarnings: false,
     };
     state.conversations = [mine({ unreadCount: 1 })];
+
     const { container } = render(
       <ForYouNotice showMineAction onShowMine={vi.fn()} />,
     );
+
     expect(container.textContent).toBe("");
   });
 
   it("renders nothing when there is nothing for me", () => {
     state.conversations = [mine({})];
+
     const { container } = render(
       <ForYouNotice showMineAction onShowMine={vi.fn()} />,
     );
+
     expect(container.textContent).toBe("");
   });
 

@@ -83,10 +83,12 @@ describe("buildReceiptNumber", () => {
       giftDate: baseInput.giftDate,
       donationId: baseInput.donationId,
     });
+
     const b = buildReceiptNumber({
       giftDate: baseInput.giftDate,
       donationId: baseInput.donationId,
     });
+
     expect(a).toBe(b);
     expect(a).toMatch(/^RCPT-20260704-/);
   });
@@ -113,6 +115,7 @@ describe("buildGiftReceiptSnapshot", () => {
       donorName: "Ada Lovelace",
       donorEmail: "ada@example.com",
     };
+
     const snap = buildGiftReceiptSnapshot(mutableSource);
 
     // Simulate a later donor merge that overwrites the live identity.
@@ -165,11 +168,13 @@ interface InsertCall {
 function createSupabaseMock(options: { insertError?: { code: string } }) {
   const inserts: InsertCall[] = [];
   let existingLookup = false;
+
   const client = {
     from(table: string) {
       return {
         insert(values: Record<string, unknown>) {
           inserts.push({ table, values });
+
           return {
             select() {
               return {
@@ -177,6 +182,7 @@ function createSupabaseMock(options: { insertError?: { code: string } }) {
                   if (options.insertError) {
                     return { data: null, error: options.insertError };
                   }
+
                   return { data: { id: "receipt-row-1" }, error: null };
                 },
               };
@@ -191,6 +197,7 @@ function createSupabaseMock(options: { insertError?: { code: string } }) {
                   return {
                     async maybeSingle() {
                       existingLookup = true;
+
                       return {
                         data: {
                           id: "receipt-row-existing",
@@ -209,6 +216,7 @@ function createSupabaseMock(options: { insertError?: { code: string } }) {
       };
     },
   };
+
   return {
     client,
     inserts,
@@ -219,8 +227,9 @@ function createSupabaseMock(options: { insertError?: { code: string } }) {
 describe("recordGiftReceipt", () => {
   it("inserts one immutable receipt row per successful gift with the frozen snapshot", async () => {
     const mock = createSupabaseMock({});
+
     const result = await recordGiftReceipt({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(receipt-statement): test-double Supabase client cast
+      // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
       supabaseAdmin: mock.client as any,
       ...baseInput,
     });
@@ -237,17 +246,20 @@ describe("recordGiftReceipt", () => {
     expect(inserted.values.snapshot_version).toBe(
       GIFT_RECEIPT_SNAPSHOT_VERSION,
     );
+
     // The frozen identity snapshot is persisted in the row.
     const snapshot = inserted.values.snapshot as {
       identity: { donorName: string };
     };
+
     expect(snapshot.identity.donorName).toBe("Ada Lovelace");
   });
 
   it("is idempotent: a duplicate (23505) re-reads the existing receipt instead of failing", async () => {
     const mock = createSupabaseMock({ insertError: { code: "23505" } });
+
     const result = await recordGiftReceipt({
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(receipt-statement): test-double Supabase client cast
+      // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
       supabaseAdmin: mock.client as any,
       ...baseInput,
     });
@@ -261,7 +273,7 @@ describe("recordGiftReceipt", () => {
     const mock = createSupabaseMock({ insertError: { code: "23503" } });
     await expect(
       recordGiftReceipt({
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(receipt-statement): test-double Supabase client cast
+        // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
         supabaseAdmin: mock.client as any,
         ...baseInput,
       }),

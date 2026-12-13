@@ -209,6 +209,7 @@ export function buildFixtureSyntheticCorpusProof(
       >
     ).map(([case_id, fixture]) => ({ case_id, ...fixture })),
   );
+
   const claims: Omit<SyntheticCorpusProof, "proof_digest"> = {
     proof_id: "phase-18-corpus-generation-proof",
     schema_version: "phase-18-synthetic-corpus-proof/v1",

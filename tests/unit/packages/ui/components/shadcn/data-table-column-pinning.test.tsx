@@ -26,6 +26,7 @@ function PinningHarness() {
     data,
     columns,
   });
+
   const column = table.getColumn("name");
 
   return (
@@ -50,6 +51,7 @@ describe("shared table column pinning", () => {
     const trigger = screen.getByRole("button", {
       name: "Name, not sorted, column options",
     });
+
     fireEvent.click(trigger);
     fireEvent.click(
       await screen.findByRole("menuitem", { name: "Pin to left" }),

@@ -12,10 +12,8 @@ import { setPlatform } from "@ui-sdk/core/testing";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the composer's public boundary.
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 
@@ -26,6 +24,7 @@ const state = vi.hoisted(() => {
     configurable: true,
     value: "MacIntel",
   });
+
   return { send: vi.fn() };
 });
 
@@ -33,24 +32,29 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
   () => ({ logSupportActivity: vi.fn() }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/macros/MacroLauncher",
   () => ({ MacroLauncher: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/use-conversation-composer",
   () => ({
     useConversationComposer: () => {
       const [mode, setMode] = React.useState<"reply" | "note">("reply");
       const [drafts, setDrafts] = React.useState({ reply: "", note: "" });
+
       return {
         mode,
         setMode,
@@ -91,12 +95,14 @@ beforeEach(() => {
     value: () => document.createElement("span").getClientRects(),
   });
 });
+
 afterEach(() => cleanup());
 
 async function focusedEditorWith(name: string, html: string) {
   const textbox = await screen.findByRole("textbox", { name });
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
+
   if (!editor) throw new Error(`No editor behind ${name}`);
   await act(async () => {
     editor.commands.setContent(html);
@@ -104,6 +110,7 @@ async function focusedEditorWith(name: string, html: string) {
   });
   await waitFor(() => expect(document.activeElement).toBe(textbox));
   expect(editor.isEditable).toBe(true);
+
   return editor;
 }
 
@@ -115,9 +122,11 @@ describe("Support composer send shortcut on a Mac", () => {
     "sends once from the $textbox editor with Cmd+Enter, adding no line break",
     async ({ tab, textbox }) => {
       render(<ConversationComposer conversation={conversation} />);
+
       if (tab !== "Reply") {
         fireEvent.click(screen.getByRole("tab", { name: tab }), { detail: 1 });
       }
+
       const editor = await focusedEditorWith(textbox, "<p>Ready to send.</p>");
 
       const notTaken = fireEvent.keyDown(editor.view.dom, {

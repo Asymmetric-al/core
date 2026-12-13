@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 const root = process.cwd();
 const SHELL = "apps/admin/src/cms-ui/web-studio/shell";
 const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+
 /** CSS with each whitespace run as one space, so wrapped selectors match. */
 const flat = (css: string) => css.replace(/\s+/g, " ");
 
@@ -13,6 +14,7 @@ const flat = (css: string) => css.replace(/\s+/g, " ");
 function rule(css: string, selector: string): string {
   const at = css.indexOf(`${selector} {`);
   expect(at, `rule ${selector}`).toBeGreaterThan(-1);
+
   return css.slice(at, css.indexOf("}", at));
 }
 
@@ -52,6 +54,7 @@ describe("Web Studio styles for Payload's stock views", () => {
         "apps/admin/node_modules/@payloadcms/ui/dist/views/Versions/index.css",
       ),
     );
+
     expect(payload).toMatch(/\.versions \.table \{[^}]*max-width: unset/);
     const css = flat(read(`${SHELL}/studio-stock-views.css`));
     const table = rule(css, ".versions .table");
@@ -67,6 +70,7 @@ describe("Web Studio styles for Payload's stock views", () => {
     const editor = read(
       "apps/admin/node_modules/@payloadcms/ui/dist/elements/CodeEditor/CodeEditor.js",
     );
+
     expect(editor).toContain("'editorLineNumber.foreground': '#0000004d'");
     expect(editor).toContain("base: 'vs'");
   });

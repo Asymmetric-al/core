@@ -2,6 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const supabaseQueryOnceMock = vi.hoisted(() => vi.fn());
@@ -25,48 +26,63 @@ type QueryCall =
 
 function createSupabaseStub(data: unknown[]) {
   const calls: QueryCall[] = [];
-  const builder = {
-    select(columns: string) {
-      calls.push(["select", columns]);
-      return this;
-    },
-    eq(column: string, value: unknown) {
-      calls.push(["eq", column, value]);
-      return this;
-    },
-    in(column: string, value: readonly unknown[]) {
-      calls.push(["in", column, value]);
-      return this;
-    },
-    order(column: string, options: { ascending: boolean }) {
-      calls.push(["order", column, options]);
-      return this;
-    },
-    limit(value: number) {
-      calls.push(["limit", value]);
-      return this;
-    },
-    range(from: number, to: number) {
-      calls.push(["range", from, to]);
-      return this;
-    },
-    then(
-      resolve: (result: { data: unknown[]; error: null }) => unknown,
-      reject?: (reason: unknown) => unknown,
-    ) {
-      return Promise.resolve({ data, error: null }).then(resolve, reject);
-    },
+
+  const client = createClient("https://example.test", "unit-test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async () => Response.json(data) },
+  });
+
+  const table = client.from("posts");
+  const query = table.select("*");
+
+  vi.spyOn(client, "from").mockImplementation((tableName) => {
+    calls.push(["from", tableName]);
+
+    return table;
+  });
+  vi.spyOn(table, "select").mockImplementation((columns) => {
+    if (columns === undefined) {
+      throw new Error("Expected an explicit projection");
+    }
+
+    calls.push(["select", columns]);
+
+    return query;
+  });
+  query.eq = (column, value) => {
+    calls.push(["eq", column, value]);
+
+    return query;
   };
 
-  return {
-    calls,
-    client: {
-      from(tableName: string) {
-        calls.push(["from", tableName]);
-        return builder;
-      },
-    },
+  query.in = (column, value) => {
+    calls.push(["in", column, value]);
+
+    return query;
   };
+
+  vi.spyOn(query, "order").mockImplementation((column, options) => {
+    if (options?.ascending === undefined) {
+      throw new Error("Expected an explicit order direction");
+    }
+
+    calls.push(["order", column, { ...options, ascending: options.ascending }]);
+
+    return query;
+  });
+  query.limit = (value) => {
+    calls.push(["limit", value]);
+
+    return query;
+  };
+
+  query.range = (from, to) => {
+    calls.push(["range", from, to]);
+
+    return query;
+  };
+
+  return { calls, client };
 }
 
 function createQueryCallback(
@@ -96,6 +112,7 @@ describe("querySupabaseCollectionOnce", () => {
     const { calls, client } = createSupabaseStub([
       { id: "post-1", content: "Published update" },
     ]);
+
     const callback = createQueryCallback(createCollectionQuery());
 
     const result = await querySupabaseCollectionOnce(callback, client);
@@ -125,6 +142,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it("runs filtered reads without requiring orderBy", async () => {
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
@@ -152,6 +170,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it("runs filtered limit reads without orderBy through the supplied Supabase client", async () => {
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
@@ -182,6 +201,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it('translates TanStack Func("in", ...) filters to Supabase in filters', async () => {
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
@@ -213,9 +233,11 @@ describe("querySupabaseCollectionOnce", () => {
     async (virtualProperty) => {
       const delegatedResult = [{ id: "delegated-row" }];
       supabaseQueryOnceMock.mockResolvedValueOnce(delegatedResult);
+
       const { calls, client } = createSupabaseStub([
         { id: "unsafe-unfiltered-row" },
       ]);
+
       const callback = createQueryCallback(
         createCollectionQuery({
           where: [
@@ -243,9 +265,11 @@ describe("querySupabaseCollectionOnce", () => {
   it("delegates filters on refs without a physical column segment", async () => {
     const delegatedResult = [{ id: "delegated-row" }];
     supabaseQueryOnceMock.mockResolvedValueOnce(delegatedResult);
+
     const { calls, client } = createSupabaseStub([
       { id: "unsafe-unfiltered-row" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
@@ -271,6 +295,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it("runs ordered reads without requiring where", async () => {
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         orderBy: [
@@ -298,6 +323,7 @@ describe("querySupabaseCollectionOnce", () => {
       const { calls, client } = createSupabaseStub([
         { id: "unsafe-unfiltered-row" },
       ]);
+
       const callback = createQueryCallback(
         createCollectionQuery({
           orderBy: [
@@ -324,6 +350,7 @@ describe("querySupabaseCollectionOnce", () => {
     const { calls, client } = createSupabaseStub([
       { id: "unsafe-unfiltered-row" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         orderBy: [
@@ -347,6 +374,7 @@ describe("querySupabaseCollectionOnce", () => {
     const { calls, client } = createSupabaseStub([
       { id: "post-1", content: "Published update", created_at: "2026-06-25" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         where: [
@@ -387,6 +415,7 @@ describe("querySupabaseCollectionOnce", () => {
     const { calls, client } = createSupabaseStub([
       { id: "post-6", content: "Later update", created_at: "2026-06-30" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         orderBy: [
@@ -420,6 +449,7 @@ describe("querySupabaseCollectionOnce", () => {
       { id: "post-1" },
       { id: "post-2" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({ singleResult: true }),
     );
@@ -436,6 +466,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it("returns undefined for empty single-result reads", async () => {
     const { client } = createSupabaseStub([]);
+
     const callback = createQueryCallback(
       createCollectionQuery({ singleResult: true }),
     );
@@ -447,6 +478,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it("materializes the query once and executes simple reads with the first query IR", async () => {
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
+
     const firstQuery = createCollectionQuery({
       where: [
         {
@@ -459,6 +491,7 @@ describe("querySupabaseCollectionOnce", () => {
         },
       ],
     });
+
     const secondQuery = createCollectionQuery({
       from: {
         type: "collectionRef",
@@ -475,7 +508,9 @@ describe("querySupabaseCollectionOnce", () => {
         },
       ],
     });
+
     const queryQueue = [firstQuery, secondQuery];
+
     const callback = vi.fn(() => ({
       _getQuery: () => queryQueue.shift(),
     })) as unknown as QueryOnceCallback;
@@ -497,9 +532,11 @@ describe("querySupabaseCollectionOnce", () => {
     async (functionalClause) => {
       const delegatedError = new Error(`${functionalClause} delegated`);
       supabaseQueryOnceMock.mockRejectedValueOnce(delegatedError);
+
       const { calls, client } = createSupabaseStub([
         { id: "unsafe-unfiltered-row" },
       ]);
+
       const callback = createQueryCallback(
         createCollectionQuery({
           [functionalClause]: () => ({ type: "raw" }),
@@ -596,9 +633,11 @@ describe("querySupabaseCollectionOnce", () => {
     async (_name, whereExpression) => {
       const delegatedResult = [{ id: "delegated-row" }];
       supabaseQueryOnceMock.mockResolvedValueOnce(delegatedResult);
+
       const { calls, client } = createSupabaseStub([
         { id: "unsafe-unfiltered-row" },
       ]);
+
       const callback = createQueryCallback(
         createCollectionQuery({
           where: [whereExpression],
@@ -617,9 +656,11 @@ describe("querySupabaseCollectionOnce", () => {
   it("delegates offset-only reads without injecting a synthetic 1000-row range", async () => {
     const delegatedResult = [{ id: "delegated-row" }];
     supabaseQueryOnceMock.mockResolvedValueOnce(delegatedResult);
+
     const { calls, client } = createSupabaseStub([
       { id: "unsafe-unfiltered-row" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         offset: 250,
@@ -637,9 +678,11 @@ describe("querySupabaseCollectionOnce", () => {
   it("delegates offset and limit reads without orderBy to upstream queryOnce", async () => {
     const delegatedError = new Error("offset limit requires upstream ordering");
     supabaseQueryOnceMock.mockRejectedValueOnce(delegatedError);
+
     const { calls, client } = createSupabaseStub([
       { id: "unsafe-unfiltered-row" },
     ]);
+
     const callback = createQueryCallback(
       createCollectionQuery({
         limit: 25,
@@ -688,9 +731,11 @@ describe("querySupabaseCollectionOnce", () => {
     async (_name, query) => {
       const delegatedResult = [{ id: "delegated-row" }];
       supabaseQueryOnceMock.mockResolvedValueOnce(delegatedResult);
+
       const { calls, client } = createSupabaseStub([
         { id: "unsafe-unfiltered-row" },
       ]);
+
       const callback = createQueryCallback(query);
 
       const result = await querySupabaseCollectionOnce(callback, client);
@@ -704,6 +749,7 @@ describe("querySupabaseCollectionOnce", () => {
 
   it("exposes the helper through the @asym/database package export map", async () => {
     const packageDir = path.resolve(__dirname, "../../../../packages/database");
+
     const packageJson = JSON.parse(
       readFileSync(path.join(packageDir, "package.json"), "utf8"),
     ) as {
@@ -717,6 +763,7 @@ describe("querySupabaseCollectionOnce", () => {
     const exportedModule = (await import(
       pathToFileURL(path.join(packageDir, "collections/query-once.ts")).href
     )) as Record<string, unknown>;
+
     expect(typeof exportedModule.querySupabaseCollectionOnce).toBe("function");
   });
 
@@ -743,6 +790,7 @@ describe("querySupabaseCollectionOnce", () => {
         "../../../../packages/database/node_modules/@tanstack/db",
       ),
     );
+
     const tanstackDb = (await import(
       pathToFileURL(path.join(tanstackDbDir, "dist/esm/index.js")).href
     )) as {
@@ -752,11 +800,13 @@ describe("querySupabaseCollectionOnce", () => {
     };
 
     const { calls, client } = createSupabaseStub([{ id: "post-1" }]);
+
     interface PostRow {
       id: string;
       status: string;
       created_at: string;
     }
+
     const postsCollection = tanstackDb.createCollection(
       tanstackDb.localOnlyCollectionOptions({
         id: "posts",

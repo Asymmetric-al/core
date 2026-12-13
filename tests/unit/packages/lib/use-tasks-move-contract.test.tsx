@@ -25,6 +25,7 @@ vi.mock("@asym/database/own-api", async (importOriginal) => ({
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-fixture" } }),
 }));
+
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const tasks: Task[] = [
@@ -73,13 +74,16 @@ const tasks: Task[] = [
     updated_at: "2026-10-22T00:00:00Z",
   },
 ];
+
 const fetchMock = vi.fn<typeof fetch>();
+
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
+
 async function loadedTasks(rows = tasks) {
   fetchMock.mockResolvedValueOnce(json({ tasks: rows }));
   const hook = renderHook(() => useTasks({ autoFetch: false }));
@@ -87,14 +91,17 @@ async function loadedTasks(rows = tasks) {
     await hook.result.current.refresh();
   });
   fetchMock.mockClear();
+
   return hook;
 }
+
 beforeEach(() => {
   fetchMock.mockReset();
   vi.clearAllMocks();
   vi.stubGlobal("fetch", fetchMock);
   vi.spyOn(Date, "now").mockReturnValue(2_000_000);
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -140,6 +147,7 @@ it.each<{
     act(() => {
       saved = result.current.moveTask("a", status, index).then((value) => {
         settled = true;
+
         return value;
       });
     });
@@ -239,6 +247,7 @@ it("persists a filtered move after the last shown sibling in the full column", a
       sort_key: 300,
     },
   ];
+
   const visible = rows.filter((task) => task.task_type === "call");
   expect(visible.map((task) => task.id)).toEqual(["a", "c"]);
   const { result } = await loadedTasks(rows);
@@ -277,6 +286,7 @@ type FilteredMoveCase = {
   rank: number;
   order: string[];
 };
+
 const filteredMoves: FilteredMoveCase[] = [
   {
     name: "hidden middle sibling",
@@ -386,6 +396,7 @@ const filteredMoves: FilteredMoveCase[] = [
     order: ["a"],
   },
 ];
+
 const visibilityFilters = [
   { name: "type", matches: (task: Task) => task.task_type === "call" },
   { name: "priority", matches: (task: Task) => task.priority === "high" },
@@ -394,6 +405,7 @@ const visibilityFilters = [
     matches: (task: Task) => task.title.toLowerCase().includes("shown"),
   },
 ];
+
 it.each(
   filteredMoves.flatMap((scenario) =>
     visibilityFilters.map((filter) => ({
@@ -414,12 +426,14 @@ it.each(
       status: row.status ?? "not_started",
       sort_key: row.rank,
     }));
+
     const visible = rows.filter(scenario.matches);
     expect(visible.map((task) => task.id)).toEqual(
       scenario.rows.filter((row) => row.shown).map((row) => row.id),
     );
     const { result } = await loadedTasks(rows);
     const before = structuredClone(result.current.tasks);
+
     const index = getFullTaskMoveIndex(
       result.current.tasks,
       visible,
@@ -427,6 +441,7 @@ it.each(
       scenario.status,
       scenario.index,
     );
+
     expect(result.current.tasks).toEqual(before);
     fetchMock.mockResolvedValueOnce(
       json({

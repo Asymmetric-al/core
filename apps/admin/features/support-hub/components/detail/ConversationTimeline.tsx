@@ -31,11 +31,13 @@ export function ConversationTimeline({
 }: ConversationTimelineProps) {
   const { data, isLoading, isError, refetch } =
     useSupportMessages(conversationId);
+
   const nowIso = useSupportNow();
 
   if (isLoading) {
     return <TimelineSkeleton />;
   }
+
   if (isError && data.length === 0) {
     return (
       <Alert variant="destructive">
@@ -49,6 +51,7 @@ export function ConversationTimeline({
       </Alert>
     );
   }
+
   if (data.length === 0) {
     return <EmptyTimeline />;
   }
@@ -87,6 +90,7 @@ function renderEntry(
       );
     default: {
       const _exhaustive: never = kind;
+
       return null;
     }
   }

@@ -136,6 +136,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
         riskLevel: "high",
       });
     }
+
     // Provider-touching approval requests retain their direct capability
     // requirement, so request-only staff cannot see refund.
     expect(
@@ -152,6 +153,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
 
   it("hides every entry from viewers without any operation capability", () => {
     const detail = makeDetail();
+
     const projected = projectContributionDetailForViewer(detail, [
       "contributions.view_detail",
     ]);
@@ -164,6 +166,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
 
   it("keeps base workflow entries for viewers holding their capabilities", () => {
     const detail = makeDetail();
+
     const projected = projectContributionDetailForViewer(detail, [
       "contributions.view_detail",
       "contributions.request_corrections",
@@ -178,6 +181,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
         entry.actionType !== "amount_correction" &&
         entry.actionType !== "fund_correction",
     );
+
     for (const entry of baseEntries) {
       expect(projected.actionAvailability).toContainEqual(entry);
     }
@@ -205,6 +209,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       ["contributions.use_provider_actions"],
       { approvalPolicy: NO_APPROVAL_POLICY },
     );
+
     expect(
       operatorProjected.actionAvailability.some(
         (entry) =>
@@ -221,6 +226,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       detail,
       REQUEST_CAPABLE_STAFF,
     );
+
     const operatorProjected = projectContributionDetailForViewer(
       detail,
       ["contributions.use_provider_actions"],
@@ -269,11 +275,14 @@ describe("admin/contribution-operations/viewer-projection", () => {
     "uses the frozen account and gift mode (live %s)",
     (livemode) => {
       const detail = makeDetail({ livemode });
+
       const projected = projectContributionDetailForViewer(detail, [
         "contributions.use_provider_actions",
       ]);
+
       const base =
         "https://dashboard.stripe.com/acct_Finance" + (livemode ? "" : "/test");
+
       expect(projected.providerProof?.dashboardUrls).toEqual({
         paymentIntent: base + "/payments/pi_proof",
         charge: base + "/charges/ch_proof",
@@ -287,6 +296,7 @@ describe("admin/contribution-operations/viewer-projection", () => {
       const projected = projectContributionDetailForViewer(makeDetail(change), [
         "contributions.use_provider_actions",
       ]);
+
       expect(projected.providerProof?.paymentIntentId).toBe("pi_proof");
       expect(projected.providerProof?.dashboardUrls).toEqual({
         paymentIntent: null,

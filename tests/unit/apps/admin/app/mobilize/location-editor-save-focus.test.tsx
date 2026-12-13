@@ -11,7 +11,6 @@ import {
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
 
 /**
@@ -26,6 +25,7 @@ vi.mock("@asym/database/hooks", () => ({
   useLinkedEntities: () => ({ data: { missionaries: [] } }),
   useUpsertLocation: () => ({ mutateAsync: upsert, isPending: false }),
 }));
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -44,10 +44,12 @@ const LOCATION = {
 function deferred() {
   let resolve: () => void = () => undefined;
   let reject: (error: Error) => void = () => undefined;
+
   const promise = new Promise<void>((res, rej) => {
     resolve = res;
     reject = rej;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -59,6 +61,7 @@ function expectFocusKept() {
 
 function EditorHost() {
   const [open, setOpen] = useState(false);
+
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
@@ -77,9 +80,11 @@ async function startSave() {
   const request = deferred();
   upsert.mockReturnValue(request.promise);
   render(<EditorHost />);
+
   const trigger = screen.getByRole("button", {
     name: "Edit Amazon Medical Center",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   const dialog = await screen.findByRole("dialog", { name: "Edit location" });
@@ -89,11 +94,13 @@ async function startSave() {
   );
   const save = screen.getByRole("button", { name: "Save changes" });
   const form = save.closest("form");
+
   if (!form) throw new Error("location form not found");
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(upsert).toHaveBeenCalled());
   await waitFor(() => expect(save.hasAttribute("disabled")).toBe(true));
+
   return { form, request, save, trigger };
 }
 

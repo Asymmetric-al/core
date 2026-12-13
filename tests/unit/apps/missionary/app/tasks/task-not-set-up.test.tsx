@@ -66,6 +66,7 @@ vi.mock("@asym/lib/hooks", () => ({
     markNotSetUp: vi.fn(),
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -85,6 +86,7 @@ beforeEach(() => {
   tasks.loading = false;
   tasks.deleteTask = async () => true;
 });
+
 afterEach(cleanup);
 
 it("shows the notice in place of a Tasks page in use, gives it focus, and keeps the page mounted under it, so nothing typed there is lost (WP7 1d, issue 2835 items 2 and 4; red: the page unmounts and the notice takes no focus)", async () => {

@@ -9,12 +9,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: the settings list is exercised at its public UI boundary.
 import { SignatureList } from "../../../../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureList";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: the settings list is exercised at its public UI boundary.
 import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyList";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Round 12: fixtures use the app's public wire-format types.
 import type {
   SupportSignature,
   SupportSlaPolicy,
@@ -72,6 +69,7 @@ vi.mock(
     useSupportBusinessHours: () => ({ data: [], isLoading: false }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -98,6 +96,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
   () => ({
@@ -112,14 +111,17 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => hooks.confirm }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -130,6 +132,7 @@ beforeEach(() => {
   hooks.setDefaultSignature.mockReset().mockResolvedValue(undefined);
   hooks.confirm.mockReset().mockResolvedValue(false);
 });
+
 afterEach(cleanup);
 
 describe("SLA policy row actions", () => {
@@ -164,9 +167,11 @@ describe("SLA policy row actions", () => {
 
   it("moves focus to the policy's Edit button when Make default is chosen", async () => {
     render(<SlaPolicyList />);
+
     const makeDefault = screen.getByRole("button", {
       name: "Make Urgent default",
     });
+
     makeDefault.focus();
     fireEvent.click(makeDefault);
     // Make default is disabled while it saves and then leaves the row.
@@ -192,9 +197,11 @@ describe("SLA policy row actions", () => {
 describe("Signature row actions", () => {
   it("moves focus to the signature's Edit button when Make default is chosen", async () => {
     render(<SignatureList />);
+
     const makeDefault = screen.getByRole("button", {
       name: "Make Short default",
     });
+
     makeDefault.focus();
     fireEvent.click(makeDefault);
     expect(document.activeElement).toBe(

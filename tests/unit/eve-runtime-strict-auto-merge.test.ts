@@ -20,7 +20,9 @@ const toolPath = path.resolve(
   import.meta.dirname,
   "../../packages/eve-runtime/agent/tools/github_strict_auto_merge.ts",
 );
+
 const HEAD_SHA = "a".repeat(40);
+
 const evidence: EveStrictAutoMergeEvidence = {
   activeRulesetCount: 0,
   baseBranch: "develop",
@@ -60,6 +62,7 @@ describe("Eve runtime strict auto-merge", () => {
       expectedHeadSha: HEAD_SHA,
       pullRequestNumber: 900,
     };
+
     expect(eveStrictAutoMergeRunId("delivery", request)).toBe(
       eveStrictAutoMergeRunId("delivery", request),
     );
@@ -71,6 +74,7 @@ describe("Eve runtime strict auto-merge", () => {
   it("rejects an issue link whose number only shares the branch issue prefix", async () => {
     const fetchMock = vi.fn(async (request: string | URL | Request) => {
       const url = String(request);
+
       if (url.endsWith("/pulls/900")) {
         return new Response(
           JSON.stringify({
@@ -84,31 +88,40 @@ describe("Eve runtime strict auto-merge", () => {
           { status: 200 },
         );
       }
+
       if (url.includes("/pulls/900/files?")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
+
       if (url.endsWith("/issues/432")) {
         return new Response(JSON.stringify({ number: 432 }), { status: 200 });
       }
+
       if (url.endsWith("/branches/develop/protection")) {
         return new Response(JSON.stringify({}), { status: 200 });
       }
+
       if (url.endsWith("/rules/branches/develop")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
+
       if (url.includes(`/commits/${HEAD_SHA}/check-runs?`)) {
         return new Response(JSON.stringify({ check_runs: [] }), {
           status: 200,
         });
       }
+
       if (url.includes(`/commits/${HEAD_SHA}/status?`)) {
         return new Response(JSON.stringify({ statuses: [] }), { status: 200 });
       }
+
       if (url.includes("/pulls/900/reviews?")) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
+
       throw new Error(`Unexpected GitHub request: ${url}`);
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const inspected = await inspectEveStrictAutoMerge({
@@ -143,6 +156,7 @@ describe("Eve runtime strict auto-merge", () => {
           { status: 200 },
         ),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     await expect(
       mergeEveStrictAutoMerge({
@@ -182,6 +196,7 @@ describe("Eve runtime strict auto-merge", () => {
           { status: 200 },
         ),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     await escalateEveStrictAutoMerge({
       accountableLogin: "maintainer",

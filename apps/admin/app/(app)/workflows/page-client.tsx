@@ -34,6 +34,7 @@ import { readRoute } from "@/features/mission-control/route-answer";
 
 const WORKFLOW_RUNS_UNAVAILABLE =
   "Workflow summaries are not available right now.";
+
 const WORKFLOW_RUNS_UNREAD = "The workflow runs couldn’t be read.";
 
 export default function WorkflowsPageClient() {
@@ -50,6 +51,7 @@ export default function WorkflowsPageClient() {
   const router = useRouter();
   const pathname = usePathname();
   const status = parseWorkflowStatusFilter(searchParams.get("status"));
+
   const setStatus = (next: WorkflowStatusFilter) => {
     router.replace(next === "all" ? pathname : `${pathname}?status=${next}`, {
       scroll: false,
@@ -91,8 +93,10 @@ export default function WorkflowsPageClient() {
   // for the outcome of the retry.
   useLayoutEffect(() => {
     if (!focusAfterRetry.current) return;
+
     if (data || error) focusAfterRetry.current = false;
     const active = document.activeElement;
+
     if (active && active !== document.body) return;
     (data ? summaryRef : error ? retryRef : loadingRef).current?.focus();
   }, [data, error]);
@@ -103,6 +107,7 @@ export default function WorkflowsPageClient() {
     if (status !== "urgent" || !focusFilterOnUrgent.current) return;
     focusFilterOnUrgent.current = false;
     const active = document.activeElement;
+
     if (active && active !== document.body) return;
     contentRef.current
       ?.querySelector<HTMLElement>('[aria-label="Filter by status"]')
@@ -110,6 +115,7 @@ export default function WorkflowsPageClient() {
   }, [status]);
 
   const counts = summarizeWorkflowRuns(data?.summaries ?? []);
+
   function retry() {
     focusAfterRetry.current = true;
     setError(null);

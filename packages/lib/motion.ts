@@ -1,25 +1,15 @@
 "use client";
 
-import {
+export {
+  m as motion,
   AnimatePresence,
   LayoutGroup,
   LazyMotion,
   domAnimation,
-  m,
   useInView,
   useReducedMotion,
 } from "motion/react";
 
-export const motion = m;
-
-export {
-  AnimatePresence,
-  LayoutGroup,
-  LazyMotion,
-  domAnimation,
-  useInView,
-  useReducedMotion,
-};
 export type {
   HTMLMotionProps,
   Transition,

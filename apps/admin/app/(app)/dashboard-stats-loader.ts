@@ -39,6 +39,7 @@ export async function loadDashboardStats(
   }
 
   const scope = requestScopeOf(auth);
+
   if (!auth.tenantId || !scope || scope.tenantId !== auth.tenantId) {
     throw new DashboardAuthorizationError(auth);
   }
@@ -48,6 +49,7 @@ export async function loadDashboardStats(
 
   try {
     const sessionClient = await buildClient(scope);
+
     return await loadStats(
       sessionClient as unknown as DashboardStatsClient,
       auth.tenantId,

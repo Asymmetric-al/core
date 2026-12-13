@@ -32,11 +32,13 @@ vi.mock("@supabase/ssr", () => ({
         for (const [cookies, headers] of ssr.writes) {
           options.cookies.setAll(cookies, headers);
         }
+
         return { data: { user: null }, error: null };
       },
     },
   }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://127.0.0.1:54321",

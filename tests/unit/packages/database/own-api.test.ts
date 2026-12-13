@@ -18,6 +18,7 @@ const SCOPE = {
 
 async function load() {
   vi.resetModules();
+
   return import("../../../../packages/database/own-api");
 }
 
@@ -129,6 +130,7 @@ describe("ownApiDownload", () => {
       Object.assign(URL, { createObjectURL, revokeObjectURL }),
     );
     const clicks: Array<{ href: string; download: string }> = [];
+
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(function (this: HTMLAnchorElement) {
@@ -175,10 +177,13 @@ describe("ownApiDownload", () => {
         "URL",
         Object.assign(URL, { createObjectURL, revokeObjectURL }),
       );
+
       const click = vi
         .spyOn(HTMLAnchorElement.prototype, "click")
         .mockImplementation(() => {});
+
       fetchMock.mockImplementation(async () => new Response("a,b\n"));
+
       return { revokeObjectURL, restore: () => click.mockRestore() };
     }
 

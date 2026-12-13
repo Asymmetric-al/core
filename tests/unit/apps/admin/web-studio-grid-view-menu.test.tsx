@@ -11,7 +11,6 @@ import {
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The View panel is the public boundary under test.
 import {
   GridViewMenu,
   type GridViewColumn,
@@ -76,6 +75,7 @@ function StatefulMenu({
   onToggle?: (id: string, visible: boolean) => void;
 }) {
   const [columns, setColumns] = useState(COLUMNS);
+
   return (
     <GridViewMenu
       columns={columns}
@@ -97,11 +97,13 @@ async function openMenu(props: Partial<Parameters<typeof StatefulMenu>[0]>) {
   const trigger = await screen.findByRole("button", { name: "View" });
   fireEvent.click(trigger);
   const panel = await screen.findByRole("dialog", { name: "Columns" });
+
   return { onReorder, panel, trigger };
 }
 
 const announced = () =>
   document.querySelector('[aria-live="assertive"]')?.textContent ?? "";
+
 const movableOrder = (panel: HTMLElement) =>
   within(within(panel).getByRole("list", { name: "Column order" }))
     .getAllByRole("listitem")
@@ -115,12 +117,15 @@ describe("Web Studio View panel columns", () => {
     const list = within(panel).getByRole("list", { name: "Column order" });
     expect(list.getAttribute("aria-roledescription")).toBe("sortable list");
     expect(movableOrder(panel)).toEqual(["Slug", "Layout", "Updated At"]);
+
     for (const label of ["Slug", "Layout", "Updated At"]) {
       const handle = within(list).getByRole("button", {
         name: `Reorder ${label}`,
       });
+
       expect(handle.getAttribute("aria-pressed")).toBe("false");
     }
+
     // Title and Status keep their place: no handle, no moves, not in the list.
     expect(within(list).queryByText("Title")).toBeNull();
     expect(within(list).queryByText("Status")).toBeNull();

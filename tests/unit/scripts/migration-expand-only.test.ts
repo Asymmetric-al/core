@@ -28,6 +28,7 @@ function makeTempMigration(name: string, content: string) {
   tempDirs.push(dir);
   const filePath = path.join(dir, name);
   writeFileSync(filePath, content, "utf8");
+
   return filePath;
 }
 
@@ -139,10 +140,12 @@ describe("migration-expand-only guard", () => {
       "20270201010000_drop_col.sql",
       "BEGIN;\nALTER TABLE public.donors DROP COLUMN profile_id;\nCOMMIT;\n",
     );
+
     const annotated = makeTempMigration(
       "20270201020000_contract_drop.sql",
       "-- CONTRACT-MIGRATION: after-release=11 issue=AL-2678\nBEGIN;\nALTER TABLE public.donors DROP COLUMN profile_id;\nCOMMIT;\n",
     );
+
     const expandOnly = makeTempMigration(
       "20270201030000_expand_add.sql",
       "-- Down:\n-- DROP TABLE public.new_notes;\nBEGIN;\nCREATE TABLE public.new_notes (id uuid primary key);\nCOMMIT;\n",
@@ -160,26 +163,31 @@ describe("migration-expand-only guard", () => {
     const passResult = verifyMigrationExpandOnly({
       files: [annotated, expandOnly],
     });
+
     expect(passResult.ok).toBe(true);
     expect(passResult.violations).toEqual([]);
   });
 
   it("gracefully handles an unavailable base ref without crashing when --require-base is omitted, and fails when --require-base is set", () => {
     const logs: string[] = [];
+
     const result = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
       log: (line: string) => logs.push(line),
     });
+
     expect(result.ok).toBe(true);
     expect(result.skippedBase).toBe(true);
     expect(logs.join("\n")).toContain("definitely-does-not-exist-b1-guard");
 
     const errors: string[] = [];
+
     const strictResult = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
       requireBase: true,
       error: (line: string) => errors.push(line),
     });
+
     expect(strictResult.ok).toBe(false);
     expect(strictResult.skippedBase).toBe(false);
     expect(errors.join("\n")).toContain("--require-base");
@@ -194,6 +202,7 @@ describe("migration-expand-only guard", () => {
       ],
       { cwd: repoRoot, encoding: "utf8" },
     );
+
     expect(cli.status).not.toBe(0);
     expect(cli.stderr).toContain("--require-base");
   });
@@ -204,6 +213,7 @@ describe("migration-expand-only guard", () => {
       REVOKE ALL ON FUNCTION public.brand_new_helper() FROM PUBLIC, anon, authenticated, service_role;
       GRANT EXECUTE ON FUNCTION public.brand_new_helper() TO authenticated;
     `;
+
     expect(
       findDestructiveStatements(sql, { existingFunctions: new Set() }),
     ).toEqual([]);
@@ -285,6 +295,7 @@ describe("migration-expand-only guard", () => {
     const findings = findDestructiveStatements(sql, {
       existingFunctions: new Set(["public.lookup_donor(uuid)"]),
     });
+
     expect(findings).toEqual([
       expect.objectContaining({
         kind: "REVOKE_FUNCTION_EXECUTE",
@@ -398,6 +409,7 @@ describe("objects and privileges used by the running release", () => {
       "CREATE SCHEMA archive",
     ],
   ];
+
   const revokes = [
     [
       "REVOKE_TABLE",
@@ -425,16 +437,19 @@ describe("objects and privileges used by the running release", () => {
     const dir = path.join(root, "supabase", "migrations");
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, "20270301010000_new.sql");
+
     if (earlier)
       writeFileSync(path.join(dir, "20270201010000_old.sql"), earlier);
     writeFileSync(file, sql);
     const errors: string[] = [];
+
     const result = verifyMigrationExpandOnly({
       repoRoot: root,
       files: [file],
       log: () => {},
       error: (message: string) => errors.push(message),
     });
+
     return { ...result, errors: errors.join("\n") };
   }
 
@@ -493,6 +508,7 @@ describe("objects and privileges used by the running release", () => {
           `CREATE FUNCTION public.later() RETURNS void LANGUAGE plpgsql AS $fn$ BEGIN ${statement}; END $fn$;`,
           `CREATE PROCEDURE public.later_too() LANGUAGE sql BEGIN ATOMIC SELECT 1; ${statement}; END;`,
         ].join("\n");
+
       expect(findDestructiveStatements(inert(action))).toEqual([]);
       const guarded = `DO $$ BEGIN IF false THEN ${restore}; END IF; END $$;`;
       expect(
@@ -559,6 +575,7 @@ describe("objects and privileges used by the running release", () => {
       "CREATE SCHEMA IF NOT EXISTS private;",
       "REVOKE CREATE ON SCHEMA private FROM tenant_guard;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       { kind: "REVOKE_TABLE", line: 8 },
       { kind: "REVOKE_SEQUENCE", line: 10 },
@@ -576,6 +593,7 @@ describe("objects and privileges used by the running release", () => {
       "CREATE VIEW public.v AS SELECT 1; ALTER VIEW public.v RENAME TO v2;",
       "ALTER VIEW public.old RENAME TO v; DROP VIEW public.v;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       { kind: "REVOKE_TABLE", line: 3 },
       { kind: "REVOKE_SEQUENCE", line: 5 },
@@ -592,6 +610,7 @@ describe("objects and privileges used by the running release", () => {
       "CREATE INDEX CONCURRENTLY t_key ON public.t (id);",
       "GRANT SELECT ON public.t TO authenticated;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       { kind: "DROP_VIEW", line: 2 },
       { kind: "REVOKE_TABLE", line: 4 },
@@ -601,6 +620,7 @@ describe("objects and privileges used by the running release", () => {
   it("requires the grant option when that was the privilege removed", () => {
     const revoke =
       "REVOKE GRANT OPTION FOR SELECT ON public.t FROM authenticated;";
+
     const grant = "GRANT SELECT ON public.t TO authenticated";
     expect(findDestructiveStatements(revoke + grant + ";")).toMatchObject([
       { kind: "REVOKE_TABLE" },
@@ -622,6 +642,7 @@ describe("objects and privileges used by the running release", () => {
       "REVOKE SELECT (amount, id) ON public.gifts FROM tenant_guard;",
       "GRANT SELECT (id) ON public.gifts TO tenant_guard;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       {
         kind: "REVOKE_TABLE",
@@ -645,6 +666,7 @@ describe("objects and privileges used by the running release", () => {
       'REVOKE UPDATE ON TABLE public."gift FROM a,b" FROM anon;',
       'GRANT UPDATE ON public."gift FROM a,b" TO anon;',
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       { kind: "REVOKE_TABLE", line: 1 },
       { kind: "REVOKE_SEQUENCE", line: 3 },
@@ -661,6 +683,7 @@ describe("objects and privileges used by the running release", () => {
       'DROP TRIGGER "a""b" ON "public".gifts;',
       'CREATE CONSTRAINT TRIGGER "a""b" AFTER INSERT ON PUBLIC.gifts FOR EACH ROW EXECUTE FUNCTION public.f();',
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       { kind: "DROP_TRIGGER", line: 1 },
       { kind: "DROP_POLICY", line: 4 },
@@ -677,6 +700,7 @@ describe("objects and privileges used by the running release", () => {
       "DROP MATERIALIZED VIEW public.gifts;",
       "CREATE VIEW public.gifts AS SELECT 1;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql)).toMatchObject([
       { kind: "DROP_TYPE", line: 1, detail: expect.stringContaining('"a,b"') },
       {
@@ -703,6 +727,7 @@ describe("objects and privileges used by the running release", () => {
       "CREATE INDEX IF NOT EXISTS city ON public.gifts (city);",
       "DROP VIEW public.previous; SET search_path = other; CREATE VIEW previous AS SELECT 1;",
     ].join("\n");
+
     expect(
       findDestructiveStatements(sql).map(({ kind, line }) => [kind, line]),
     ).toEqual([
@@ -768,6 +793,7 @@ describe("objects and privileges used by the running release", () => {
   it("does not trade an existing unique index for another table or a non-unique index", () => {
     const prior = "CREATE UNIQUE INDEX gift_key ON public.gifts (id);";
     const drop = "DROP INDEX public.gift_key;";
+
     for (const create of [
       "CREATE UNIQUE INDEX gift_key ON public.pledges (id);",
       "CREATE INDEX gift_key ON public.gifts (id);",
@@ -776,6 +802,7 @@ describe("objects and privileges used by the running release", () => {
         { kind: "DROP_INDEX" },
       ]);
     }
+
     expect(checkFile(drop + prior, prior).ok).toBe(true);
   });
 
@@ -787,6 +814,7 @@ describe("objects and privileges used by the running release", () => {
       "REVOKE SELECT ON public.t FROM authenticated CASCADE;",
       "GRANT SELECT ON public.t TO authenticated;",
     ].join("\n");
+
     expect(checkFile(sql).violations).toMatchObject([
       {
         kind: "DROP_SCHEMA",
@@ -821,10 +849,13 @@ describe("objects and privileges used by the running release", () => {
     "preserves earlier access when rebuilding a %s and only credits grants on the rebuilt relation",
     (kind) => {
       const create = `CREATE ${kind} tenant_guard.anchors AS SELECT 1 AS id;`;
+
       const grant =
         "GRANT SELECT ON TABLE tenant_guard.anchors TO service_role;";
+
       const earlier = create + grant;
       const rebuild = `DROP ${kind} tenant_guard.anchors;\n${create}`;
+
       for (const sql of [
         rebuild,
         grant + rebuild,
@@ -843,6 +874,7 @@ describe("objects and privileges used by the running release", () => {
           },
         ]);
       }
+
       expect(checkFile(rebuild + grant, earlier).ok).toBe(true);
       expect(
         checkFile(rebuild, earlier.replaceAll("tenant_guard.", "public.")).ok,
@@ -855,6 +887,7 @@ describe("objects and privileges used by the running release", () => {
     const rebuild = "DROP VIEW app.v;" + view;
     const grant = "GRANT SELECT ON app.v TO authenticated;";
     const bulk = "GRANT SELECT ON ALL TABLES IN SCHEMA app TO authenticated;";
+
     for (const earlier of [
       view,
       view + bulk,
@@ -868,6 +901,7 @@ describe("objects and privileges used by the running release", () => {
         { kind: "DROP_VIEW", line: 1 },
       ]);
     }
+
     expect(checkFile(rebuild + grant, view + bulk).ok).toBe(true);
     expect(
       checkFile(
@@ -887,13 +921,16 @@ describe("objects and privileges used by the running release", () => {
 
   it("honors each earlier column and grant option independently on a replacement", () => {
     const create = "CREATE VIEW app.v AS SELECT 1 AS id, 2 AS n;";
+
     const prior =
       create +
       "GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;";
+
     const sql =
       "DROP VIEW app.v;" +
       create +
       "GRANT SELECT (id) ON app.v TO authenticated WITH GRANT OPTION;";
+
     expect(
       checkFile(sql + "GRANT SELECT (n) ON app.v TO authenticated;", prior).ok,
     ).toBe(false);
@@ -909,6 +946,7 @@ describe("objects and privileges used by the running release", () => {
     const create = "CREATE UNIQUE INDEX gift_key ON app.gifts (id);";
     const earlier = `DO $guard$ DECLARE ready boolean; BEGIN IF ready THEN ${create} END IF; END $guard$;`;
     const drop = "DROP INDEX app.gift_key;";
+
     for (const replacement of [
       create.replace("gifts", "pledges"),
       create.replace("UNIQUE ", ""),
@@ -919,6 +957,7 @@ describe("objects and privileges used by the running release", () => {
         { kind: "DROP_INDEX", line: 1 },
       ]);
     }
+
     expect(checkFile(drop + create, earlier).ok).toBe(true);
     expect(
       checkFile(drop + create, earlier.replace("app.gifts", "other.pledges"))
@@ -948,6 +987,7 @@ describe("objects and privileges used by the running release", () => {
         "  GRANT SELECT ON public.t TO anon;",
         "END $$;",
       ].join("\n");
+
       expect(findDestructiveStatements(sql)).toMatchObject([
         { kind: "REVOKE_TABLE", line: 2 },
         { kind: "DROP_VIEW", line: 3 },
@@ -964,6 +1004,7 @@ describe("objects and privileges used by the running release", () => {
   it("rolls uncertain drops and cascades back with their transaction or savepoint", () => {
     const changes =
       "SET LOCAL search_path = app; DROP INDEX gift_key; DROP SCHEMA archive CASCADE;";
+
     expect(findDestructiveStatements(`BEGIN; ${changes} ROLLBACK;`)).toEqual(
       [],
     );
@@ -1020,8 +1061,10 @@ describe("objects and privileges used by the running release", () => {
 
   it("allows only an isolated concurrent retry for an index absent from earlier migrations", () => {
     const drop = "DROP INDEX CONCURRENTLY IF EXISTS public.gift_key;";
+
     const build =
       "CREATE UNIQUE INDEX CONCURRENTLY gift_key ON public.gifts (id);";
+
     const pair = drop + build;
     expect(checkFile(pair).ok).toBe(true);
     expect(checkFile(build + drop).violations).toEqual([]);
@@ -1036,6 +1079,7 @@ describe("objects and privileges used by the running release", () => {
     expect(checkFile(pair, prior).violations).toMatchObject([
       { kind: "DROP_INDEX", line: 1 },
     ]);
+
     for (const sql of [
       drop + "SELECT 1;" + build,
       drop + build.replace("public.", "app."),
@@ -1050,8 +1094,10 @@ describe("objects and privileges used by the running release", () => {
 function makeGitFixture() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "migration-expand-push-"));
   tempDirs.push(dir);
+
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+
   git("init", "-q");
   git("config", "user.email", "fixture@example.invalid");
   git("config", "user.name", "fixture");
@@ -1070,6 +1116,7 @@ function makeGitFixture() {
   );
   git("add", ".");
   git("commit", "-q", "-m", "the push");
+
   return { dir, before };
 }
 
@@ -1113,6 +1160,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
         `REVOKE ALL ON FUNCTION public.f(${revokeArgs}) FROM authenticated;`,
         "COMMIT;",
       ].join("\n");
+
       expect(
         findDestructiveStatements(sql, {
           existingFunctions: new Set([existing]),
@@ -1131,6 +1179,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       "ROLLBACK TO SAVEPOINT after_revoke;",
       "COMMIT;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql).map((f) => [f.kind, f.line])).toEqual(
       [["SAVEPOINT_WITH_PROTECTED_GRANT", 2]],
     );
@@ -1145,6 +1194,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       "GRANT EXECUTE ON FUNCTION public.existing_reader(uuid) TO authenticated;",
       "COMMIT;",
     ].join("\n");
+
     expect(findDestructiveStatements(separateTransactions)).toEqual([]);
   });
 
@@ -1169,6 +1219,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       "CREATE FUNCTION public.f(p public.uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
       "REVOKE EXECUTE ON FUNCTION public.f(pg_catalog.uuid) FROM authenticated;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql).map((f) => f.kind)).toEqual([
       "REVOKE_FUNCTION_EXECUTE",
     ]);
@@ -1178,10 +1229,12 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
     const existingFunctions = extractDefinedFunctionNames(
       "CREATE FUNCTION public.f(pg_catalog.uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
     );
+
     const sql = [
       "CREATE OR REPLACE FUNCTION public.f(public.uuid) RETURNS void LANGUAGE sql AS $$ SELECT NULL $$;",
       "REVOKE EXECUTE ON FUNCTION public.f(public.uuid) FROM authenticated;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql, { existingFunctions })).toEqual([]);
   });
 
@@ -1193,6 +1246,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       "GRANT EXECUTE ON FUNCTION public.f(uuid) TO authenticated;",
       "COMMIT;",
     ].join("\n");
+
     expect(findDestructiveStatements(sql).map((f) => f.kind)).toEqual([
       "SAVEPOINT_WITH_PROTECTED_GRANT",
     ]);
@@ -1207,6 +1261,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       ],
       { cwd: repoRoot, encoding: "utf8" },
     );
+
     expect(cli.status).not.toBe(0);
     expect(cli.stderr).toContain("--files requires at least one path");
   });
@@ -1214,6 +1269,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
   it("item 7: on a push it checks the migrations added since the revision before the push, not the tip against itself", () => {
     const { dir, before } = makeGitFixture();
     const errors: string[] = [];
+
     const result = verifyMigrationExpandOnly({
       repoRoot: dir,
       requireBase: true,
@@ -1221,6 +1277,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       log: () => {},
       error: (line: string) => errors.push(line),
     });
+
     expect(result.ok).toBe(false);
     expect(result.checkedFiles).toBe(1);
     expect(result.violations).toEqual([
@@ -1233,6 +1290,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
 
   it("item 7: a new branch's all-zero revision, or a revision missing from the checkout, fails closed and says why", () => {
     const { dir } = makeGitFixture();
+
     for (const [pushedFrom, reason] of [
       ["0".repeat(40), "this push has no revision before it"],
       ["f".repeat(40), "is not in this checkout"],
@@ -1240,12 +1298,14 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       ["missing-before", "develop push is missing its before revision"],
     ]) {
       const errors: string[] = [];
+
       const result = verifyMigrationExpandOnly({
         repoRoot: dir,
         env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: pushedFrom },
         log: () => {},
         error: (line: string) => errors.push(line),
       });
+
       expect(result.ok, pushedFrom).toBe(false);
       expect(errors.join("\n"), pushedFrom).toContain(reason);
     }
@@ -1258,6 +1318,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
         (step: WorkflowStep) =>
           step.name === "Check new migrations are expand-only",
       );
+
     expect(steps).toHaveLength(1);
     expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
       "${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}",

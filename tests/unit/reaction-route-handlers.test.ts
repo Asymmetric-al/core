@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -105,6 +105,7 @@ function mockRequestClient({
     isAuthenticated: session === "donor",
   });
   const requestRpc = vi.fn().mockResolvedValue(rpcResult);
+
   const from = vi.fn((table: string) => {
     throw new Error(`Unexpected table: ${table}`);
   });
@@ -121,10 +122,10 @@ function mockRequestClient({
 }
 
 function invoke(handler: MutationHandler) {
-  const request = new Request(
+  const request = new NextRequest(
     `https://example.test/api/posts/${POST_ID}/reaction`,
     { headers: { cookie: SESSION_COOKIE } },
-  ) as NextRequest;
+  );
 
   return handler(request, {
     params: Promise.resolve({ postId: POST_ID }),

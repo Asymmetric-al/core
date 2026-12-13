@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAuthContextMock, createRequestSessionClientMock, rpcMock } =
@@ -9,6 +10,7 @@ const { getAuthContextMock, createRequestSessionClientMock, rpcMock } =
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/auth/context")>();
+
   return {
     ...actual,
     getAuthContext: getAuthContextMock,
@@ -22,6 +24,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../../packages/api/src/shared/request-session-client")
       >();
+
     return {
       ...actual,
       createRequestSessionClient: createRequestSessionClientMock,
@@ -43,7 +46,7 @@ const NOTE_ID = "44444444-4444-4444-8444-444444444444";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function makePostRequest(headers: Record<string, string> = {}) {
-  return new Request("http://localhost/api/admin/crm/notes", {
+  return new NextRequest("http://localhost/api/admin/crm/notes", {
     method: "POST",
     headers: {
       "content-type": "application/json",

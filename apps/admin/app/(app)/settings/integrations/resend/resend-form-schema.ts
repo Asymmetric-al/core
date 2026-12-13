@@ -32,6 +32,7 @@ export const testResendEmailSchema = z.object({
 });
 
 export type ResendConnectFormValues = z.infer<typeof connectResendSchema>;
+
 export type ResendTestEmailValues = z.infer<typeof testResendEmailSchema>;
 
 export function toResendConnectPayload(values: ResendConnectFormValues) {

@@ -1,4 +1,5 @@
 "use client";
+
 import { useDonationMetrics } from "@asym/lib/hooks";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import * as React from "react";
@@ -73,6 +74,7 @@ export function GivingBreakdownChartContent({
   }
 
   const currency = moneyCurrency(metrics.currency);
+
   if (!currency) {
     return (
       <p className="flex h-64 items-center justify-center text-sm text-muted-foreground">
@@ -110,6 +112,7 @@ export function GivingBreakdownChart({
   committedCurrency,
 }: GivingBreakdownChartProps) {
   const metrics = useDonationMetrics(missionaryId);
+
   return (
     <GivingBreakdownChartContent
       metrics={metrics}

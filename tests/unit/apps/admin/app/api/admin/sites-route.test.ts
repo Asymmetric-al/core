@@ -15,6 +15,7 @@ vi.mock("@asym/api/admin/sites/settings", () => ({
   GET: h.get,
   createSitePost: (step: unknown) => {
     h.factory(step);
+
     return h.post;
   },
 }));
@@ -26,9 +27,11 @@ describe("AL-2679 WP6 rest: Mission Control's Sites route", () => {
     const route = await import(
       new URL("apps/admin/app/api/admin/sites/route.ts", root).href
     );
+
     const { presentCreatedSite } = await import(
       new URL("apps/admin/src/cms/site-created.ts", root).href
     );
+
     expect(route.GET).toBe(h.get);
     expect(route.POST).toBe(h.post);
     expect(h.factory).toHaveBeenCalledTimes(1);

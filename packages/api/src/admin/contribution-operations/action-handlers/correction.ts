@@ -29,13 +29,16 @@ export async function executeCorrection<TContribution>(
   input: ExecuteContributionActionInput<TContribution>,
 ): Promise<ContributionActionResult<TContribution>> {
   const actionType = commandActionType(input);
+
   if (!input.reason?.trim()) {
     throw new ApiHttpError(400, `A reason is required for ${actionType}.`);
   }
 
   const payload = commandPayload(input);
+
   if (requiresCorrectionApproval(input)) {
     const { receiptDelivery, ...sanitizedPayload } = payload;
+
     const legacyIdempotencyKey =
       !normalizedToken(input.idempotencyKey) && receiptDelivery !== undefined
         ? correctionRequestIdempotencyKey(input, {
@@ -44,6 +47,7 @@ export async function executeCorrection<TContribution>(
               : null,
           })
         : undefined;
+
     return createPendingCorrectionRequest(
       {
         ...input,
@@ -65,7 +69,9 @@ export async function executeCorrection<TContribution>(
     input.dependencies,
     "applyCorrection",
   );
+
   const idempotencyKey = correctionIdempotencyKey(input);
+
   const correction = await applyCorrection({
     tenantId: input.tenantId,
     contributionId: input.contributionId,
@@ -116,6 +122,7 @@ export async function executeCorrection<TContribution>(
       status: correction.status ?? "applied",
     }),
   );
+
   const auditEventId = await appendAuditEvent(
     input,
     auditInput(input, {
@@ -131,6 +138,7 @@ export async function executeCorrection<TContribution>(
       },
     }),
   );
+
   const notification = await sendCorrectionNotification(input, {
     auditEventId,
     correctionId,

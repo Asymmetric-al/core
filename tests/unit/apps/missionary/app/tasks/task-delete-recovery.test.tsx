@@ -18,6 +18,7 @@ import type { Task } from "@asym/lib/hooks/use-tasks";
 
 // jsdom has no matchMedia; the page picks its first view from screen width.
 const media = vi.hoisted(() => ({ phone: false }));
+
 vi.stubGlobal("matchMedia", (query: string) => ({
   matches: media.phone && query.includes("max-width"),
   media: query,
@@ -66,6 +67,7 @@ vi.mock("@asym/lib/hooks", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -74,23 +76,29 @@ beforeEach(() => {
   tasks.data = [task];
   tasks.deleteTask.mockReset().mockResolvedValue(true);
 });
+
 afterEach(cleanup);
 
 async function openDeleteConfirmation() {
   fireEvent.click(screen.getByRole("button", { name: "List view" }));
+
   const trigger = await screen.findByRole("button", {
     name: "Actions for Call partner",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "Delete task", exact: true }),
   );
+
   const dialog = await screen.findByRole("alertdialog", {
     name: "Delete task",
   });
+
   expect(dialog.textContent).toContain(task.title);
   expect(tasks.deleteTask).not.toHaveBeenCalled();
+
   return { dialog, trigger };
 }
 
@@ -146,6 +154,7 @@ it.each(["false", "rejection", "throw"])(
 
 it("keeps one pending deletion focused and prevents Cancel or Escape from abandoning it", async () => {
   let finish = (_success: boolean) => {};
+
   tasks.deleteTask.mockImplementation(
     () =>
       new Promise<boolean>((resolve) => {
@@ -210,6 +219,7 @@ it.each(["Cancel", "Escape"])(
 
 it("closes only after successful deletion and focuses Add Task after the row is removed", async () => {
   let finish = (_success: boolean) => {};
+
   tasks.deleteTask.mockImplementation(
     () =>
       new Promise<boolean>((resolve) => {

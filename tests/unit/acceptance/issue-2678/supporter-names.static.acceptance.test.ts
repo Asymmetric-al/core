@@ -11,14 +11,18 @@ const ROOTS = [
   /^packages\/api\/src\/follower-requests\//,
   /^packages\/graphql\//,
 ];
+
 const GRAPHQL_HANDLER = "packages/graphql/handler.ts";
 const OWN_DONATIONS = new Map([["myDonations", "Query"]]);
 const OWN_SELECT_MODULE = "packages/api/src/donations/select";
 const OWN_SELECT_NAME = "DONATION_WITH_PARTIES_SELECT";
+
 const DONOR_EMBED =
   /^donors$|(?:^|_)donor_id(?:_f?key)?$|_donor_same_tenant_fk$/i;
+
 const RPC_ROOT = "(rpc)";
 const MIGRATIONS = "supabase/migrations";
+
 const KEY_COLUMNS = new Set([
   "id",
   "tenant_id",
@@ -27,15 +31,20 @@ const KEY_COLUMNS = new Set([
   "party_id",
   "donor_is_restricted_party",
 ]);
+
 const FACT = "donor_is_restricted_party";
 const SEAM = "isAnonymousToRecipient";
 const RESOLVE_EXTS = ["", ".ts", ".tsx", ".mts", ".mjs", ".js", "/index.ts"];
 const MAX_VALUES = 64;
 
 type Rule = "S1" | "S2" | "S3" | "S4";
+
 type Violation = { file: string; line: number; rule: Rule; text: string };
+
 type Item = { name: string; children: Item[] | null };
+
 type Imports = Map<string, { specifier: string; importedName: string }>;
+
 type FileFacts = {
   sf: ts.SourceFile;
   values: Map<string, ts.Expression[]>;
@@ -48,13 +57,16 @@ type FileFacts = {
 
 function matchingParen(text: string, open: number): number {
   let depth = 0;
+
   for (let i = open; i < text.length; i++) {
     if (text[i] === "(") depth++;
     else if (text[i] === ")") {
       depth--;
+
       if (depth === 0) return i;
     }
   }
+
   return -1;
 }
 
@@ -62,6 +74,7 @@ function splitTopLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < text.length; i++) {
     if (text[i] === "(") depth++;
     else if (text[i] === ")") depth--;
@@ -70,33 +83,42 @@ function splitTopLevel(text: string): string[] {
       start = i + 1;
     }
   }
+
   parts.push(text.slice(start));
+
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
 function parseSelect(text: string): Item[] | null {
   const items: Item[] = [];
+
   for (const part of splitTopLevel(text)) {
     const m =
       /^(?:\.\.\.)?\s*(?:[A-Za-z_]\w*\s*:\s*)?([A-Za-z_]\w*|\*)((?:\s*!\s*\w+)*)\s*(?:->>?\s*\S+)?\s*(?:::\s*\w+)?\s*([\s\S]*)$/.exec(
         part,
       );
+
     if (!m) return null;
     const rest = m[3]!.trim();
     let children: Item[] | null = null;
+
     if (rest) {
       if (!rest.startsWith("(") || matchingParen(rest, 0) !== rest.length - 1)
         return null;
       children = parseSelect(rest.slice(1, -1));
+
       if (!children) return null;
     }
+
     items.push({ name: m[1]!, children });
   }
+
   return items;
 }
 
 function unwrap(expr: ts.Expression): ts.Expression {
   let cur = expr;
+
   for (;;) {
     if (ts.isParenthesizedExpression(cur)) cur = cur.expression;
     else if (ts.isAsExpression(cur)) cur = cur.expression;
@@ -109,7 +131,9 @@ function unwrap(expr: ts.Expression): ts.Expression {
 
 function propertyName(name: ts.PropertyName | undefined): string | null {
   if (!name) return null;
+
   if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+
   return null;
 }
 
@@ -121,8 +145,10 @@ function factsOf(file: string, text: string): FileFacts {
   const relativeImports: string[] = [];
   let namesDonors = false;
   let callsSeam = false;
+
   const remember = (name: string, value: ts.Expression) =>
     values.set(name, [...(values.get(name) ?? []), value]);
+
   const visit = (node: ts.Node) => {
     if (
       ts.isVariableDeclaration(node) &&
@@ -130,12 +156,14 @@ function factsOf(file: string, text: string): FileFacts {
       node.initializer
     )
       remember(node.name.text, node.initializer);
+
     if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isIdentifier(node.left)
     )
       remember(node.left.text, node.right);
+
     if (
       (ts.isStringLiteral(node) ||
         ts.isNoSubstitutionTemplateLiteral(node) ||
@@ -145,14 +173,18 @@ function factsOf(file: string, text: string): FileFacts {
       /(?<![A-Za-z0-9_])donors(?![A-Za-z0-9_])/.test(node.text)
     )
       namesDonors = true;
+
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
+
       const name = ts.isIdentifier(callee)
         ? callee.text
         : ts.isPropertyAccessExpression(callee)
           ? callee.name.text
           : null;
+
       const arg = node.arguments[0] && unwrap(node.arguments[0]);
+
       if (
         name === SEAM &&
         arg &&
@@ -166,9 +198,12 @@ function factsOf(file: string, text: string): FileFacts {
       )
         callsSeam = true;
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(sf);
+
   for (const node of sf.statements) {
     if (
       !ts.isImportDeclaration(node) ||
@@ -178,6 +213,7 @@ function factsOf(file: string, text: string): FileFacts {
     const specifier = node.moduleSpecifier.text;
     const clause = node.importClause;
     const bindings = clause?.namedBindings;
+
     const importsValue =
       !!clause &&
       !clause.isTypeOnly &&
@@ -185,17 +221,21 @@ function factsOf(file: string, text: string): FileFacts {
         (!!bindings &&
           (ts.isNamespaceImport(bindings) ||
             bindings.elements.some((el) => !el.isTypeOnly))));
+
     if (specifier.startsWith(".") && importsValue)
       relativeImports.push(specifier);
+
     if (bindings && ts.isNamedImports(bindings))
       for (const el of bindings.elements)
         imports.set(el.name.text, {
           specifier,
           importedName: el.propertyName?.text ?? el.name.text,
         });
+
     if (bindings && ts.isNamespaceImport(bindings))
       namespaces.set(bindings.name.text, specifier);
   }
+
   return {
     sf,
     values,
@@ -213,6 +253,7 @@ function moduleBase(from: string, specifier: string): string | null {
     : specifier.startsWith("@asym/api/")
       ? `packages/api/src/${specifier.slice("@asym/api/".length)}`
       : null;
+
   return base?.replace(/\.[cm]?[jt]sx?$/, "").replace(/\/index$/, "") ?? null;
 }
 
@@ -222,6 +263,7 @@ function resolveModule(
   files: ReadonlySet<string>,
 ): string | null {
   const bases: string[] = [];
+
   if (specifier.startsWith("."))
     bases.push(
       path.posix.normalize(
@@ -231,26 +273,32 @@ function resolveModule(
   else if (specifier.startsWith("@asym/")) {
     const rest = specifier.slice("@asym/".length);
     const slash = rest.indexOf("/");
+
     if (slash > 0)
       bases.push(
         `packages/${rest.slice(0, slash)}/src/${rest.slice(slash + 1)}`,
         `packages/${rest.slice(0, slash)}/${rest.slice(slash + 1)}`,
       );
   }
+
   for (const base of bases)
     for (const ext of RESOLVE_EXTS)
       if (files.has(base + ext)) return base + ext;
+
   return null;
 }
 
 const SQL_NAME = String.raw`(?:"?public"?\s*\.\s*)?"?(\w+)"?`;
+
 const DONORS_REFERENCE =
   /\breferences\s+(?:"?public"?\s*\.\s*)?"?donors"?(?![\w$])/gi;
+
 const TABLE_HEADER = new RegExp(
   String.raw`\b(?:create\s+(?:(?:global|local)\s+)?(?:(?:temp|temporary|unlogged)\s+)?table|alter\s+table)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?` +
     SQL_NAME,
   "gi",
 );
+
 const TABLE_RENAME = new RegExp(
   String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?` +
     SQL_NAME +
@@ -262,24 +310,30 @@ function withoutComments(sql: string): string {
   const blank = (text: string) => text.replace(/[^\n]/g, " ");
   let out = "";
   let i = 0;
+
   while (i < sql.length) {
     let j = i + 1;
+
     if (sql.startsWith("--", i)) {
       j = sql.indexOf("\n", i);
+
       if (j === -1) j = sql.length;
       out += blank(sql.slice(i, j));
     } else if (sql.startsWith("/*", i)) {
       let depth = 1;
       j = i + 2;
+
       while (j < sql.length && depth > 0) {
         const step = sql.startsWith("/*", j)
           ? 1
           : sql.startsWith("*/", j)
             ? -1
             : 0;
+
         depth += step;
         j += step === 0 ? 1 : 2;
       }
+
       out += blank(sql.slice(i, j));
     } else if (sql[i] === "'") {
       while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'"))
@@ -289,6 +343,7 @@ function withoutComments(sql: string): string {
     } else out += sql[i];
     i = j;
   }
+
   return out;
 }
 
@@ -305,14 +360,17 @@ function donorTablesFrom(migrations: [string, string][]): Set<string> {
   const tables = new Set<string>();
   const renames: [string, string][] = [];
   const unplaced: string[] = [];
+
   for (const [file, text] of [...migrations].sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
   )) {
     const sql = withoutComments(text);
     const headers = [...sql.matchAll(TABLE_HEADER)];
     const lineOf = (index: number) => sql.slice(0, index).split("\n").length;
+
     for (const reference of sql.matchAll(DONORS_REFERENCE)) {
       const header = headers.filter((h) => h.index < reference.index).at(-1);
+
       if (header && !sql.slice(header.index, reference.index).includes(";")) {
         if (isBareSchema(sql, header))
           throw new Error(
@@ -321,18 +379,23 @@ function donorTablesFrom(migrations: [string, string][]): Set<string> {
         tables.add(header[1]!.toLowerCase());
       } else unplaced.push(`${file}:${lineOf(reference.index)}`);
     }
+
     for (const rename of sql.matchAll(TABLE_RENAME))
       renames.push([rename[1]!.toLowerCase(), rename[2]!.toLowerCase()]);
   }
+
   if (unplaced.length)
     throw new Error(
       `a reference to donors that no CREATE TABLE or ALTER TABLE statement holds: ${unplaced.join(", ")}`,
     );
+
   for (const [from, to] of renames) if (tables.has(from)) tables.add(to);
+
   return tables;
 }
 
 let treeDonorTables: Set<string> | null = null;
+
 function tablesReferringToDonors(): Set<string> {
   treeDonorTables ??= donorTablesFrom(
     readdirSync(MIGRATIONS)
@@ -342,12 +405,14 @@ function tablesReferringToDonors(): Set<string> {
         readFileSync(path.join(MIGRATIONS, file), "utf8"),
       ]),
   );
+
   return treeDonorTables;
 }
 
 function scanSources(sources: Map<string, string>): Violation[] {
   const files = new Set(sources.keys());
   const facts = new Map<string, FileFacts>();
+
   for (const [file, text] of sources) facts.set(file, factsOf(file, text));
 
   const resolveName = (
@@ -356,23 +421,32 @@ function scanSources(sources: Map<string, string>): Violation[] {
     seen: Set<string>,
   ): string[] | null => {
     const key = `${file}#${name}`;
+
     if (seen.has(key)) return null;
     const inner = new Set([...seen, key]);
     const fact = facts.get(file);
+
     if (!fact) return null;
     const local = fact.values.get(name);
+
     if (local) {
       const out: string[] = [];
+
       for (const value of local) {
         const resolved = resolveExpr(file, value, inner);
+
         if (!resolved) return null;
         out.push(...resolved);
       }
+
       return out.length > MAX_VALUES ? null : [...new Set(out)];
     }
+
     const imported = fact.imports.get(name);
+
     if (!imported) return null;
     const target = resolveModule(file, imported.specifier, files);
+
     return target ? resolveName(target, imported.importedName, inner) : null;
   };
 
@@ -382,39 +456,53 @@ function scanSources(sources: Map<string, string>): Violation[] {
     seen: Set<string>,
   ): string[] | null => {
     const e = unwrap(expr);
+
     if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e))
       return [e.text];
+
     if (ts.isTemplateExpression(e)) {
       let out = [e.head.text];
+
       for (const span of e.templateSpans) {
         const parts = resolveExpr(file, span.expression, seen);
+
         if (!parts) return null;
         out = out.flatMap((left) =>
           parts.map((part) => left + part + span.literal.text),
         );
+
         if (out.length > MAX_VALUES) return null;
       }
+
       return out;
     }
+
     if (ts.isConditionalExpression(e)) {
       const a = resolveExpr(file, e.whenTrue, seen);
       const b = resolveExpr(file, e.whenFalse, seen);
+
       return a && b ? [...new Set([...a, ...b])] : null;
     }
+
     if (
       ts.isBinaryExpression(e) &&
       e.operatorToken.kind === ts.SyntaxKind.PlusToken
     ) {
       const a = resolveExpr(file, e.left, seen);
       const b = resolveExpr(file, e.right, seen);
+
       if (!a || !b || a.length * b.length > MAX_VALUES) return null;
+
       return a.flatMap((left) => b.map((right) => left + right));
     }
+
     if (ts.isIdentifier(e)) return resolveName(file, e.text, seen);
+
     return null;
   };
 
   const violations: Violation[] = [];
+
   const report = (file: string, node: ts.Node, rule: Rule, text: string) => {
     const sf = facts.get(file)!.sf;
     violations.push({
@@ -427,30 +515,39 @@ function scanSources(sources: Map<string, string>): Violation[] {
 
   const needsFact = (items: Item[]) =>
     items.some((i) => i.children !== null || !KEY_COLUMNS.has(i.name));
+
   const namesFact = (items: Item[]) =>
     items.some((i) => i.children === null && i.name === FACT);
+
   const donorLists = (items: Item[], root: boolean): Item[][] => {
     const lists: Item[][] = root ? [items] : [];
+
     for (const item of items)
       if (item.children) {
         if (DONOR_EMBED.test(item.name)) lists.push(item.children);
         lists.push(...donorLists(item.children, false));
       }
+
     return lists;
   };
 
   const rootOf = (file: string, receiver: ts.Expression) => {
     let cur = unwrap(receiver);
+
     while (ts.isCallExpression(cur)) {
       const callee = unwrap(cur.expression);
+
       if (!ts.isPropertyAccessExpression(callee)) return null;
+
       if (callee.name.text === "from")
         return cur.arguments[0]
           ? (resolveExpr(file, cur.arguments[0], new Set()) ?? ["?"])
           : ["?"];
+
       if (callee.name.text === "rpc") return [RPC_ROOT];
       cur = unwrap(callee.expression);
     }
+
     return null;
   };
 
@@ -461,6 +558,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
   ): boolean => {
     if (arg && ts.isIdentifier(arg)) {
       const imported = fact.imports.get(arg.text);
+
       return (
         !!imported &&
         !fact.values.has(arg.text) &&
@@ -468,18 +566,21 @@ function scanSources(sources: Map<string, string>): Violation[] {
         moduleBase(file, imported.specifier) === OWN_SELECT_MODULE
       );
     }
+
     if (
       arg &&
       ts.isPropertyAccessExpression(arg) &&
       ts.isIdentifier(arg.expression)
     ) {
       const specifier = fact.namespaces.get(arg.expression.text);
+
       return (
         !!specifier &&
         arg.name.text === OWN_SELECT_NAME &&
         moduleBase(file, specifier) === OWN_SELECT_MODULE
       );
     }
+
     return false;
   };
 
@@ -489,28 +590,37 @@ function scanSources(sources: Map<string, string>): Violation[] {
         (ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p)) &&
         propertyName(p.name) === name,
     );
+
     return found.length === 1 ? found[0]! : null;
   };
 
   const schemaFields = new Map<string, Set<ts.Node>>();
+
   const ownDonationsFields = (fact: FileFacts): Set<ts.Node> => {
     const cachedFields = schemaFields.get(fact.sf.fileName);
+
     if (cachedFields) return cachedFields;
     const fields = new Set<ts.Node>();
+
     const declaredObject = (name: string) => {
       const declared = fact.values.get(name) ?? [];
       const value = declared.length === 1 ? unwrap(declared[0]!) : null;
+
       return value && ts.isObjectLiteralExpression(value) ? value : null;
     };
+
     const visit = (node: ts.Node) => {
       if (ts.isCallExpression(node)) {
         const callee = unwrap(node.expression);
+
         const name = ts.isIdentifier(callee)
           ? callee.text
           : ts.isPropertyAccessExpression(callee)
             ? callee.name.text
             : null;
+
         const options = node.arguments[0] && unwrap(node.arguments[0]);
+
         if (
           name === "createSchema" &&
           options &&
@@ -525,38 +635,49 @@ function scanSources(sources: Map<string, string>): Violation[] {
               propertyName(property.name) !== "resolvers"
             )
               continue;
+
             const value = ts.isShorthandPropertyAssignment(property)
               ? property.name
               : unwrap(property.initializer);
+
             const resolvers = ts.isIdentifier(value)
               ? declaredObject(value.text)
               : ts.isObjectLiteralExpression(value)
                 ? value
                 : null;
+
             if (!resolvers) continue;
+
             for (const [field, type] of OWN_DONATIONS) {
               const typeField = memberOf(resolvers, type);
+
               const typeObject =
                 typeField && ts.isPropertyAssignment(typeField)
                   ? unwrap(typeField.initializer)
                   : null;
+
               const resolver =
                 typeObject && ts.isObjectLiteralExpression(typeObject)
                   ? memberOf(typeObject, field)
                   : null;
+
               if (resolver) fields.add(resolver);
             }
           }
       }
+
       ts.forEachChild(node, visit);
     };
+
     visit(fact.sf);
     schemaFields.set(fact.sf.fileName, fields);
+
     return fields;
   };
 
   const inOwnDonationsResolver = (fact: FileFacts, node: ts.Node) => {
     let resolver: ts.Node | undefined = node.parent;
+
     while (
       resolver &&
       !(
@@ -566,12 +687,14 @@ function scanSources(sources: Map<string, string>): Violation[] {
       )
     )
       resolver = resolver.parent;
+
     return !!resolver && ownDonationsFields(fact).has(resolver);
   };
 
   for (const [file, fact] of facts) {
     const inRoots = ROOTS.some((re) => re.test(file));
     let readsDonors = false;
+
     const visit = (node: ts.Node) => {
       if (
         ts.isPropertyAssignment(node) &&
@@ -580,6 +703,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
         !ts.isPropertyAccessExpression(unwrap(node.initializer))
       )
         report(file, node, "S3", node.getText(fact.sf));
+
       if (
         inRoots &&
         ts.isCallExpression(node) &&
@@ -589,12 +713,14 @@ function scanSources(sources: Map<string, string>): Violation[] {
       ) {
         const callee = unwrap(node.expression) as ts.PropertyAccessExpression;
         const arg = node.arguments[0] && unwrap(node.arguments[0]);
+
         if (arg && isOwnSelect(file, fact, arg)) {
           if (!inOwnDonationsResolver(fact, node))
             report(file, callee.name, "S4", arg.getText(fact.sf));
         } else {
           const roots = rootOf(file, callee.expression) ?? [];
           const onDonors = roots.includes("donors");
+
           const blind =
             fact.namesDonors ||
             roots.some(
@@ -603,11 +729,13 @@ function scanSources(sources: Map<string, string>): Violation[] {
                 root === RPC_ROOT ||
                 tablesReferringToDonors().has(root),
             );
+
           const values = arg
             ? resolveExpr(file, arg, new Set())
             : onDonors
               ? ["*"]
               : [];
+
           if (!values) {
             if (blind)
               report(
@@ -619,14 +747,17 @@ function scanSources(sources: Map<string, string>): Violation[] {
           } else
             for (const value of values) {
               const items = parseSelect(value);
+
               if (!items) {
                 if (blind)
                   report(file, callee.name, "S1", `unparsable: ${value}`);
                 continue;
               }
+
               for (const list of donorLists(items, onDonors)) {
                 if (!needsFact(list)) continue;
                 readsDonors = true;
+
                 if (!namesFact(list))
                   report(
                     file,
@@ -638,16 +769,22 @@ function scanSources(sources: Map<string, string>): Violation[] {
             }
         }
       }
+
       ts.forEachChild(node, visit);
     };
+
     visit(fact.sf);
+
     if (!readsDonors) continue;
+
     const seamed =
       fact.callsSeam ||
       fact.relativeImports.some((specifier) => {
         const target = resolveModule(file, specifier, files);
+
         return target ? facts.get(target)?.callsSeam : false;
       });
+
     if (!seamed)
       report(
         file,
@@ -656,6 +793,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
         `reads donors but neither it nor a relative value import calls ${SEAM} with restrictedParty`,
       );
   }
+
   return violations;
 }
 
@@ -682,22 +820,27 @@ function sourceFiles(): string[] {
 }
 
 let cached: Violation[] | null = null;
+
 function readSources(
   files: string[],
   read: (file: string) => string,
 ): Map<string, string> {
   const sources = new Map<string, string>();
   const unreadable: string[] = [];
+
   for (const file of files) {
     try {
       sources.set(file, read(file));
     } catch (error) {
       const code = (error as { code?: unknown }).code;
+
       if (code !== "ENOENT") unreadable.push(`${file} (${String(code)})`);
     }
   }
+
   if (unreadable.length)
     throw new Error(`the scan cannot read: ${unreadable.join(", ")}`);
+
   return sources;
 }
 
@@ -708,12 +851,15 @@ function treeViolations(): Violation[] {
       readFileSync(file, "utf8"),
     ),
   );
+
   return cached;
 }
 
 const MP = "packages/api/src/missionary-portal";
+
 const planted = (files: Record<string, string>) =>
   scanSources(new Map(Object.entries(files)));
+
 const rules = (files: Record<string, string>) =>
   [...new Set(planted(files).map((v) => v.rule))].sort();
 
@@ -1075,6 +1221,7 @@ describe("AL-2678 WP5 part 2-r2s: a colleague reads a donor only with the restri
   it("the scan reaches the seven readers (D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its handler is no longer there to scan and six readers remain)", () => {
     const scanned = new Set(sourceFiles());
     expect(scanned.has(GRAPHQL_HANDLER)).toBe(false);
+
     for (const file of [
       "packages/api/src/donations/select.ts",
       `${MP}/donors.ts`,
@@ -1214,7 +1361,9 @@ const failingRead =
   (failures: Record<string, string>) =>
   (file: string): string => {
     const code = failures[file];
+
     if (code) throw Object.assign(new Error(`${code}: ${file}`), { code });
+
     return "export {};";
   };
 

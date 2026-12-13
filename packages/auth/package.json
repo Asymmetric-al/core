@@ -58,7 +58,7 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "node ../../tooling/quality/lint.mts --typed .",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

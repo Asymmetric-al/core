@@ -89,18 +89,23 @@ async function createMediaSessionClient(
   } catch (error) {
     unstable_rethrow(error);
     const { url, key } = getSupabasePublicConfig();
+
     if (!url || !key) {
       throw new ApiHttpError(503, "Media auth unavailable");
     }
+
     const requestCookies = parseCookieHeader(
       request.headers.get("cookie") ?? "",
     ).flatMap(({ name, value }) =>
       typeof value === "string" ? [{ name, value }] : [],
     );
+
     const policy = sessionCookiePolicyForRequest(request);
+
     if (!policy) {
       throw new ApiHttpError(503, "Media auth unavailable");
     }
+
     return createServerClient(
       url,
       key,
@@ -119,6 +124,7 @@ function reportMediaFailure(error: unknown, stage: string): void {
 function isAuthServiceFailure(error: unknown): boolean {
   if (!providerDidNotAnswer(error)) return false;
   const { status } = error as { status?: number };
+
   return (
     status === undefined ||
     status < 400 ||
@@ -133,25 +139,31 @@ function parseMediaAccessRow(data: unknown): {
   assignmentId: string;
 } | null {
   const row = Array.isArray(data) ? data[0] : data;
+
   if (!row || typeof row !== "object") {
     return null;
   }
+
   const tenantId =
     "tenant_id" in row && typeof row.tenant_id === "string"
       ? row.tenant_id
       : null;
+
   const assignmentId =
     "assignment_id" in row && typeof row.assignment_id === "string"
       ? row.assignment_id
       : null;
+
   if (!tenantId || !assignmentId) {
     return null;
   }
+
   return { tenantId, assignmentId };
 }
 
 function parseTenantRow(data: unknown): string | null {
   const row = Array.isArray(data) ? data[0] : data;
+
   return row &&
     typeof row === "object" &&
     "tenant_id" in row &&
@@ -174,12 +186,14 @@ async function serveVariant(
       variant,
       ifNoneMatch: request.headers.get("if-none-match"),
     });
+
     if (result.notModified) {
       return new NextResponse(null, {
         status: 304,
         headers: { ...PRIVATE_NO_CACHE_HEADERS, ETag: result.etag },
       });
     }
+
     return new NextResponse(result.stream, {
       status: 200,
       headers: {
@@ -191,16 +205,21 @@ async function serveVariant(
     });
   } catch (error) {
     unstable_rethrow(error);
+
     if (error instanceof ApiHttpError && error.status === 404) {
       return emptyResponse(404);
     }
+
     if (error instanceof ApiHttpError && error.status === 503) {
       reportMediaFailure(error, "access");
+
       return emptyResponse(503);
     }
+
     if (error instanceof ApiHttpError && error.status === 401) {
       return emptyResponse(401);
     }
+
     throw error;
   }
 }
@@ -215,21 +234,27 @@ async function serveSignedIn(
     "resolve_signed_in_media_tenant",
     { p_asset_id: assetId },
   );
+
   if (tenantError) {
     reportMediaFailure(tenantError, "access");
+
     return emptyResponse(503);
   }
+
   const tenantId = parseTenantRow(tenantRows);
+
   if (!tenantId) {
     return emptyResponse(404);
   }
 
   const row = Array.isArray(tenantRows) ? tenantRows[0] : tenantRows;
   const reviewer = row?.reviewer_assignment_id;
+
   const useReviewer =
     typeof reviewer === "string" &&
     request.headers.get(ROLE_CLASS_HEADER) === "staff" &&
     !request.headers.has(ASSIGNMENT_HEADER);
+
   const authContext = await getAuthContext(request, {
     ...(useReviewer ? { proposedAssignmentId: reviewer } : {}),
     expectedTenantId: tenantId,
@@ -237,26 +262,34 @@ async function serveSignedIn(
       ? { allowAbsentScopeGeneration: true as const }
       : {}),
   }).catch(respondToSessionOutage);
+
   if (authContext instanceof Response) return authContext;
+
   const scope = authContext.isAuthenticated
     ? requestScopeOf(authContext)
     : null;
+
   if (!scope || scope.tenantId !== tenantId) {
     return emptyResponse(404);
   }
 
   const scopedClient = await createRequestSessionClient(request, scope);
+
   const { data: readable, error: accessError } = await scopedClient.rpc(
     "resolve_signed_in_media_access",
     { p_asset_id: assetId },
   );
+
   if (accessError) {
     reportMediaFailure(accessError, "access");
+
     return emptyResponse(503);
   }
+
   if (readable !== true) {
     return emptyResponse(404);
   }
+
   return serveVariant(
     request,
     authContext as AuthenticatedContext,
@@ -268,7 +301,9 @@ async function serveSignedIn(
 
 async function admitPublicMedia(host: string, assetId: string) {
   const client = createAnonymousClient();
+
   if (!client) return null;
+
   return withinPublicReadDeadline((signal) =>
     client
       .rpc("admit_public_media", { p_host: host, p_asset_id: assetId })
@@ -283,29 +318,39 @@ async function servePublic(
   if (!isPublicReleaseAdmissionOn()) {
     return publicRefusal(404);
   }
+
   const { assetId: rawAssetId } = await routeContext.params;
+
   if (!UUID_RE.test(rawAssetId)) {
     return publicRefusal(404);
   }
+
   const assetId = rawAssetId.toLowerCase();
   const variant = request.nextUrl.searchParams.get("variant");
+
   if (variant !== null && variant !== "" && !isMediaVariantName(variant)) {
     return publicRefusal(404);
   }
 
   let answer: Awaited<ReturnType<typeof admitPublicMedia>>;
+
   try {
     answer = await admitPublicMedia(requestHost(request), assetId);
   } catch (error) {
     unstable_rethrow(error);
     reportMediaFailure(error, "public-admission");
+
     return publicRefusal(503);
   }
+
   if (!answer || answer.error) {
     reportMediaFailure(answer?.error ?? null, "public-admission");
+
     return publicRefusal(503);
   }
+
   const tenantId = parseTenantRow(answer.data);
+
   if (!tenantId) {
     return publicRefusal(404);
   }
@@ -316,12 +361,14 @@ async function servePublic(
       variant,
       ifNoneMatch: request.headers.get("if-none-match"),
     });
+
     if (result.notModified) {
       return new NextResponse(null, {
         status: 304,
         headers: { ...PUBLIC_MEDIA_HEADERS, ETag: result.etag },
       });
     }
+
     return new NextResponse(result.stream, {
       status: 200,
       headers: {
@@ -333,10 +380,13 @@ async function servePublic(
     });
   } catch (error) {
     unstable_rethrow(error);
+
     if (error instanceof ApiHttpError && error.status === 404) {
       return publicRefusal(404);
     }
+
     reportMediaFailure(error, "public-read");
+
     return publicRefusal(503);
   }
 }
@@ -357,11 +407,13 @@ export async function GET(
 
   const bearerToken = getBearerToken(request);
   let sessionClient: RequestSessionClient;
+
   try {
     sessionClient = await createMediaSessionClient(request);
   } catch (error) {
     unstable_rethrow(error);
     reportMediaFailure(error, "auth-service");
+
     return emptyResponse(503);
   }
 
@@ -374,18 +426,22 @@ export async function GET(
 
   if (isAuthServiceFailure(userError) && !cannotBeAToken(bearerToken)) {
     reportMediaFailure(userError, "auth-service");
+
     return toErrorResponse(new SessionUnavailableError());
   }
+
   if (userError || !user) {
     return emptyResponse(401);
   }
 
   const { assetId } = await routeContext.params;
+
   if (!UUID_RE.test(assetId)) {
     return emptyResponse(404);
   }
 
   const rawVariant = request.nextUrl.searchParams.get("variant");
+
   if (
     rawVariant !== null &&
     rawVariant !== "" &&
@@ -398,12 +454,15 @@ export async function GET(
     "resolve_staff_media_access",
     { p_asset_id: assetId },
   );
+
   if (accessError) {
     reportMediaFailure(accessError, "access");
+
     return emptyResponse(503);
   }
 
   const access = parseMediaAccessRow(accessRows);
+
   if (!access) {
     return serveSignedIn(request, sessionClient, assetId, rawVariant);
   }
@@ -416,6 +475,7 @@ export async function GET(
       ? { allowAbsentScopeGeneration: true as const }
       : {}),
   }).catch(respondToSessionOutage);
+
   if (authContext instanceof Response) return authContext;
 
   try {

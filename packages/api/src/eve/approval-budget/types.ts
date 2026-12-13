@@ -3,19 +3,25 @@ export const EVE_TRUST_ZONES = [
   "product_admin",
   "memory",
 ] as const;
+
 export type EveTrustZone = (typeof EVE_TRUST_ZONES)[number];
+
 export const EVE_RECORDED_TRUST_ZONES = [
   ...EVE_TRUST_ZONES,
   "unclassified",
 ] as const;
+
 export type EveRecordedTrustZone = (typeof EVE_RECORDED_TRUST_ZONES)[number];
 
 export const EVE_WRITE_CLASSES = ["operational", "business_data"] as const;
+
 export type EveWriteClass = (typeof EVE_WRITE_CLASSES)[number];
+
 export const EVE_RECORDED_WRITE_CLASSES = [
   ...EVE_WRITE_CLASSES,
   "unclassified",
 ] as const;
+
 export type EveRecordedWriteClass = (typeof EVE_RECORDED_WRITE_CLASSES)[number];
 
 export const EVE_APPROVAL_MODES = [
@@ -23,6 +29,7 @@ export const EVE_APPROVAL_MODES = [
   "require_approval",
   "deny",
 ] as const;
+
 export type EveApprovalMode = (typeof EVE_APPROVAL_MODES)[number];
 
 export const EVE_POLICY_ACTION_IDS = [
@@ -39,6 +46,7 @@ export const EVE_POLICY_ACTION_IDS = [
   "memory.advisory.write",
   "product.donor.write",
 ] as const;
+
 export type EvePolicyActionId = (typeof EVE_POLICY_ACTION_IDS)[number];
 
 export const EVE_BUDGET_SCOPE_TYPES = [
@@ -49,9 +57,11 @@ export const EVE_BUDGET_SCOPE_TYPES = [
   "judge",
   "expensive_feature",
 ] as const;
+
 export type EveBudgetScopeType = (typeof EVE_BUDGET_SCOPE_TYPES)[number];
 
 export type EvePolicyDecision = "allow" | "deny" | "pause" | "override";
+
 export type EvePolicyDecisionReason =
   | "approval_required"
   | "budget_exhausted"

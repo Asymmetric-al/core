@@ -35,6 +35,7 @@ export function requireCrmAccess(
     if (context.scopeRefused) {
       throw new ScopeRefusedError(context.assignmentDenial);
     }
+
     throw new Error("Unauthorized");
   }
 

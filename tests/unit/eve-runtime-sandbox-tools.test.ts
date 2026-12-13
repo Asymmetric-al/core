@@ -58,6 +58,7 @@ async function approvalFor(
   if (typeof tool.approval !== "function") {
     throw new Error("Expected an authored approval policy.");
   }
+
   return tool.approval({ toolInput } as never);
 }
 
@@ -70,9 +71,11 @@ describe("Eve sandbox authored controls", () => {
   it("provisions and sanitizes a public writable Core checkout without credentials", async () => {
     const commands: string[] = [];
     const policies: string[] = [];
+
     const sandbox = {
       async run({ command }: { command: string }) {
         commands.push(command);
+
         return { exitCode: 0, stderr: "", stdout: "" };
       },
       async setNetworkPolicy(policy: string) {
@@ -83,6 +86,7 @@ describe("Eve sandbox authored controls", () => {
     if (!sandboxDefinition.bootstrap) {
       throw new Error("Expected sandbox template provisioning.");
     }
+
     await sandboxDefinition.bootstrap({
       use: async () => sandbox,
     } as never);
@@ -102,9 +106,11 @@ describe("Eve sandbox authored controls", () => {
     };
     const commands: string[] = [];
     const policies: string[] = [];
+
     const sandbox = {
       async run({ command }: { command: string }) {
         commands.push(command);
+
         return { exitCode: 0, stderr: "", stdout: "" };
       },
       async setNetworkPolicy(policy: string) {
@@ -180,10 +186,12 @@ describe("Eve sandbox authored controls", () => {
   it("executes the same canonical Bash input that passed validation", async () => {
     mocks.bashExecute.mockClear();
     const testTool = createEveBashTool(mocks.bashExecute as never);
+
     const rawInput = {
       command: "git status --short",
       unvalidated: "must not reach the delegated executor",
     };
+
     const sandbox = {
       setNetworkPolicy: vi.fn(async () => undefined),
     };
@@ -205,6 +213,7 @@ describe("Eve sandbox authored controls", () => {
   it("executes the same canonical file input that passed validation", async () => {
     mocks.writeFileExecute.mockClear();
     const testTool = createEveWriteFileTool(mocks.writeFileExecute as never);
+
     const rawInput = {
       content: "export const guarded = true;",
       filePath: "packages/lib/src/guarded.ts",

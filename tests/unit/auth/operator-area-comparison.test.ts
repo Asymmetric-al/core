@@ -21,10 +21,13 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 const bounded = await import("../../../packages/auth/operator-area");
+
 const { operatorPathFacts } =
   await import("../../../packages/auth/operator-path");
+
 const unbounded =
   await import("../../../packages/auth/tests/fixtures/unbounded-operator-area");
+
 const NOT_FOUND = JSON.stringify({
   status: 404,
   headers: [
@@ -164,20 +167,25 @@ const NAMED_PATHS = [
 
 function random(seed: number) {
   let state = seed >>> 0;
+
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let mixed = state;
     mixed = Math.imul(mixed ^ (mixed >>> 15), mixed | 1);
     mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
   };
 }
 
 function pathGenerator(seed: number, raw: boolean) {
   const next = random(seed);
+
   const pick = <T>(items: readonly T[]): T =>
     items[Math.floor(next() * items.length)]!;
+
   const pieces = raw ? [...TAILS, ...WORDS, ...RAW_ONLY] : [...TAILS, ...WORDS];
+
   const flipCase = (text: string) =>
     text.replace(/[A-Za-z]/g, (letter) =>
       next() < 0.08
@@ -186,28 +194,40 @@ function pathGenerator(seed: number, raw: boolean) {
           : letter.toLowerCase()
         : letter,
     );
+
   const encodeOneLetter = (text: string) => {
     const letters = [...text.matchAll(/[a-z~.]/gi)];
+
     if (letters.length === 0) return text;
     const { index } = pick(letters);
     const escape = `%${text.charCodeAt(index).toString(16)}`;
     const shaped = next() < 0.5 ? escape.toUpperCase() : escape;
+
     return `${text.slice(0, index)}${shaped}${text.slice(index + 1)}`;
   };
+
   const addLayer = (text: string) => {
     const from = Math.floor(next() * text.length);
     const to = from + Math.floor(next() * (text.length - from + 1));
+
     return `${text.slice(0, from)}${text.slice(from, to).replace(/%/g, "%25")}${text.slice(to)}`;
   };
+
   return () => {
     let path = pick(HEADS);
+
     if (next() < 0.2) path += pick([";x", "//", "%2F", ";"]);
     path += pick(WORDS);
     const tails = Math.floor(next() * 5);
+
     for (let count = 0; count < tails; count += 1) path += pick(pieces);
+
     if (next() < 0.3) path = encodeOneLetter(path);
+
     if (next() < 0.3) path = addLayer(path);
+
     if (next() < 0.3) path = flipCase(path);
+
     return path.startsWith("/") ? path : `/${path}`;
   };
 }
@@ -281,6 +301,7 @@ function requestFor(base: string, path: string, variant: Variant) {
 
 async function answerOf(response: Response | null) {
   if (response === null) return "not the gate's";
+
   return JSON.stringify({
     status: response.status,
     headers: [...response.headers.entries()].sort(),
@@ -318,20 +339,24 @@ const differences = new Set<string>();
 
 async function compare(mode: (typeof MODES)[number], path: string) {
   const answers: string[] = [];
+
   for (const variant of VARIANTS) {
     session.user = variant.user;
+
     const before = await answerOf(
       await unbounded.admitOperatorArea(
         requestFor(mode.base, path, variant),
         process.env,
       ),
     );
+
     const after = await answerOf(
       await bounded.admitOperatorArea(
         requestFor(mode.base, path, variant),
         process.env,
       ),
     );
+
     expect(
       await answerOf(
         bounded.refuseEveOffOperations(
@@ -350,16 +375,21 @@ async function compare(mode: (typeof MODES)[number], path: string) {
     );
     answers.push(before);
     const seen = requestFor(mode.base, path, variant).nextUrl.pathname;
+
     const reason = INTENDED_DIFFERENCES.find((difference) =>
       difference.applies(mode.name, seen, variant, before),
     )?.reason;
+
     if (reason) {
       expect(after, `${reason} ${path}`).toBe(NOT_FOUND);
+
       if (after !== before) differences.add(reason);
       continue;
     }
+
     expect(after, `${mode.name} ${variant.name} ${path}`).toBe(before);
   }
+
   return answers;
 }
 
@@ -405,10 +435,12 @@ describe("operator path reach", () => {
 describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate it replaced", () => {
   it(`classifies ${CLASSIFIED_PATHS} generated paths alike, seed ${SEED}`, () => {
     const generate = pathGenerator(SEED, true);
+
     const paths = [
       ...NAMED_PATHS,
       ...Array.from({ length: CLASSIFIED_PATHS }, generate),
     ];
+
     const counts = {
       area: 0,
       api: 0,
@@ -417,6 +449,7 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       behindTenant: 0,
       behindSubRole: 0,
     };
+
     for (const path of paths) {
       const area = unbounded.isOperatorAreaPath(path);
       const api = unbounded.isOperatorApiPath(path);
@@ -446,6 +479,7 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       counts.behindTenant += Number(behindTenant);
       counts.behindSubRole += Number(behindSubRole);
     }
+
     for (const count of Object.values(counts)) {
       expect(count).toBeGreaterThan(paths.length / 20);
       expect(count).toBeLessThan(paths.length - paths.length / 20);
@@ -458,18 +492,23 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode.name === "on" ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
       const generate = pathGenerator(SEED + 1, false);
+
       const paths = [
         ...NAMED_PATHS,
         ...Array.from({ length: ADMITTED_PATHS }, generate),
       ];
+
       differences.clear();
       let refused = 0;
       let passed = 0;
+
       for (const path of paths) {
         const [signedOutRead] = await compare(mode, path);
+
         if (signedOutRead === "not the gate's") passed += 1;
         else if (signedOutRead?.startsWith('{"status":404')) refused += 1;
       }
+
       expect(refused).toBeGreaterThan(paths.length / 10);
       expect(passed).toBeGreaterThan(paths.length / 10);
       expect([...differences].sort()).toEqual(

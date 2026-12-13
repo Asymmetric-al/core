@@ -12,11 +12,15 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
+
 const unique = (label: string) =>
   `${label}-${randomUUID().slice(0, 8)}@example.test`;
+
 let addressesMade = 0;
+
 const uniqueAddress = () => {
   addressesMade += 1;
+
   return `198.51.${200 + Math.floor(addressesMade / 254)}.${1 + (addressesMade % 254)}`;
 };
 
@@ -36,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function inTx(work: () => Promise<void>) {
       await db.query("BEGIN");
+
       try {
         await work();
       } finally {
@@ -47,9 +52,11 @@ describe.skipIf(!ADMIN_URL)(
       work: (keep: (key: string) => string) => Promise<void>,
     ) {
       const made: string[] = [];
+
       try {
         await work((key) => {
           made.push(key);
+
           return key;
         });
       } finally {
@@ -62,6 +69,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function asService<T>(work: () => Promise<T>): Promise<T> {
       await db.query("SET LOCAL ROLE service_role");
+
       try {
         return await work();
       } finally {
@@ -104,6 +112,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT coalesce(sum(hits), 0)::int AS n FROM private.sign_in_windows WHERE kind = $1 AND key_digest = $2",
         [kind, digest(key)],
       );
+
       return rows[0].n as number;
     }
 
@@ -117,9 +126,11 @@ describe.skipIf(!ADMIN_URL)(
           const client = new pg.Client({ connectionString: ADMIN_URL });
           await client.connect();
           await client.query("SET ROLE service_role");
+
           return client;
         }),
       );
+
       try {
         const answers = await Promise.all(
           clients.map(async (client, i) =>
@@ -133,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         );
+
         return answers.filter(Boolean).length;
       } finally {
         await Promise.all(clients.map((client) => client.end()));
@@ -142,17 +154,20 @@ describe.skipIf(!ADMIN_URL)(
     it("an attempt that is answered gives its reservation back: forty sign-ins from one address across accounts all pass", () =>
       inTx(async () => {
         const address = "198.51.100.70";
+
         for (let i = 0; i < 40; i += 1) {
           const account = `signed-in-${i}@example.test`;
           expect(await take(account, address), String(i)).toBe(true);
           await release(account, address, true);
         }
+
         expect(await hits("address", address)).toBe(0);
       }));
 
     it("thirty refused passwords from one address, across thirty accounts, refuse that address for every account, while another address passes", () =>
       inTx(async () => {
         const address = "198.51.100.77";
+
         for (let i = 0; i < 30; i += 1)
           expect(await take(`person-${i}@example.test`, address)).toBe(true);
         expect(await take("fresh@example.test", address)).toBe(false);
@@ -163,8 +178,10 @@ describe.skipIf(!ADMIN_URL)(
     it("ten refused passwords for one account, from several addresses, refuse it from every address, while another account still passes", () =>
       inTx(async () => {
         const account = "target@example.test";
+
         for (let i = 0; i < 10; i += 1)
           expect(await take(account, `198.51.100.${i}`)).toBe(true);
+
         for (const address of ["198.51.100.1", "203.0.113.9"])
           expect(await take(account, address), address).toBe(false);
         expect(await take("other@example.test", "198.51.100.1")).toBe(true);
@@ -174,6 +191,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a provider failure gives the reservation back without clearing the account", () =>
       inTx(async () => {
         const account = "flaky@example.test";
+
         for (let i = 0; i < 9; i += 1) await take(account, `198.51.101.${i}`);
         expect(await take(account, "198.51.101.50")).toBe(true);
         await release(account, "198.51.101.50", false);
@@ -184,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a success clears the account's count, and so does a recovery", () =>
       inTx(async () => {
         const account = "recovers@example.test";
+
         for (let i = 0; i < 9; i += 1) await take(account, `198.51.102.${i}`);
         expect(await take(account, "198.51.102.99")).toBe(true);
         await release(account, "198.51.102.99", true);
@@ -208,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
     it("two sessions at once at one reservation from the limit: exactly one passes", () =>
       deletingItsKeys(async (keep) => {
         const account = keep(unique("two-at-once"));
+
         for (let i = 0; i < 9; i += 1)
           expect(
             await concurrentTakes(1, account, () => keep(uniqueAddress())),
@@ -229,17 +249,21 @@ describe.skipIf(!ADMIN_URL)(
           await concurrentTakes(20, keep(unique("burst-a")), () => address),
         ).toBeLessThanOrEqual(10);
         const shared = keep(uniqueAddress());
+
         const accounts = Array.from({ length: 40 }, (_, i) =>
           keep(unique(`burst-${i}`)),
         );
+
         const clients = await Promise.all(
           accounts.map(async () => {
             const client = new pg.Client({ connectionString: ADMIN_URL });
             await client.connect();
             await client.query("SET ROLE service_role");
+
             return client;
           }),
         );
+
         try {
           const answers = await Promise.all(
             clients.map(
@@ -252,6 +276,7 @@ describe.skipIf(!ADMIN_URL)(
                 ).rows[0].ok as boolean,
             ),
           );
+
           expect(answers.filter(Boolean)).toHaveLength(30);
         } finally {
           await Promise.all(clients.map((client) => client.end()));
@@ -269,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
             AND window_start = date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00') - make_interval(mins => $3)`,
         [kind, digest(key), minutesBack],
       );
+
       return rows[0].n as number;
     }
 
@@ -297,7 +323,9 @@ describe.skipIf(!ADMIN_URL)(
     async function connected(role?: "service_role") {
       const client = new pg.Client({ connectionString: ADMIN_URL });
       await client.connect();
+
       if (role) await client.query(`SET ROLE ${role}`);
+
       return client;
     }
 
@@ -307,9 +335,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
           [pid],
         );
+
         if (rows[0]?.wait_event_type === "Lock") return;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+
       throw new Error("the call never waited for the account's row");
     }
 
@@ -319,13 +349,16 @@ describe.skipIf(!ADMIN_URL)(
       const holder = await connected();
       const caller = await connected("service_role");
       const prober = await connected();
+
       try {
         await caller.query("BEGIN");
+
         const callerWindow = (
           await caller.query(
             "SELECT date_bin('15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00') AS w",
           )
         ).rows[0].w as Date;
+
         for (const [kind, key] of [
           ["address", address],
           ["account", account],
@@ -339,12 +372,15 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT 1 FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1 FOR UPDATE",
           [digest(account)],
         );
+
         const pid = (await caller.query("SELECT pg_backend_pid() AS pid"))
           .rows[0].pid as number;
+
         const called = caller.query(call, [account, address]);
         called.catch(() => undefined);
         await waitsForALock(pid);
         await prober.query("BEGIN");
+
         const probe = await prober
           .query(
             "SELECT 1 FROM private.sign_in_windows WHERE kind = 'address' AND key_digest = $1 FOR UPDATE NOWAIT",
@@ -352,10 +388,12 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then(() => null)
           .catch((e: { code?: string }) => e.code ?? "error");
+
         await prober.query("ROLLBACK");
         await holder.query("ROLLBACK");
         await called;
         await caller.query("COMMIT");
+
         return probe;
       } finally {
         await Promise.all([holder, caller, prober].map((c) => c.end()));
@@ -392,15 +430,19 @@ describe.skipIf(!ADMIN_URL)(
             "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, now() - interval '20 minutes', 3)",
             [kind, digest(key)],
           );
+
         const removed = await asService(
           async () =>
             (await db.query("SELECT public.trim_sign_in_windows() AS n"))
               .rows[0].n as number,
         );
+
         expect(removed).toBeGreaterThanOrEqual(2);
+
         const { rows } = await db.query(
           "SELECT count(*)::int AS n FROM private.sign_in_windows WHERE window_start < now() - interval '15 minutes'",
         );
+
         expect(rows[0].n).toBe(0);
         await take("current@example.test", "198.51.104.2");
         await asService(async () => {
@@ -414,12 +456,14 @@ describe.skipIf(!ADMIN_URL)(
         const account = "stored@example.test";
         const address = "198.51.100.44";
         await take(account, address);
+
         const raw = (
           await db.query(
             "SELECT count(*)::int AS n FROM private.sign_in_windows AS w WHERE to_jsonb(w)::text LIKE ANY ($1)",
             [[`%${account}%`, `%${address}%`]],
           )
         ).rows[0].n;
+
         expect(raw).toBe(0);
         expect(await hits("account", account)).toBe(1);
         expect(await hits("address", address)).toBe(1);
@@ -437,6 +481,7 @@ describe.skipIf(!ADMIN_URL)(
                FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
           )
         ).rows;
+
         expect(grants).toEqual([
           { r: "anon", take: false, release: false, clear: false, trim: false },
           {
@@ -454,12 +499,14 @@ describe.skipIf(!ADMIN_URL)(
             trim: true,
           },
         ]);
+
         const table = (
           await db.query(
             `SELECT has_table_privilege(r, 'private.sign_in_windows', 'SELECT') AS can
                FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r`,
           )
         ).rows.map((row) => row.can);
+
         expect(table).toEqual([false, false, false]);
 
         for (const [roleName, sql, args] of [
@@ -492,10 +539,12 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           await db.query("SAVEPOINT n4_limits");
           await db.query(`SET LOCAL ROLE ${roleName}`);
+
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
             .catch((e: { code?: string }) => e.code ?? "error");
+
           await db.query("ROLLBACK TO SAVEPOINT n4_limits");
           await db.query("RESET ROLE");
           expect(refused, `${roleName} ${sql}`).not.toBeNull();
@@ -539,17 +588,20 @@ describe.skipIf(!ADMIN_URL)(
             AND window_start = ${WINDOW_NOW} - make_interval(mins => $3)`,
         [kind, digest(key), minutesBack],
       );
+
       return rows[0] as { refused: number; in_flight: number };
     }
 
     async function nineGuessesInFlight(account: string, block: string) {
       const guesses: { address: string; window: Date }[] = [];
+
       for (let i = 0; i < 9; i += 1) {
         const address = `${block}.${i}`;
         const window = await reserve(account, address);
         expect(window, address).not.toBeNull();
         guesses.push({ address, window: window! });
       }
+
       return guesses;
     }
 
@@ -564,6 +616,7 @@ describe.skipIf(!ADMIN_URL)(
           refused: 0,
           in_flight: 9,
         });
+
         for (const guess of guesses)
           await settle(account, guess.address, guess.window, "refused");
         expect(await counts("account", account)).toEqual({
@@ -583,6 +636,7 @@ describe.skipIf(!ADMIN_URL)(
           refused: 0,
           in_flight: 9,
         });
+
         for (const guess of guesses)
           await settle(account, guess.address, guess.window, "refused");
         expect(await reserve(account, "198.51.107.100")).not.toBeNull();
@@ -592,6 +646,7 @@ describe.skipIf(!ADMIN_URL)(
     it("an accepted password and a recovery clear what was refused before them, not what is still in flight (review of pull request 2875)", () =>
       inTx(async () => {
         const account = "refused-then-owner@example.test";
+
         for (let i = 0; i < 4; i += 1) {
           const address = `198.51.108.${i}`;
           await settle(
@@ -601,6 +656,7 @@ describe.skipIf(!ADMIN_URL)(
             "refused",
           );
         }
+
         const waiting = await reserve(account, "198.51.108.50");
         expect(await counts("account", account)).toEqual({
           refused: 4,
@@ -695,8 +751,10 @@ describe.skipIf(!ADMIN_URL)(
     it("the older build's calls count as before: its attempts are refused from the start and its clears forget them, while an attempt of this build in flight counts against its take and survives its clears (review of pull request 2875)", () =>
       inTx(async () => {
         const account = "two-builds@example.test";
+
         for (let i = 0; i < 5; i += 1)
           expect(await reserve(account, `198.51.110.${i}`)).not.toBeNull();
+
         for (let i = 5; i < 10; i += 1)
           expect(await take(account, `198.51.110.${i}`)).toBe(true);
         expect(await take(account, "198.51.110.10")).toBe(false);
@@ -726,6 +784,7 @@ describe.skipIf(!ADMIN_URL)(
       const clients = await Promise.all(
         Array.from({ length: calls }, () => connected("service_role")),
       );
+
       try {
         return await Promise.all(
           clients.map(
@@ -750,38 +809,48 @@ describe.skipIf(!ADMIN_URL)(
           WHERE kind = $1 AND key_digest = $2 AND window_start = $3`,
         [kind, digest(key), window],
       );
+
       return rows[0] as { refused: number; in_flight: number };
     }
 
     async function burstsAroundTheOwnersSuccess() {
       const account = unique("bursts");
       const asked: string[] = [];
+
       const burst = async (label: string) => {
         const addresses = Array.from(
           { length: 20 },
           (_, i) => `${label}-${i}-${uniqueAddress()}`,
         );
+
         asked.push(...addresses);
+
         const windows = await concurrently<Date | null>(
           20,
           "SELECT public.reserve_sign_in_attempt($1, $2) AS answer",
           (i) => [account, addresses[i]],
         );
+
         return addresses.map((address, i) => ({
           address,
           window: windows[i] ?? null,
         }));
       };
+
       const startedIn = await databaseWindow();
+
       try {
         const [first, second] = await Promise.all([burst("a"), burst("b")]);
+
         const admitted = [...first, ...second].filter(
           (taken): taken is { address: string; window: Date } =>
             taken.window !== null,
         );
+
         const [settled, ...stillInFlight] = admitted;
         expect(settled, "the first two bursts admitted nothing").toBeDefined();
         const owner = await connected("service_role");
+
         const [third] = await Promise.all([
           burst("c"),
           owner.query(
@@ -790,6 +859,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
           owner.query("SELECT public.clear_sign_in_account($1)", [account]),
         ]).finally(() => owner.end());
+
         const observed = {
           admitted: admitted.length,
           thirdAdmitted: third.filter((taken) => taken.window !== null).length,
@@ -810,6 +880,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n as number,
         };
+
         return {
           ...observed,
           oneWindow: startedIn === (await databaseWindow()),
@@ -824,6 +895,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two bursts at once, then the owner's success and a recovery during a third burst, never put more than the account's limit with the provider (review of pull request 2875)", async () => {
       let run = await burstsAroundTheOwnersSuccess();
+
       for (let again = 0; !run.oneWindow && again < 2; again += 1)
         run = await burstsAroundTheOwnersSuccess();
       expect(run.oneWindow, "three runs each crossed a window's end").toBe(
@@ -860,11 +932,13 @@ describe.skipIf(!ADMIN_URL)(
                FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
           )
         ).rows;
+
         expect(grants).toEqual([
           { r: "anon", reserve: false, settle: false, body: false },
           { r: "authenticated", reserve: false, settle: false, body: false },
           { r: "service_role", reserve: true, settle: true, body: false },
         ]);
+
         for (const [roleName, sql, args] of [
           [
             "anon",
@@ -904,10 +978,12 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           await db.query("SAVEPOINT n4_settle");
           await db.query(`SET LOCAL ROLE ${roleName}`);
+
           const refused = await db
             .query(sql, [...args])
             .then(() => null)
             .catch((e: { code?: string }) => e.code ?? "error");
+
           await db.query("ROLLBACK TO SAVEPOINT n4_settle");
           await db.query("RESET ROLE");
           expect(refused, `${roleName} ${sql}`).not.toBeNull();

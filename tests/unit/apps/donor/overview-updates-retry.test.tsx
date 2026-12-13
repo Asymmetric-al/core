@@ -59,9 +59,11 @@ vi.mock("@asym/database/hooks", () => ({
   postPlainText: (content: string) => content,
   postTitle: (post: typeof update) => post.title,
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -74,14 +76,15 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The actual donor overview at its app boundary.
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((settle) => {
     resolve = settle;
   });
+
   return { promise, resolve };
 }
 
@@ -106,6 +109,7 @@ function more() {
 function failToLoad() {
   feed.error = new Error("Offline fixture");
   feed.data = [];
+
   return render(<DonorDashboardMainBody />);
 }
 

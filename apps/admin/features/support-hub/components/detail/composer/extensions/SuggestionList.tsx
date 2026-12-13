@@ -49,11 +49,14 @@ export const SuggestionList = React.forwardRef<
     items: SuggestionItem[];
     index: number;
   }>({ items, index: 0 });
+
   const activeIndex = highlight.items === items ? highlight.index : 0;
+
   const setActiveIndex = React.useCallback(
     (update: number | ((current: number) => number)) => {
       setHighlight((current) => {
         const base = current.items === items ? current.index : 0;
+
         return {
           items,
           index: typeof update === "function" ? update(base) : update,
@@ -75,10 +78,12 @@ export const SuggestionList = React.forwardRef<
   React.useEffect(() => {
     const viewport = viewportRef.current;
     const option = activeOptionRef.current;
+
     if (!viewport || !option) return;
     // Scroll only the popup, so keyboard navigation never moves the editor/page.
     const top = option.offsetTop - viewport.offsetTop;
     const bottom = top + option.offsetHeight;
+
     if (top < viewport.scrollTop) viewport.scrollTop = top;
     else if (bottom > viewport.scrollTop + viewport.clientHeight) {
       viewport.scrollTop = bottom - viewport.clientHeight;
@@ -87,6 +92,7 @@ export const SuggestionList = React.forwardRef<
 
   const select = (index: number) => {
     const item = items[index];
+
     if (!item) return;
     command(item);
   };
@@ -95,18 +101,24 @@ export const SuggestionList = React.forwardRef<
     onKeyDown: ({ event }) => {
       if (event.key === "ArrowDown") {
         setActiveIndex((current) => (current + 1) % Math.max(items.length, 1));
+
         return true;
       }
+
       if (event.key === "ArrowUp") {
         setActiveIndex((current) =>
           current <= 0 ? Math.max(items.length - 1, 0) : current - 1,
         );
+
         return true;
       }
+
       if (event.key === "Enter") {
         select(activeIndex);
+
         return true;
       }
+
       return false;
     },
   }));
@@ -135,6 +147,7 @@ export const SuggestionList = React.forwardRef<
         >
           {items.map((item, index) => {
             const isActive = index === activeIndex;
+
             return (
               <li key={item.id} role="presentation">
                 <button

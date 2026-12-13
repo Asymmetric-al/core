@@ -102,6 +102,7 @@ async function fetchContributionDetail(
     contributionDetailAnswerSchema,
     { refused: DETAIL_REFUSED, unread: DETAIL_UNREAD },
   );
+
   return contribution;
 }
 

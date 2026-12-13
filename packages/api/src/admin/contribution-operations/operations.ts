@@ -29,6 +29,7 @@ import {
   isCountedIntake,
   loadGiftHolds,
   loadLineBasedGiftLines,
+  type LineBasedGiftLine,
 } from "../../shared/line-based-gifts";
 import { missionariesWithLoginProfiles } from "../../shared/queries";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
@@ -36,6 +37,11 @@ import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
+import {
+  asPostedContributionRowsClient,
+  loadStaffPostedContributionRows,
+  type PostedContributionRowsSourceClient,
+} from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
@@ -58,9 +64,11 @@ import type {
   ContributionAdjustmentEffectiveValues,
   ContributionAdjustmentRecord,
 } from "../contribution-shared/effective-values";
+import type { SharedContributionCorrectionState } from "../contribution-shared/row-contract";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type SupabaseAdmin = AdminSupabaseClient;
+
 type JsonRecord = Record<string, unknown>;
 
 const UUID_PATTERN =
@@ -152,10 +160,13 @@ export async function findPostedGiftId(input: {
     .maybeSingle();
 
   assertNoError(error, "Failed to verify posted gift status.");
+
   if (data === null || (Array.isArray(data) && data.length === 0)) return null;
   const id = isRecord(data) ? asString(data.id) : null;
+
   if (!id)
     throw new ApiHttpError(500, "Could not confirm the posted gift identity.");
+
   return id;
 }
 
@@ -175,6 +186,7 @@ export async function assertNotPostedLineBasedGift(input: {
   if (donationResult.error || !isRecord(donationResult.data)) {
     return;
   }
+
   if (asString(donationResult.data.intake_format) !== "line_based") {
     return;
   }
@@ -187,6 +199,7 @@ export async function assertNotPostedLineBasedGift(input: {
     .maybeSingle();
 
   assertNoError(stagedResult.error, "Failed to verify staged gift status.");
+
   if (
     isRecord(stagedResult.data) &&
     asString(stagedResult.data.status) === "posted"
@@ -244,6 +257,7 @@ async function maybeFetchTenantRow(input: {
     .maybeSingle();
 
   assertNoError(error, `Failed to load ${input.table}.`);
+
   return isRecord(data) ? data : null;
 }
 
@@ -294,10 +308,12 @@ export async function loadDesignationSetData(input: {
     ...input.extraFundIds,
     ...allocations.map((allocation) => allocation.fund_id),
   ]);
+
   const missionaryIds = uniqueReferenceIds([
     ...input.extraMissionaryIds,
     ...allocations.map((allocation) => allocation.missionary_id),
   ]);
+
   const queryableFundIds = fundIds.filter(isUuid);
   const queryableMissionaryIds = missionaryIds.filter(isUuid);
 
@@ -364,6 +380,7 @@ function collectEffectiveReferenceIds(input: {
   missionaryIds: Array<string | null | undefined>;
 } {
   const fundIds: Array<string | null | undefined> = [input.effective.fundId];
+
   const missionaryIds: Array<string | null | undefined> = [
     input.effective.missionaryId,
   ];
@@ -414,6 +431,7 @@ async function loadContributionOperationDetail(input: {
   tenantId: string;
   contributionId: string;
   withHolds?: boolean;
+  postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
   const donationResult = await input.supabaseAdmin
     .from("donations")
@@ -437,6 +455,7 @@ async function loadContributionOperationDetail(input: {
 
   const donation = normalizeDonation(donationResult.data);
   const adjustments = await loadContributionAdjustments(input);
+
   const [
     donorRow,
     stagedGiftResult,
@@ -528,6 +547,7 @@ async function loadContributionOperationDetail(input: {
     correctionRequestResult.error,
     "Failed to load correction requests.",
   );
+
   const correctionRequestRows = (
     (correctionRequestResult.data ?? []) as JsonRecord[]
   ).map((request) => ({
@@ -535,16 +555,19 @@ async function loadContributionOperationDetail(input: {
     actionType: asString(request.action_type) ?? "unknown",
     payload: isRecord(request.payload) ? request.payload : {},
   }));
+
   // Names for each request's proposed change and its requester, so an
   // approver sees the change itself rather than only its reason.
   const correctionReferences = correctionRequestReferenceIds(
     correctionRequestRows,
   );
+
   const requesterProfileIds = uniqueReferenceIds(
     correctionRequestRows.map((request) =>
       asString(request.row.requested_by_profile_id),
     ),
   ).filter(isUuid);
+
   // A requester is named when their login holds a membership in this tenant,
   // revoked ones included: the request is history (AL-2675, NR-68).
   const requesterMemberIds = await tenantMemberProfileIds(
@@ -553,6 +576,7 @@ async function loadContributionOperationDetail(input: {
     requesterProfileIds,
     { includeRevoked: true },
   );
+
   const requesterProfilesResult =
     requesterMemberIds.length > 0
       ? await input.supabaseAdmin
@@ -560,11 +584,13 @@ async function loadContributionOperationDetail(input: {
           .select("id, display_name, full_name, first_name, last_name, email")
           .in("id", requesterMemberIds)
       : { data: [], error: null };
+
   assertNoError(
     requesterProfilesResult.error,
     "Failed to load correction requesters.",
   );
   const relinkDonorIds = correctionReferences.donorIds.filter(isUuid);
+
   const relinkDonorsResult =
     relinkDonorIds.length > 0
       ? await input.supabaseAdmin
@@ -573,26 +599,32 @@ async function loadContributionOperationDetail(input: {
           .eq("tenant_id", input.tenantId)
           .in("id", relinkDonorIds)
       : { data: [], error: null };
+
   assertNoError(
     relinkDonorsResult.error,
     "Failed to load correction request donors.",
   );
+
   const relinkDonorNames = new Map(
     ((relinkDonorsResult.data ?? []) as JsonRecord[]).flatMap((donor) => {
       const id = asString(donor.id);
       const name = asString(donor.name);
+
       return id && name ? [[id, name] as const] : [];
     }),
   );
+
   const requesterNames = new Map(
     ((requesterProfilesResult.data ?? []) as JsonRecord[]).flatMap(
       (profile) => {
         const id = asString(profile.id);
         const label = resolveContributionProfileLabel(profile);
+
         return id && label ? [[id, label] as const] : [];
       },
     ),
   );
+
   assertNoError(crmLinksResult.error, "Failed to load CRM record links.");
   assertNoError(
     pledgeGiftHistoryResult.error,
@@ -620,16 +652,40 @@ async function loadContributionOperationDetail(input: {
     : null;
 
   const isLineBasedGift = donation.intakeFormat === "line_based";
+
   const isPostedLineBasedGift =
     isLineBasedGift &&
     (stagedGift?.status === "posted" || Boolean(await findPostedGiftId(input)));
-  const postedLines = isPostedLineBasedGift
-    ? ((
-        await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
-          input.contributionId,
-        ])
-      ).get(input.contributionId) ?? [])
-    : undefined;
+
+  let postedLines: LineBasedGiftLine[] | undefined;
+  let postedCorrectionState: SharedContributionCorrectionState | undefined;
+
+  if (isPostedLineBasedGift) {
+    if (input.postedClient) {
+      const postedRows = await loadStaffPostedContributionRows(
+        asPostedContributionRowsClient(input.postedClient),
+        input.tenantId,
+        [input.contributionId],
+      );
+
+      const postedRow = postedRows.get(input.contributionId);
+
+      if (!postedRow) {
+        throw new ApiHttpError(500, "Posted contribution row missing.");
+      }
+
+      postedLines = postedRow.lines;
+      postedCorrectionState = postedRow.correctionState;
+    } else {
+      postedLines =
+        (
+          await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
+            input.contributionId,
+          ])
+        ).get(input.contributionId) ?? [];
+    }
+  }
+
   const effectivePreview = deriveEffectiveContribution({
     original: {
       amountCents: donation.amount,
@@ -640,6 +696,7 @@ async function loadContributionOperationDetail(input: {
     adjustments,
     postedLines,
   });
+
   const effectiveReferences = collectEffectiveReferenceIds({
     effective: effectivePreview.effective,
     effectiveDesignationLines: effectivePreview.effectiveDesignationLines,
@@ -656,9 +713,11 @@ async function loadContributionOperationDetail(input: {
       : null;
 
   const pledgeFundId = pledgeRow ? asString(pledgeRow.fund_id) : null;
+
   const pledgeMissionaryId = pledgeRow
     ? asString(pledgeRow.missionary_id)
     : null;
+
   const [designationData, stagedGiftParentCrmLinksResult] = await Promise.all([
     loadDesignationSetData({
       supabaseAdmin: input.supabaseAdmin,
@@ -688,13 +747,16 @@ async function loadContributionOperationDetail(input: {
           .order("created_at", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
   ]);
+
   assertNoError(
     stagedGiftParentCrmLinksResult.error,
     "Failed to load staged gift CRM record links.",
   );
+
   const allocationIds = uniqueReferenceIds(
     designationData.allocations.map((allocation) => allocation.id),
   );
+
   const designationCrmLinksResult =
     allocationIds.length > 0
       ? await input.supabaseAdmin
@@ -707,10 +769,12 @@ async function loadContributionOperationDetail(input: {
           .in("allocation_id", allocationIds)
           .order("created_at", { ascending: true })
       : { data: [], error: null };
+
   assertNoError(
     designationCrmLinksResult.error,
     "Failed to load designation CRM record links.",
   );
+
   const crmLinks = mergeCrmPostLinksByAuthority({
     // A staged gift is the current parent authority. Keep it ahead of a
     // donation-keyed legacy parent so the detail model cannot surface stale
@@ -719,25 +783,31 @@ async function loadContributionOperationDetail(input: {
     donationLinks: mapCrmLinks(crmLinksResult.data),
     designationLinks: mapCrmLinks(designationCrmLinksResult.data),
   });
+
   const pledgeFund = pledgeFundId
     ? (designationData.funds.find((fund) => fund.id === pledgeFundId) ?? null)
     : null;
+
   const pledgeMissionary = pledgeMissionaryId
     ? (designationData.missionaries.find(
         (missionary) => missionary.id === pledgeMissionaryId,
       ) ?? null)
     : null;
+
   const pledgeGiftHistoryRows = Array.isArray(pledgeGiftHistoryResult.data)
     ? (pledgeGiftHistoryResult.data as JsonRecord[])
     : [];
+
   const latestPledgeGiftRow = pledgeGiftHistoryRows[0];
   // The query is limited to 1 row, so row length can never stand in for the
   // exact count; treat a missing count as zero rather than undercounting.
   const pledgeLinkedGiftCount = pledgeGiftHistoryResult.count ?? 0;
+
   const pledgeLastLinkedGiftAt =
     latestPledgeGiftRow !== undefined && isRecord(latestPledgeGiftRow)
       ? asString(latestPledgeGiftRow.gift_date)
       : null;
+
   const primaryFund =
     donation.fundId !== null
       ? (designationData.funds.find((fund) => fund.id === donation.fundId) ?? {
@@ -745,6 +815,7 @@ async function loadContributionOperationDetail(input: {
           name: null,
         })
       : null;
+
   const primaryMissionary = effectivePreview.effective.missionaryId
     ? (designationData.missionaries.find(
         (missionary) =>
@@ -767,8 +838,10 @@ async function loadContributionOperationDetail(input: {
     ),
     donors: relinkDonorNames,
   };
+
   const effectiveFundId = effectivePreview.effective.fundId ?? null;
   const effectiveMissionaryId = effectivePreview.effective.missionaryId ?? null;
+
   const correctionCurrent = {
     amountCents: effectivePreview.effective.amountCents ?? donation.amount,
     currencyCode: (donation.currency ?? "usd").toUpperCase(),
@@ -790,6 +863,7 @@ async function loadContributionOperationDetail(input: {
 
   return buildContributionDetail({
     postedLines,
+    postedCorrectionState,
     donation,
     donor: donorRow
       ? {
@@ -836,6 +910,7 @@ async function loadContributionOperationDetail(input: {
     correctionRequests: correctionRequestRows.map(
       ({ row: request, actionType, payload }) => {
         const requestedByProfileId = asString(request.requested_by_profile_id);
+
         return {
           id: asString(request.id) ?? "",
           actionType,
@@ -896,6 +971,7 @@ export async function loadContributionDetailFromSupabase(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
+  postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
   return loadContributionOperationDetail(input);
 }
@@ -912,11 +988,13 @@ function collectCorrectionReferenceIds(
 } {
   const fundIds = new Set<string>();
   const missionaryIds = new Set<string>();
+
   const addFund = (value: unknown) => {
     if (typeof value === "string" && value.length > 0) {
       fundIds.add(value);
     }
   };
+
   const addMissionary = (value: unknown) => {
     if (typeof value === "string" && value.length > 0) {
       missionaryIds.add(value);
@@ -927,6 +1005,7 @@ function collectCorrectionReferenceIds(
   addMissionary(effectiveValues.missionaryId);
 
   const lines = effectiveValues.designationLines;
+
   if (Array.isArray(lines)) {
     for (const line of lines) {
       addFund(line.fundId);
@@ -944,15 +1023,19 @@ async function findMissingReferenceIds(input: {
   ids: string[];
 }): Promise<string[]> {
   const queryableIds = input.ids.filter(isUuid);
+
   if (!queryableIds.length) return input.ids;
+
   const query = input.supabaseAdmin
     .from(input.table)
     .select("id")
     .eq("tenant_id", input.tenantId)
     .in("id", queryableIds);
+
   const { data, error } = await (input.table === "funds"
     ? query.is("system_purpose", null)
     : query);
+
   if (error) {
     throw new Error(error.message);
   }
@@ -960,6 +1043,7 @@ async function findMissingReferenceIds(input: {
   const found = new Set(
     ((data ?? []) as Array<{ id: string }>).map((row) => row.id),
   );
+
   return input.ids.filter((id) => !found.has(id));
 }
 
@@ -969,15 +1053,19 @@ async function findUnavailableNewFundIds(input: {
   ids: string[];
 }): Promise<string[]> {
   const ids = input.ids.filter(isUuid);
+
   if (ids.length === 0) return [];
+
   const { data, error } = await input.supabaseAdmin
     .from("funds")
     .select("id, is_active, public_visibility")
     .eq("tenant_id", input.tenantId)
     .in("id", ids);
+
   if (error) {
     throw new Error(error.message);
   }
+
   return (
     (data ?? []) as Array<{
       id: string;
@@ -1009,6 +1097,7 @@ async function assertCorrectionReferencesExist(input: {
       tenantId: input.tenantId,
       ids: fundIds,
     });
+
     if (missing.length > 0) {
       throw new ApiHttpError(
         400,
@@ -1024,6 +1113,7 @@ async function assertCorrectionReferencesExist(input: {
       (id) => !input.keptFundIds.has(id),
     ),
   });
+
   if (unavailable.length > 0) {
     throw new ApiHttpError(
       400,
@@ -1038,6 +1128,7 @@ async function assertCorrectionReferencesExist(input: {
       tenantId: input.tenantId,
       ids: missionaryIds,
     });
+
     if (missing.length > 0) {
       throw new ApiHttpError(
         400,
@@ -1116,6 +1207,7 @@ export function currentLegacyReceiptEligible(detail: ContributionDetail) {
 }
 
 type ReceiptDecision = "not_due" | "replace_first" | "follow_up";
+
 function storedReceiptDecision(value: unknown): ReceiptDecision | null {
   return value === "not_due" ||
     value === "replace_first" ||
@@ -1145,10 +1237,13 @@ async function findCorrectionByKey(input: {
     .eq("tenant_id", input.tenantId)
     .eq("idempotency_key", input.idempotencyKey)
     .maybeSingle();
+
   if (error) {
     throw new Error(error.message);
   }
+
   const row = data as Record<string, unknown> | null;
+
   return row && typeof row.id === "string"
     ? {
         id: row.id,
@@ -1251,6 +1346,7 @@ export async function applyContributionCorrection(input: {
     contributionId: input.contributionId,
     withHolds: false,
   };
+
   let keyed = input.idempotencyKey
     ? await findCorrectionByKey({
         supabaseAdmin: input.supabaseAdmin,
@@ -1258,14 +1354,17 @@ export async function applyContributionCorrection(input: {
         idempotencyKey: input.idempotencyKey,
       })
     : null;
+
   if (keyed && keyed.donationId !== input.contributionId) {
     refuseKeyOfAnotherGift();
   }
+
   const before = await loadContributionOperationDetail(detailInput);
 
   if (before.isPostedLineBasedGift) {
     throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
   }
+
   if (before.isLineBasedGift) {
     throw new ApiHttpError(
       409,
@@ -1276,6 +1375,7 @@ export async function applyContributionCorrection(input: {
   const revisionChanged = Boolean(
     input.expectedRevision && input.expectedRevision !== before.revision,
   );
+
   if (
     !keyed &&
     input.idempotencyKey &&
@@ -1286,9 +1386,11 @@ export async function applyContributionCorrection(input: {
       tenantId: input.tenantId,
       idempotencyKey: input.idempotencyKey,
     });
+
     if (keyed && keyed.donationId !== input.contributionId)
       refuseKeyOfAnotherGift();
   }
+
   if (!keyed && revisionChanged) {
     throw new ApiHttpError(
       409,
@@ -1300,6 +1402,7 @@ export async function applyContributionCorrection(input: {
     input.actionType,
     input.payload,
   );
+
   if (keyed) {
     assertSameCorrection(keyed, input.actionType, effectiveValues);
   }
@@ -1322,11 +1425,13 @@ export async function applyContributionCorrection(input: {
   });
 
   const affectedFields = computeReceiptAffectedFields(effectiveValues);
+
   const dueBeforeAndAfter =
     correctionReplacesReceipt(before.shared.receiptStatus) &&
     giftTakesCorrectedReceipt(before) &&
     giftTakesCorrectedReceipt(before, effectiveValues) &&
     affectedFields.length > 0;
+
   const decision: ReceiptDecision | null = keyed
     ? keyed.receiptDecision
     : !dueBeforeAndAfter
@@ -1334,6 +1439,7 @@ export async function applyContributionCorrection(input: {
       : firstReceiptNotGone(before.shared.receiptStatus)
         ? "replace_first"
         : "follow_up";
+
   const receiptAffected =
     decision === "replace_first" || decision === "follow_up";
 
@@ -1347,6 +1453,7 @@ export async function applyContributionCorrection(input: {
     )
       ? current
       : await loadContributionOperationDetail(detailInput);
+
     return {
       before: summarizeEffectiveDetail(before),
       after: summarizeEffectiveDetail(detail),
@@ -1386,39 +1493,47 @@ export async function applyContributionCorrection(input: {
 
   if (rpcResult.error) {
     const raw = (rpcResult.error.message ?? "").trim();
+
     if (raw === "receipt_decision_changed") {
       throw new ApiHttpError(
         409,
         "This gift's receipt changed since you loaded it. Reload the gift and review it again.",
       );
     }
+
     if (raw === "posted_gift_mutation_refused") {
       throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
+
     if (raw === "line_based_unposted_correction_refused") {
       throw new ApiHttpError(
         409,
         UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
       );
     }
+
     if (raw === "correction_request_already_decided") {
       throw new ApiHttpError(
         409,
         "This correction request was decided concurrently. Reload to see the outcome.",
       );
     }
+
     if (raw === "correction_request_mismatch") {
       throw new ApiHttpError(
         409,
         "Approved correction request does not match this contribution action.",
       );
     }
+
     if (raw === "correction_request_not_found") {
       throw new ApiHttpError(404, "Correction request not found.");
     }
+
     if (raw === "contribution_not_found") {
       throw new ApiHttpError(404, "Contribution not found.");
     }
+
     throw new Error(
       rpcResult.error.message ?? "Failed to apply contribution adjustment.",
     );
@@ -1427,6 +1542,7 @@ export async function applyContributionCorrection(input: {
   const lockedRow = (
     Array.isArray(rpcResult.data) ? rpcResult.data[0] : rpcResult.data
   ) as ApplyAdjustmentLockedRow | null | undefined;
+
   if (
     !lockedRow ||
     !isRecord(lockedRow) ||
@@ -1445,12 +1561,15 @@ export async function applyContributionCorrection(input: {
       effectiveValues: lockedRow.existing_effective_values ?? null,
       receiptDecision: storedReceiptDecision(lockedRow.stored_receipt_decision),
     };
+
     if (raced.donationId !== input.contributionId) {
       refuseKeyOfAnotherGift();
     }
+
     assertSameCorrection(raced, input.actionType, effectiveValues);
     const current = await loadContributionOperationDetail(detailInput);
     const replayed = await replay(raced.id, current, raced.receiptDecision);
+
     return {
       ...replayed,
       ...(decisionRecorded ? { decisionRecorded: true } : {}),
@@ -1459,6 +1578,7 @@ export async function applyContributionCorrection(input: {
 
   const adjustmentId = lockedRow.adjustment_id;
   const after = await loadContributionOperationDetail(detailInput);
+
   const receiptOutcome: ReceiptDeliveryOutcome | null = receiptAffected
     ? retiredReceiptOutcome(affectedFields)
     : null;

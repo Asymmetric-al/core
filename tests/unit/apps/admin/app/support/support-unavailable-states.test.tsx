@@ -59,13 +59,9 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: vi.fn(),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
-// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
-// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
-// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub load-error classifier regression.
 import {
   isSupportQueryValidationError,
   shouldRethrowSupportLoadError,
@@ -90,8 +86,10 @@ function makeQuery(result: unknown) {
     or: vi.fn(() => query),
     select: vi.fn(() => query),
   };
+
   query.then = (onFulfilled, onRejected) =>
     Promise.resolve(result).then(onFulfilled, onRejected);
+
   return query;
 }
 
@@ -130,6 +128,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
       message:
         "Could not find the table 'public.support_tickets' in the schema cache",
     };
+
     mocks.fromMock.mockImplementation(() =>
       makeQuery({ data: null, error: missingTable }),
     );
@@ -137,35 +136,42 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     const listErr = await getSupportTicketsRoute(
       new NextRequest("http://localhost/api/admin/support/tickets"),
     );
+
     expect(listErr.status).toBe(503);
 
     const detailErr = await getSupportTicketRoute(
       new NextRequest("http://localhost/api/admin/support/tickets/SUP-1"),
       { params: Promise.resolve({ id: "SUP-1" }) },
     );
+
     expect(detailErr.status).toBe(503);
 
     const summaryErr = await getSupportSummaryRoute(
       new NextRequest("http://localhost/api/admin/support"),
     );
+
     expect(summaryErr.status).toBe(503);
 
     mocks.fromMock.mockImplementation(() =>
       makeQuery({ data: [], error: null }),
     );
+
     const listEmpty = await getSupportTicketsRoute(
       new NextRequest("http://localhost/api/admin/support/tickets"),
     );
+
     expect(listEmpty.status).toBe(200);
     expect(await listEmpty.json()).toEqual([]);
 
     mocks.fromMock.mockImplementation(() =>
       makeQuery({ data: null, error: null }),
     );
+
     const detailNotFound = await getSupportTicketRoute(
       new NextRequest("http://localhost/api/admin/support/tickets/SUP-404"),
       { params: Promise.resolve({ id: "SUP-404" }) },
     );
+
     expect(detailNotFound.status).toBe(404);
   });
 
@@ -221,6 +227,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     const element = SupportContactsPage({
       searchParams: Promise.resolve({}),
     });
+
     render((await resolveAsyncElement(element)) as ReactNode);
 
     const alert = screen.getByRole("alert");

@@ -5,6 +5,7 @@ import type {
 import type { Post, PostWithAuthor } from "../types/database";
 
 type Assert<T extends true> = T;
+
 type Same<A, B> = [A, B] extends [B, A] ? true : false;
 
 export type PostAssignmentContract = [

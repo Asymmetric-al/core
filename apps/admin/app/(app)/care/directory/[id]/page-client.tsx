@@ -62,6 +62,7 @@ import { formatDate } from "@/features/mission-control/care/utils";
 const minuteClock = {
   subscribe(onChange: () => void) {
     const timer = setInterval(onChange, 60_000);
+
     return () => clearInterval(timer);
   },
   getSnapshot: () => Math.floor(Date.now() / 60_000),
@@ -74,14 +75,17 @@ function useLocalTime(timeZone: string) {
     minuteClock.getSnapshot,
     minuteClock.getServerSnapshot,
   );
+
   if (minute === null) return null;
   const now = new Date(minute * 60_000);
+
   try {
     const time = new Intl.DateTimeFormat("en-US", {
       timeZone,
       hour: "numeric",
       minute: "2-digit",
     }).format(now);
+
     const hour = Number(
       new Intl.DateTimeFormat("en-US", {
         timeZone,
@@ -89,6 +93,7 @@ function useLocalTime(timeZone: string) {
         hourCycle: "h23",
       }).format(now),
     );
+
     return { time, workingHours: hour >= 9 && hour < 17 };
   } catch {
     return null;
@@ -103,6 +108,7 @@ function CareFactsCard({
   rows: Array<[string, React.ReactNode]>;
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId}>
       <Card>
@@ -141,6 +147,7 @@ function CareDetailsCard({
   goals: MemberCareGoal[];
 }) {
   const local = useLocalTime(personnel.timezone);
+
   return (
     <CareFactsCard
       title="Details"

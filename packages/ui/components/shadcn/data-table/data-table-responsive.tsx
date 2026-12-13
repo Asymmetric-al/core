@@ -75,6 +75,7 @@ export function DataTableResponsive<TData extends RowData, TValue>({
         ? { searchColumnKey: searchColumnId ?? searchKey }
         : undefined;
     }
+
     return {
       ...urlState,
       searchColumnKey: urlState.searchColumnKey ?? searchColumnId ?? searchKey,
@@ -97,4 +98,4 @@ export function DataTableResponsive<TData extends RowData, TValue>({
   return <DataTableResponsiveBody {...shared} />;
 }
 
-export type { DataTableResponsiveProps };
+export type { DataTableResponsiveProps } from "./data-table-responsive-types";

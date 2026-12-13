@@ -20,8 +20,10 @@ const exportResult = {
 
 const UNREAD_TEMPLATES =
   "Email templates couldn’t be read. Reload the page to try again.";
+
 const UNKNOWN_SAVE =
   "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+
 const UNKNOWN_TEST_SEND =
   "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 
@@ -55,6 +57,7 @@ function templateRow(fields: Record<string, unknown> = {}) {
 
 function savedAnswer(fields: Record<string, unknown> = {}) {
   const template = templateRow(fields);
+
   return {
     success: true,
     template,
@@ -186,6 +189,7 @@ describe("persistEmailTemplate", () => {
       ok: true,
       json: async () => savedAnswer({ id: "tmpl_1", name: "Welcome" }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const saved = await persistEmailTemplate(
@@ -224,6 +228,7 @@ describe("persistEmailTemplate", () => {
       ok: true,
       json: async () => savedAnswer({ id: "tmpl_9", name: "Updated" }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     await persistEmailTemplate(
@@ -282,6 +287,7 @@ describe("sendTemplateTestEmail", () => {
         auditLogged: true,
       }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await sendTemplateTestEmail(
@@ -327,12 +333,14 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       "fetch",
       vi.fn(async () => {
         if (reply === "throws") throw new TypeError("Failed to fetch");
+
         if (reply === "cut off") {
           return new Response('{"success":', {
             status: 200,
             headers: { "content-type": "application/json" },
           });
         }
+
         return new Response(JSON.stringify(reply[0]), {
           status: reply[1],
           headers: { "content-type": "application/json" },
@@ -354,18 +362,22 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     ["a request that threw after it was sent", "throws" as const],
   ])("says a save may have been made after %s", async (_, reply) => {
     replying(reply);
+
     const failure = await persistEmailTemplate(metadata, exportResult).catch(
       (caught: unknown) => caught,
     );
+
     expect(failure).toBeInstanceOf(UnknownOutcomeError);
     expect((failure as Error).message).toBe(UNKNOWN_SAVE);
   });
 
   it("keeps a save the route refused a definite refusal, in the route's words", async () => {
     replying([{ error: "A template with this name already exists." }, 409]);
+
     const failure = await persistEmailTemplate(metadata, exportResult).catch(
       (caught: unknown) => caught,
     );
+
     expect(failure).toBeInstanceOf(RefusedWrite);
     expect((failure as Error).message).toBe(
       "A template with this name already exists.",
@@ -394,11 +406,13 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     ["a request that threw after it was sent", "throws" as const],
   ])("says a test email may have been sent after %s", async (_, reply) => {
     replying(reply);
+
     const failure = await sendTemplateTestEmail(
       "qa@example.com",
       metadata,
       exportResult,
     ).catch((caught: unknown) => caught);
+
     expect(failure).toBeInstanceOf(UnknownOutcomeError);
     expect((failure as Error).message).toBe(UNKNOWN_TEST_SEND);
   });
@@ -413,11 +427,13 @@ describe("an email studio write whose outcome is unknown is never a failure and 
       },
       422,
     ]);
+
     const failure = await sendTemplateTestEmail(
       "qa@example.com",
       metadata,
       exportResult,
     ).catch((caught: unknown) => caught);
+
     expect(failure).toBeInstanceOf(RefusedWrite);
     expect((failure as Error).message).toBe(
       "qa@example.com has unsubscribed and cannot be emailed.",

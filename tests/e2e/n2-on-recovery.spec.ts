@@ -30,6 +30,7 @@ function linkRow(selector: string) {
   const [status, email, surface, kind, row] = sql(
     `SELECT status || '|' || recipient_email_normalized || '|' || surface || '|' || kind || '|' || row_to_json(l)::text FROM public.protected_action_links l WHERE selector = ${quote(selector)}`,
   ).split("|");
+
   return { status, email, surface, kind, row: row ?? "" };
 }
 
@@ -43,7 +44,9 @@ async function exactHeaders(response: Response, nonce: string) {
     ),
     "content-security-policy": doorwayPolicy(nonce),
   };
+
   const all = await response.headersArray();
+
   for (const [name, value] of Object.entries(expected)) {
     expect(
       all.filter((header) => header.name.toLowerCase() === name),
@@ -62,6 +65,7 @@ function savePerson(email: string): Saved {
   const [id, hash] = sql(
     `SELECT id || '|' || encrypted_password FROM auth.users WHERE email = ${quote(email)}`,
   ).split("|");
+
   return {
     id: id!,
     hash: hash ?? "",
@@ -79,6 +83,7 @@ function restorePerson(email: string, saved: Saved) {
   sql(
     `DELETE FROM public.protected_action_links WHERE tenant_id = '${TA}' AND recipient_user_id = '${saved.id}'`,
   );
+
   if (!saved.hadEpoch)
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${saved.id}'`);
   sql(
@@ -93,6 +98,7 @@ async function signInWith(
   password: string,
 ): Promise<string> {
   const context = await browser.newContext();
+
   try {
     const page = await context.newPage();
     await page.goto(loginPath);
@@ -102,6 +108,7 @@ async function signInWith(
     await page.locator("#password").fill(password);
     await button.click();
     await page.waitForURL((url) => !url.pathname.endsWith("/login"));
+
     return new URL(page.url()).pathname;
   } finally {
     await context.close();
@@ -118,8 +125,10 @@ async function recoverOnName(
   const fresh = async () => {
     const context = await browser.newContext();
     contexts.push(context);
+
     return context;
   };
+
   sql(
     `DELETE FROM private.link_issuance_windows WHERE kind = 'account' AND key_digest = ${accountDigest(person.email)}`,
   );
@@ -136,6 +145,7 @@ async function recoverOnName(
 
   const mine = () =>
     mail.stub.sent.filter((sent) => sent.body.to[0] === person.email);
+
   await expect.poll(() => mine().length, { timeout: 60_000 }).toBe(1);
   expect(mail.stub.refused, "every mail request was well formed").toEqual([]);
   const [sent] = mine();
@@ -173,14 +183,17 @@ async function recoverOnName(
   expect(nonce).not.toBe("");
   expect(html).toContain(`<style nonce="${nonce}">`);
   await exactHeaders(look!, nonce);
+
   const head = await asking.evaluate(async (target) => {
     const response = await fetch(target, { method: "HEAD" });
+
     return {
       status: response.status,
       body: await response.text(),
       cache: response.headers.get("cache-control"),
     };
   }, path);
+
   expect(head).toEqual({
     status: 200,
     body: "",
@@ -198,11 +211,13 @@ async function recoverOnName(
   expect(linkRow(selector).status, "opening the page redeems nothing").toBe(
     "issued",
   );
+
   const redeemed = press.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === path,
   );
+
   await press.getByRole("button", { name: "Continue" }).click();
   expect((await redeemed).status()).toBe(200);
   await expect(
@@ -217,6 +232,7 @@ async function recoverOnName(
     secure: true,
     sameSite: "Lax",
   });
+
   for (const cookie of held)
     expect(cookie.value, cookie.name).not.toContain(verifier!);
 
@@ -238,9 +254,11 @@ async function recoverOnName(
     sessionEmail(await pressing.cookies()),
     "the browser that pressed holds a session for the person",
   ).toBe(person.email);
+
   const stored = await press.evaluate(() =>
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
   );
+
   expect(stored).not.toContain(verifier!);
   expect(stored).not.toContain(password);
   const home = await press.goto(person.home);
@@ -262,17 +280,20 @@ async function recoverOnName(
 
   const replay = await (await fresh()).newPage();
   await replay.goto(link);
+
   const answered = replay.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === path,
   );
+
   await replay.getByRole("button", { name: "Continue" }).click();
   expect((await answered).status()).toBe(409);
   await expect(
     replay.getByRole("heading", { name: "This link was already opened" }),
   ).toBeVisible();
   expect(mine()).toHaveLength(1);
+
   return password;
 }
 
@@ -281,6 +302,7 @@ test("staff recovery on the organization's name: the organization's own sender m
 }) => {
   const saved = savePerson(Q_EMAIL);
   const contexts: BrowserContext[] = [];
+
   try {
     const password = await recoverOnName(browser, contexts, {
       email: Q_EMAIL,
@@ -288,6 +310,7 @@ test("staff recovery on the organization's name: the organization's own sender m
       home: "/admin",
       surface: "staff",
     });
+
     expect(
       await signInWith(browser, "/admin/login", Q_EMAIL, password),
     ).toMatch(/^\/admin(\/|$)/);
@@ -302,16 +325,19 @@ test("donor recovery on the organization's name goes through the donor doorway t
 }) => {
   const saved = savePerson(DONOR_EMAIL);
   const contexts: BrowserContext[] = [];
+
   try {
     const window = sql(
       `INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ('account', ${accountDigest(DONOR_EMAIL)}, date_bin(INTERVAL '15 minutes', now(), TIMESTAMPTZ '2000-01-01 00:00:00+00'), 10) ON CONFLICT (kind, key_digest, window_start) DO UPDATE SET hits = 10 RETURNING window_start::text`,
     ).split("\n")[0]!;
+
     const password = await recoverOnName(browser, contexts, {
       email: DONOR_EMAIL,
       base: "",
       home: "/donor-dashboard",
       surface: "donor_account",
     });
+
     expect(
       sql(
         `SELECT coalesce((SELECT hits FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${accountDigest(DONOR_EMAIL)} AND window_start = ${quote(window)}::timestamptz), 0)`,

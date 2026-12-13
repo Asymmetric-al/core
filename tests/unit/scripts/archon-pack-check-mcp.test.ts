@@ -24,21 +24,29 @@ import {
 const RUN_ID = "run-0123456789abcdef";
 const IMAGE = `sha256:${"c".repeat(64)}`;
 const CONTAINER = "d".repeat(64);
+
 // A pid that cannot belong to a live process on Linux (pid_max <= 2^22) or
 // Windows (pids are multiples of four).
 const DEAD_PID = "2147483646";
+
 const NO_IDENTITY =
   "Check executor unavailable: this session has no factory run identity. Report the check as missing evidence.";
+
 const NO_CONTEXT =
   "Check executor unavailable: no trusted run context. Report the check as missing evidence.";
+
 const BAD_COMMAND = "command must be a non-empty array of strings";
+
 const BUSY =
   "No check slot became free within 10 minutes: every slot was held by other checks (this run's other reviewer or another issue). Report this check as not run (missing evidence), not as a failure.";
+
 const ATTEMPT = "0f1e2d3c-4b5a-4987-8765-43210fedcba9";
+
 // Waiting for a slot advances a fake clock instead of real time.
 function fastClock(onSleep?: (count: number) => void) {
   let now = 0;
   let count = 0;
+
   return {
     now: () => now,
     sleep: async (ms: number) => {
@@ -47,6 +55,7 @@ function fastClock(onSleep?: (count: number) => void) {
     },
   };
 }
+
 const reconciled = (ok: boolean) =>
   vi.fn(async (_owner: Json) => ({
     ok,
@@ -66,6 +75,7 @@ const BUILD_CHECK = {
     },
   ],
 };
+
 const MICAIAH_CHECK = {
   workspaceRoot: "/srv/core-factory/views",
   workspaceDirectory: `/srv/core-factory/views/${RUN_ID}/micaiah`,
@@ -77,9 +87,12 @@ type Json = Record<string, unknown>;
 
 const roots: string[] = [];
 const inputs: PassThrough[] = [];
+
 afterEach(() => {
   vi.useRealTimers();
+
   for (const input of inputs.splice(0)) input.end();
+
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -111,6 +124,7 @@ function factory({
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-mcp-")),
   );
+
   roots.push(root);
   const runDir = path.join(root, "runs", RUN_ID);
   mkdirSync(runDir, { recursive: true });
@@ -130,11 +144,14 @@ function factory({
           },
         ),
   );
+
   const config: Json = {
     root,
     executor: { docker: "/usr/bin/docker", image: IMAGE },
   };
+
   if (limits) config.limits = limits;
+
   return {
     root,
     config,
@@ -152,6 +169,7 @@ function session(node = "build", runId = RUN_ID): Record<string, string> {
 
 function holdSlot(dir: string, owner?: string | Json) {
   mkdirSync(dir, { recursive: true });
+
   if (owner !== undefined)
     writeFileSync(
       path.join(dir, "owner"),
@@ -278,10 +296,12 @@ describe("runCheck refuses without a trusted run context", () => {
       path.join(root, "escaped-run", "context.json"),
       JSON.stringify({ v: 1, runId: escaping, nodes: defaultNodes() }),
     );
+
     const env = {
       WORKFLOW_ID: escaping,
       ARCHON_NODE_EXECUTION: JSON.stringify({ runId: escaping, path: "build" }),
     };
+
     const execute = passing();
 
     const result = await runCheck({ args: ARGS, env, config, execute });
@@ -449,9 +469,11 @@ describe("runCheck executes in the calling node's own workspace", () => {
 
   it("defaults the container target to /candidate when the context omits it", async () => {
     const { workspaceTarget: _omitted, ...check } = MICAIAH_CHECK;
+
     const { config } = factory({
       nodes: { review_micaiah: { role: "micaiah", check } },
     });
+
     const execute = passing();
 
     await runCheck({
@@ -473,6 +495,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
         },
       },
     });
+
     const execute = passing();
 
     await runCheck({ args: ARGS, env: session(), config, execute });
@@ -496,6 +519,7 @@ describe("runCheck executes in the calling node's own workspace", () => {
         },
       },
     });
+
     const execute = passing();
 
     await runCheck({ args: ARGS, env: session(), config, execute });
@@ -536,8 +560,10 @@ describe("runCheck records a receipt", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(START);
     const inner = passing(overrides);
+
     return vi.fn(async (input: Json) => {
       vi.setSystemTime(END);
+
       return inner(input);
     });
   }
@@ -669,8 +695,10 @@ describe("runCheck check slots", () => {
   it("records this server, the attempt and its container in the slot while the check runs", async () => {
     const { config, slot } = factory();
     let owner: Json | null = null;
+
     const execute = vi.fn(async (_input: Json) => {
       owner = JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8"));
+
       return {
         status: "passed",
         exitCode: 0,
@@ -720,6 +748,7 @@ describe("runCheck check slots", () => {
     const { config, slot } = factory();
     holdSlot(slot(0), { pid: process.pid, attempt: ATTEMPT, state: "running" });
     const execute = passing();
+
     const clock = fastClock((count) => {
       if (count === 3) rmSync(slot(0), { recursive: true, force: true });
     });
@@ -789,8 +818,10 @@ describe("runCheck check slots", () => {
     const { config, slot } = factory({ limits: { heavyCheckSlots: 2 } });
     holdSlot(slot(0), String(process.pid));
     let held: Json | null = null;
+
     const execute = vi.fn(async () => {
       held = JSON.parse(readFileSync(path.join(slot(1), "owner"), "utf8"));
+
       return {
         status: "passed",
         exitCode: 0,
@@ -959,12 +990,14 @@ describe("runCheck check slots", () => {
     { cleanupConfirmed: undefined },
   ])("retains incomplete executor capacity proof %j", async (flags) => {
     const { config, slot } = factory();
+
     const result = await runCheck({
       args: ARGS,
       env: session(),
       config,
       execute: passing(flags),
     });
+
     expect(
       JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
     ).toBe("unconfirmed");
@@ -973,6 +1006,7 @@ describe("runCheck check slots", () => {
   it("durably retains every uncertain attempt with its full original receipt", async () => {
     const { root, config } = factory({ limits: { heavyCheckSlots: 2 } });
     const artifacts = path.join(root, "artifacts");
+
     const receipt = {
       status: "failed",
       cleanupConfirmed: false,
@@ -986,6 +1020,7 @@ describe("runCheck check slots", () => {
         "core.archon.attempt": ATTEMPT,
       },
     };
+
     for (let index = 0; index < 2; index++) {
       await runCheck({
         args: ARGS,
@@ -995,14 +1030,18 @@ describe("runCheck check slots", () => {
         clock: fastClock(),
       });
     }
+
     const entries = readdirSync(path.join(artifacts, "round")).filter((name) =>
       name.startsWith("mcp-cleanup-"),
     );
+
     expect(entries).toHaveLength(2);
+
     for (const name of entries) {
       const entry = JSON.parse(
         readFileSync(path.join(artifacts, "round", name), "utf8"),
       );
+
       expect(entry.cleanup.receipt).toEqual(receipt);
       expect(entry.blocked.code).toBe("cleanup-unconfirmed");
     }
@@ -1016,6 +1055,7 @@ describe("runCheck check slots", () => {
       state: "running",
     });
     const execute = passing();
+
     const result = await runCheck({
       args: ARGS,
       env: session(),
@@ -1024,6 +1064,7 @@ describe("runCheck check slots", () => {
       reconcile: async () => ({ ok: true, remaining: ["container"] }),
       clock: fastClock(),
     });
+
     expect(result.isError).toBe(true);
     expect(execute).not.toHaveBeenCalled();
     expect(existsSync(slot(0))).toBe(true);
@@ -1084,8 +1125,10 @@ describe("runCheck check slots", () => {
       reconcile: reconciled(false),
       clock: fastClock(),
     });
+
     const reconcile = reconciled(true);
     const execute = passing();
+
     const accepted = await runCheck({
       args: ARGS,
       env: session(),
@@ -1156,6 +1199,7 @@ describe("runCheck when the executor throws", () => {
 
   it("releases the slot when the thrown receipt confirms cleanup", async () => {
     const { config, slot } = factory();
+
     const execute = vi.fn(async () => {
       throw cleanupError({
         status: "failed",
@@ -1172,6 +1216,7 @@ describe("runCheck when the executor throws", () => {
 
   it("records the thrown receipt's outcome", async () => {
     const { config, checksDir } = factory();
+
     const execute = vi.fn(async () => {
       throw cleanupError({
         status: "failed",
@@ -1193,6 +1238,7 @@ describe("runCheck when the executor throws", () => {
 
   it("retains the slot when an executor error supplies no cleanup receipt", async () => {
     const { config, slot } = factory();
+
     const execute = vi.fn(async () => {
       throw new Error("executor transport unavailable");
     });
@@ -1220,6 +1266,7 @@ describe("runCheck when the executor throws", () => {
 
       const execute = passing();
       const reconcile = reconciled(confirmed);
+
       const result = await runCheck({
         args: ARGS,
         env: session(),
@@ -1238,6 +1285,7 @@ describe("runCheck when the executor throws", () => {
 
   it("reports an error without a receipt as a failed check with evidence", async () => {
     const { config, checksDir } = factory();
+
     const execute = vi.fn(async () => {
       throw new Error("Invalid check input");
     });
@@ -1278,12 +1326,15 @@ describe("serve", () => {
     output.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
       let index: number;
+
       while ((index = buffer.indexOf("\n")) >= 0) {
         responses.push(JSON.parse(buffer.slice(0, index)) as Json);
         buffer = buffer.slice(index + 1);
       }
+
       if (waiting && responses.length >= waiting.count) waiting.resolve();
     });
+
     return {
       root,
       send(message: unknown) {
@@ -1295,6 +1346,7 @@ describe("serve", () => {
       received(count: number) {
         return new Promise<Json[]>((resolve) => {
           const done = () => resolve(responses.slice());
+
           if (responses.length >= count) done();
           else waiting = { count, resolve: done };
         });
@@ -1493,6 +1545,7 @@ describe("serve", () => {
     const output = new PassThrough();
     inputs.push(input);
     const lines: string[] = [];
+
     const answered = new Promise<void>((resolve) =>
       output.on("data", (chunk: Buffer) => {
         lines.push(chunk.toString("utf8"));
@@ -1530,6 +1583,7 @@ describe("serve", () => {
     const exit = vi.fn();
     let seen: AbortSignal | undefined;
     let finish: () => void = () => {};
+
     const check = vi.fn(
       ({ signal }: { signal: AbortSignal }) =>
         new Promise<{ isError: boolean; text: string }>((resolve) => {
@@ -1537,6 +1591,7 @@ describe("serve", () => {
           finish = () => resolve({ isError: false, text: "stopped" });
         }),
     );
+
     serve({ input, output, env: session(), configPath, signals, exit, check });
     input.write(
       JSON.stringify({
@@ -1546,8 +1601,10 @@ describe("serve", () => {
         params: { name: "run_check", arguments: ARGS },
       }) + "\n",
     );
+
     const stop = () =>
       event === "close" ? input.end() : signals.emit("SIGTERM");
+
     return { check, exit, stop, finish: () => finish(), signal: () => seen };
   }
 

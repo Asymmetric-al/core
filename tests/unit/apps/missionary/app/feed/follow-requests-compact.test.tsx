@@ -32,12 +32,14 @@ const request = (id: string, name: string): FollowerRequest => ({
 
 function Harness({ initial }: { initial: FollowerRequest[] }) {
   const [requests, setRequests] = useState(initial);
+
   return (
     <FollowerRequestsCard
       pendingRequests={requests}
       isLoadingRequests={false}
       onResolveRequest={(id) => {
         setRequests((prev) => prev.filter((item) => item.id !== id));
+
         return new Promise(() => {});
       }}
     />
@@ -61,9 +63,11 @@ describe("long names", () => {
     render(<Harness initial={[request("r1", LONG_NAME)]} />);
     const name = screen.getByText(LONG_NAME);
     const accept = screen.getByRole("button", { name: `Accept ${LONG_NAME}` });
+
     const decline = screen.getByRole("button", {
       name: `Decline ${LONG_NAME}`,
     });
+
     const actions = accept.parentElement!;
     expect(decline.parentElement).toBe(actions);
     // Two equal columns on phones, so the buttons line up under the name
@@ -90,6 +94,7 @@ describe("compact on phones", () => {
     const toggle = within(region).getByRole("button", {
       name: "Review requests",
     });
+
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     // Only phones collapse: wide screens hide the toggle and always show
     // the list in the side column.
@@ -98,6 +103,7 @@ describe("compact on phones", () => {
     const panel = document.getElementById(
       toggle.getAttribute("aria-controls")!,
     )!;
+
     expect(panel.contains(screen.getByRole("list"))).toBe(true);
     expect(panel.className).toMatch(/(^|\s)hidden(\s|$)/);
     expect(panel.className).toMatch(/\blg:block\b/);
@@ -118,9 +124,11 @@ describe("compact on phones", () => {
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.textContent).toContain("Hide");
+
     const panel = document.getElementById(
       toggle.getAttribute("aria-controls")!,
     )!;
+
     expect(panel.className).not.toMatch(/(^|\s)hidden(\s|$)/);
 
     fireEvent.click(screen.getByRole("button", { name: "Hide requests" }));

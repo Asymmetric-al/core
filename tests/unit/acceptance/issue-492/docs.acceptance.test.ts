@@ -6,8 +6,10 @@ import { ALL, BUNDLES, CODES, DEFAULTS, DOC, SUBROLES, read } from "./harness";
 const doc = () => {
   const text = read(DOC);
   expect(text, `${DOC} must exist`).not.toBe("");
+
   return text;
 };
+
 /** Markdown table rows (lines starting with "|") that mention `token` in backticks. */
 const rows = (text: string, token: string) =>
   text
@@ -17,25 +19,32 @@ const rows = (text: string, token: string) =>
 describe("#492 criterion 16: registry.md", () => {
   it("criterion 16: atom table lists every registry key (28 since AL-2675)", () => {
     const text = doc();
+
     for (const key of ALL)
       expect(rows(text, key).length, key).toBeGreaterThan(0);
   });
 
   it("criterion 16: bundles and default subjects (with their bundles) are documented", () => {
     const text = doc();
+
     for (const b of Object.keys(BUNDLES)) expect(text, b).toContain(`\`${b}\``);
+
     for (const s of SUBROLES) expect(text, s).toContain(s);
+
     for (const subject of [
       "staff:finance",
       "staff:member_care",
       "tenant_admin",
     ]) {
       const want = DEFAULTS[subject]!;
+
       const row = rows(text, subject).find((r) =>
         want.every((b) => r.includes(b)),
       );
+
       expect(row, `${subject} row with ${want.join(", ")}`).toBeDefined();
     }
+
     for (const m of ["member:donor", "member:missionary"])
       expect(text).toContain(`\`${m}\``);
   });
@@ -44,6 +53,7 @@ describe("#492 criterion 16: registry.md", () => {
     const text = doc();
     expect(text).toContain("resolveEffectiveCapabilities");
     expect(text).toContain("CapabilityResolutionError");
+
     for (const code of CODES) expect(text, code).toContain(`\`${code}\``);
   });
 
@@ -57,13 +67,16 @@ describe("#492 criterion 16: registry.md", () => {
 
   it("criterion 16: known unregistered capability-shaped strings (OQ4)", () => {
     const text = doc();
+
     const strings =
       "ai.settings.manage automation:manage finance:manage_contributions";
+
     for (const s of strings.split(" ")) expect(text, s).toContain(`\`${s}\``);
   });
 
   it("criterion 16: hand-offs to #2282 (#667(a)), #671, #497, #498 and #2281", () => {
     const text = doc();
+
     for (const n of ["#2282", "#667", "#671", "#497", "#498", "#2281"])
       expect(text, n).toMatch(new RegExp(`${n}(?!\\d)`));
   });

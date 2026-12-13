@@ -5,11 +5,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
+
 const styles = readFileSync(
   path.join(root, "apps/admin/src/styles/payloadStyles.css"),
   "utf8",
 );
+
 const adminRequire = createRequire(path.join(root, "apps/admin/package.json"));
+
 const upstream = readFileSync(
   path.join(
     path.dirname(adminRequire.resolve("@payloadcms/ui/css/app.css")),
@@ -17,6 +20,7 @@ const upstream = readFileSync(
   ),
   "utf8",
 );
+
 const shared = readFileSync(
   path.join(root, "packages/ui/styles/globals.css"),
   "utf8",
@@ -33,9 +37,11 @@ function declarations(source: string) {
 describe("Payload semantic theme contract", () => {
   it("replaces the removed theme variables with every installed semantic color token", () => {
     expect(styles).not.toContain("--theme-");
+
     const tokens = [...declarations(upstream).keys()].filter((name) =>
       name.startsWith("--color-"),
     );
+
     expect(tokens.length).toBeGreaterThan(100);
     const bridge = declarations(styles);
     expect(tokens.filter((name) => !bridge.has(name))).toEqual([]);
@@ -46,17 +52,21 @@ describe("Payload semantic theme contract", () => {
     const sharedTokens = declarations(shared);
     const colors = [...bridge].filter(([name]) => name.startsWith("--color-"));
     expect(colors.length).toBeGreaterThan(100);
+
     for (const [name, value] of colors) {
       expect(value, name).not.toMatch(/--ramp-|#[\da-f]+|rgba?\(|hsla?\(/i);
+
       const references = [...value.matchAll(/var\((--[\w-]+)/g)].map(
         ([, reference]) => reference!,
       );
+
       expect(references.length, name).toBeGreaterThan(0);
       expect(
         references.filter((reference) => !sharedTokens.has(reference)),
         name,
       ).toEqual([]);
     }
+
     expect(bridge.get("--color-bg")).toBe("var(--background)");
     expect(bridge.get("--color-text")).toBe("var(--foreground)");
     expect(bridge.get("--color-bg-brand")).toBe("var(--primary)");

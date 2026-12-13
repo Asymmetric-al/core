@@ -13,6 +13,7 @@ import { describe, expect, it } from "vitest";
 import * as H from "./harness";
 
 const { MARKER, BOT, PR_A, PR_B } = H;
+
 const OLD_RUN: H.PullRequestValues = {
   ...PR_A,
   headSha: "0000aaaa1111bbbb2222cccc3333dddd4444eeee",
@@ -26,13 +27,17 @@ const visibleLines = (body: string) =>
     .split("\n")
     .map((l) => l.trim())
     .filter((l) => l !== "");
+
 const runUrl = (v: H.PullRequestValues) =>
   `${H.SERVER_URL}/${H.REPO}/actions/runs/${v.runId}/attempts/${v.runAttempt}`;
+
 const methods = (out: H.SimulateOutcome) => out.writes.map((c) => c.method);
+
 const deletedIds = (out: H.SimulateOutcome) =>
   out.writes
     .filter((c) => c.method === "DELETE")
     .map((c) => Number(/issues\/comments\/(\d+)$/.exec(c.path)?.[1]));
+
 /** Sanity every run must pass: fake API understood every call. */
 const expectModelled = (out: H.SimulateOutcome) => {
   expect(out.jobRan, "job if: skipped a settled same-repo PR run").toBe(true);
@@ -110,8 +115,10 @@ describe("#2221 criterion 1: exactly one marker comment with the exact first lin
       values: PR_B,
       comments: MIXED.map((c) => ({ ...c })),
     });
+
     expectModelled(out);
     expect(out.calls.length).toBeGreaterThan(0);
+
     for (const call of out.calls) {
       expect(call.token, `${call.method} ${call.path}`).toBe(H.FAKE_TOKEN);
       expect(call.path, "only this repo").toMatch(
@@ -132,6 +139,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
         { id: 501, login: BOT, body: H.markerBody("success", OLD_RUN) },
       ],
     });
+
     expectModelled(out);
     expect(methods(out)).toEqual(["DELETE", "POST"]);
     expect(out.writes[0]!.path).toBe(H.commentPath(501));
@@ -145,10 +153,12 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
 
   it("a re-run of the same head: same delete-then-create, new attempt link", () => {
     const rerun = { ...PR_A, runAttempt: "2" };
+
     const out = H.simulate({
       values: rerun,
       comments: [{ id: 502, login: BOT, body: H.markerBody("failure", PR_A) }],
     });
+
     expectModelled(out);
     expect(methods(out)).toEqual(["DELETE", "POST"]);
     expect(deletedIds(out)).toEqual([502]);
@@ -165,6 +175,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
         { id: 603, login: BOT, body: H.markerBody("failure", OLD_RUN) },
       ],
     });
+
     expectModelled(out);
     expect(deletedIds(out).sort()).toEqual([601, 603]);
     expect(methods(out)).toEqual(["DELETE", "DELETE", "POST"]);
@@ -177,6 +188,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
       login: "octocat",
       body: H.markerBody("success", PR_A),
     };
+
     const out = H.simulate({ values: PR_A, comments: [foreign] });
     expectModelled(out);
     expect(methods(out)).toEqual(["POST"]);
@@ -190,6 +202,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
       login: i % 2 ? "octocat" : BOT,
       body: `chatter ${i}`,
     }));
+
     const out = H.simulate({
       values: PR_A,
       comments: [
@@ -197,6 +210,7 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
         { id: 5000, login: BOT, body: H.markerBody("success", OLD_RUN) },
       ],
     });
+
     expectModelled(out);
     expect(deletedIds(out)).toEqual([5000]);
     expect(methods(out)).toEqual(["DELETE", "POST"]);
@@ -210,8 +224,10 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
       values: PR_A,
       comments: MIXED.map((c) => ({ ...c })),
     });
+
     expectModelled(out);
     expect(deletedIds(out)).toEqual([108]);
+
     for (const c of MIXED.filter((c) => c.id !== 108)) {
       expect(out.comments, `comment ${c.id} must be untouched`).toContainEqual(
         c,
@@ -227,6 +243,7 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
         { id: 802, login: BOT, body: H.markerBody("failure", OLD_RUN) },
       ],
     });
+
     expectModelled(out);
     const order = methods(out);
     expect(order.filter((m) => m === "POST")).toHaveLength(1);
@@ -250,6 +267,7 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
           result,
           comments: comments.map((c) => ({ ...c })),
         });
+
         expectModelled(out);
         expect(
           out.writes.filter((c) => c.method === "PATCH" || c.method === "PUT"),
@@ -264,7 +282,9 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
       values: PR_A,
       comments: MIXED.map((c) => ({ ...c })),
     });
+
     expectModelled(out);
+
     for (const call of out.writes) {
       if (call.method === "DELETE") expect(call.path).toBe(H.commentPath(108));
       else
@@ -280,6 +300,7 @@ describe("#2221 ruling 2: cancelled runs post nothing", () => {
   const earlier = () => [
     { id: 1201, login: BOT, body: H.markerBody("success", OLD_RUN) },
   ];
+
   it.each(["success", "failure", "cancelled"])(
     "run cancelled (ci-gate %s): job skipped, zero API calls",
     (result) => {
@@ -289,6 +310,7 @@ describe("#2221 ruling 2: cancelled runs post nothing", () => {
         runCancelled: true,
         comments: earlier(),
       });
+
       expect(out.jobRan).toBe(false);
       expect(out.calls).toEqual([]);
       expect(out.comments).toEqual(earlier());
@@ -308,6 +330,7 @@ describe("#2221 criterion 5: posting errors warn and never fail", () => {
   const earlier = () => [
     { id: 1301, login: BOT, body: H.markerBody("success", OLD_RUN) },
   ];
+
   const cases: [string, H.SimulateInput][] = [
     [
       "403 read-only token on POST (Dependabot)",
@@ -404,6 +427,7 @@ describe("#2221 criterion 5: posting errors warn and never fail", () => {
     ],
     ["gh missing from PATH", { withoutGh: true }],
   ];
+
   it.each(cases)(
     "%s: emits ::warning:: and the job stays green",
     (_label, input) => {
@@ -435,11 +459,14 @@ describe("#2221 criterion 10: no write when the PR head moved", () => {
         { id: 1401, login: BOT, body: H.markerBody("success", OLD_RUN) },
       ],
     });
+
     expectModelled(out);
+
     const read = out.calls.findIndex(
       (c) =>
         c.method === "GET" && c.path === `repos/${H.REPO}/pulls/${PR_A.number}`,
     );
+
     const firstWrite = out.calls.findIndex(H.isWrite);
     expect(
       read,
@@ -459,6 +486,7 @@ describe("#2221 criterion 10: no write when the PR head moved", () => {
       currentHeadSha: "feedfacefeedfacefeedfacefeedfacefeedface",
       comments: comments.map((c) => ({ ...c })),
     });
+
     expectModelled(out);
     expect(out.writes).toEqual([]);
     expect(out.jobFailed).toBe(false);

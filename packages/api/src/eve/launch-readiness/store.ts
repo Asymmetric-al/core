@@ -99,44 +99,57 @@ export async function loadActiveEveModelPolicyBinding(input: {
         "Tenant scope is required to read active Eve model policy.",
       );
     }
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       "read_eve_model_policy_catalog",
       { p_tenant_id: input.tenantId, p_limit: 1 },
     );
+
     if (error) throw new Error(error.message);
     const catalog = platformCatalogPoliciesSchema.safeParse(data);
+
     if (!catalog.success) return null;
+
     const candidate =
       catalog.data.active_policy !== undefined
         ? catalog.data.active_policy
         : catalog.data.policies.find(
             (row) => row.status === "active" && row.eval_status === "passed",
           );
+
     const active =
       candidate &&
       candidate.status === "active" &&
       candidate.eval_status === "passed"
         ? candidate
         : null;
+
     const parsed = activeModelPolicyBindingRowSchema.safeParse(active);
+
     if (!parsed.success) return null;
+
     return {
       revision: parsed.data.policy_hash,
       version: parsed.data.version,
     };
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("Eve launch store client is unavailable.");
   }
+
   const { data, error } = await input.supabaseAdmin
     .from("eve_model_policies")
     .select("version, policy_hash, eval_status")
     .eq("scope_type", "platform")
     .eq("status", "active")
     .maybeSingle();
+
   if (error) throw new Error(error.message);
   const parsed = activeModelPolicyBindingRowSchema.safeParse(data);
+
   if (!parsed.success) return null;
+
   return {
     revision: parsed.data.policy_hash,
     version: parsed.data.version,
@@ -145,6 +158,7 @@ export async function loadActiveEveModelPolicyBinding(input: {
 
 function toReview(row: unknown): EveLaunchReview {
   const parsed = reviewRowSchema.parse(row);
+
   return {
     createdAt: parsed.created_at,
     decision: parsed.decision,
@@ -160,6 +174,7 @@ function toManifest(input: {
   row: unknown;
 }): EveLaunchManifestRecord {
   const parsed = manifestRowSchema.parse(input.row);
+
   return {
     auditId: parsed.audit_id,
     contentHash: parsed.content_hash,
@@ -192,17 +207,21 @@ function withCurrentReadiness(
   if (!REEVALUATED_MANIFEST_STATUSES.includes(manifest.status)) {
     return manifest;
   }
+
   const evaluation = evaluateEveLaunchReadiness({
     document: manifest.document,
   });
+
   if (evaluation.ready) {
     return { ...manifest, evaluation };
   }
+
   return { ...manifest, evaluation, status: "expired" };
 }
 
 function toLaunch(row: unknown): EveLaunchRecord {
   const parsed = launchRowSchema.parse(row);
+
   return {
     activatedAt: parsed.activated_at,
     activatedByProfileId: parsed.activated_by_profile_id,
@@ -225,7 +244,9 @@ export async function hasEveLaunchPermission(input: {
   tenantId: string;
 }): Promise<boolean> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) throw new Error("Eve launch store client is unavailable.");
+
   const { data, error } = await client
     .from("eve_launch_permission_grants")
     .select("id")
@@ -234,7 +255,9 @@ export async function hasEveLaunchPermission(input: {
     .eq("permission", input.permission)
     .eq("is_active", true)
     .maybeSingle();
+
   if (error) throw new Error(error.message);
+
   return data !== null;
 }
 
@@ -251,7 +274,9 @@ export async function createEveLaunchManifestRecord(input: {
       p_manifest_id: crypto.randomUUID(),
     },
   );
+
   if (error) launchRefusal(error);
+
   return toManifest({ reviews: [], row: data });
 }
 
@@ -262,7 +287,9 @@ export async function loadEveLaunchManifest(input: {
   tenantId: string;
 }): Promise<EveLaunchManifestRecord | null> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) throw new Error("Eve launch store client is unavailable.");
+
   const [{ data, error }, reviewResult] = await Promise.all([
     client
       .from("eve_launch_manifests")
@@ -278,9 +305,13 @@ export async function loadEveLaunchManifest(input: {
       .eq("manifest_id", input.manifestId)
       .eq("tenant_id", input.tenantId),
   ]);
+
   if (error) throw new Error(error.message);
+
   if (reviewResult.error) throw new Error(reviewResult.error.message);
+
   if (!data) return null;
+
   return withCurrentReadiness(
     toManifest({
       reviews: (reviewResult.data ?? []).map(toReview),
@@ -297,7 +328,9 @@ export async function loadEveLaunchAdminView(input: {
   tenantId: string;
 }): Promise<EveLaunchAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) throw new Error("Eve launch store client is unavailable.");
+
   const [manifestResult, reviewResult, launchResult, canReview, canActivate] =
     await Promise.all([
       client
@@ -338,10 +371,14 @@ export async function loadEveLaunchAdminView(input: {
         tenantId: input.tenantId,
       }),
     ]);
+
   if (manifestResult.error) throw new Error(manifestResult.error.message);
+
   if (reviewResult.error) throw new Error(reviewResult.error.message);
+
   if (launchResult.error) throw new Error(launchResult.error.message);
   const reviews = (reviewResult.data ?? []).map(toReview);
+
   return {
     canActivate,
     canReview,
@@ -373,23 +410,31 @@ export async function expireEveLaunchCanaries(input: {
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<number> {
   const client = commandClient(input.supabaseAdmin);
+
   const listed = await client.rpc("due_eve_launch_canaries", {
     p_limit: 100,
   });
+
   if (listed.error) throw new Error(listed.error.message);
   let expired = 0;
+
   for (const launch of dueCanarySchema.parse(listed.data ?? [])) {
     const { data, error } = await client.rpc("expire_eve_launch_canary", {
       p_launch_id: launch.id,
     });
+
     if (error) throw new Error(error.message);
     const answer = canaryExpirySchema.parse(data);
+
     if ("outcome" in answer) continue;
+
     if (answer.tenant_id !== launch.tenant_id || answer.launch_id !== launch.id)
       throw new Error(
         "The launch watchdog was answered for another organization than the launch it listed.",
       );
+
     if (answer.expired) expired += 1;
   }
+
   return expired;
 }

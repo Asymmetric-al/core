@@ -29,6 +29,7 @@ const loopPath = path.join(repoRoot, "scripts", "verify-e2e-loop.mjs");
 const REPORT = "/r/playwright-report/results.json";
 const CASE = "a.spec.ts > case";
 const PR = "playwright-report";
+
 // The PATH-shim subprocess cases are POSIX-only, like bun-version.test.ts.
 const itPosix = process.platform === "win32" ? it.skip : it;
 
@@ -57,7 +58,9 @@ function report(
 ) {
   const count = (s: JSONReportTest["status"]) =>
     tests.filter((t) => t.status === s).length;
+
   const specs = [{ title: "case", file: "a.spec.ts", line: 4, tests }];
+
   return JSON.stringify({
     suites: [{ title: "a.spec.ts", specs }],
     errors: extra.errors ?? [],
@@ -72,21 +75,26 @@ function report(
 
 const PASSED = testCase("expected", [attempt("passed")]);
 const PASS = report([PASSED]);
+
 const FAILED = report([
   testCase("unexpected", [
     attempt("failed", "first", "/t/1.zip"),
     attempt("timedOut", "last", "/t/2.zip"),
   ]),
 ]);
+
 const EXPECTED_FAILURE = report([
   testCase("expected", [attempt("failed", "known")], "failed"),
 ]);
+
 const UNEXPECTED_PASS = report([
   testCase("unexpected", [attempt("passed")], "failed"),
 ]);
+
 const FLAKY = report([
   testCase("flaky", [attempt("failed", "x"), attempt("passed")]),
 ]);
+
 const RUNNER_ERROR = report([], { errors: [{ message: "setup broke" }] });
 const ALL_SKIPPED = report([testCase("skipped", [], "skipped")]);
 const NO_RESULTS = report([PASSED, testCase("expected", [])]);
@@ -134,10 +142,12 @@ describe("summarizeRun", () => {
 
   it("Q4: causes are cumulative, one entry each; O11 only when none apply", () => {
     const failing = testCase("unexpected", [attempt("failed", "boom")]);
+
     const text = report([failing], {
       errors: [{ message: "setup broke" }, { value: "second" }],
       unexpected: 2,
     });
+
     const { summary } = run(1, text);
     expect(
       summary.failed.map((f) => [f.test, f.message.split(" (")[0]]),
@@ -156,16 +166,21 @@ describe("summarizeRun", () => {
   // #2239: a self-contradicting report must never produce ok:true.
   const withStats = (text: string, stats: Record<string, unknown>) => {
     const parsed = JSON.parse(text);
+
     return JSON.stringify({ ...parsed, stats: { ...parsed.stats, ...stats } });
   };
+
   const mutate = (text: string, fn: (r: any) => void) => {
     const parsed = JSON.parse(text);
     fn(parsed);
+
     return JSON.stringify(parsed);
   };
+
   const reportMessages = (exitCode: number, text: string) => {
     const { summary, exit } = run(exitCode, text);
     expect([summary.ok, exit], JSON.stringify(summary)).toEqual([false, 1]);
+
     return summary.failed.filter((f) => f.test === PR).map((f) => f.message);
   };
 
@@ -235,6 +250,7 @@ describe("summarizeRun", () => {
       const text = mutate(PASS, (r) => {
         r.suites[0].specs[0].tests[0].status = status;
       });
+
       expect(reportMessages(0, text)).toEqual([
         "Invalid Playwright JSON report: suites[0].specs[0].tests[0].status",
       ]);
@@ -276,6 +292,7 @@ describe("summarizeRun", () => {
       const text = mutate(FAILED, (r) => {
         r.suites[0].specs[0].tests[0].results = [entry];
       });
+
       expect(reportMessages(1, text)).toEqual([
         "Invalid Playwright JSON report: suites[0].specs[0].tests[0].results[0]",
       ]);
@@ -286,6 +303,7 @@ describe("summarizeRun", () => {
     const text = mutate(FAILED, (r) => {
       r.suites[0].specs[0].tests[0].results[1].attachments = [null];
     });
+
     const { summary, exit } = run(1, text);
     expect([summary.ok, exit]).toEqual([false, 1]);
     const hits = summary.failed.filter((f) => f.test === CASE);
@@ -300,6 +318,7 @@ describe("summarizeRun", () => {
         { name: 1, path: 2 },
       ];
     });
+
     const { summary, exit } = run(1, text);
     expect([summary.ok, exit]).toEqual([false, 1]);
     const hits = summary.failed.filter((f) => f.test === CASE);
@@ -346,6 +365,7 @@ describe("verify:e2e scripts as subprocesses (fake bun on PATH)", () => {
   });
 
   type Step = { exit: number; report?: string; stdout?: string };
+
   // Each fake-bun call logs its argv, takes the next step and writes the
   // report where Playwright would.
   const FAKE_BUN = `import fs from "node:fs";
@@ -374,6 +394,7 @@ process.exitCode = step.exit;
   ) {
     const cwd =
       opts.cwd ?? realpathSync(mkdtempSync(path.join(tmpdir(), "verify-e2e-")));
+
     if (!opts.cwd) roots.push(cwd);
     mkdirSync(path.join(cwd, "bin"), { recursive: true });
     writeFileSync(path.join(cwd, "steps.json"), JSON.stringify(steps));
@@ -381,19 +402,24 @@ process.exitCode = step.exit;
     const shim = `#!/bin/sh\nexec "${process.execPath}" "${cwd}/fake-bun.mjs" "$@"\n`;
     writeFileSync(path.join(cwd, "bin", "bun"), shim, { mode: 0o755 });
     let argv1 = script;
+
     if (opts.via === "relative") argv1 = path.relative(cwd, script);
+
     if (opts.via === "symlink") {
       argv1 = `linked-${path.basename(script)}`;
       symlinkSync(script, path.join(cwd, argv1));
     }
+
     const result = spawnSync(process.execPath, [argv1, ...(opts.args ?? [])], {
       cwd,
       env: { PATH: path.join(cwd, "bin"), ...opts.env },
       encoding: "utf8",
     });
+
     const log = path.join(cwd, "calls.jsonl");
     const lines = existsSync(log) ? readFileSync(log, "utf8").trim() : "";
     const calls = lines ? lines.split("\n").map((l) => JSON.parse(l)) : [];
+
     return { ...result, cwd, calls };
   }
 
@@ -432,6 +458,7 @@ process.exitCode = step.exit;
     const r = runScript(loopPath, [{ exit: 0, stdout: '{"ok":true}' }], {
       args: ["0"],
     });
+
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(
       'verify:e2e:loop: attempt count must be a positive integer, got "0"',
@@ -463,10 +490,12 @@ process.exitCode = step.exit;
 
   itPosix("the loop retries exit 1 with ok:true and reports the retry", () => {
     const ok = '{"ok":true,"failed":[]}';
+
     const r = runScript(loopPath, [
       { exit: 1, stdout: ok },
       { exit: 0, stdout: ok },
     ]);
+
     expect([r.status, r.calls.length]).toEqual([0, 2]);
     expect(r.stderr).toContain(
       "verify:e2e exited 1 with ok=true; treating attempt as failed",

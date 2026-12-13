@@ -49,8 +49,10 @@ async function removeCommitted(
   },
 ) {
   await db.query("begin");
+
   try {
     await db.query("set local session_replication_role = replica");
+
     for (const sql of [
       "delete from public.eve_policy_decisions where tenant_id = any($1::uuid[])",
       "delete from public.eve_budget_emergency_overrides where tenant_id = any($1::uuid[])",
@@ -70,6 +72,7 @@ async function removeCommitted(
       "update public.eve_model_policies set status='active' where id=any($1::uuid[])",
       [rows.restorePolicies ?? []],
     );
+
     for (const sql of [
       "delete from private.staff_session_proofs where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
       "delete from private.staff_sessions where session_id in (select id from auth.sessions where user_id = any($1::uuid[]))",
@@ -96,13 +99,17 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const TA = randomUUID();
     const TB = randomUUID();
+
     const people = {
       actor: randomUUID(),
       other: randomUUID(),
       granter: randomUUID(),
     };
+
     type Person = keyof typeof people;
+
     const rows: Record<string, string> = {};
+
     const callerOf = (person: Person, tenant = TA): Caller => ({
       user: people[person],
       tenant,
@@ -115,16 +122,19 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'grant once A', 'grant-once-' || $1::text), ($2::uuid, 'grant once B', 'grant-once-' || $2::text)",
           [TA, TB],
         );
+
         for (const [key, id] of Object.entries(people)) {
           await db.query(
             "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
             [id, `${key}-${id}@example.invalid`, TA],
           );
+
           for (const tenant of [TA, TB])
             rows[`${key}:${tenant}`] = (
               await db.query(
@@ -133,17 +143,20 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].id;
         }
+
         for (const person of ["actor", "other"] as const) {
           await db.query(
             "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'acceptance', 'grant once fixture')",
             [people[person]],
           );
+
           for (const tenant of [TA, TB])
             await db.query(
               "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
               [tenant, people[person], people.granter],
             );
         }
+
         await fn();
       } finally {
         await db.query("rollback");
@@ -152,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function asService<T>(sql: string, params: unknown[]) {
       await db.query("savepoint call");
+
       try {
         await db.query("set local role service_role");
         await db.query(
@@ -161,10 +175,12 @@ describe.skipIf(!ADMIN_URL)(
         const { rows } = await db.query(sql, params);
         await db.query("reset role");
         await db.query("release savepoint call");
+
         return { rows: rows as T[], error: null };
       } catch (error) {
         await db.query("rollback to savepoint call");
         await db.query("reset role");
+
         return {
           rows: [] as T[],
           error: (error as { message?: string }).message ?? String(error),
@@ -183,14 +199,17 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           )
         ).rows.map((row) => row.locktype);
+
         if (waits.length) return waits;
         await new Promise((done) => setTimeout(done, 25));
       }
+
       return [];
     }
 
     describe("the approval-budget emergency override, a human command on the caller's own session (D-18, AL-2910 under ADR-0241:23: the caller is a verified operator on an aal2 session)", () => {
       const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
       const GRANT = `select public.apply_eve_budget_emergency_override(
            $1::uuid, 'expensive_feature', 'policy-tracer', $2::bigint, 0, 0, 0, $3::timestamptz, $4
          ) ->> 'overrideId' as granted`;
@@ -215,6 +234,7 @@ describe.skipIf(!ADMIN_URL)(
             contents.reason ?? "One-hour emergency allowance.",
           ],
         );
+
         return answer.ok
           ? { rows: answer.rows, error: null }
           : { rows: [], error: answer.message ?? "" };
@@ -225,11 +245,13 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*) from public.eve_budget_emergency_overrides where id = any($1::uuid[])",
           [ids],
         );
+
       const decisions = (tenant = TA) =>
         count(
           "select count(*) from public.eve_policy_decisions where tenant_id = $1 and action_id = 'budget.emergency_override'",
           [tenant],
         );
+
       const audits = (tenant = TA) =>
         count(
           "select count(*) from public.eve_audit_events where tenant_id = $1 and action = 'budget.emergency_override'",
@@ -252,6 +274,7 @@ describe.skipIf(!ADMIN_URL)(
       it("applies two identities as two grants, with two decisions and two audit records", () =>
         tx(async () => {
           const ids = [randomUUID(), randomUUID()];
+
           for (const id of ids) expect((await grant(id)).error).toBeNull();
 
           expect(await grants(ids)).toBe(2);
@@ -265,25 +288,30 @@ describe.skipIf(!ADMIN_URL)(
         const granter = randomUUID();
         const id = randomUUID();
         const sessions: pg.Client[] = [];
+
         try {
           await db.query(
             "insert into public.tenants (id, name, slug) values ($1::uuid, 'grant once at once', 'grant-once-' || $1::text)",
             [tenant],
           );
           let assignment = "";
+
           for (const user of [actor, granter]) {
             await db.query(
               "insert into auth.users (id, email, raw_app_meta_data) values ($1, $2, jsonb_build_object('tenant_id', $3::text))",
               [user, `at-once-${user}@example.invalid`, tenant],
             );
+
             const row = (
               await db.query(
                 "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
                 [user, tenant],
               )
             ).rows[0].id as string;
+
             if (user === actor) assignment = row;
           }
+
           await db.query(
             "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
             [tenant, actor, granter],
@@ -292,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into authz.platform_operators (user_id, added_by, reason) values ($1, 'acceptance', 'grant once fixture')",
             [actor],
           );
+
           const ctx = await humanContext(db, {
             user: actor,
             tenant,
@@ -304,13 +333,16 @@ describe.skipIf(!ADMIN_URL)(
             await session.connect();
             sessions.push(session);
           }
+
           const [first, second] = sessions as [pg.Client, pg.Client];
           const params = [id, 1, expiresAt, "One-hour emergency allowance."];
+
           const secondPid = (
             await second.query<{ pid: number }>(
               "select pg_backend_pid() as pid",
             )
           ).rows[0]!.pid;
+
           await first.query("begin");
           const firstAnswer = await asHumanInTx(first, ctx, GRANT, params);
           const secondAnswer = asHumanCommitted(second, ctx, GRANT, params);
@@ -329,6 +361,7 @@ describe.skipIf(!ADMIN_URL)(
             users: [actor, granter],
           });
         }
+
         expect(await grants([id])).toBe(0);
         expect(
           await count(
@@ -381,6 +414,7 @@ describe.skipIf(!ADMIN_URL)(
                  '{"roles": {"agent": {}}, "subagentOverrides": {}}'::jsonb, repeat('a', 64), 'passed', $2, now())`,
           [id, people.granter],
         );
+
         return id;
       }
 
@@ -395,6 +429,7 @@ describe.skipIf(!ADMIN_URL)(
         } = {},
       ) {
         const person = people[contents.person ?? "actor"];
+
         return asService<{ granted: string | null }>(
           `select public.apply_eve_model_budget_override(
            $1, $2, 'role', 'agent', 1000000, 0, 0, $3, $4::timestamptz, $5,
@@ -417,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*) from public.eve_model_budget_overrides where id = any($1::uuid[])",
           [ids],
         );
+
       const audits = () =>
         count(
           "select count(*) from public.eve_audit_events where actor_profile_id = any($1::uuid[]) and action = 'model_policy.budget_override' and result = 'succeeded'",
@@ -456,11 +492,13 @@ describe.skipIf(!ADMIN_URL)(
             rows: [{ granted: accepted }],
             error: null,
           });
+
           const blockedAudits = () =>
             count(
               "SELECT count(*) FROM public.eve_audit_events WHERE tenant_id=$1 AND actor_profile_id=$2 AND action='model_policy.budget_override' AND result='blocked'",
               [TA, people.actor],
             );
+
           expect(await blockedAudits()).toBe(0);
           expect(await grant(blocked, policy)).toEqual({
             rows: [{ granted: null }],
@@ -489,6 +527,7 @@ describe.skipIf(!ADMIN_URL)(
         tx(async () => {
           const policyId = await activePolicy();
           const ids = [randomUUID(), randomUUID()];
+
           for (const id of ids)
             expect((await grant(id, policyId)).error).toBeNull();
 
@@ -524,6 +563,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = randomUUID();
         const sessions: pg.Client[] = [];
         let restorePolicies: string[] = [];
+
         try {
           await db.query(
             "insert into public.tenants (id, name, slug) values ($1::uuid, 'allowance at once', 'allowance-' || $1::text)",
@@ -534,10 +574,12 @@ describe.skipIf(!ADMIN_URL)(
             [actor, `allowance-${actor}@example.invalid`, tenant],
           );
           await db.query("BEGIN");
+
           try {
             const retired = await db.query<{ id: string }>(
               "update public.eve_model_policies set status='retired' where scope_type='platform' and tenant_id is null and status='active' returning id",
             );
+
             await db.query(
               `insert into public.eve_model_policies (id, version, status, policy, policy_hash, eval_status, created_by_profile_id, activated_at)
              values ($1, (select coalesce(max(version), 0) + 1 from public.eve_model_policies), 'active',
@@ -550,6 +592,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("ROLLBACK");
             throw error;
           }
+
           for (const _ of [0, 1]) {
             const session = new pg.Client({ connectionString: ADMIN_URL });
             await session.connect();
@@ -560,7 +603,9 @@ describe.skipIf(!ADMIN_URL)(
             );
             await session.query("set role service_role");
           }
+
           const [first, second] = sessions as [pg.Client, pg.Client];
+
           const send = (session: pg.Client) =>
             session.query<{ granted: string | null }>(
               `select public.apply_eve_model_budget_override(
@@ -569,11 +614,13 @@ describe.skipIf(!ADMIN_URL)(
                ) as granted`,
               [id, policy, expiresAt, actor, tenant],
             );
+
           const secondPid = (
             await second.query<{ pid: number }>(
               "select pg_backend_pid() as pid",
             )
           ).rows[0]!.pid;
+
           await first.query("begin");
           const firstAnswer = await send(first);
           const secondAnswer = send(second);
@@ -592,6 +639,7 @@ describe.skipIf(!ADMIN_URL)(
             restorePolicies,
           });
         }
+
         expect(await grants([id])).toBe(0);
         expect(
           await count(

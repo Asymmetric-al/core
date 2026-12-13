@@ -19,6 +19,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 const STUB = fileURLToPath(
   new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
 );
+
 const fixtures = JSON.parse(
   readFileSync(
     new URL("../../e2e/fixtures/tenant-people.json", import.meta.url),
@@ -28,6 +29,7 @@ const fixtures = JSON.parse(
   tenants: Record<"demo" | "second" | "foreign", string>;
   people: Record<string, { userId: string }>;
 };
+
 const { demo: DEMO, foreign: FOREIGN } = fixtures.tenants;
 const TWO_TENANTS = fixtures.people.twoTenants!.userId;
 const MISSIONARY = fixtures.people.missionary!.userId;
@@ -42,15 +44,18 @@ async function freePort(): Promise<number> {
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
   await new Promise<void>((resolve) => server.close(() => resolve()));
+
   return port;
 }
 
 beforeAll(async () => {
   const port = await freePort();
+
   const child = spawn(process.execPath, [STUB], {
     env: { ...process.env, SUPABASE_STUB_PORT: String(port) },
     stdio: ["ignore", "pipe", "inherit"],
   });
+
   stub = child;
   await new Promise<void>((resolve, reject) => {
     child.stdout!.on("data", (chunk: Buffer) => {
@@ -98,6 +103,7 @@ async function checkStaffSession(
         : { p_tenant_id: tenant, p_touch: touch },
     ),
   });
+
   return { status: response.status, body: (await response.json()) as unknown };
 }
 
@@ -107,6 +113,7 @@ async function control(path: string, body?: object) {
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+
   return { status: response.status, body: (await response.json()) as unknown };
 }
 
@@ -122,7 +129,9 @@ async function token(grant: "password" | "refresh_token", body: object) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+
   expect(response.status).toBe(200);
+
   return (await response.json()) as {
     access_token: string;
     refresh_token: string;
@@ -131,6 +140,7 @@ async function token(grant: "password" | "refresh_token", body: object) {
 
 function recordingPage() {
   const cookies: { name: string; value: string }[] = [];
+
   const context = {
     clearCookies: async () => {
       cookies.length = 0;
@@ -139,12 +149,15 @@ function recordingPage() {
       cookies.push(...added);
     },
   };
+
   return {
     page: { context: () => context } as unknown as Page,
     context: context as unknown as BrowserContext,
     session: () => {
       const cookie = cookies.find((c) => /^sb-.+-auth-token$/.test(c.name));
+
       if (!cookie) throw new Error("no stub session cookie");
+
       return JSON.parse(
         Buffer.from(cookie.value.replace(/^base64-/, ""), "base64url").toString(
           "utf8",
@@ -160,8 +173,10 @@ describe("the Supabase stub answers the staff session check as the database does
       email: `${TWO_TENANTS}@example.test`,
       password: "any",
     });
+
     const sessionId = claimsOf(session.access_token).session_id;
     expect(sessionId).toMatch(UUID);
+
     const active = {
       status: 200,
       body: {
@@ -172,6 +187,7 @@ describe("the Supabase stub answers the staff session check as the database does
         ...deadlines,
       },
     };
+
     expect(await checkStaffSession(session.access_token, null)).toEqual(active);
     expect(await checkStaffSession(session.access_token, DEMO)).toEqual(active);
     expect(await checkStaffSession(session.access_token, FOREIGN)).toEqual({
@@ -185,6 +201,7 @@ describe("the Supabase stub answers the staff session check as the database does
       email: `${MISSIONARY}@example.test`,
       password: "any",
     });
+
     expect(await checkStaffSession(session.access_token, null)).toEqual({
       status: 200,
       body: { state: "unrestricted" },
@@ -202,6 +219,7 @@ describe("the Supabase stub answers the staff session check as the database does
       aud: "authenticated",
       role: "authenticated",
     });
+
     expect(await checkStaffSession(bare, null)).toEqual({
       status: 200,
       body: { state: "expired" },
@@ -211,6 +229,7 @@ describe("the Supabase stub answers the staff session check as the database does
   it("the sessions the e2e helpers mint, and the stub's refresh of an expired one, are current", async () => {
     vi.stubEnv("E2E_SUPABASE_STUB_URL", base);
     vi.resetModules();
+
     try {
       const helpers = await import("../../e2e/helpers/web-studio");
 
@@ -234,9 +253,11 @@ describe("the Supabase stub answers the staff session check as the database does
         refreshable: true,
       });
       expect(claimsOf(expired.session().access_token).session_id).toMatch(UUID);
+
       const refreshed = await token("refresh_token", {
         refresh_token: expired.session().refresh_token,
       });
+
       expect(
         (await checkStaffSession(refreshed.access_token, null)).body,
       ).toMatchObject({ state: "active", user_id: TWO_TENANTS });
@@ -317,6 +338,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
 
   it("ends a session 12 hours after it began, however often it is renewed", async () => {
     const session = await signIn();
+
     for (let minute = 0; minute <= 700; minute += 50) {
       expect((await checkStaffSession(session, null, true)).body).toMatchObject(
         {
@@ -324,8 +346,10 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
           ends_at: at(12 * 60 * MINUTE),
         },
       );
+
       if (minute < 700) await advance(50 * MINUTE);
     }
+
     await advance(20 * MINUTE);
     expect((await checkStaffSession(session, null, true)).body).toEqual({
       state: "expired",

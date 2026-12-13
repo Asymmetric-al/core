@@ -23,6 +23,7 @@ export function OrganizationChoiceSubmit({
   children: ReactNode;
 }) {
   const { pending } = useFormStatus();
+
   return (
     <Button
       type="submit"
@@ -33,8 +34,10 @@ export function OrganizationChoiceSubmit({
       onClick={(event) => {
         if (pending) {
           event.preventDefault();
+
           return;
         }
+
         runSessionChangeCleanups();
       }}
     >

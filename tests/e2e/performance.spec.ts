@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 const LCP_THRESHOLD_MS = 2500;
+
 // This suite runs against `next dev` (Turbopack), where homepage TTFB includes
 // development-time server overhead. Baseline runs showed ~500-900ms, so we
 // keep a 1s guardrail to catch real regressions without flaking on harness noise.
@@ -23,11 +24,13 @@ async function measureWebVitals(page: Page) {
       const navEntry = performance.getEntriesByType(
         "navigation",
       )[0] as PerformanceNavigationTiming;
+
       if (navEntry) {
         ttfb = navEntry.responseStart - navEntry.requestStart;
       }
 
       const paintEntries = performance.getEntriesByType("paint");
+
       for (const entry of paintEntries) {
         if (entry.name === "first-contentful-paint") {
           fcp = entry.startTime;
@@ -36,6 +39,7 @@ async function measureWebVitals(page: Page) {
 
       new PerformanceObserver((list) => {
         const entries = list.getEntries();
+
         for (const entry of entries) {
           if (entry.entryType === "largest-contentful-paint") {
             lcp = entry.startTime;
@@ -49,6 +53,7 @@ async function measureWebVitals(page: Page) {
             hadRecentInput: boolean;
             value: number;
           };
+
           if (!layoutShift.hadRecentInput) {
             cls = (cls || 0) + layoutShift.value;
           }
@@ -69,6 +74,7 @@ test.describe("@perf Performance Budgets", () => {
 
     page.on("response", (response) => {
       const url = response.url();
+
       if (url.includes("/_next/static/") || url.match(/\.(js|css|woff2?)$/)) {
         staticAssetRequests.push({
           url,

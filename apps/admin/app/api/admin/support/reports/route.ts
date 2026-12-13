@@ -19,6 +19,7 @@ export async function GET(request: Request) {
       const url = new URL(request.url);
       const conversationId = url.searchParams.get("conversationId");
       const conversations = await listSupportConversations({});
+
       const messages = conversationId
         ? await listSupportConversationMessages(conversationId)
         : (
@@ -28,6 +29,7 @@ export async function GET(request: Request) {
               ),
             )
           ).flat();
+
       return Response.json({ conversations, messages });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to load report data.");

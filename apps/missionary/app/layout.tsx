@@ -56,6 +56,7 @@ async function MissionaryWorkspace({
   children: React.ReactNode;
 }) {
   const pathname = (await headers()).get("x-asym-pathname") ?? "/";
+
   // React renders this element for every route, account screens included,
   // even where the shell does not show it: do no auth work for those. The
   // shell shows it only on a workspace page, so a document loaded at an
@@ -69,6 +70,7 @@ async function MissionaryWorkspace({
   const authContext = await getAuthContext(undefined, {
     roleClass: "missionary",
   });
+
   const authRedirectPath = getProtectedAppRedirectPath(
     authContext,
     `/login?next=${encodeURIComponent(pathname)}`,
@@ -83,6 +85,7 @@ async function MissionaryWorkspace({
   }
 
   const scope = await readDocumentScope(authContext);
+
   if (!scope) {
     return redirectInTenant(
       `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,

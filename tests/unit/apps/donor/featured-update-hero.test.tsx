@@ -3,7 +3,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: Verify the donor dashboard's featured story at its app boundary.
 import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
 
 import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
@@ -98,6 +97,7 @@ it("previews an update written in the composer as words, not JSON", () => {
       },
     ],
   });
+
   render(<FeaturedUpdateHero post={{ ...post, content }} isLoading={false} />);
   expect(screen.getByText("Term two begins.")).toBeTruthy();
   expect(screen.queryByText(/"type":"doc"/)).toBeNull();

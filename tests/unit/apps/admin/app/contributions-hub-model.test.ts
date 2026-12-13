@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App read-model regression test at its module boundary.
 import {
   contributionDonorDetail,
   contributionDonorLabel,
@@ -39,6 +38,7 @@ describe("matchesContributionSearch", () => {
       id: "8f3a2c1d-5b6e-4f70-9a8b-0c1d2e3f4a5b",
       transactionId: null,
     });
+
     expect(matchesContributionSearch(noTransaction, noTransaction.id)).toBe(
       true,
     );
@@ -67,6 +67,7 @@ describe("matchesContributionSearch", () => {
       donorEmail: "hidden@example.org",
       isAnonymous: true,
     });
+
     expect(matchesContributionSearch(anonymous, "hidden")).toBe(false);
     expect(matchesContributionSearch(anonymous, "anonymous")).toBe(true);
   });
@@ -128,6 +129,7 @@ describe("summarizeContributions", () => {
 
   it("counts received money net of refunds, and completed gifts as the Status filter does", () => {
     const shared = makeMobileContribution().shared;
+
     const rows = [
       makeMobileContribution({ id: "kept", status: "completed" }),
       // Partly refunded: still completed, but only $70.00 stayed received.
@@ -189,6 +191,7 @@ describe("summarizeContributions", () => {
         currencyCode: "eur",
       },
     });
+
     const summary = summarizeContributions([
       makeMobileContribution({ id: "usd" }),
       eur,
@@ -203,6 +206,50 @@ describe("summarizeContributions", () => {
 
   it("formats an empty total as zero in the fallback currency", () => {
     expect(formatCurrencyAmounts([])).toBe("$0.00");
+  });
+
+  it("does not subtract recorded refunds a second time when a posted row amount is already net of refunds", () => {
+    const base = makeMobileContribution();
+
+    const postedPartialRefund = makeMobileContribution({
+      id: "posted-partial",
+      status: "completed",
+      amount: 6500,
+      amountGross: 10000,
+      shared: {
+        ...base.shared,
+        amountCents: 6500,
+        amountNetOfRefunds: true,
+        refundState: "partial_refund",
+        refundedAmountCents: 1500,
+      },
+    });
+
+    const postedFullRefund = makeMobileContribution({
+      id: "posted-full",
+      status: "completed",
+      amount: 0,
+      amountGross: 10000,
+      shared: {
+        ...base.shared,
+        amountCents: 0,
+        amountNetOfRefunds: true,
+        paymentStatus: "refunded",
+        refundState: "refunded",
+        refundedAmountCents: 10000,
+      },
+    });
+
+    const summary = summarizeContributions([
+      postedPartialRefund,
+      postedFullRefund,
+    ]);
+
+    expect(summary.received).toEqual([{ currencyCode: "USD", cents: 6500 }]);
+    expect(summary.receivedCount).toBe(1);
+    expect(summary.average).toEqual([{ currencyCode: "USD", cents: 6500 }]);
+    expect(summary.refunded).toEqual([{ currencyCode: "USD", cents: 11500 }]);
+    expect(summary.refundedCount).toBe(2);
   });
 });
 
@@ -237,14 +284,17 @@ describe("effectiveContributionStatus", () => {
 describe("planBulkReceipt", () => {
   it("sends only gifts the server would receipt and names why the rest are skipped", () => {
     const ready = makeMobileContribution({ id: "ready" });
+
     const pending = makeMobileContribution({
       id: "pending",
       status: "pending",
     });
+
     const processing = makeMobileContribution({
       id: "processing",
       status: "processing",
     });
+
     const noRecord = makeMobileContribution({
       id: "no-record",
       stagedGiftId: null,
@@ -265,6 +315,7 @@ describe("planBulkReceipt", () => {
 
   it("skips a suppressed receipt with the server's reason even though the grid shows Not sent", () => {
     const base = makeMobileContribution({ id: "suppressed" });
+
     const suppressed = makeMobileContribution({
       id: "suppressed",
       receiptStatus: "not_sent",
@@ -274,6 +325,7 @@ describe("planBulkReceipt", () => {
         receiptSuppressed: true,
       } as Contribution["shared"],
     });
+
     const notRequired = makeMobileContribution({
       id: "not-required",
       receiptStatus: "not_sent",
@@ -290,15 +342,18 @@ describe("planBulkReceipt", () => {
 
   it("keeps gifts whose receipt was already sent apart from first sends", () => {
     const fresh = makeMobileContribution({ id: "fresh" });
+
     const sent = makeMobileContribution({
       id: "sent",
       receiptStatus: "sent",
       receiptSent: true,
     });
+
     const failed = makeMobileContribution({
       id: "failed",
       receiptStatus: "failed",
     });
+
     const sentButPending = makeMobileContribution({
       id: "sent-pending",
       receiptStatus: "sent",
@@ -320,11 +375,13 @@ describe("planBulkReceipt", () => {
 
   it("sends already-sent gifts again only when resends are included", () => {
     const fresh = makeMobileContribution({ id: "fresh" });
+
     const sent = makeMobileContribution({
       id: "sent",
       receiptStatus: "sent",
       receiptSent: true,
     });
+
     const plan = planBulkReceipt([fresh, sent]);
 
     expect(bulkReceiptRowsToSend(plan, false).map((row) => row.id)).toEqual([
@@ -351,6 +408,7 @@ describe("planBulkReceipt", () => {
       stagedGiftStatus: "needs_review",
       status: "completed",
     } as Partial<ReturnType<typeof makeMobileContribution>>);
+
     const posted = makeMobileContribution({
       id: "line-posted",
       isLineBasedGift: true,

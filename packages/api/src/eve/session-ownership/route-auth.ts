@@ -30,10 +30,12 @@ export class EveRouteAuthError extends Error {
 export function getEveSessionIdFromRoute(request: Request): string | null {
   const segments = new URL(request.url).pathname.split("/").filter(Boolean);
   const sessionIndex = segments.findIndex((segment) => segment === "session");
+
   const candidate =
     sessionIndex >= 0 && segments.length > sessionIndex + 1
       ? segments[sessionIndex + 1]
       : null;
+
   return candidate ? decodeURIComponent(candidate) : null;
 }
 
@@ -45,7 +47,9 @@ async function requireEveOperator(
   if (!client) {
     throw new EveRouteAuthError("service_unavailable", 503);
   }
+
   let operator: boolean;
+
   try {
     operator = await confirmPlatformOperator({
       request,
@@ -56,6 +60,7 @@ async function requireEveOperator(
   } catch {
     throw new EveRouteAuthError("service_unavailable", 503);
   }
+
   if (!operator) {
     throw new EveRouteAuthError("not_operator", 403);
   }
@@ -72,6 +77,7 @@ export async function authorizeEveAdminRouteRequestWithSession(
   sessionClient?: RequestSessionClient;
 }> {
   const resolution = await resolveAdminEveSessionIdentityWithClient(request);
+
   if (!resolution.ok) {
     throw new EveRouteAuthError(
       resolution.reason,
@@ -86,6 +92,7 @@ export async function authorizeEveAdminRouteRequestWithSession(
     sessionClient,
   );
   const sessionId = getEveSessionIdFromRoute(request);
+
   if (!sessionId) {
     return { identity: resolution.identity, sessionClient };
   }
@@ -105,6 +112,7 @@ export async function authorizeEveAdminRouteRequestWithSession(
     if (error instanceof ApiHttpError && error.status === 403) {
       throw new EveRouteAuthError("ownership_denied", 403);
     }
+
     throw error;
   }
 
@@ -122,6 +130,7 @@ export async function authorizeEveAdminRouteRequest(
     request,
     options,
   );
+
   return resolved.identity;
 }
 
@@ -132,6 +141,7 @@ export async function claimEveSessionFromAuthSnapshot(input: {
   supabaseAdmin?: AdminSupabaseClient;
 }): Promise<void> {
   const identity = identityFromEveSessionAuthSnapshot(input.auth);
+
   if (!identity) {
     return;
   }

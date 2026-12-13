@@ -7,8 +7,10 @@ export function addPartnerHarness(db: pg.Client) {
   async function tx<T>(fn: (id: Record<string, string>) => Promise<T>) {
     const id: Record<string, string> = fixtureIds();
     await db.query("begin");
+
     try {
       await db.query(fixtureSql(id as never));
+
       return await fn(id);
     } finally {
       await db.query("rollback");
@@ -27,22 +29,27 @@ export function addPartnerHarness(db: pg.Client) {
   ) => {
     const value = (v: string | null | undefined, fallback: string | null) => {
       const chosen = v === undefined ? fallback : v;
+
       return chosen === null ? "null" : `'${chosen.replaceAll("'", "''")}'`;
     };
+
     return `select public.add_partner('${tenant}', '${key}', ${value(fields.name, "Partner Pat")}, ${value(fields.phone, null)}, ${value(fields.type, "Individual")}, ${value(fields.frequency, "Monthly")}, ${value(fields.location, "Kampala")}, null) r`;
   };
+
   async function attempt(
     id: Record<string, string>,
     who: { sub: string; headers: Record<string, string> },
     sql: string,
   ) {
     await db.query("savepoint attempt");
+
     try {
       const sessionId = await fixtureSessionId(
         db,
         "authenticated",
         id[who.sub],
       );
+
       await db.query("set local role authenticated");
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
@@ -61,6 +68,7 @@ export function addPartnerHarness(db: pg.Client) {
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
       );
       await db.query("release savepoint attempt");
+
       return {
         code: null,
         hint: null,
@@ -69,9 +77,11 @@ export function addPartnerHarness(db: pg.Client) {
     } catch (e) {
       await db.query("rollback to savepoint attempt");
       const err = e as { code?: string; hint?: string };
+
       return { code: err.code ?? "?", hint: err.hint ?? null, r: null };
     }
   }
+
   const donorRows = async (ids: string[]) =>
     (
       await db.query(
@@ -79,6 +89,7 @@ export function addPartnerHarness(db: pg.Client) {
         [ids],
       )
     ).rows;
+
   const counts = async (tenant: string) =>
     (
       await db.query(
@@ -90,6 +101,7 @@ export function addPartnerHarness(db: pg.Client) {
         [tenant],
       )
     ).rows[0];
+
   const caller = (
     id: Record<string, string>,
     user: string,
@@ -102,5 +114,6 @@ export function addPartnerHarness(db: pg.Client) {
       ...(membership ? { "x-asym-assignment": id[membership]! } : {}),
     },
   });
+
   return { tx, partner, attempt, donorRows, counts, caller };
 }

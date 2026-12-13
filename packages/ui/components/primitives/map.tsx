@@ -40,9 +40,11 @@ const MapContext = createContext<MapContextValue | null>(null);
 
 export function useMap() {
   const context = use(MapContext);
+
   if (!context) {
     throw new Error("useMap must be used within a Map component");
   }
+
   return context;
 }
 
@@ -61,9 +63,11 @@ function ensureMaplibreWorkerUrl() {
   if (typeof window === "undefined") {
     return;
   }
+
   if (maplibregl.getWorkerUrl()) {
     return;
   }
+
   maplibregl.setWorkerUrl(resolveMaplibreWorkerUrl());
 }
 
@@ -176,11 +180,13 @@ export function Map({
   const hasInitializedRef = useRef(false);
   const onLoadRef = useRef(onLoad);
   const onClickRef = useRef(onClick);
+
   const [mapState, dispatchMap] = useReducer(mapLifecycle, {
     map: null,
     isLoaded: false,
     initializationFailed: false,
   });
+
   const { resolvedTheme } = useTheme();
 
   const lightStyle = styles?.light ?? STYLES.light;
@@ -199,13 +205,16 @@ export function Map({
     if (hasInitializedRef.current || !containerRef.current) return;
     const currentTheme = resolvedTheme === "dark" ? "dark" : "light";
     const initialStyle = currentTheme === "dark" ? darkStyle : lightStyle;
+
     const initialCenter: [number, number] = initialViewState
       ? [initialViewState.longitude, initialViewState.latitude]
       : (center ?? [0, 20]);
+
     const initialZoom = initialViewState?.zoom ?? zoom ?? 2;
 
     try {
       ensureMaplibreWorkerUrl();
+
       const map = new maplibregl.Map({
         container: containerRef.current,
         style: initialStyle,
@@ -225,6 +234,7 @@ export function Map({
 
       const onMapError = (e: maplibregl.ErrorEvent) => {
         console.error("MapLibre error:", e);
+
         if (mapInstanceRef.current) {
           dispatchMap({ type: "ready", map: mapInstanceRef.current });
         }
@@ -267,6 +277,7 @@ export function Map({
 
   useEffect(() => {
     const map = mapInstanceRef.current;
+
     if (!map || !mapLoaded) return;
 
     const currentTheme = resolvedTheme === "dark" ? "dark" : "light";
@@ -283,7 +294,9 @@ export function Map({
 
   useEffect(() => {
     const map = mapInstanceRef.current;
+
     if (!map || !mapLoaded) return;
+
     if (center && zoom !== undefined) {
       map.flyTo({ center, zoom, duration: 1500 });
     }
@@ -315,7 +328,9 @@ const MarkerContext = createContext<MarkerContextValue | null>(null);
 
 function useMarkerContext() {
   const ctx = use(MarkerContext);
+
   if (!ctx) throw new Error("Must be used within MapMarker");
+
   return ctx;
 }
 
@@ -344,6 +359,7 @@ export function MapMarker({
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const initialLngLatRef = useRef<[number, number]>([longitude, latitude]);
   const onClickRef = useRef(onClick);
+
   const markerElement = useMemo<HTMLDivElement | null>(() => {
     if (typeof document === "undefined") {
       return null;
@@ -353,11 +369,13 @@ export function MapMarker({
     // The focus ring only shows for keyboard-activatable markers (below).
     element.className =
       "map-marker-container rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+
     return element;
   }, []);
 
   useEffect(() => {
     onClickRef.current = onClick;
+
     if (markerElement) {
       markerElement.style.setProperty("cursor", onClick ? "pointer" : "");
     }
@@ -367,22 +385,28 @@ export function MapMarker({
   const keyboardLabel = onClick ? label : undefined;
   useEffect(() => {
     if (!markerElement) return;
+
     if (!keyboardLabel) {
       markerElement.removeAttribute("role");
       markerElement.removeAttribute("tabindex");
       markerElement.removeAttribute("aria-label");
+
       return;
     }
+
     markerElement.setAttribute("role", "button");
     markerElement.setAttribute("tabindex", "0");
     markerElement.setAttribute("aria-label", keyboardLabel);
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       event.stopPropagation();
       onClickRef.current?.();
     };
+
     markerElement.addEventListener("keydown", handleKeyDown);
+
     return () => markerElement.removeEventListener("keydown", handleKeyDown);
   }, [keyboardLabel, markerElement]);
 
@@ -408,6 +432,7 @@ export function MapMarker({
     return () => {
       markerElement.removeEventListener("click", handleMarkerClick);
       marker.remove();
+
       if (markerRef.current === marker) {
         markerRef.current = null;
       }
@@ -416,6 +441,7 @@ export function MapMarker({
 
   useEffect(() => {
     const marker = markerRef.current;
+
     if (!marker) return;
     marker.setLngLat([longitude, latitude]);
   }, [longitude, latitude]);
@@ -443,7 +469,9 @@ export function MarkerContent({
   className?: string;
 }) {
   const { element } = useMarkerContext();
+
   if (!element) return null;
+
   return createPortal(
     <div
       className={cn(
@@ -469,15 +497,18 @@ export function MarkerPopup({
   offset?: number;
 }) {
   const { markerRef } = useMarkerContext();
+
   const container = useMemo<HTMLDivElement | null>(() => {
     if (typeof document === "undefined") {
       return null;
     }
+
     return document.createElement("div");
   }, []);
 
   useEffect(() => {
     const marker = markerRef.current;
+
     if (!marker || !container) return;
 
     const popup = new maplibregl.Popup({
@@ -496,6 +527,7 @@ export function MarkerPopup({
   }, [container, markerRef, offset]);
 
   if (!container) return null;
+
   return createPortal(
     <div
       className={cn(
@@ -680,6 +712,7 @@ export function MapControls({
 
   const handleZoomIn = useCallback(() => map?.zoomIn(), [map]);
   const handleZoomOut = useCallback(() => map?.zoomOut(), [map]);
+
   const handleGeolocate = useCallback(() => {
     if (!navigator.geolocation || !map) return;
     navigator.geolocation.getCurrentPosition((pos) => {
@@ -689,11 +722,15 @@ export function MapControls({
       });
     });
   }, [map]);
+
   const handleFullscreen = useCallback(() => {
     const el = map?.getContainer();
+
     if (!el) return;
+
     if (document.fullscreenElement) {
       document.exitFullscreen();
+
       return;
     }
 
@@ -795,6 +832,7 @@ export function MapLegend({
   position?: "top-left" | "top-right" | "bottom-left" | "bottom-right";
 }) {
   const { map, isLoaded } = useMap();
+
   if (!isLoaded || !map) return null;
 
   return (

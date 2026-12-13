@@ -163,25 +163,33 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
   it("the one product write sits in ensureInitialAllocation, only stageGiftFromStripeDonation calls that, and no file calls stageGiftFromStripeDonation", () => {
     const text = readFileSync(STAGED_GIFTS, "utf8");
     const helper = text.indexOf("\nasync function ensureInitialAllocation(");
+
     const stage = text.indexOf(
       "\nexport async function stageGiftFromStripeDonation(",
     );
+
     const afterStage = text.indexOf("\nexport ", stage + 1);
     expect(helper).toBeGreaterThan(0);
     expect(stage).toBeGreaterThan(helper);
+
     const [write] = chains(text, TABLE_FROM).filter((call) =>
       WRITE_CALL.test(call.text),
     );
+
     expect(write!.at).toBeGreaterThan(helper);
     expect(write!.at).toBeLessThan(stage);
+
     const calls = [...text.matchAll(/\bensureInitialAllocation\(/g)]
       .map((match) => match.index)
       .filter((at) => at !== helper + "\nasync function ".length);
+
     expect(calls.length).toBeGreaterThan(0);
+
     for (const at of calls) {
       expect(at).toBeGreaterThan(stage);
       expect(at).toBeLessThan(afterStage);
     }
+
     expect(productFiles("-w", "stageGiftFromStripeDonation")).toEqual([
       STAGED_GIFTS,
     ]);
@@ -271,6 +279,7 @@ describe.skipIf(!ADMIN_URL)(
       const [review, ...others] = await bodiesOf(
         "tenant_guard.review_staged_gift_allocations",
       );
+
       expect(others).toEqual([]);
       expect(review).toContain(
         "AND (v_fund_active IS NOT TRUE OR v_fund_visibility = 'hidden')",
@@ -303,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((row) => row.grant as string);
 
       await db.query("BEGIN");
+
       try {
         await db.query(
           "GRANT UPDATE (fund_id) ON public.staged_gift_allocations TO authenticated",

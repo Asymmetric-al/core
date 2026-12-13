@@ -24,10 +24,15 @@ const SKIP = T('it.skip("skipped", () => {});\nit.todo("todo");');
 const P1 = `${ACC}/issue-1/pass.test.ts`;
 const RUNNER = "scripts/verify/acceptance-tests.mjs";
 const OTHER = "tests/unit/other/pass.test.ts";
+
 type Summary = "none" | "corrupt" | "valid";
+
 type Modules = "real" | "none" | { exit: number; summary: Summary };
+
 const dirs: string[] = [];
+
 afterAll(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true })));
+
 const write = (file: string, body: string) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, body);
@@ -45,6 +50,7 @@ const report = (dir: string) => ({
     },
   ],
 });
+
 /** Stand-in Vitest CLI: records argv, writes `body` to --outputFile (else stdout). */
 const fakeCli = (exit: number, body: string) => `
 const a = process.argv.slice(2);
@@ -70,7 +76,9 @@ function fixture(files: Record<string, string>, modules: Modules) {
   const config = `export default { cacheDir: ".vite", test: { include: ${include} } };`;
   write(to("vitest.config.mts"), config);
   fs.mkdirSync(to(ACC), opts);
+
   for (const [rel, body] of Object.entries(files)) write(to(rel), body);
+
   if (modules === "real") {
     fs.symlinkSync(path.join(ROOT, "node_modules"), to("node_modules"), "dir");
   } else if (modules !== "none") {
@@ -84,18 +92,23 @@ function fixture(files: Record<string, string>, modules: Modules) {
     fs.mkdirSync(to("node_modules/.bin"));
     fs.symlinkSync("../vitest/vitest.mjs", to("node_modules/.bin/vitest"));
   }
+
   const strip = /^(VITEST|NODE_OPTIONS|NODE_V8_COVERAGE|TEST$)/;
   const env = Object.entries(process.env).filter(([k]) => !strip.test(k));
+
   const run = spawnSync(process.execPath, [RUNNER], {
     ...{ cwd: dir, env: Object.fromEntries(env) },
     ...{ encoding: "utf8", timeout: 120_000 },
   });
+
   const out = `${run.stdout}\n${run.stderr}`;
   const argvFile = to("node_modules/vitest/argv.json");
   const read = () => fs.readFileSync(argvFile, "utf8");
+
   const cliArgv = fs.existsSync(argvFile)
     ? (JSON.parse(read()) as string[])
     : null;
+
   return { status: run.status, out, cliArgv };
 }
 
@@ -108,6 +121,7 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
       { [P1]: PASS, [`${ACC}/issue-2/s.test.ts`]: SKIP },
       "real",
     );
+
     expect(r.status, r.out).toBe(0);
     const [, files, passed, , failed] = LINE.exec(r.out) ?? [];
     expect([files, passed, failed], r.out).toEqual(["2", "1", "0"]);
@@ -117,6 +131,7 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
       { [P1]: PASS, [`${ACC}/issue-2/f.test.ts`]: FAIL },
       "real",
     );
+
     expect(r.status, r.out).not.toBe(0);
     expect(LINE.exec(r.out)?.[4], r.out).toBe("1");
   });
@@ -129,6 +144,7 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
       { [`${ACC}/issue-1/s.test.ts`]: SKIP, [OTHER]: PASS },
       "real",
     );
+
     expect(r.status, r.out).not.toBe(0);
   });
   it("fails, without hanging, when Vitest is missing (spawn/resolve error)", () => {

@@ -7,15 +7,18 @@ const database = process.env.WP3_TENANT_IT_DATABASE_URL;
 const anon = process.env.WP3_TENANT_IT_ANON_KEY;
 const service = process.env.WP3_TENANT_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
+
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "Tenant records on a signed-in person's token",
   () => {
     const tenant = randomUUID(),
       membership = randomUUID(),
       fund = randomUUID();
+
     let db: pg.Client | undefined;
     let user: string | undefined;
     let token: string;
+
     async function api(
       path: string,
       key: string,
@@ -35,6 +38,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         body: body ? JSON.stringify(body) : undefined,
       });
     }
+
     beforeAll(async () => {
       if (
         !url ||
@@ -46,27 +50,33 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       )
         throw Error("A disposable local Supabase stack is required");
+
       const credentials = {
         email: `wp3-${tenant}@example.test`,
         password: randomUUID(),
       };
+
       const created = await api("auth/v1/admin/users", service, service, {
         ...credentials,
         email_confirm: true,
       });
+
       expect(created.ok, `Auth fixture status: ${created.status}`).toBe(true);
       user = (await created.json()).id;
+
       const login = await api(
         "auth/v1/token?grant_type=password",
         anon,
         anon,
         credentials,
       );
+
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
       token = (await login.json()).access_token;
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants(id,name,slug) values ($1,'Fixture',$1::uuid::text)",
@@ -94,6 +104,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         if (db) {
           await db.query("begin");
+
           try {
             for (const table of [
               "public.funds",
@@ -142,6 +153,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           service!,
           service!,
         );
+
         const body = await response.json();
         expect(response.status, body?.code).toBe(200);
         expect(Array.isArray(body)).toBe(true);
@@ -151,16 +163,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("uses both headers on browser reads and live assignments, and answers nothing for a suspended or closed tenant", async () => {
       const rpc = (name: string, args: object) =>
         api(`rest/v1/rpc/${name}`, anon!, token, args);
+
       for (const status of ["active", "suspended", "closed"]) {
         await db!.query("update public.tenants set status=$2 where id=$1", [
           tenant,
           status,
         ]);
+
         const response = await api(
           `rest/v1/funds?select=id&tenant_id=eq.${tenant}`,
           anon!,
           token,
         );
+
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual(
           status === "active" ? [{ id: fund }] : [],

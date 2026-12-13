@@ -56,6 +56,7 @@ function resolveUserLabel(user: unknown): string | null {
   if (user && typeof user === "object" && "email" in user && user.email) {
     return String(user.email);
   }
+
   return null;
 }
 
@@ -66,7 +67,9 @@ function resolveUserLabel(user: unknown): string | null {
  */
 function StudioOrganizationName() {
   const organization = useWebStudioOrganization();
+
   if (!organization) return null;
+
   return (
     <p className="flex min-w-0 max-w-28 items-center gap-1.5 text-sm text-muted-foreground sm:max-w-56">
       <Building2 aria-hidden="true" className="size-4 shrink-0" />
@@ -78,20 +81,24 @@ function StudioOrganizationName() {
 
 function StudioUserMenu() {
   const { user } = useAuth();
+
   const {
     config: {
       admin: { routes },
       routes: { admin: adminRoute },
     },
   } = useConfig();
+
   const label = resolveUserLabel(user);
   // The organization this document works in (plan 5.2): one for the whole of
   // Web Studio, switched through the Web Studio chooser.
   const organization = useWebStudioOrganization();
   const pathname = useRoutePathname();
+
   const switchHref = withAppBasePath(
     `${WEB_STUDIO_CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
   );
+
   const accountHref = formatAdminURL({ adminRoute, path: routes.account });
 
   return (
@@ -165,11 +172,13 @@ export function StudioTopBar({
   className,
 }: StudioTopBarProps) {
   const enabledCollections = getEnabledWebStudioCollections();
+
   const sectionHref =
     sectionHrefOverride ??
     enabledCollections.find((entry) => entry.sectionLabel === sectionLabel)
       ?.listPath ??
     "/web-studio";
+
   const isHome = !sectionLabel;
 
   return (

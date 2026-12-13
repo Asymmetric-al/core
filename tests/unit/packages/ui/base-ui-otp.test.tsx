@@ -21,6 +21,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -67,14 +68,17 @@ describe("shared Base UI OTP Field", () => {
       expect.objectContaining({ reason: "input-paste" }),
     );
     const form = screen.getByRole("form", { name: "Verification" });
+
     if (!(form instanceof HTMLFormElement)) throw new Error("Expected form");
     expect(new FormData(form).get("code")).toBe("1234");
   });
 
   it("supports controlled values, validation, and live completion classes", () => {
     const invalid = vi.fn();
+
     function ControlledCode() {
       const [value, setValue] = useState("");
+
       return (
         <InputOTP
           aria-label="Recovery code"
@@ -90,6 +94,7 @@ describe("shared Base UI OTP Field", () => {
         </InputOTP>
       );
     }
+
     const { container } = render(<ControlledCode />);
     const first = screen.getAllByRole("textbox")[0];
     fireEvent.paste(first, { clipboardData: { getData: () => "a!b12" } });

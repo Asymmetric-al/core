@@ -17,6 +17,7 @@ const mapMocks = vi.hoisted(() => {
       zoomOut: vi.fn(),
     };
   });
+
   return {
     Map,
     Marker: vi.fn(),

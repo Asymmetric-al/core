@@ -4,6 +4,7 @@ const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "owner@example.test",
 };
+
 const OPS = "ops.example.test";
 const VISITOR = "198.51.100.7";
 
@@ -35,18 +36,22 @@ vi.mock("@asym/database/supabase/server", () => ({
         : { data: null, error: { code: "42883" } },
   }),
 }));
+
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: h.take,
   settleSignInAttempt: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
   releaseLinkIssuanceLease: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   operatorCodesLeft: async () => true,
   recordRefusedCode: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
@@ -64,6 +69,7 @@ function call(
   init: { host?: string; headers?: Record<string, string>; body?: string },
 ) {
   const host = init.host ?? OPS;
+
   return new Request(`https://${host}${path}`, {
     method: init.body === undefined ? "GET" : "POST",
     headers: {
@@ -171,6 +177,7 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
         const response = await handler({ headers });
         expect(response.status, JSON.stringify(headers)).toBe(404);
       }
+
       expect(h.listFactors).not.toHaveBeenCalled();
     },
   );

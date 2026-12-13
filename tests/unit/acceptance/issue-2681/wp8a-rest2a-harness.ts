@@ -28,12 +28,14 @@ const PROOFS =
 
 export async function admitHosts(db: pg.Client, side: Side): Promise<Hosts> {
   await role(db, null);
+
   const siteId = (
     await db.query(
       "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Rest 2a Site') RETURNING id",
       [side.tenant],
     )
   ).rows[0].id as string;
+
   const site = hostOf("site");
   const home = hostOf("home");
   await db.query(
@@ -46,6 +48,7 @@ export async function admitHosts(db: pg.Client, side: Side): Promise<Hosts> {
     "INSERT INTO public.donor_portal_hosts (tenant_id, primary_domain) VALUES ($1, $2)",
     [side.tenant, home],
   );
+
   return { site, siteId, home };
 }
 
@@ -61,6 +64,7 @@ export async function dualHost(db: pg.Client, side: Side, hosts: Hosts) {
     "UPDATE public.donor_portal_hosts SET primary_domain = $2 WHERE tenant_id = $1",
     [side.tenant, host],
   );
+
   return host;
 }
 
@@ -76,11 +80,13 @@ export async function rest2aWorld(db: pg.Client) {
   const hostsB = await admitHosts(db, fx.B);
   const feeA = await feeFund(db, fx.A);
   await feeFund(db, fx.B);
+
   return { fx, A: fx.A, B: fx.B, hostsA, hostsB, feeA };
 }
 
 export async function intakeOf(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT intake_format, status, amount::int, currency, donor_id, site_id, entry_surface,
@@ -94,6 +100,7 @@ export async function intakeOf(db: pg.Client, donationId: string) {
 
 export async function intakeLinesOf(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount::int
@@ -105,6 +112,7 @@ export async function intakeLinesOf(db: pg.Client, donationId: string) {
 
 export async function intakeContactOf(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT email, first_name, last_name, actor_user_id, actor_email, actor_email_confirmed
@@ -116,6 +124,7 @@ export async function intakeContactOf(db: pg.Client, donationId: string) {
 
 export async function intakeRequestsOf(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT id, kind, request_kind, status, amount::int, donor_id, missionary_id, fund_id,
@@ -128,12 +137,14 @@ export async function intakeRequestsOf(db: pg.Client, donationId: string) {
 
 export async function readyOnlyHost(db: pg.Client, side: Side) {
   await role(db, null);
+
   const siteId = (
     await db.query(
       "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Rest 2a ready Site') RETURNING id",
       [side.tenant],
     )
   ).rows[0].id as string;
+
   const host = hostOf("ready");
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
@@ -141,6 +152,7 @@ export async function readyOnlyHost(db: pg.Client, side: Side) {
      VALUES ($1, $2, $3, ARRAY['website'], 'donor', now(), now(), now(), now(), now())`,
     [host, side.tenant, siteId],
   );
+
   return host;
 }
 
@@ -224,6 +236,7 @@ export function signedInRequest(
 export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
   const first = r.lines[0];
   const user = (r.actor as { user_id?: unknown } | null | undefined)?.user_id;
+
   if (!first || typeof user !== "string" || !UUID.test(user)) return;
   await role(db, null);
   await db.query(
@@ -253,6 +266,7 @@ export async function signedInStep(
     "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
   );
   await role(db, "service_role");
+
   const a = await attempt(
     db,
     first.fund !== undefined ? SIGNED_IN_SQL.fund : SIGNED_IN_SQL.missionary,
@@ -262,7 +276,9 @@ export async function signedInStep(
       JSON.stringify(signedInRequest(r, extra)),
     ],
   );
+
   await role(db, null);
+
   return a;
 }
 
@@ -274,11 +290,13 @@ export async function begin(db: pg.Client, r: GiftRequest): Promise<Attempt> {
   await role(db, "service_role");
   const a = await attempt(db, BEGIN_SQL, beginArgs(r));
   await role(db, null);
+
   return a;
 }
 
 export function begun(a: Attempt) {
   if (!a.ok) throw new Error(`begin_line_gift refused: ${a.code} ${a.message}`);
+
   return a.rows[0]!.r as {
     outcome: string;
     donation_id: string;
@@ -292,6 +310,7 @@ export function begun(a: Attempt) {
 
 export async function intakeCounts(db: pg.Client, tenant: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based') AS intakes,
@@ -313,8 +332,10 @@ export async function configRead(
 ) {
   await role(db, null);
   await db.query("SAVEPOINT rest2a_config");
+
   try {
     await db.query("SET LOCAL ROLE anon");
+
     return (
       await db.query(
         "SELECT * FROM public.checkout_giving_config($1, $2::jsonb, $3, $4::uuid)",
@@ -378,9 +399,12 @@ export async function attemptGift(
   r: AttemptRequest,
 ): Promise<AttemptAnswer> {
   await role(db, "service_role");
+
   const answer = (await db.query(ATTEMPT_SQL, attemptArgs(r))).rows[0]
     .r as AttemptAnswer;
+
   await role(db, null);
+
   return answer;
 }
 
@@ -410,9 +434,11 @@ export async function blockedBy(db: pg.Client, pid: number) {
   for (let i = 0; i < 100; i += 1) {
     const blockers = (await db.query("SELECT pg_blocking_pids($1) AS b", [pid]))
       .rows[0].b as number[];
+
     if (blockers.length > 0) return true;
     await new Promise((r) => setTimeout(r, 50));
   }
+
   return false;
 }
 
@@ -421,10 +447,12 @@ export const pidOf = async (client: pg.Client) =>
 
 export async function committedWorld(db: pg.Client) {
   await db.query("BEGIN");
+
   try {
     const fx = await seedTwoTenants(db);
     const hosts = await admitHosts(db, fx.A);
     await db.query("COMMIT");
+
     return { fx, hosts };
   } catch (error) {
     await db.query("ROLLBACK");
@@ -441,6 +469,7 @@ export async function twoSessions<T>(
   const s2 = new pg.Client({ connectionString: url });
   const opened: pg.Client[] = [];
   let fx: Fixture | undefined;
+
   try {
     await s1.connect();
     opened.push(s1);
@@ -448,12 +477,14 @@ export async function twoSessions<T>(
     opened.push(s2);
     const world = await committedWorld(db);
     fx = world.fx;
+
     return await fn(s1, s2, world.fx, world.hosts);
   } finally {
     await Promise.all(
       opened.map((client) => client.end().catch(() => undefined)),
     );
     await db.query("ROLLBACK").catch(() => undefined);
+
     if (fx) await removeRest2aTenants(db, fx);
   }
 }
@@ -461,8 +492,10 @@ export async function twoSessions<T>(
 export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
   const tenants = [fx.A.tenant, fx.B.tenant];
   await db.query("BEGIN");
+
   try {
     await db.query("SET LOCAL session_replication_role = replica");
+
     for (const table of [
       "private.donor_email_provenance",
       "public.signed_in_repeat_checks",
@@ -481,6 +514,7 @@ export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
     await db.query("ROLLBACK");
     throw error;
   }
+
   await removeTwoTenants(db, fx);
 }
 
@@ -515,5 +549,6 @@ export async function secondEntityBinding(db: pg.Client, side: Side) {
     "INSERT INTO public.funds (id, tenant_id, legal_entity_id, name, public_visibility) VALUES ($1, $2, $3, 'Second entity fund', 'direct_link_only')",
     [fund, side.tenant, side.otherEntity],
   );
+
   return { account, binding, fund };
 }

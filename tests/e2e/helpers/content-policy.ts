@@ -6,13 +6,12 @@ import {
 } from "@playwright/test";
 
 import {
-  describeViolation,
   redactAddress,
   violationLog,
   type PolicyViolation,
 } from "./policy-violation";
 
-export { describeViolation, type PolicyViolation };
+export { describeViolation, type PolicyViolation } from "./policy-violation";
 
 export const POLICY_REPORT_ROUTE = "/api/csp-report";
 
@@ -41,6 +40,7 @@ function recordViolations(binding: string) {
     "securitypolicyviolation",
     (event) => {
       const send = (window as unknown as Record<string, unknown>)[binding];
+
       if (typeof send !== "function") return;
       send({
         directive: event.effectiveDirective || event.violatedDirective,
@@ -54,6 +54,7 @@ function recordViolations(binding: string) {
 
 function isPolicyReport(request: Request): boolean {
   if (request.method() !== "POST") return false;
+
   try {
     return new URL(request.url()).pathname.endsWith(POLICY_REPORT_ROUTE);
   } catch {
@@ -67,14 +68,17 @@ function text(value: unknown): string {
 
 function violationsInReport(request: Request): PolicyViolation[] {
   let parsed: unknown;
+
   try {
     parsed = JSON.parse(request.postData() ?? "null");
   } catch {
     return [{ seenBy: "report", directive: "unreadable", blocked: "", at: "" }];
   }
+
   if (Array.isArray(parsed)) {
     return parsed.map((entry) => {
       const body = (entry as { body?: Record<string, unknown> })?.body ?? {};
+
       return {
         seenBy: "report" as const,
         directive: text(body.effectiveDirective),
@@ -83,10 +87,12 @@ function violationsInReport(request: Request): PolicyViolation[] {
       };
     });
   }
+
   const body =
     (parsed as { "csp-report"?: Record<string, unknown> } | null)?.[
       "csp-report"
     ] ?? {};
+
   return [
     {
       seenBy: "report",
@@ -149,6 +155,7 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       await use({
         async take() {
           await settle(context);
+
           return violations.take();
         },
         async reportsAnswered() {
@@ -168,4 +175,4 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
   ],
 });
 
-export { expect };
+export { expect } from "@playwright/test";

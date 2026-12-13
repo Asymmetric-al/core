@@ -5,21 +5,27 @@ import { glob } from "glob";
 import { describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "../../../..");
+
 const uiManifest = JSON.parse(
   readFileSync(path.join(root, "packages/ui/package.json"), "utf8"),
 );
+
 const version: string = uiManifest.dependencies["@base-ui/react"];
 
 describe("Base UI dependency contract", () => {
   it("pins the shared primitive version and keeps every direct consumer aligned", async () => {
     expect(version).toMatch(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
+
     const manifests = await glob(
       ["apps/*/package.json", "packages/*/package.json"],
       { cwd: root },
     );
+
     const mismatches: string[] = [];
+
     for (const file of manifests) {
       const manifest = JSON.parse(readFileSync(path.join(root, file), "utf8"));
+
       for (const section of [
         "dependencies",
         "devDependencies",
@@ -27,10 +33,12 @@ describe("Base UI dependency contract", () => {
         "optionalDependencies",
       ]) {
         const declared = manifest[section]?.["@base-ui/react"];
+
         if (declared && declared !== version)
           mismatches.push(`${file}: ${declared}`);
       }
     }
+
     expect(mismatches).toEqual([]);
     const lock = readFileSync(path.join(root, "bun.lock"), "utf8");
     expect(lock).toContain(`"@base-ui/react": ["@base-ui/react@${version}"`);
@@ -41,9 +49,12 @@ describe("Base UI dependency contract", () => {
       ["apps/*/package.json", "packages/*/package.json"],
       { cwd: root },
     );
+
     const offenders: string[] = [];
+
     for (const file of manifests) {
       const manifest = JSON.parse(readFileSync(path.join(root, file), "utf8"));
+
       for (const section of [
         "dependencies",
         "devDependencies",
@@ -60,6 +71,7 @@ describe("Base UI dependency contract", () => {
         }
       }
     }
+
     expect(offenders).toEqual([]);
   });
 });

@@ -112,6 +112,7 @@ describe("dependency statements in issue text", () => {
     const result = parse(`## Dependencies
 
 ${text}`);
+
     expect(edges(result)).toEqual([]);
   });
 
@@ -199,11 +200,13 @@ ${text}`);
     expect(
       result.problems.map((problem: { code: string }) => problem.code),
     ).toEqual(["conflicting-dependency"]);
+
     const kinds = parse(
       "Related to #50.",
       "Requires #50.",
       "Release prerequisite (gates admission): #50.",
     );
+
     expect(
       kinds.problems.map((problem: { code: string }) => problem.code),
     ).toEqual(["conflicting-dependency"]);

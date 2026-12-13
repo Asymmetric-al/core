@@ -32,27 +32,33 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
   createAdminClient: getAdminClientMock,
 }));
+
 vi.mock("../../../../packages/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
   createAdminClient: getAdminClientMock,
 }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: createServerClientMock,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({
     log: vi.fn(),
     logExport: vi.fn(),
   })),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
 }));
+
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: createRequestSessionClientMock,
   requestCarriesSupabaseSession: requestCarriesSessionMock,
 }));
+
 vi.mock("../../../../packages/api/src/workflows/dispatch", () => ({
   dispatchWorkflowEvent: dispatchWorkflowEventMock,
 }));
@@ -107,13 +113,16 @@ function chain(result: { data: unknown; error: unknown }) {
         if (prop === "then") {
           return (resolve: (v: unknown) => unknown) => resolve(result);
         }
+
         if (prop === "maybeSingle" || prop === "single") {
           return () => Promise.resolve(result);
         }
+
         return () => proxy;
       },
     },
   );
+
   return proxy;
 }
 
@@ -168,6 +177,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           error: null,
         });
       }
+
       if (fn === "support_move_conversation") {
         return Promise.resolve({
           data: {
@@ -180,6 +190,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           error: null,
         });
       }
+
       if (fn === "support_bulk_move_conversations") {
         return Promise.resolve({
           data: {
@@ -192,18 +203,21 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           error: null,
         });
       }
+
       if (fn === "support_retry_bulk_move") {
         return Promise.resolve({
           data: { status: "nothing_to_retry" },
           error: null,
         });
       }
+
       if (fn === "support_request_inbound_retry") {
         return Promise.resolve({
           data: { status: "not_needed" },
           error: null,
         });
       }
+
       if (fn === "support_save_inbound_route_and_resume") {
         return Promise.resolve({
           data: {
@@ -216,18 +230,21 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           error: null,
         });
       }
+
       if (fn === "support_update_inbound_route") {
         return Promise.resolve({
           data: { updated: true, route_id: ROUTE_ID },
           error: null,
         });
       }
+
       if (fn === "support_delete_inbound_route") {
         return Promise.resolve({
           data: { deleted: true, route_id: ROUTE_ID },
           error: null,
         });
       }
+
       if (fn === "support_send_reply") {
         return Promise.resolve({
           data: {
@@ -259,6 +276,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           error: null,
         });
       }
+
       return Promise.resolve({ data: [], error: null });
     });
     const sessionClient = { from: sessionFromMock, rpc: sessionRpcMock };
@@ -275,11 +293,13 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     const summaryRes = await getSupportSummary(
       new NextRequest("http://localhost/api/admin/support"),
     );
+
     expect(summaryRes.status).toBe(200);
 
     const ticketsRes = await getSupportTickets(
       new NextRequest("http://localhost/api/admin/support/tickets"),
     );
+
     expect(ticketsRes.status).toBe(200);
 
     const ticketCreateRes = await postSupportTicket(
@@ -296,15 +316,18 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         }),
       }),
     );
+
     expect(ticketCreateRes.status).toBe(201);
 
     sessionFromMock.mockImplementationOnce(() =>
       chain({ data: null, error: null }),
     );
+
     const ticketDetailRes = await getSupportTicket(
       new NextRequest("http://localhost/api/admin/support/tickets/SUP-1"),
       { params: Promise.resolve({ id: "SUP-1" }) },
     );
+
     expect(ticketDetailRes.status).toBe(404);
 
     await loadSupportHubReadModel();
@@ -324,6 +347,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         }),
       }),
     );
+
     expect(moveRes.status).toBe(200);
 
     const bulkRes = await bulkMovePOST(
@@ -337,6 +361,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         }),
       }),
     );
+
     expect(bulkRes.status).toBe(200);
 
     const bulkRetryRes = await retryPOST(
@@ -346,6 +371,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         body: JSON.stringify({ batchOperationId: BATCH_ID }),
       }),
     );
+
     expect(bulkRetryRes.status).toBe(200);
 
     const inboundRetryRes = await retryInbound(
@@ -355,11 +381,13 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
       }),
     );
+
     expect(inboundRetryRes.status).toBe(200);
 
     const routesGetRes = await listInboundRoutesRoute(
       new NextRequest("http://localhost/api/admin/support/inbound/routes"),
     );
+
     expect(routesGetRes.status).toBe(200);
 
     const routesPostRes = await saveInboundRoute(
@@ -374,6 +402,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         }),
       }),
     );
+
     expect(routesPostRes.status).toBe(200);
 
     const routePatchRes = await patchInboundRoute(
@@ -387,6 +416,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       ),
       { params: Promise.resolve({ routeId: ROUTE_ID }) },
     );
+
     expect(routePatchRes.status).toBe(200);
 
     const routeDeleteRes = await deleteInboundRoute(
@@ -396,15 +426,18 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       ),
       { params: Promise.resolve({ routeId: ROUTE_ID }) },
     );
+
     expect(routeDeleteRes.status).toBe(200);
 
     const hubRes = await withSupportHubAccess(
       new Request("http://localhost/api/admin/support/conversations"),
       async () => {
         const conversations = await listSupportConversations({});
+
         return Response.json({ conversations });
       },
     );
+
     expect(hubRes.status).toBe(200);
 
     expect(getAdminClientMock).not.toHaveBeenCalled();
@@ -412,10 +445,12 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
 
   it("returns 401 SESSION_REQUIRED on withSupportHubAccess when no Supabase session is present", async () => {
     requestCarriesSessionMock.mockReturnValueOnce(false);
+
     const response = await withSupportHubAccess(
       new Request("http://localhost/api/admin/support/conversations"),
       async () => Response.json({ ok: true }),
     );
+
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_REQUIRED",
@@ -438,13 +473,17 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           mode: "send",
           payload: { json: null, html: "<p>Hi</p>", text: "Hi" },
         });
+
         return Response.json({ message });
       },
     );
+
     expect(response.status).toBe(200);
+
     const rpcCall = sessionRpcMock.mock.calls.find(
       ([fn]) => fn === "support_send_reply",
     );
+
     expect(rpcCall).toBeDefined();
     expect(JSON.stringify(rpcCall?.[1])).not.toContain("agent-spoofed-other");
   });
@@ -453,6 +492,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       await retryInbound(
         new NextRequest("http://localhost/api/admin/support/inbound/retry", {
@@ -483,6 +523,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         ...warnSpy.mock.calls,
         ...errSpy.mock.calls,
       ]);
+
       expect(allLogs).not.toMatch(
         /re_live_secret|signed\.example|SECRET_BODY_PAYLOAD|SECRET_ATTACHMENT_BYTES/,
       );
@@ -497,12 +538,14 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const workerClient = {
         from: vi.fn((table: string) => {
           if (table === "tenants") {
             return chain({ data: { status: "active" }, error: null });
           }
+
           return chain({
             data: {
               id: ROW_ID,
@@ -581,6 +624,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         inboundEmailRowId: ROW_ID,
       });
       let bodyFailureError: unknown;
+
       try {
         await retrieveInboundBody(workerClient as never, provider, {
           tenantId: TENANT_A,
@@ -589,10 +633,12 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       } catch (err) {
         bodyFailureError = err;
       }
+
       expect(bodyFailureError).toBeInstanceOf(Error);
       expect((bodyFailureError as Error).message).toBe(
         "inbound_body_retrieval_failed: inbound_body_provider_error",
       );
+
       const attachmentFailure = await listInboundAttachments(
         workerClient as never,
         provider,
@@ -601,6 +647,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           inboundEmailRowId: ROW_ID,
         },
       );
+
       expect(attachmentFailure.status).toBe("failed");
       await recordInboundProcessingFailure(
         workerClient as never,
@@ -613,6 +660,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         ...warnSpy.mock.calls,
         ...errSpy.mock.calls,
       ]);
+
       expect(allLogs).not.toMatch(
         /re_live_secret_key|signed\.example|SECRET_BODY_PAYLOAD|SECRET_ATTACHMENT_BYTES/,
       );
@@ -646,12 +694,14 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       path.resolve("packages/api/src/admin/support-hub/inbound-router.ts"),
       "utf8",
     );
+
     expect(routerSource).not.toMatch(/adapter\/supabase/);
 
     const adapterSource = readFileSync(
       path.resolve("packages/api/src/admin/support-hub/adapter/supabase.ts"),
       "utf8",
     );
+
     expect(adapterSource).not.toMatch(/getAdminClient/);
     expect(adapterSource).not.toMatch(/SYSTEM_PARTICIPANT/);
   });
@@ -659,6 +709,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
   it("uses shared workflowName:requestId dedupeId, preserves accepted sends without marking dispatched on human lane, and handles dead_letter and P0002 honestly", async () => {
     const reqId = "77777777-7777-4777-8777-777777777777";
     const claimId = "88888888-8888-4888-8888-888888888888";
+
     const dispatchRow = {
       id: reqId,
       tenant_id: TENANT_A,
@@ -682,16 +733,19 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           error: null,
         });
       }
+
       if (fn === "support_finish_inbound_dispatch") {
         return Promise.resolve({
           data: null,
           error: { code: "50000", message: "transient claim release error" },
         });
       }
+
       return Promise.resolve({ data: null, error: null });
     });
 
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     try {
       const okRes = await retryInbound(
         new NextRequest("http://localhost/api/admin/support/inbound/retry", {
@@ -700,6 +754,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
         }),
       );
+
       expect(okRes.status).toBe(200);
       await expect(okRes.json()).resolves.toEqual({
         status: "retry_dispatched",
@@ -736,6 +791,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         },
         error: null,
       });
+
       const dlRetry = await retryInbound(
         new NextRequest("http://localhost/api/admin/support/inbound/retry", {
           method: "POST",
@@ -743,6 +799,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           body: JSON.stringify({ inboundEmailRowId: ROW_ID, kind: "body" }),
         }),
       );
+
       expect(dlRetry.status).toBe(409);
       await expect(dlRetry.json()).resolves.toMatchObject({
         status: "dead_letter",
@@ -753,6 +810,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         data: null,
         error: { code: "P0002", message: "Inbound email not found." },
       });
+
       const missingRouteEmail = await saveInboundRoute(
         new NextRequest("http://localhost/api/admin/support/inbound/routes", {
           method: "POST",
@@ -765,6 +823,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           }),
         }),
       );
+
       expect(missingRouteEmail.status).toBe(404);
 
       sessionRpcMock.mockResolvedValueOnce({
@@ -777,6 +836,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         },
         error: null,
       });
+
       const dlRoute = await saveInboundRoute(
         new NextRequest("http://localhost/api/admin/support/inbound/routes", {
           method: "POST",
@@ -789,6 +849,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
           }),
         }),
       );
+
       expect(dlRoute.status).toBe(409);
       await expect(dlRoute.json()).resolves.toMatchObject({
         status: "saved",

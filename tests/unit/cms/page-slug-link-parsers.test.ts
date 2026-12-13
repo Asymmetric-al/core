@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeSitePagePath } from "../../../apps/admin/src/cms/publish-serializer";
 
 const NO_HOSTS: ReadonlySet<string> = new Set();
+
 const pagePathsOf = (name: string) =>
   readCoreLinkTargets(`/${name}`, NO_HOSTS).pagePaths;
 

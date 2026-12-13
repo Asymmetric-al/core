@@ -7,16 +7,20 @@ const read = (name: string) =>
     new URL(`../../../supabase/migrations/${name}`, import.meta.url),
     "utf8",
   );
+
 const migrationSql = read("20261025100000_donations_composite_donor_fk.sql");
+
 const rollbackSql = read(
   "rollback_20261025100000_donations_composite_donor_fk.sql",
 );
+
 /** Executable SQL only, whitespace-normalized. */
 const executable = (sql: string) =>
   sql
     .replace(/--[^\n]*/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+
 const between = (sql: string, from: string, to: string) =>
   sql.slice(sql.indexOf(from), sql.indexOf(to));
 
@@ -26,11 +30,13 @@ describe("donations composite donor FK migration (#2252)", () => {
   it("swaps the FK in one transaction, failing fast on a busy table", () => {
     expect(forward).toMatch(/^BEGIN; SET LOCAL lock_timeout = '5s';/);
     expect(forward).toMatch(/COMMIT;$/);
+
     const swap = between(
       forward,
       "ADD CONSTRAINT donations_donor_same_tenant_fk",
       "COMMIT;",
     );
+
     expect(swap).toContain(
       "FOREIGN KEY (tenant_id, donor_id) REFERENCES public.donors (tenant_id, id) NOT VALID",
     );
@@ -64,10 +70,13 @@ describe("donations composite donor FK migration (#2252)", () => {
     const rollback = executable(rollbackSql);
     expect(rollback).toMatch(/^BEGIN; SET LOCAL lock_timeout = '5s';/);
     expect(rollback).toMatch(/COMMIT;$/);
+
     const revalidated = rollback.indexOf(
       "VALIDATE CONSTRAINT donations_donor_id_fkey",
     );
+
     expect(revalidated).toBeGreaterThan(0);
+
     for (const name of [
       "donations_donor_same_tenant_fk",
       "donations_donor_requires_tenant",

@@ -11,13 +11,13 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual header with the real shared Button behavior.
 import { EmailStudioHeader } from "../../../../../apps/admin/app/(app)/email/email-studio-header";
 import { TooltipProvider } from "../../../../../packages/ui/components/shadcn/tooltip";
 
 import type { ComponentProps } from "react";
 
 beforeEach(() => setPlatform("other"));
+
 afterEach(() => {
   cleanup();
   setPlatform("other");
@@ -182,22 +182,28 @@ describe("Email Studio header pending focus", () => {
       ).toBe(`${modifier}+Shift+Z`);
       // Keyboard focus opens the tooltip, which prints the same keys.
       act(() => undo.focus());
+
       const tooltipHint = await waitFor(() => {
         const hint = document.querySelector(
           '[data-slot="tooltip-content"] kbd',
         );
+
         expect(plain(hint?.textContent)).toBe(undoHint);
+
         return hint!;
       });
+
       expect(tooltipHint.getAttribute("aria-hidden")).toBe("true");
       act(() => undo.blur());
 
       fireEvent.click(
         screen.getByRole("button", { name: "More email template actions" }),
       );
+
       const exportItem = await screen.findByRole("menuitem", {
         name: /Export as HTML/,
       });
+
       expect(exportItem.getAttribute("aria-keyshortcuts")).toBe(
         `${modifier}+E`,
       );

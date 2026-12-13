@@ -27,6 +27,7 @@ export function UnconfirmedWriteAlert({
   onReadAgain?: () => void;
 }) {
   if (!write) return null;
+
   return (
     <Alert variant="destructive">
       <AlertTriangle aria-hidden="true" className="size-4" />

@@ -45,6 +45,7 @@ const patchPost = withOperation<PostRouteContext>(
       autosave,
       expected_updated_at,
     } = postUpdateSchema.parse(await ensureJsonBody(request));
+
     if (
       title === undefined ||
       content === undefined ||
@@ -71,6 +72,7 @@ const patchPost = withOperation<PostRouteContext>(
       p_expected_updated_at: expected_updated_at ?? null,
       p_expected_draft: autosave === true,
     });
+
     if (commandError) {
       if (commandError.code === "40001") {
         return NextResponse.json(
@@ -81,6 +83,7 @@ const patchPost = withOperation<PostRouteContext>(
           { status: 409 },
         );
       }
+
       if (isWorkerRecordNotSetUp(commandError)) {
         return NextResponse.json(
           {
@@ -90,36 +93,46 @@ const patchPost = withOperation<PostRouteContext>(
           { status: 409 },
         );
       }
+
       if (commandError.code === "42501") {
         return NextResponse.json({ error: "Post not found" }, { status: 404 });
       }
+
       if (commandError.code === "22023") {
         return NextResponse.json(
           { error: commandError.message ?? "Invalid update" },
           { status: 400 },
         );
       }
+
       logApiError("posts.edit.save", commandError);
+
       return NextResponse.json({ error: UPDATE_NOT_SAVED }, { status: 500 });
     }
 
     revalidatePostTags(postId);
     const revision = savedUpdate(answer)?.revision ?? null;
+
     if (!revision) {
       console.error("[posts] save_ministry_update named no revision", answer);
+
       return NextResponse.json({ post: { id: postId } });
     }
+
     const { data: post, error } = await sessionClient
       .from("posts")
       .select(FEED_POST_SELECT)
       .eq("id", postId)
       .single();
+
     if (error || !post) {
       if (error) {
         logApiError("posts.edit.readback", error);
       }
+
       return NextResponse.json({ post: { id: postId }, revision });
     }
+
     return NextResponse.json({
       post: forReader(post as unknown as FeedPostRow, ctx.userId),
       revision,
@@ -142,6 +155,7 @@ const deletePost = withOperation<PostRouteContext>(
         p_user_agent: request.headers.get("user-agent"),
       },
     );
+
     if (error) {
       if (isWorkerRecordNotSetUp(error)) {
         return NextResponse.json(
@@ -152,13 +166,16 @@ const deletePost = withOperation<PostRouteContext>(
           { status: 409 },
         );
       }
+
       throw toApiHttpError(error, "Failed to delete post.");
     }
+
     if (!deleted) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
     revalidatePostTags(postId);
+
     return NextResponse.json({ success: true });
   },
   { roleClasses: ["missionary"] },

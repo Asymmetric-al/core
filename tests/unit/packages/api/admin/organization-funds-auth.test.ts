@@ -58,6 +58,7 @@ function makeAuthContext(membership: Partial<AuthMembership>): AuthContext {
     isTenantAdmin: false,
     ...membership,
   };
+
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
     email: "staff@example.test",
@@ -155,6 +156,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
     for (const res of responses) {
       expect(res.status).toBe(403);
     }
+
     expect(rpc).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalled();
   });
@@ -170,6 +172,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
             : "fund_not_found",
       },
     }));
+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance", isTenantAdmin: true }),
     );
@@ -245,6 +248,7 @@ describe("AL-2681 WP8d PR 1 (R8e): real withOperation authorization (403) and cr
       expect(res.status, label).toBe(404);
       expect(res.headers.get("cache-control"), label).toBe("no-store");
     }
+
     expect(rpc).toHaveBeenCalledTimes(calls.length);
   });
 });

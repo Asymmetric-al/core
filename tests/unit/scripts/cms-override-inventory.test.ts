@@ -20,6 +20,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
       "apps/admin/src/cms/planted.ts",
       "export const read = (payload) => payload.find({ collection: 'pages', overrideAccess: true });\n",
     );
+
     expect(failures.map((failure) => [failure.line, failure.rule])).toEqual([
       [1, "override-access-true"],
     ]);
@@ -53,6 +54,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
   it("allows the lock-access read once in document-locks.ts, and fails a second one", () => {
     const one =
       "req.payload.db.find({ collection: 'payload-locked-documents' });\n";
+
     expect(judge("apps/admin/src/cms/document-locks.ts", one)).toEqual([]);
     const failures = judge("apps/admin/src/cms/document-locks.ts", one + one);
     expect(failures).toHaveLength(2);
@@ -64,6 +66,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
       "scripts/cms/planted.mjs",
       "await payload.create({ collection: 'pages', data: {}, overrideAccess: true });\n",
     );
+
     expect(failures.map((failure) => failure.rule)).toEqual([
       "override-access-true",
     ]);
@@ -77,6 +80,7 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
 describe("F2: the gate refuses every way to pass the override that is not the literal false, and unlisted imports of the service port", () => {
   const rules = (file: string, source: string) =>
     judge(file, source).map((failure) => failure.rule);
+
   const planted = "apps/admin/src/cms/planted.ts";
 
   it.each([
@@ -264,10 +268,13 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
       path.join(process.cwd(), "docs/guides/architecture/cms-runtime.md"),
       "utf8",
     );
+
     const section = doc.slice(
       doc.indexOf("### What the override gate cannot see"),
     );
+
     expect(section.length).toBeGreaterThan(0);
+
     for (const limit of [
       "options passed through parameters or helpers",
       "port functions passed on as values",

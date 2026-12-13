@@ -53,6 +53,7 @@ function changeCatalog(root: string, changeValue: (catalog: Catalog) => void) {
   edit(root, catalogPath, (text) => {
     const catalog = JSON.parse(text) as Catalog;
     changeValue(catalog);
+
     return `${JSON.stringify(catalog, null, 2)}\n`;
   });
 }
@@ -69,6 +70,7 @@ function expectOwnedDiagnostic(root: string, owner: string, token: string) {
     ),
     `expected owner ${owner} and invalid token ${token}: ${result.stdout}`,
   ).toBe(true);
+
   return report;
 }
 
@@ -93,6 +95,7 @@ function checkout() {
   const root = mkdtempSync(path.join(tmpdir(), "phase24-authority-"));
   scratchDirectories.push(root);
   const files = ["glossary.md", "docs/ai/document-authority.md"];
+
   for (const file of readdirSync(path.join(repository, contracts))) {
     if (
       /^phase-(?:02|05|12|13|16|17|20|23|24)[-.].*\.(?:md|json)$/.test(file)
@@ -100,24 +103,29 @@ function checkout() {
       files.push(`${contracts}/${file}`);
     }
   }
+
   for (const file of readdirSync(path.join(repository, "docs/adr"))) {
     if (/^(?:0013|0017|0030|0061|018[5-9]|019\d|020[0-5])-.*\.md$/.test(file)) {
       files.push(`docs/adr/${file}`);
     }
   }
+
   for (const relative of files) {
     const source = path.join(repository, relative);
+
     if (existsSync(source)) {
       mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       cpSync(source, path.join(root, relative));
     }
   }
+
   for (const relative of [change, "openspec/specs"]) {
     mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
     cpSync(path.join(repository, relative), path.join(root, relative), {
       recursive: true,
     });
   }
+
   return root;
 }
 
@@ -159,8 +167,10 @@ function runConcurrent(root: string) {
         (error, stdout, stderr) => {
           if (error && typeof error.code !== "number") {
             reject(error);
+
             return;
           }
+
           resolve({
             status: typeof error?.code === "number" ? error.code : 0,
             stdout,
@@ -195,14 +205,17 @@ function changeCell(root: string, mutation: Mutation) {
         if (!new RegExp(`^\\|\\s*${mutation.row}\\s*\\|`).test(line)) {
           return line;
         }
+
         lineNumber = index + 1;
         const cells = line.split("|");
         cells[mutation.column + 1] = ` ${mutation.value} `;
+
         return cells.join("|");
       })
       .join("\n"),
   );
   expect(lineNumber).toBeGreaterThan(0);
+
   return lineNumber;
 }
 
@@ -222,22 +235,28 @@ function expectFailure(
   expect(diagnostics).toContain(owner);
   expect(diagnostics).toContain(relative);
   expect(diagnostics).toContain(token);
+
   if (line !== undefined) {
     expect(diagnostics).toMatch(new RegExp(`\\b${line}\\b`));
   }
+
   expect(diagnostics).not.toContain(root);
+
   return result;
 }
 
 function filesystemIdentity(root: string): string[] {
   const entries: string[] = [];
+
   function visit(relative: string) {
     const current = path.join(root, relative);
     const stat = lstatSync(current);
+
     if (stat.isSymbolicLink()) {
       entries.push(`${relative}:link:${readlinkSync(current)}`);
     } else if (stat.isDirectory()) {
       entries.push(`${relative}:directory:${stat.mode}`);
+
       for (const name of readdirSync(current).sort()) {
         visit(path.join(relative, name));
       }
@@ -245,10 +264,13 @@ function filesystemIdentity(root: string): string[] {
       const digest = createHash("sha256")
         .update(readFileSync(current))
         .digest("hex");
+
       entries.push(`${relative}:file:${stat.mode}:${digest}`);
     }
   }
+
   visit("");
+
   return entries;
 }
 
@@ -309,6 +331,7 @@ describe("Phase 24 authority through the public read-only CLI", () => {
       const row = text.match(
         new RegExp(`^\\|\\s*${owner}\\s*\\|.*\\n`, "m"),
       )![0];
+
       return text
         .replace(row, "")
         .replace(`## ${section}\n`, `## ${section}\n\n${row}`);
@@ -353,9 +376,11 @@ describe("Phase 24 authority through the public read-only CLI", () => {
           `${text}\n## ${decision} — Additional Phase 24 founder decision\n\nThis is a controlling Phase 24 launch decision.\n`,
       );
       const result = expectFailure(root, decision, decisionLog, decision);
+
       const report = JSON.parse(result.stdout) as {
         diagnostics: Diagnostic[];
       };
+
       expect(report.diagnostics).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
@@ -424,6 +449,7 @@ describe("Phase 24 authority through the public read-only CLI", () => {
   it("produces identical ordered diagnostics on repeated and concurrent runs", async () => {
     const root = checkout();
     const line = changeCell(root, mutations[0]);
+
     const first = expectFailure(
       root,
       "US24-119",
@@ -431,14 +457,18 @@ describe("Phase 24 authority through the public read-only CLI", () => {
       mutations[0].token,
       line,
     );
+
     const second = run(root);
+
     const concurrent = await Promise.all([
       runConcurrent(root),
       runConcurrent(root),
     ]);
+
     expect(second.status).toBe(first.status);
     expect(second.stdout).toBe(first.stdout);
     expect(second.stderr).toBe(first.stderr);
+
     for (const result of concurrent) {
       expect(result.status).toBe(first.status);
       expect(result.stdout).toBe(first.stdout);
@@ -472,12 +502,14 @@ describe("Phase 24 authority through the public read-only CLI", () => {
   it("retries cleanly after a terminated invocation without leaving state", async () => {
     const root = checkout();
     const before = filesystemIdentity(root);
+
     const child = spawn(process.execPath, [cli, "--root", root, "--json"], {
       cwd: root,
       env: environment(),
       stdio: "ignore",
       shell: false,
     });
+
     const signal = await new Promise<NodeJS.Signals | null>(
       (resolve, reject) => {
         child.once("error", reject);
@@ -485,6 +517,7 @@ describe("Phase 24 authority through the public read-only CLI", () => {
         child.once("close", (_code, interruptedBy) => resolve(interruptedBy));
       },
     );
+
     expect(signal).toBe("SIGTERM");
     const retry = run(root);
     const clean = run(root);
@@ -497,6 +530,7 @@ describe("Phase 24 authority through the public read-only CLI", () => {
   it("does not use provider credentials or locale to change evaluation", () => {
     const root = checkout();
     const clean = run(root);
+
     const withSyntheticEnvironment = run(root, {
       LANG: "tr_TR.UTF-8",
       TZ: "Pacific/Auckland",
@@ -504,6 +538,7 @@ describe("Phase 24 authority through the public read-only CLI", () => {
       STRIPE_SECRET_KEY: "synthetic-unit-only-never-a-credential",
       VERCEL_TOKEN: "synthetic-unit-only-never-a-credential",
     });
+
     expect(clean.status, clean.stderr || clean.stdout).toBe(0);
     expect(withSyntheticEnvironment.status).toBe(0);
     expect(withSyntheticEnvironment.stdout).toBe(clean.stdout);
@@ -515,9 +550,11 @@ describe("Phase 24 authority through the public read-only CLI", () => {
 
   it("rejects a symlink escape without disclosing outside file contents", () => {
     const root = checkout();
+
     const outside = mkdtempSync(
       path.join(tmpdir(), "phase24-outside-sentinel-"),
     );
+
     scratchDirectories.push(outside);
     const sentinel = path.join(outside, "private-sentinel.md");
     writeFileSync(sentinel, "SYNTHETIC_PRIVATE_CONTENT_MUST_NEVER_BE_PRINTED");
@@ -559,9 +596,11 @@ describe("Phase 24 approved catalog and source snapshot obligations", () => {
 
   it("accepts the approved combined automated/manual accessibility obligations", () => {
     const root = checkout();
+
     const catalog = JSON.parse(
       readFileSync(path.join(root, catalogPath), "utf8"),
     ) as Catalog;
+
     expect(
       catalog.proofs.find((proof) => proof.id === "A24-COPY")?.validationKinds,
     ).toEqual(["deterministic", "manual"]);
@@ -618,6 +657,7 @@ describe("Phase 24 approved catalog and source snapshot obligations", () => {
 
   it("does not let a compatible #482 phrase revive its excluded host-array authority", () => {
     const root = checkout();
+
     const line = changeCell(root, {
       name: "mixed compatible and excluded predecessor clauses",
       row: "D4",
@@ -626,6 +666,7 @@ describe("Phase 24 approved catalog and source snapshot obligations", () => {
         "decision log D4; #482 public.sites primary_domain and alias_domains resolver authority; no Payload import in Giving",
       token: "#482",
     });
+
     expectFailure(root, "D4", matrix, "#482", line);
   });
 
@@ -721,6 +762,7 @@ describe("Phase 24 approved catalog and source snapshot obligations", () => {
       const predecessor = catalog.predecessors.find(
         (entry) => entry.issue === 479,
       )!;
+
       predecessor.excludedClauses = predecessor.excludedClauses!.filter(
         (value) => value !== clause,
       );
@@ -804,6 +846,7 @@ fs.closeSync = function (fd) {
 syncBuiltinESMExports();
 `,
     );
+
     const result = spawnSync(
       process.execPath,
       ["--import", preload, cli, "--root", root, "--json"],
@@ -820,16 +863,19 @@ syncBuiltinESMExports();
         shell: false,
       },
     );
+
     expect(result.error).toBeUndefined();
     expect(result.signal).toBeNull();
     expect(readFileSync(marker, "utf8")).toBe("read-then-replaced");
     expect(readFileSync(filename, "utf8")).toBe(changed);
     expect(existsSync(replacement)).toBe(false);
     expect(result.status, result.stdout || result.stderr).not.toBe(0);
+
     const report = JSON.parse(result.stdout) as {
       inputIdentity: string;
       diagnostics: Diagnostic[];
     };
+
     expect(report.diagnostics).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

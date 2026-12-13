@@ -56,6 +56,7 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 
 const PORT = Number(process.env.SUPABASE_STUB_PORT ?? 33998);
+
 function loadFixtures() {
   return JSON.parse(
     readFileSync(new URL("./tenant-people.json", import.meta.url), "utf8"),
@@ -83,6 +84,7 @@ function reset() {
     ]),
   );
 }
+
 reset();
 
 function claimsOf(token) {
@@ -97,16 +99,20 @@ function claimsOf(token) {
 
 function bearerClaimsOf(req) {
   const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
+
   return token ? claimsOf(token) : null;
 }
 
 function callerOf(req) {
   const payload = bearerClaimsOf(req);
+
   if (!payload) return null;
+
   // An access token past its expiry is refused, as Supabase Auth refuses it.
   if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) {
     return null;
   }
+
   return USERS.get(payload.sub) ?? null;
 }
 
@@ -127,9 +133,12 @@ function refreshedSession(refreshToken) {
   const userId = /^stub-refresh:([0-9a-f-]{36})(?::\d+)?$/.exec(
     refreshToken ?? "",
   )?.[1];
+
   const person = userId ? USERS.get(userId) : null;
+
   if (!person) return null;
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
+
   const accessToken = [
     { alg: "HS256", typ: "JWT" },
     {
@@ -143,6 +152,7 @@ function refreshedSession(refreshToken) {
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
     .concat("stub-not-a-real-signature")
     .join(".");
+
   return {
     access_token: accessToken,
     token_type: "bearer",
@@ -173,6 +183,7 @@ function send(res, status, body) {
 /** A session for a fixture person; the token is not signed, as `callerOf` reads it. */
 function sessionFor(person) {
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
+
   const accessToken = [
     { alg: "HS256", typ: "JWT" },
     {
@@ -187,6 +198,7 @@ function sessionFor(person) {
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
     .concat("stub-not-a-real-signature")
     .join(".");
+
   return {
     access_token: accessToken,
     token_type: "bearer",
@@ -214,30 +226,39 @@ function sessionFor(person) {
  */
 function staffSessionState(person, sessionId, tenantId, touch) {
   if (typeof sessionId !== "string" || !sessionId) return { state: "expired" };
+
   const staffIn = person.memberships
     .filter((membership) => membership.role === "staff")
     .map((membership) => membership.tenantId);
+
   if (!staffIn.length && !STAFF_SESSIONS.has(sessionId)) {
     return { state: tenantId === null ? "unrestricted" : "forbidden" };
   }
+
   const now = clockNow();
   let record = STAFF_SESSIONS.get(sessionId);
+
   if (!record) {
     record = { startedAt: now, seenAt: now, endedAt: null };
     STAFF_SESSIONS.set(sessionId, record);
   }
+
   if (
     record.endedAt !== null ||
     now >= record.startedAt + ABSOLUTE_MS ||
     now >= record.seenAt + IDLE_MS
   ) {
     record.endedAt ??= now;
+
     return { state: "expired" };
   }
+
   if (tenantId !== null && !staffIn.includes(tenantId)) {
     return { state: "forbidden" };
   }
+
   if (touch && tenantId === null && record.seenAt < now) record.seenAt = now;
+
   return {
     state: "active",
     user_id: person.userId,
@@ -253,6 +274,7 @@ function staffSessionState(person, sessionId, tenantId, touch) {
 function moveClock(body) {
   if (typeof body.at === "string") {
     const at = Date.parse(body.at);
+
     if (!Number.isFinite(at)) return null;
     stoppedAt = at;
     aheadMs = 0;
@@ -265,6 +287,7 @@ function moveClock(body) {
   } else {
     return null;
   }
+
   return new Date(clockNow()).toISOString();
 }
 
@@ -282,6 +305,7 @@ function assignmentRows(person) {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+
   if (req.method === "OPTIONS") return send(res, 204);
 
   let raw = "";
@@ -292,28 +316,37 @@ const server = http.createServer((req, res) => {
 
     if (url.pathname === "/__stub/reset" && req.method === "POST") {
       reset();
+
       return send(res, 200, { ok: true });
     }
+
     if (url.pathname === "/__stub/clock" && req.method === "POST") {
       const now = moveClock(raw ? JSON.parse(raw) : {});
+
       return now === null
         ? send(res, 400, { error: "at (an ISO time) or advanceMs (0 or more)" })
         : send(res, 200, { now });
     }
+
     if (url.pathname === "/__stub/revoke" && req.method === "POST") {
       const { membershipId } = raw ? JSON.parse(raw) : {};
+
       for (const [userId, holder] of USERS) {
         USERS.set(userId, {
           ...holder,
           memberships: holder.memberships.filter((m) => m.id !== membershipId),
         });
       }
+
       return send(res, 200, { ok: true });
     }
+
     if (url.pathname === "/auth/v1/user") {
       if (!person) return send(res, 401, { message: "invalid token" });
+
       return send(res, 200, userOf(person));
     }
+
     if (
       url.pathname === "/auth/v1/token" &&
       url.searchParams.get("grant_type") === "refresh_token"
@@ -321,6 +354,7 @@ const server = http.createServer((req, res) => {
       const session = refreshedSession(
         raw ? JSON.parse(raw).refresh_token : null,
       );
+
       return session
         ? send(res, 200, session)
         : send(res, 400, {
@@ -328,11 +362,13 @@ const server = http.createServer((req, res) => {
             error_description: "Invalid Refresh Token: Refresh Token Not Found",
           });
     }
+
     if (url.pathname === "/auth/v1/token" && req.method === "POST") {
       // The sign-in form (grant_type=password) and the session refresh: a
       // fixture person signs in as `<userId>@example.test` with any password.
       const body = raw ? JSON.parse(raw) : {};
       const grant = url.searchParams.get("grant_type");
+
       const signingIn =
         grant === "password"
           ? USERS.get(String(body.email ?? "").replace(/@example\.test$/, ""))
@@ -341,27 +377,34 @@ const server = http.createServer((req, res) => {
                 String(body.refresh_token ?? "").replace(/^stub-refresh-/, ""),
               )
             : null;
+
       if (!signingIn) {
         return send(res, 400, {
           error: "invalid_grant",
           error_description: "Invalid login credentials",
         });
       }
+
       return send(res, 200, sessionFor(signingIn));
     }
+
     if (url.pathname.startsWith("/auth/v1/")) return send(res, 200, {});
+
     if (url.pathname === "/rest/v1/tenants") {
       // What Payload's strategy reads to mirror the organization it acts in.
       const id = /^eq\.(.+)$/.exec(url.searchParams.get("id") ?? "")?.[1];
       const name = id ? tenantNames[id] : undefined;
       const rows = name ? [{ id, name, slug: slugOf(name) }] : [];
+
       if (wantsObject) {
         return rows.length
           ? send(res, 200, rows[0])
           : send(res, 406, { code: "PGRST116", message: "no rows (stub)" });
       }
+
       return send(res, 200, rows);
     }
+
     if (url.pathname === "/rest/v1/profiles" && person) {
       const profile = {
         id: `00000000-0000-4000-9000-${person.userId.slice(-12)}`,
@@ -371,11 +414,14 @@ const server = http.createServer((req, res) => {
         last_name: "Person",
         avatar_url: process.env.SUPABASE_STUB_AVATAR_URL || null,
       };
+
       return send(res, 200, wantsObject ? profile : [profile]);
     }
+
     if (url.pathname === "/rest/v1/rpc/current_user_assignments" && person) {
       return send(res, 200, assignmentRows(person));
     }
+
     if (url.pathname === "/rest/v1/rpc/current_tenant_shell") {
       if (!person) {
         return send(res, 403, {
@@ -383,35 +429,47 @@ const server = http.createServer((req, res) => {
           message: "permission denied for function current_tenant_shell",
         });
       }
+
       const headerTenant = String(req.headers["x-asym-tenant"] ?? "").trim();
+
       const headerAssignment = String(
         req.headers["x-asym-assignment"] ?? "",
       ).trim();
+
       if (!headerTenant) return send(res, 200, []);
+
       const matches = person.memberships.filter(
         (m) =>
           m.tenantId === headerTenant &&
           (!headerAssignment || m.id === headerAssignment),
       );
+
       if (matches.length !== 1) return send(res, 200, []);
       const selected = matches[0];
+
       if (selected.role !== "staff") return send(res, 200, []);
+
       const sessionState = staffSessionState(
         person,
         bearerClaimsOf(req)?.session_id,
         headerTenant,
         false,
       );
+
       if (sessionState.state !== "active") return send(res, 200, []);
       const name = tenantNames[headerTenant];
+
       if (!name) return send(res, 200, []);
+
       return send(res, 200, [{ id: headerTenant, name, slug: slugOf(name) }]);
     }
+
     if (url.pathname === "/rest/v1/rpc/current_user_organizations" && person) {
       // As the function does: a name only for a tenant the caller holds a row in.
       const tenantIds = [
         ...new Set(person.memberships.map((m) => m.tenantId)),
       ].sort();
+
       return send(
         res,
         200,
@@ -421,8 +479,10 @@ const server = http.createServer((req, res) => {
         })),
       );
     }
+
     if (url.pathname === "/rest/v1/rpc/current_user_memberships" && person) {
       const target = raw ? JSON.parse(raw).target_tenant : null;
+
       return send(
         res,
         200,
@@ -437,8 +497,10 @@ const server = http.createServer((req, res) => {
           })),
       );
     }
+
     if (url.pathname === "/rest/v1/rpc/check_staff_session" && person) {
       const body = raw ? JSON.parse(raw) : {};
+
       return send(
         res,
         200,
@@ -450,19 +512,24 @@ const server = http.createServer((req, res) => {
         ),
       );
     }
+
     if (url.pathname === "/rest/v1/rpc/web_studio_publish_hold" && person) {
       return send(res, 200, "clear");
     }
+
     if (wantsObject) {
       return send(res, 406, { code: "PGRST116", message: "no rows (stub)" });
     }
+
     return send(res, 200, []);
   });
 });
 
 server.listen(PORT, "127.0.0.1", () => {
   const address = server.address();
+
   const actualPort =
     address && typeof address === "object" ? address.port : PORT;
+
   console.log(`[supabase-stub] listening on http://127.0.0.1:${actualPort}`);
 });

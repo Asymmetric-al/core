@@ -28,6 +28,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 function echoFetch(body: (url: URL) => unknown) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
+
     return { ok: true, status: 200, json: async () => body(url) };
   });
 }
@@ -43,6 +44,7 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter in the hooks"
         fundKind: "organization",
       },
     });
+
     expect(new URL(href, "http://localhost").searchParams.get("fundKind")).toBe(
       "organization",
     );
@@ -59,6 +61,7 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter in the hooks"
       },
       rows: [],
     }));
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(
@@ -96,6 +99,7 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundsSummary", () => {
       },
       funds: [],
     }));
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(
@@ -181,6 +185,7 @@ describe("AL-2681 WP8d PR 2: useOrganizationFundGifts", () => {
     const fetchMock = echoFetch((url) =>
       giftsBody(url.searchParams.get("fundId")),
     );
+
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(

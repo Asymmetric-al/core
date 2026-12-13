@@ -10,11 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The partner roster is the unit under test.
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The partner totals above the roster are under test too.
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The roster reads its partners through this page view.
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
 import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -65,6 +62,7 @@ function serve(state: { failing: boolean }) {
     if (url.startsWith("/api/missionary/portal")) {
       return new Response(JSON.stringify({ portal }), { status: 200 });
     }
+
     return state.failing
       ? new Response(JSON.stringify({ error: "Fixture failure" }), {
           status: 500,
@@ -78,7 +76,9 @@ function serve(state: { failing: boolean }) {
           { status: 200 },
         );
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -105,6 +105,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   setOnline(true);
@@ -201,6 +202,7 @@ it("shows the partner totals as loading, not as zeros, while the first load wait
   expect(screen.queryByText(/0 active/)).toBeNull();
   expect(screen.queryByText(/at risk/)).toBeNull();
   expect(screen.queryByText(/unavailable/i)).toBeNull();
+
   for (const label of [...TILES, "Need attention"] as const) {
     expect(tile(label).getAttribute("aria-busy")).toBe("true");
   }

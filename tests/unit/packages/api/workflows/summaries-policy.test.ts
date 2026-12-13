@@ -36,14 +36,17 @@ function ledgerRow(overrides: Record<string, unknown> = {}) {
 
 function chain(result: { data: unknown; error: unknown }) {
   const target: Record<string, unknown> = {};
+
   const proxy: Record<string, unknown> = new Proxy(target, {
     get(_t, prop) {
       if (prop === "then") {
         return (resolve: (value: unknown) => unknown) => resolve(result);
       }
+
       return () => proxy;
     },
   });
+
   return proxy;
 }
 
@@ -58,10 +61,13 @@ function createSummariesClientMock(options: {
 
   const resolveTableData = (table: string): unknown[] => {
     if (table === "donation_saga_outbox") return options.sagaRows ?? [];
+
     if (table === "email_inbound_messages") return options.inboundRows ?? [];
+
     if (table === "support_inbound_routing_reviews") {
       return options.reviewRows ?? [];
     }
+
     return [];
   };
 
@@ -72,6 +78,7 @@ function createSummariesClientMock(options: {
           if (column === "tenant_id") {
             tenantFilters.push({ table, tenantId: value });
           }
+
           return builder;
         },
         in: () => builder,
@@ -91,6 +98,7 @@ function createSummariesClientMock(options: {
                 : null,
           }),
       };
+
       return builder;
     },
   }));
@@ -111,6 +119,7 @@ describe("workflow run summaries (#298)", () => {
         ledgerRows: [ledgerRow({ subject_type: subjectType })],
         errorTable,
       });
+
       await expect(
         summarizeWorkflowRuns(mock.client, TENANT_ID),
       ).rejects.toThrow(`workflow_summaries_failed: ${errorTable}`);
@@ -215,6 +224,7 @@ describe("workflow run summaries (#298)", () => {
     await summarizeWorkflowRuns(mock.client, TENANT_ID);
 
     expect(mock.tenantFilters.length).toBeGreaterThanOrEqual(2);
+
     for (const filter of mock.tenantFilters) {
       expect(filter.tenantId).toBe(TENANT_ID);
     }
@@ -286,12 +296,14 @@ describe("workflow notification policy (#298)", () => {
       { productArea: "email", state: "retrying" },
       { urgentOnRetry: ["email"] },
     );
+
     expect(escalated.level).toBe("urgent");
 
     const muted = evaluateWorkflowNotification(
       { productArea: "donations", state: "failed" },
       { muteFailed: ["donations"] },
     );
+
     expect(muted.level).toBe("visible");
 
     // Untouched areas keep the quiet defaults.
@@ -299,6 +311,7 @@ describe("workflow notification policy (#298)", () => {
       { productArea: "email", state: "retrying" },
       { muteFailed: ["donations"] },
     );
+
     expect(untouched.level).toBe("visible");
   });
 

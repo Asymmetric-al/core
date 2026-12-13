@@ -26,18 +26,21 @@ export function resolveContributionCorrectionTemplateVariant(input: {
     if (input.outcome?.status === "failed") {
       return { family: "refund_notification", variant: "refund_failed" };
     }
+
     if (input.outcome?.refundKind === "partial") {
       return {
         family: "refund_notification",
         variant: "partial_refund_completed",
       };
     }
+
     if (input.outcome?.refundKind === "full") {
       return {
         family: "refund_notification",
         variant: "full_refund_completed",
       };
     }
+
     return { family: "refund_notification", variant: "refund_completed" };
   }
 

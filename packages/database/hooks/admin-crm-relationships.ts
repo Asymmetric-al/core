@@ -46,6 +46,7 @@ function mapSortField(sorting: SortingState): {
   sort: CrmRelationshipSortField;
 } {
   const primary = sorting[0];
+
   if (!primary) {
     return { dir: "desc", sort: "updatedAt" };
   }
@@ -85,9 +86,11 @@ function buildRelationshipsSearchParams({
   const sort = mapSortField(sorting);
 
   searchParams.set("limit", "50");
+
   if (after) {
     searchParams.set("after", after);
   }
+
   searchParams.set("sort", sort.sort);
   searchParams.set("dir", sort.dir);
 
@@ -129,6 +132,7 @@ async function fetchCrmRelationships({
     search,
     sorting,
   });
+
   const response = await ownApiFetch(
     `/api/admin/crm/relationships?${searchParams}`,
     {
@@ -155,11 +159,14 @@ async function fetchCrmRelationships({
 export function useAdminCrmRelationshipsGrid() {
   const [search, setSearch] = React.useState("");
   const [domains, setDomains] = React.useState<CrmRelationshipDomain[]>([]);
+
   // Newest activity first; Updated stays one click away in View.
   const [sorting, setSorting] = React.useState<SortingState>([
     { id: "lastActivityAt", desc: true },
   ]);
+
   const debouncedSearch = useDebouncedValue(search, 250);
+
   // Toggling appends/removes domains, so the raw array's order depends on the
   // toggle sequence. Normalize the key to a sorted serialization so equivalent
   // selections (e.g. people+churches vs churches+people) share one cache entry.
@@ -203,6 +210,7 @@ export function useAdminCrmRelationshipsGrid() {
   const clearDomains = React.useCallback(() => setDomains([]), []);
 
   const firstPage = relationshipsQuery.data?.pages[0];
+
   const relationships = React.useMemo(
     () =>
       (relationshipsQuery.data?.pages ?? []).flatMap(
@@ -210,7 +218,9 @@ export function useAdminCrmRelationshipsGrid() {
       ) as CrmRelationshipRow[],
     [relationshipsQuery.data],
   );
+
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
+
   const loadMore = React.useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
       void fetchNextPage();

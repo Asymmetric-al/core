@@ -28,7 +28,9 @@ function parseSetDefaultPayload(data: unknown): {
   if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "Failed to set default publication reach");
   }
+
   const record = data as Record<string, unknown>;
+
   if (
     (record.default_reach !== "listed" &&
       record.default_reach !== "link_only") ||
@@ -36,6 +38,7 @@ function parseSetDefaultPayload(data: unknown): {
   ) {
     throw new ApiHttpError(500, "Failed to set default publication reach");
   }
+
   return {
     defaultReach: record.default_reach,
     setAt: record.set_at,
@@ -70,6 +73,7 @@ export const GET = withOperation(
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       throw new ApiHttpError(500, "Failed to load default publication reach");
     }
 
@@ -77,6 +81,7 @@ export const GET = withOperation(
       data?.default_reach === "listed" || data?.default_reach === "link_only"
         ? data.default_reach
         : null;
+
     return NextResponse.json(
       {
         defaultReach: reach,
@@ -96,6 +101,7 @@ export const PUT = withOperation(
   async ({ auth, request, sessionClient }) => {
     const rawBody = await ensureJsonBody(request);
     const parsed = setReachDefaultBodySchema.parse(rawBody);
+
     if (normalizesToNothing(parsed.reason)) {
       throw new ApiHttpError(
         400,
@@ -123,19 +129,23 @@ export const PUT = withOperation(
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       if (error.code === "22023" || error.code === "22004") {
         throw new ApiHttpError(400, error.message || "Invalid request");
       }
+
       if (!provesRollback(error.code)) {
         throw new ApiHttpError(
           503,
           "Default reach update could not be confirmed; retry safely.",
         );
       }
+
       throw new ApiHttpError(500, "Failed to set default publication reach");
     }
 
     const saved = parseSetDefaultPayload(data);
+
     return NextResponse.json(
       {
         defaultReach: saved.defaultReach,

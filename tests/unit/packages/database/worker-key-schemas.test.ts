@@ -11,6 +11,7 @@ it("drops the legacy login from a donor projection", () => {
     id: "partner",
     missionary_id: "login",
   });
+
   expect(donor).toEqual({ id: "partner" });
 });
 
@@ -23,6 +24,7 @@ it.each(["worker", null])(
       ministry_assignment_id: key,
       created_at: "2026-12-12",
     };
+
     const post = postSchema.parse({
       ...row,
       content: "Update",
@@ -33,6 +35,7 @@ it.each(["worker", null])(
       comment_count: 0,
       updated_at: "2026-12-12",
     });
+
     const follow = followSchema.parse({
       ...row,
       donor_id: "partner",
@@ -42,6 +45,7 @@ it.each(["worker", null])(
       notification_frequency: null,
       muted: false,
     });
+
     expect(post).toMatchObject(row);
     expect(follow).toMatchObject(row);
   },

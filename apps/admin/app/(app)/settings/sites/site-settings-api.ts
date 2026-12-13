@@ -2,6 +2,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 export const SITE_SETTINGS_QUERY_KEY = ["admin", "site-settings"] as const;
+
 export const PUBLICATION_REACH_DEFAULT_QUERY_KEY = [
   "admin",
   "publication-reach-default",
@@ -112,11 +113,14 @@ async function send<T>(
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: init.signal,
   });
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const refusal = z
       .object({ error: z.string(), code: z.string() })
       .safeParse(payload);
+
     throw refusal.success
       ? new SiteSettingsError(
           response.status,
@@ -125,10 +129,13 @@ async function send<T>(
         )
       : new SiteSettingsError(response.status, null, UNAVAILABLE_TEXT);
   }
+
   const parsed = answer.safeParse(payload);
+
   if (!parsed.success) {
     throw new SiteSettingsError(response.status, null, UNAVAILABLE_TEXT);
   }
+
   return parsed.data;
 }
 
@@ -144,6 +151,7 @@ export async function createSite(name: string): Promise<SiteCommandSummary> {
     method: "POST",
     body: { name },
   });
+
   return site;
 }
 
@@ -159,6 +167,7 @@ export async function setSiteStatus(
       body: { siteId, status },
     },
   );
+
   return site;
 }
 
@@ -175,6 +184,7 @@ export async function setSiteIdentity(
     method: "POST",
     body: { siteId, ...patch },
   });
+
   return site;
 }
 
@@ -185,6 +195,7 @@ export async function setDonorAccountName(
     method: "POST",
     body: { displayName },
   });
+
   return brand;
 }
 

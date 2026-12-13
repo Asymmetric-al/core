@@ -34,14 +34,18 @@ describe("Base UI menu item handlers", () => {
     expect(files.length).toBeGreaterThan(0);
 
     const offenders: string[] = [];
+
     for (const file of files) {
       const source = readFileSync(file, "utf8");
+
       if (!source.includes("onSelect=")) {
         continue;
       }
+
       // Check each JSX opening tag individually so an onSelect on a sibling
       // element (e.g. cmdk CommandItem) does not false-positive.
       const tags = source.match(/<[A-Z][A-Za-z]*\b[^>]*>/gs) ?? [];
+
       for (const tag of tags) {
         if (MENU_ITEM_ONSELECT.test(tag)) {
           offenders.push(path.relative(repoRoot, file));

@@ -40,6 +40,7 @@ function pick(
   key: keyof typeof FACTORY_DEFAULTS,
 ) {
   const value = env[key]?.trim();
+
   return value ? value : FACTORY_DEFAULTS[key];
 }
 
@@ -50,6 +51,7 @@ function safe(value: string) {
 function absolute(key: string, value: string) {
   if (!safe(value) || !path.isAbsolute(value))
     throw new FactoryConfigurationError(key);
+
   return value;
 }
 
@@ -57,11 +59,13 @@ function absolute(key: string, value: string) {
 function command(key: string, value: string): string[] {
   if (value.startsWith("[")) {
     let parsed: unknown;
+
     try {
       parsed = JSON.parse(value);
     } catch {
       throw new FactoryConfigurationError(key);
     }
+
     if (
       !Array.isArray(parsed) ||
       parsed.length === 0 ||
@@ -69,15 +73,19 @@ function command(key: string, value: string): string[] {
     )
       throw new FactoryConfigurationError(key);
     absolute(key, parsed[0] as string);
+
     return parsed as string[];
   }
+
   return [absolute(key, value)];
 }
 
 function integer(key: string, value: string, minimum: number, maximum: number) {
   const parsed = Number(value);
+
   if (!Number.isInteger(parsed) || parsed < minimum || parsed > maximum)
     throw new FactoryConfigurationError(key);
+
   return parsed;
 }
 
@@ -95,16 +103,21 @@ export function factoryConfiguration(
   env: Record<string, string | undefined> = process.env,
 ) {
   const repository = pick(env, "FACTORY_REPOSITORY");
+
   if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository))
     throw new FactoryConfigurationError("FACTORY_REPOSITORY");
   const userId = pick(env, "FACTORY_ARCHON_USER_ID");
+
   if (!/^[A-Za-z0-9._-]{1,64}$/.test(userId))
     throw new FactoryConfigurationError("FACTORY_ARCHON_USER_ID");
   const project = pick(env, "FACTORY_STATE_PROJECT");
+
   if (!/^[A-Za-z0-9_./-]{1,200}$/.test(project))
     throw new FactoryConfigurationError("FACTORY_STATE_PROJECT");
   const searchPath = pick(env, "FACTORY_PATH");
+
   if (!safe(searchPath)) throw new FactoryConfigurationError("FACTORY_PATH");
+
   // TEST-ONLY: set by the Playwright fixture run so every view says the data
   // is synthetic. Production never sets it.
   return {
@@ -164,9 +177,11 @@ export function factoryEnvironment(
   platform: NodeJS.Platform = process.platform,
 ): Record<string, string> {
   const windows: Record<string, string> = {};
+
   if (platform === "win32")
     for (const key of ["SystemRoot", "windir"])
       if (process.env[key]) windows[key] = process.env[key] as string;
+
   return {
     ...windows,
     ARCHON_HOME: config.archonHome,
@@ -204,6 +219,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 export function factoryPolicy(text: string): FactoryPolicy {
   let config: unknown;
+
   try {
     config = JSON.parse(text);
   } catch {
@@ -213,27 +229,33 @@ export function factoryPolicy(text: string): FactoryPolicy {
       reason: "The factory configuration file is not valid JSON",
     };
   }
+
   const entries =
     record(config) && record(config.owners)
       ? Object.entries(config.owners)
       : [];
+
   const owners =
     entries.length > 0 &&
     entries.every(([alias, owner]) => OWNER_ALIAS.test(alias) && record(owner))
       ? entries.map(([alias]) => alias)
       : null;
+
   const limit =
     record(config) && record(config.limits)
       ? config.limits.admittedIssues
       : undefined;
+
   const capacity =
     typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 1
       ? limit
       : null;
+
   const problems = [
     ...(owners ? [] : ["owners"]),
     ...(capacity === null ? ["limits.admittedIssues"] : []),
   ];
+
   return {
     owners,
     capacity,
@@ -246,6 +268,7 @@ export function factoryPolicy(text: string): FactoryPolicy {
 /** Reads the file on every call, as control.mjs does on every command. */
 export async function readFactoryPolicy(file: string): Promise<FactoryPolicy> {
   let text: string;
+
   try {
     text = await readFile(file, "utf8");
   } catch {
@@ -255,6 +278,7 @@ export async function readFactoryPolicy(file: string): Promise<FactoryPolicy> {
       reason: "The factory configuration file could not be read",
     };
   }
+
   return factoryPolicy(text);
 }
 

@@ -35,8 +35,10 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
+
 const { getQueryClient } =
   await import("../../../../../../packages/database/providers/query-client");
+
 const { QueryProvider } =
   await import("../../../../../../packages/database/providers/query-provider");
 
@@ -130,6 +132,7 @@ async function failThenHoldRetry() {
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.textContent).toBe("Trying again…");
+
   return {
     firstAlert,
     button,
@@ -210,15 +213,18 @@ it.each([401, 403])(
   "keeps the page heading and lands on the unavailable notice when a retry is answered %i",
   async (status) => {
     const { button, answer } = await failThenHoldRetry();
+
     const heading = screen.getByRole("heading", {
       level: 1,
       name: "Giving page",
     });
 
     await answer(json(status, { error: "Forbidden" }));
+
     const notice = await screen.findByText(
       "Your giving page is unavailable in this account.",
     );
+
     // The notice replaces the error view inside the page frame, and focus
     // lands on it, so the outcome is read out rather than only the heading.
     await waitFor(() => expect(document.activeElement).toBe(notice));
@@ -240,11 +246,13 @@ it("shows the unavailable notice, not a skeleton, when read access ended before 
   fetchMock.mockImplementationOnce(async () =>
     json(401, { error: "Unauthorized" }),
   );
+
   const tree = (open: boolean) => (
     <DraftTestProvider>
       <QueryProvider>{open ? <ProfilePageClient /> : null}</QueryProvider>
     </DraftTestProvider>
   );
+
   const { rerender } = render(tree(true));
   await screen.findByText("Your giving page is unavailable in this account.");
 
@@ -287,6 +295,7 @@ it("announces the unavailable notice when focus left Try again before a 401 answ
 
 it("shows the skeleton, not the unavailable notice, while the session is still loading", async () => {
   fetchMock.mockImplementationOnce(async () => json(200, apiProfile));
+
   const tree = (owner: typeof draftTestOwner | null) => (
     <RetainedDraftProvider owner={owner}>
       <QueryProvider>
@@ -294,6 +303,7 @@ it("shows the skeleton, not the unavailable notice, while the session is still l
       </QueryProvider>
     </RetainedDraftProvider>
   );
+
   // No session owns drafts until auth has loaded, as on a hard load.
   const { rerender } = render(tree(null));
   expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull();
@@ -312,8 +322,10 @@ it("lands on the unavailable notice when a background 401 removes the focused un
   renderPage();
   const phone = await screen.findByRole("textbox", { name: "Phone" });
   fireEvent.change(phone, { target: { value: "555 0100" } });
+
   const bar = (await screen.findByText("You have unsaved changes."))
     .parentElement as HTMLElement;
+
   within(bar).getByRole("button", { name: "Discard" }).focus();
 
   await act(async () => {
@@ -340,6 +352,7 @@ async function editThenFailRefetch() {
     await getQueryClient().refetchQueries({ queryKey: ["profile"] });
   });
   const alert = await screen.findByRole("alert");
+
   return { phone, alert };
 }
 
@@ -435,11 +448,13 @@ it("does not show an old refresh failure while a new refresh runs", async () => 
           answerRefresh = resolve;
         }),
     );
+
   const tree = (open: boolean) => (
     <DraftTestProvider>
       <QueryProvider>{open ? <ProfilePageClient /> : null}</QueryProvider>
     </DraftTestProvider>
   );
+
   const { rerender } = render(tree(true));
   await screen.findByRole("textbox", { name: "Phone" });
   await act(async () => {
@@ -487,10 +502,12 @@ it("returns focus to the page when a new refresh hides the focused Try again", a
   );
   expect(screen.queryByRole("alert")).toBeNull();
   await nextFrame();
+
   const heading = screen.getByRole("heading", {
     level: 1,
     name: "Giving page",
   });
+
   expect(document.activeElement).not.toBe(document.body);
   expect(document.activeElement?.contains(heading)).toBe(true);
 

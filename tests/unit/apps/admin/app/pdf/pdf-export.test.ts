@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 type PdfExportModule =
   typeof import("../../../../../../apps/admin/app/(app)/pdf/pdf-export");
+
 let FREE_MODE_PDF_EXPORT_NOTE: PdfExportModule["FREE_MODE_PDF_EXPORT_NOTE"];
 let isUnlayerPdfExportBlocked: PdfExportModule["isUnlayerPdfExportBlocked"];
 let runUnlayerPdfExport: PdfExportModule["runUnlayerPdfExport"];

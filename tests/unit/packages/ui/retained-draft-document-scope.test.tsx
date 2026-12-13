@@ -29,12 +29,14 @@ async function load() {
   vi.resetModules();
   const scope = await import("../../../../packages/database/document-scope");
   const drafts = await import("../../../../packages/ui/hooks/retained-draft");
+
   return { ...scope, ...drafts };
 }
 
 function beforeUnload() {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
+
   return event.defaultPrevented;
 }
 
@@ -47,8 +49,10 @@ describe("retained drafts in a document with a scope", () => {
       SessionRetainedDraftProvider,
       useRetainedDraft,
     } = await load();
+
     function Editor() {
       const draft = useRetainedDraft<{ text: string }>("scoped-editor");
+
       return (
         <input
           aria-label="Draft"
@@ -78,8 +82,10 @@ describe("retained drafts in a document with a scope", () => {
       SessionRetainedDraftProvider,
       useRetainedDraft,
     } = await load();
+
     function Editor() {
       const draft = useRetainedDraft<{ text: string }>("scoped-editor");
+
       return (
         <input
           aria-label="Draft"

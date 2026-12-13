@@ -19,7 +19,9 @@ function parseDeleteRpcPayload(data: unknown): {
   if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "Failed to delete media asset");
   }
+
   const record = data as Record<string, unknown>;
+
   if (
     typeof record.asset_id !== "string" ||
     typeof record.deleted_at !== "string" ||
@@ -27,6 +29,7 @@ function parseDeleteRpcPayload(data: unknown): {
   ) {
     throw new ApiHttpError(500, "Failed to delete media asset");
   }
+
   return {
     assetId: record.asset_id,
     deletedAt: record.deleted_at,
@@ -49,28 +52,34 @@ export const POST = withOperation(
       if (error.code === "P0002") {
         throw new ApiHttpError(404, "Media asset not found");
       }
+
       if (error.code === "22004" || error.code === "22023") {
         throw new ApiHttpError(400, error.message);
       }
+
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       if (error.code === "55006") {
         throw new ApiHttpError(
           409,
           "This media asset is used by a live published page or profile and cannot be deleted.",
         );
       }
+
       if (error.code === "55P03") {
         throw new ApiHttpError(
           409,
           "This media asset is currently being cleaned up. Please try again in a moment.",
         );
       }
+
       throw new ApiHttpError(500, "Failed to delete media asset");
     }
 
     const deleted = parseDeleteRpcPayload(data);
+
     return NextResponse.json(
       {
         assetId: deleted.assetId,

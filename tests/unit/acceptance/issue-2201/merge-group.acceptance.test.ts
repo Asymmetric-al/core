@@ -12,25 +12,32 @@ import * as W from "../issue-2158/workflow-yaml";
 import { expectPushBranches, triggerMap } from "../shared/workflow-triggers";
 
 type Job = W.WorkflowJob;
+
 type Scenario = W.EventScenario;
+
 const CI = ".github/workflows/ci.yml";
 const CII = ".github/workflows/ci-integration.yml";
 const text = (file: string) => readFileSync(file, "utf8");
 const doc = (file: string) => W.parseWorkflowSource(text(file));
 const jobs = (file: string) => W.workflowJobs(doc(file), file);
 const evalIf = W.evaluateIfCondition;
+
 const eventOf = (s: Scenario) =>
   (s.github as { event_name: string }).event_name;
 
 const OUT = { requested: "true" };
 const TRIGGERS = ["merge_group", "pull_request", "push", "workflow_dispatch"];
+
 /** Jobs reading secrets.* that run under merge_group (criterion 9). */
 const MG_SECRET_JOBS = "format lint typecheck build test-unit";
+
 /** test-e2e's job-level `if:` at b17ce79e (the same-repo guard). */
 const OLD_E2E_IF =
   "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
+
 const QUEUE =
   "gh-readonly-queue/develop/pr-2201-b17ce79ebd4b93df71fd0e210056d52da0dfeb92";
+
 const MG: Scenario = {
   label: "merge_group",
   fork: false,
@@ -39,8 +46,10 @@ const MG: Scenario = {
     ...{ ref: `refs/heads/${QUEUE}`, base_ref: "", head_ref: "", event: {} },
   },
 };
+
 const ctxFor = (s: Scenario, job: Job, res: Record<string, string> = {}) =>
   W.scenarioContext(s, needs(job, res));
+
 const needs = (job: Job, res: Record<string, string>) =>
   Object.fromEntries(
     W.needsList(job).map((n) => [
@@ -48,13 +57,18 @@ const needs = (job: Job, res: Record<string, string>) =>
       { result: res[n] ?? "success", outputs: OUT },
     ]),
   );
+
 const allJobs = [CI, CII].flatMap((f) => Object.entries(jobs(f)));
+
 const ids = (pick: (j: Job) => unknown) =>
   allJobs.flatMap(([id, j]) => (pick(j) ? [id] : [])).join(" ");
+
 /** "*" = every need (ci-gate: plan/format/integrity/lint/typecheck/build/unit). */
 const heavyOf = (job: Job, heavy: string) =>
   heavy === "*" ? W.needsList(job) : heavy.split(" ");
+
 const usesSecrets = (j: Job) => JSON.stringify(j).includes("secrets");
+
 const runs = (job: Job, res?: Record<string, string>, s = MG) =>
   evalIf(W.ifExpression(job) || undefined, ctxFor(s, job, res));
 
@@ -116,8 +130,10 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
   });
   it("test-e2e if: matches b17ce79e for every other scenario", () => {
     const job = ci["test-e2e"]!;
+
     for (const s of W.EVENT_SCENARIOS) {
       if (eventOf(s) === "merge_group") continue;
+
       for (const smoke of ["success", "failure"]) {
         const ctx = ctxFor(s, job, { smoke });
         expect(runs(job, { smoke }, s), s.label).toBe(evalIf(OLD_E2E_IF, ctx));
@@ -147,13 +163,16 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
         group: prefix + groupExpr,
         "cancel-in-progress": cancel,
       });
+
       const group = (s: Scenario) => {
         const g = s.github as { event: object };
         const github = { ...g, event: { pull_request: null, ...g.event } };
+
         return E.evaluateExpression(E.parseExpression(groupExpr), {
           contexts: { github },
         });
       };
+
       expect(group(MG)).toBe(`refs/heads/${QUEUE}`);
       const others = W.EVENT_SCENARIOS.filter((s) => eventOf(s) !== MG.label);
       expect(others.map(group)).not.toContain(group(MG));
@@ -162,9 +181,11 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
   });
   it("no pull_request_target; release-source.yml stays its only user", () => {
     const dir = ".github/workflows";
+
     const users = readdirSync(dir).filter((f) =>
       text(`${dir}/${f}`).includes("pull_request_target"),
     );
+
     expect(users).toEqual(["release-source.yml"]);
   });
 });
@@ -174,12 +195,14 @@ describe("#2201 criteria 14-15: #2160 pin and fork model include merge_group", (
     const src = text(
       "tests/unit/scripts/ci-self-hosted-workflow-mutations.test.ts",
     );
+
     const pin = /const PINNED_TRIGGERS = \[([^\]]*)\];/.exec(src)?.[1] ?? "";
     expect([...pin.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(TRIGGERS);
   });
   it("EVENT_SCENARIOS has a non-fork merge_group scenario", () => {
     const mg = W.EVENT_SCENARIOS.filter((s) => eventOf(s) === "merge_group");
     expect(mg.length).toBeGreaterThan(0);
+
     for (const { fork, github } of mg) {
       const g = github as Record<string, string> & { event: object };
       expect([fork, g.base_ref, g.head_ref]).toEqual([false, "", ""]);
@@ -188,6 +211,7 @@ describe("#2201 criteria 14-15: #2160 pin and fork model include merge_group", (
         /^refs\/heads\/gh-readonly-queue\/develop\/pr-\d+-[0-9a-f]{40}$/,
       );
     }
+
     expect([...W.MODELED_TRIGGER_EVENTS]).toEqual(TRIGGERS);
   });
 });

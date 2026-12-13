@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const requestHeaders = vi.hoisted(() => new Map<string, string>());
+
 const redirect = vi.hoisted(() =>
   vi.fn((target: string) => {
     throw new Error(`NEXT_REDIRECT ${target}`);
@@ -19,11 +20,13 @@ vi.mock("next/headers", () => ({
   }),
   cookies: async () => ({ getAll: () => [] }),
 }));
+
 const permanentRedirect = vi.hoisted(() =>
   vi.fn((target: string) => {
     throw new Error(`NEXT_PERMANENT_REDIRECT ${target}`);
   }),
 );
+
 vi.mock("next/navigation", () => ({ redirect, permanentRedirect }));
 
 const { permanentRedirectInTenant, readDocumentScope, redirectInTenant } =
@@ -31,6 +34,7 @@ const { permanentRedirectInTenant, readDocumentScope, redirectInTenant } =
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
+
 const assignment = {
   assignmentId: "00000000-0000-4000-8000-000000000101",
   userId: "00000000-0000-4000-8000-0000000000a1",
@@ -40,6 +44,7 @@ const assignment = {
   staffRole: "finance" as const,
   isTenantAdmin: false,
 };
+
 const auth = {
   userId: assignment.userId,
   email: null,

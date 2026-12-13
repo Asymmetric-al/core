@@ -41,6 +41,7 @@ const UNLISTED_ORIGIN = `http://127.0.0.1:${ADMIN_PORT}`;
 const AREA_ONLY = ["cdn-cache-control", "vercel-cdn-cache-control"] as const;
 const VERIFIED = "Your session is verified with a second factor.";
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
+
 const VOLATILE_HEADERS = new Set([
   "date",
   "connection",
@@ -59,6 +60,7 @@ let outsider: Person | null = null;
 async function createPerson(stack: AuthMailEnv, label: string, staff: boolean) {
   const email = uniqueTestEmail(`wp2c2a-${label}`);
   const password = `${label}-${randomUUID()}`;
+
   const userId = await createConfirmedUser(stack, {
     email,
     password,
@@ -66,6 +68,7 @@ async function createPerson(stack: AuthMailEnv, label: string, staff: boolean) {
       ? { role: "staff", staffRole: "finance", tenantId: AUTH_MAIL_TENANT_ID }
       : { role: "donor" },
   });
+
   return { userId, email, password };
 }
 
@@ -97,6 +100,7 @@ function operatorScript(
       },
     },
   );
+
   expect(run.status, run.stderr).toBe(0);
   expect(JSON.parse(run.stdout.trim())).toMatchObject({
     action,
@@ -111,8 +115,10 @@ function atOperatorArea(url: URL): boolean {
 
 async function signIn(page: Page, person: Person) {
   const loginUrl = `${ADMIN_ORIGIN}/login?next=${encodeURIComponent("/operator")}`;
+
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     let submitted = false;
+
     try {
       await page.goto(loginUrl);
       await waitForHydratedForm(page);
@@ -125,9 +131,11 @@ async function signIn(page: Page, person: Person) {
         .click({ timeout: 60_000 });
       submitted = true;
       await page.waitForURL(atOperatorArea, { timeout: 60_000 });
+
       return;
     } catch {
       if (submitted && atOperatorArea(new URL(page.url()))) return;
+
       if (attempt === 5) {
         throw new Error(`sign-in for ${person.email} did not reach /operator`);
       }
@@ -147,9 +155,11 @@ async function seriousViolations(page: Page): Promise<string[]> {
         "the document never got a non-empty title, so axe would report document-title",
     })
     .toMatch(/\S/);
+
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
+
   return results.violations
     .filter((v) => v.impact === "critical" || v.impact === "serious")
     .map((v) => v.id);
@@ -165,25 +175,34 @@ function sessionAccessToken(
   cookies: Awaited<ReturnType<BrowserContext["cookies"]>>,
 ): string {
   const chunks = new Map<string, Array<[number, string]>>();
+
   for (const cookie of cookies) {
     const match = /^(sb-.+-auth-token)(?:\.(\d+))?$/.exec(cookie.name);
+
     if (!match) continue;
     const parts = chunks.get(match[1]!) ?? [];
     parts.push([Number(match[2] ?? 0), cookie.value]);
     chunks.set(match[1]!, parts);
   }
+
   const [parts] = [...chunks.values()];
+
   if (!parts) throw new Error("the browser holds no Supabase session cookie");
+
   const joined = parts
     .sort(([a], [b]) => a - b)
     .map(([, value]) => value)
     .join("");
+
   const text = joined.startsWith("base64-")
     ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf8")
     : decodeURIComponent(joined);
+
   const session = JSON.parse(text) as { access_token?: string };
+
   if (!session.access_token)
     throw new Error("the session cookie holds no token");
+
   return session.access_token;
 }
 
@@ -200,6 +219,7 @@ async function operatorSessionCheck(stack: AuthMailEnv, token: string) {
       body: "{}",
     },
   );
+
   return {
     status: response.status,
     json: (await response.json()) as Record<string, unknown>,
@@ -211,6 +231,7 @@ async function storageSnapshot(
 ): Promise<{ text: string; unreadable: string[] }> {
   const stores = await page.evaluate(readBrowserStores);
   const cookies = JSON.stringify(await page.context().cookies());
+
   return {
     text: `${JSON.stringify(stores)}\n${cookies}`,
     unreadable: stores.unreadable,
@@ -252,6 +273,7 @@ async function ownerTextScan(stack: AuthMailEnv) {
       end
       $scan$;
     `);
+
     const columns = await db.query<{ count: number }>(`
       select count(*)::int as count
       from pg_catalog.pg_attribute a
@@ -263,6 +285,7 @@ async function ownerTextScan(stack: AuthMailEnv) {
         and not a.attisdropped
         and a.atttypid in ('text'::regtype, 'varchar'::regtype, 'json'::regtype, 'jsonb'::regtype)
     `);
+
     const rows = await db.query<{
       place: string;
       value: string | null;
@@ -270,6 +293,7 @@ async function ownerTextScan(stack: AuthMailEnv) {
     }>(
       "select place, value, unreadable from pg_temp.operator_area_text_scan()",
     );
+
     return { columns: columns.rows[0]?.count ?? 0, rows: rows.rows };
   });
 }
@@ -285,6 +309,7 @@ interface SecretForms {
 
 function holds(text: string, forms: SecretForms): boolean {
   const upper = text.toUpperCase();
+
   return (
     upper.includes(forms.secret.toUpperCase()) ||
     upper.includes(forms.grouped.toUpperCase()) ||
@@ -345,10 +370,13 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
 
   test.afterAll(async () => {
     const stack = env;
+
     if (!stack?.dbUrl) return;
+
     const people = [operator, keeper, outsider].filter(
       (person): person is Person => person !== null,
     );
+
     const ids = people.map((person) => person.userId);
     await withOwner(stack, async (db) => {
       await db.query(
@@ -364,6 +392,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         [ids],
       );
     });
+
     for (const person of people) await deleteUser(stack, person.userId);
   });
 
@@ -373,6 +402,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     const response = await fetch(`${ADMIN_ORIGIN}/operator`, {
       redirect: "manual",
     });
+
     expect(response.status).toBe(307);
     const location = new URL(response.headers.get("location")!, ADMIN_ORIGIN);
     expect(location.origin).toBe(ADMIN_ORIGIN);
@@ -383,6 +413,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       "private, no-cache, no-store, must-revalidate, max-age=0",
     );
     const context = await browser.newContext();
+
     try {
       const page = await context.newPage();
       await page.goto(`${ADMIN_ORIGIN}/operator`);
@@ -401,12 +432,14 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       const response = await fetch(`${UNLISTED_ORIGIN}${path}`, {
         redirect: "manual",
       });
+
       expect(response.status, path).toBe(404);
       expect(await response.text(), path).toBe("");
       expect(response.headers.get("cache-control"), path).toBe("no-store");
       expect(response.headers.get("referrer-policy"), path).toBe(
         "strict-origin-when-cross-origin",
       );
+
       for (const name of AREA_ONLY) {
         expect(response.headers.get(name), `${path} ${name}`).toBeNull();
       }
@@ -417,27 +450,33 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     page,
   }) => {
     await signIn(page, outsider!);
+
     const area = await page.request.get(`${ADMIN_ORIGIN}/operator`, {
       maxRedirects: 0,
     });
+
     const unknown = await page.request.get(`${ADMIN_ORIGIN}/operator/zzz`, {
       maxRedirects: 0,
     });
+
     expect(area.status()).toBe(404);
     expect(await area.text()).toBe("");
     expect(area.headers()["cache-control"]).toBe("no-store");
     expect(area.headers()["referrer-policy"]).toBe(
       "strict-origin-when-cross-origin",
     );
+
     for (const name of AREA_ONLY) expect(area.headers()[name]).toBeUndefined();
     expect(unknown.status()).toBe(404);
     expect(await unknown.text()).toBe("");
     expect(comparableHeaders(area.headers())).toEqual(
       comparableHeaders(unknown.headers()),
     );
+
     const home = await page.request.get(`${ADMIN_ORIGIN}/`, {
       maxRedirects: 0,
     });
+
     expect(home.status()).toBe(307);
     expect(new URL(home.headers()["location"]!, ADMIN_ORIGIN).pathname).toBe(
       `/${AUTH_MAIL_TENANT_ID}`,
@@ -458,10 +497,12 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
 
     const reads: Array<Promise<Read>> = [];
     const outgoing: Array<{ where: string; text: string }> = [];
+
     const areaResponses: Array<{
       status: number;
       headers: Record<string, string>;
     }> = [];
+
     const consoleLines: string[] = [];
     let enrolQr = "";
     let enrolCacheControl = "";
@@ -472,9 +513,11 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     page.on("console", (message) => consoleLines.push(message.text()));
     page.context().on("request", (request: Request) => {
       const url = new URL(request.url());
+
       if (url.origin !== ADMIN_ORIGIN) return;
       const where = `${request.method()} ${url.pathname}`;
       openAdminRequests.set(request, where);
+
       if (
         url.pathname === "/operator" &&
         request.method() === "GET" &&
@@ -494,6 +537,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     });
     page.context().on("requestfailed", (request: Request) => {
       const where = openAdminRequests.get(request);
+
       if (where === undefined) return;
       openAdminRequests.delete(request);
       reads.push(
@@ -507,16 +551,20 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     });
     page.context().on("requestfinished", (request: Request) => {
       const where = openAdminRequests.get(request);
+
       if (where === undefined) return;
       openAdminRequests.delete(request);
       const named = isOperatorRoute(new URL(request.url()));
       reads.push(
         (async (): Promise<Read> => {
           const response = await request.response();
+
           if (!response) return { where, named, text: null, reason: "none" };
+
           try {
             const headers = JSON.stringify(await response.allHeaders());
             const body = (await response.body()).toString("utf8");
+
             return {
               where,
               named,
@@ -528,6 +576,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
           } catch (error) {
             const reason =
               error instanceof Error ? error.message.split("\n")[0]! : "";
+
             return { where, named, text: null, reason };
           }
         })(),
@@ -535,6 +584,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     });
     page.context().on("response", (response: Response) => {
       const url = new URL(response.url());
+
       if (url.origin === ADMIN_ORIGIN) {
         if (url.pathname === "/operator" && response.status() === 200) {
           void response
@@ -544,6 +594,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
             );
         }
       }
+
       if (
         url.origin === ADMIN_ORIGIN &&
         url.pathname === ENROL_ROUTE &&
@@ -572,9 +623,11 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect((await page.reload())?.status()).toBe(200);
     await waitForHydratedForm(page);
     await page.getByRole("button", { name: "Set up an authenticator" }).click();
+
     const qrImage = page.getByRole("img", {
       name: "QR code for your authenticator app",
     });
+
     await expect(qrImage).toBeVisible();
     await expect
       .poll(
@@ -588,11 +641,13 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         { message: "the QR image decodes" },
       )
       .toBe(true);
+
     const shownKey =
       (await page
         .getByRole("group", { name: "Key", exact: true })
         .locator("code")
         .textContent()) ?? "";
+
     const secret = shownKey.replace(/\s/g, "");
     expect(/^[A-Z2-7]{16,}$/.test(secret), "the page shows a base32 key").toBe(
       true,
@@ -601,12 +656,14 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(enrolCacheControl).toContain("no-store");
     const svg = enrolQr.replace(/^data:image\/svg\+xml;utf-8,/, "").trim();
     const middle = Math.floor(svg.length / 2);
+
     const forms: SecretForms = {
       secret,
       grouped: (secret.match(/.{1,4}/g) ?? []).join(" "),
       uri: "otpauth://",
       qrSlice: svg.slice(middle - 80, middle + 80),
     };
+
     expect(forms.qrSlice, "a slice of the QR's SVG").toHaveLength(160);
     expect(await seriousViolations(page), "axe on enrolment").toEqual([]);
     const storageWhileEnrolling = await storageSnapshot(page);
@@ -648,6 +705,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(confirmed.json).toEqual({ operator_id: operator!.userId });
 
     expect(areaResponses.length).toBeGreaterThan(0);
+
     for (const { headers } of areaResponses) {
       expect(headers["cache-control"]).toContain("no-store");
       expect(headers["cdn-cache-control"]).toBe("no-store");
@@ -668,9 +726,11 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
 
     const storageAtEnd = await storageSnapshot(page);
     const seen = await Promise.all(reads);
+
     const stillOpen = [...openAdminRequests.entries()].map(
       ([request, where]) => ({ request, where }),
     );
+
     const namedUnread = [
       ...operatorDocumentProblems(seen),
       ...seen
@@ -682,6 +742,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         .filter(({ request }) => isOperatorRoute(new URL(request.url())))
         .map(({ where }) => `${where} (never finished)`),
     ];
+
     const otherUnread = [
       ...seen
         .filter((read) => !read.named && read.text === null)
@@ -689,8 +750,10 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       ...stillOpen.map(({ where }) => where),
     ].filter((where) => {
       const path = where.slice(where.indexOf(" ") + 1);
+
       return !isExcludedByName(new URL(path, ADMIN_ORIGIN));
     });
+
     console.log(
       `[J6] ${seen.length} admin-origin responses (${seen.filter((read) => read.named).length} of /operator, ${seen.filter((read) => read.readAgain).length} of them aborted by the browser and read again; ${seen.filter((read) => read.noBrowserResponse).length} document navigations canceled before any response in ${
         seen

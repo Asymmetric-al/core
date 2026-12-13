@@ -202,6 +202,7 @@ export function PreviewToggle({
         // Pressing the shown size sends an empty list; one size stays on.
         onValueChange={(next) => {
           const mode = next[0];
+
           if (mode === "mobile" || mode === "desktop") onChange(mode);
         }}
       >
@@ -248,6 +249,7 @@ export function MobilePreviewFrame({
 
   React.useEffect(() => {
     const container = containerRef.current;
+
     if (!container) return;
 
     const calculateScale = () => {
@@ -261,6 +263,7 @@ export function MobilePreviewFrame({
     calculateScale();
     const resizeObserver = new ResizeObserver(calculateScale);
     resizeObserver.observe(container);
+
     return () => resizeObserver.disconnect();
   }, []);
 
@@ -298,6 +301,7 @@ export function DesktopPreviewFrame({
 
   React.useEffect(() => {
     const container = containerRef.current;
+
     if (!container) return;
 
     const calculateScale = () => {
@@ -311,6 +315,7 @@ export function DesktopPreviewFrame({
     calculateScale();
     const resizeObserver = new ResizeObserver(calculateScale);
     resizeObserver.observe(container);
+
     return () => resizeObserver.disconnect();
   }, []);
 
@@ -351,10 +356,12 @@ function useReturnFocusOnLeave(
   React.useLayoutEffect(() => {
     const element = ref.current;
     const target = returnFocusTo.current;
+
     return () => {
       if (!element?.contains(document.activeElement)) return;
       requestAnimationFrame(() => {
         const active = document.activeElement;
+
         if (!active || active === document.body) target?.focus();
       });
     };
@@ -407,6 +414,7 @@ export function RefreshFailure({
 }) {
   const rowRef = React.useRef<HTMLDivElement>(null);
   useReturnFocusOnLeave(rowRef, returnFocusTo);
+
   return (
     <div
       ref={rowRef}
@@ -462,13 +470,16 @@ export function ProfileHeaderActions({
   React.useLayoutEffect(() => {
     const formElement = form ? document.getElementById(form) : null;
     const save = saveRef.current;
+
     if (!formElement || !save) return;
+
     if (saveDisabled) {
       if (document.activeElement !== save) return;
       focusParked.current = true;
       formElement.focus({ preventScroll: true });
     } else if (focusParked.current) {
       focusParked.current = false;
+
       if (document.activeElement === formElement) save.focus();
     }
   }, [form, saveDisabled]);

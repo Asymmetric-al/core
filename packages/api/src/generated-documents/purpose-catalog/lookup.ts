@@ -45,6 +45,7 @@ export function getDocumentPurposeContract(
   if (!isDocumentPurposeId(purposeId)) {
     throw new UnknownDocumentPurposeError(purposeId);
   }
+
   return DOCUMENT_PURPOSE_CATALOG[purposeId];
 }
 
@@ -57,13 +58,16 @@ export function listDocumentPurposeContracts(
   context?: PurposeAvailabilityContext,
 ): readonly DocumentPurposeContract[] {
   const entries = Object.values(DOCUMENT_PURPOSE_CATALOG);
+
   if (!context) {
     return entries;
   }
+
   return entries.filter((contract) => {
     if (contract.launch.state !== "absent_until_activation") {
       return true;
     }
+
     return context.gate_status.ca_pack_active === true;
   });
 }
@@ -79,6 +83,7 @@ export function assertDocumentPurposeContract(
   const purposeId = `${contract.purpose_key}@${contract.purpose_version}`;
 
   const shapeIssues = validateDocumentPurposeContractShape(purposeId, contract);
+
   if (shapeIssues.length > 0) {
     throw new DocumentPurposeContractError(
       `Document purpose contract ${purposeId} is invalid.`,
@@ -91,6 +96,7 @@ export function assertDocumentPurposeContract(
   }
 
   const canonical = DOCUMENT_PURPOSE_CATALOG[purposeId];
+
   if (
     canonicalizeDocumentPurposeValue(contract) !==
     canonicalizeDocumentPurposeValue(canonical)
@@ -99,6 +105,7 @@ export function assertDocumentPurposeContract(
       canonical.lane === "official_tax"
         ? "official_purpose_tampered"
         : "contract_tampered";
+
     throw new DocumentPurposeContractError(
       `Document purpose contract ${purposeId} does not match the code-owned catalog; purpose contracts cannot be created or altered at runtime.`,
       [

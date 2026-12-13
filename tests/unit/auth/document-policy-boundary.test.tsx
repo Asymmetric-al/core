@@ -19,6 +19,7 @@ const nav = vi.hoisted(() => ({
   prefetch: vi.fn(),
   refresh: vi.fn(),
 }));
+
 const reloadDocument = vi.hoisted(() => vi.fn());
 const loadDocument = vi.hoisted(() => vi.fn());
 
@@ -33,6 +34,7 @@ vi.mock("next/navigation", () => ({
     refresh: nav.refresh,
   }),
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     href,
@@ -51,10 +53,12 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return { ...actual, reloadDocument, loadDocument };
   },
 );
@@ -74,6 +78,7 @@ async function documentLoadedAt(pathname: string, timed = true) {
   const navigation = await import("../../../packages/auth/tenant-navigation");
   const portal = await import("../../../packages/auth/portal-document");
   const pages = await import("../../../packages/auth/policy-pages.mjs");
+
   return { ...navigation, ...portal, ...pages };
 }
 
@@ -107,6 +112,7 @@ function Website({ mod, children }: { mod: Loaded; children: ReactNode }) {
 
 function RouterButton({ mod, to }: { mod: Loaded; to: string }) {
   const router = mod.useTenantRouter();
+
   return (
     <button type="button" onClick={() => router.push(to)}>
       go {to}
@@ -116,9 +122,11 @@ function RouterButton({ mod, to }: { mod: Loaded; to: string }) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+
   for (const fn of [nav.push, nav.replace, nav.prefetch, nav.refresh]) {
     fn.mockReset();
   }
+
   reloadDocument.mockReset();
   loadDocument.mockReset();
 });
@@ -190,11 +198,13 @@ describe("a page with a content policy of its own is loaded as its own document"
 
   it("reloads a policy page reached without a load, in place of its content, once", async () => {
     const mod = await documentLoadedAt(`/${TA}/crm`);
+
     const view = render(
       <MissionControl mod={mod}>
         <p>page content</p>
       </MissionControl>,
     );
+
     expect(screen.getByText("page content")).toBeTruthy();
     nav.pathname = `/${TA}/pdf`;
     window.history.replaceState(null, "", nav.pathname);
@@ -210,11 +220,13 @@ describe("a page with a content policy of its own is loaded as its own document"
 
   it("reloads a page left from a policy page without a load", async () => {
     const mod = await documentLoadedAt(`/${TA}/mobilize/locations`);
+
     const view = render(
       <MissionControl mod={mod}>
         <p>map</p>
       </MissionControl>,
     );
+
     expect(screen.getByText("map")).toBeTruthy();
     nav.pathname = `/${TA}/mobilize`;
     window.history.replaceState(null, "", nav.pathname);
@@ -282,11 +294,13 @@ describe("a page with a content policy of its own is loaded as its own document"
 
   it("a plain link into checkout reloads it in place of the page", async () => {
     const mod = await documentLoadedAt("/");
+
     const view = render(
       <Website mod={mod}>
         <p>home</p>
       </Website>,
     );
+
     nav.pathname = "/checkout";
     window.history.replaceState(null, "", "/checkout?fund_id=f1");
     view.rerender(
@@ -338,11 +352,13 @@ describe("a page with a content policy of its own is loaded as its own document"
 
   it("without a Navigation Timing entry, takes the page it was loaded at from its own address, and still reloads checkout reached by a plain link (AL-2671 N6 part 3b, fix round)", async () => {
     const mod = await documentLoadedAt("/", false);
+
     const view = render(
       <Website mod={mod}>
         <p>home</p>
       </Website>,
     );
+
     nav.pathname = "/checkout";
     window.history.replaceState(null, "", "/checkout?fund_id=f1");
     view.rerender(
@@ -360,11 +376,13 @@ describe("the policy pages are one list", () => {
   it("the headers scope their hosts to exactly the pages the apps load as their own documents", async () => {
     const { POLICY_PAGE_PATHS } =
       await import("../../../packages/auth/policy-pages.mjs");
+
     for (const app of ["admin", "donor", "missionary"] as const) {
       expect(
         POLICY_PAGES[app].map((page: { path: string }) => page.path),
       ).toEqual(POLICY_PAGE_PATHS[app]);
     }
+
     expect(POLICY_PAGE_PATHS).toEqual({
       admin: ["/pdf", "/mobilize/locations"],
       donor: ["/checkout"],
@@ -379,9 +397,11 @@ describe("the policy pages are one list", () => {
     "the %s layout wraps every page in the boundary with its list",
     (app, file) => {
       const source = readFileSync(path.join(ROOT, file), "utf8");
+
       const opening = source.match(
         /<DocumentPolicyBoundary\s+pages=\{POLICY_PAGE_PATHS\.(\w+)\}\s*>/g,
       );
+
       expect(opening).toHaveLength(1);
       expect(opening?.[0]).toContain(`POLICY_PAGE_PATHS.${app}}`);
       expect(source).toContain(

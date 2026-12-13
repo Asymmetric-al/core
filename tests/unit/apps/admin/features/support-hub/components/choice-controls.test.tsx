@@ -10,26 +10,28 @@ import {
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { LayoutToggle } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle";
 
 const save = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
     useSaveSupportLabel: () => ({ mutateAsync: save, isPending: false }),
   }),
 );
+
 afterEach(cleanup);
 
 describe("Support Hub choice controls", () => {
   it("uses one tab stop and arrow navigation for the selected inbox layout", async () => {
     function Layout() {
       const [value, setValue] = useState<"board" | "table">("board");
+
       return <LayoutToggle value={value} onValueChange={setValue} />;
     }
+
     render(<Layout />);
     const board = screen.getByRole("button", { name: "Board" });
     const table = screen.getByRole("button", { name: "Table" });

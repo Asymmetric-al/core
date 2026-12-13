@@ -15,7 +15,9 @@ const taskStatusSchema = z.enum([
   "completed",
   "deferred",
 ]);
+
 const taskPrioritySchema = z.enum(["none", "low", "medium", "high"]);
+
 const taskTypeSchema = z.enum([
   "call",
   "email",

@@ -12,7 +12,9 @@ vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
+
       if (fn !== "check_website_hand_off") throw new Error(fn);
+
       return state.answer(args as { p_site_id: string; p_host: null });
     },
   }),
@@ -30,6 +32,7 @@ const RETURN = `https://${A_NAME}/about-us`;
 
 function bound(siteId: string, host: string | null) {
   if (siteId !== SITE_A) return [];
+
   return [{ tenant_id: TENANT_A, host_admitted: host === A_NAME }];
 }
 
@@ -49,13 +52,17 @@ function get(host: string, path: string, cookie?: string) {
 
 function handOffPath(site: string, ret: string, to?: string) {
   const params = new URLSearchParams({ site, return: ret });
+
   if (to) params.set("to", to);
+
   return `/auth/hand-off?${params.toString()}`;
 }
 
 function entryCookie(response: Response): string | null {
   const header = response.headers.get("set-cookie");
+
   if (!header) return null;
+
   return header.startsWith(`${handOff.ENTRY_SITE_COOKIE}=`) ? header : null;
 }
 
@@ -77,22 +84,29 @@ it("hands claim over to a fixed Core path with only a verified entry Site", asyn
     returnUrl: RETURN,
     env: { NEXT_PUBLIC_DONOR_URL: "https://" + CORE },
   });
+
   expect(href).toBe(`https://${CORE}/auth/hand-off?site=${SITE_A}&to=claim`);
+
   const response = await handOff.handOffGET(
     get(CORE, handOffPath(SITE_A, RETURN, "claim")),
   );
+
   expectCoreRedirect(response, "/auth/claim");
   expect(
     await handOff.readEntrySite(get(CORE, "/auth/claim", cookiePair(response))),
   ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
+
   const foreignReturn = await handOff.handOffGET(
     get(CORE, handOffPath(SITE_A, `https://${B_NAME}/about`, "claim")),
   );
+
   expectCoreRedirect(foreignReturn, "/auth/claim");
   expect(cookiePair(foreignReturn)).toBe(cookiePair(response));
+
   const missing = await handOff.handOffGET(
     get(CORE, handOffPath(SITE_B, RETURN, "claim")),
   );
+
   expect(missing.status).toBe(404);
   expect(entryCookie(missing)).toBeNull();
   expect(
@@ -165,6 +179,7 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     const response = await handOff.handOffGET(
       get(A_NAME, handOffPath(SITE_A, RETURN)),
     );
+
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(entryCookie(response)).toBeNull();
@@ -175,6 +190,7 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(SITE_A, RETURN)),
     );
+
     expectCoreRedirect(response, "/login");
     const cookie = entryCookie(response)!;
     expect(cookie).not.toBeNull();
@@ -195,6 +211,7 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(SITE_A, RETURN, "portal")),
     );
+
     expectCoreRedirect(response, "/donor-dashboard");
   });
 
@@ -205,15 +222,18 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(site, RETURN)),
     );
+
     expectCoreRedirect(response, "/login");
     expect(entryCookie(response)).toBeNull();
   });
 
   it("binds nothing while the check is unavailable", async () => {
     state.answer = () => ({ data: null, error: { message: "down" } });
+
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(SITE_A, RETURN)),
     );
+
     expectCoreRedirect(response, "/login");
     expect(entryCookie(response)).toBeNull();
   });
@@ -222,6 +242,7 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(SITE_A, `https://${A_NAME}/login`)),
     );
+
     const pair = cookiePair(response);
     expect(
       await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
@@ -239,12 +260,14 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
 
   function giftPath(terms: Record<string, string>, site = SITE_A) {
     const params = new URLSearchParams({ site, to: "checkout", ...terms });
+
     return `/auth/hand-off?${params.toString()}`;
   }
 
   function destination(response: Response) {
     const location = response.headers.get("location")!;
     const url = new URL(location, `https://${CORE}`);
+
     return {
       origin: url.origin,
       path: url.pathname,
@@ -265,6 +288,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
         }),
       ),
     );
+
     expect([303, 307]).toContain(response.status);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(destination(response)).toEqual({
@@ -287,6 +311,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
       const response = await handOff.handOffGET(
         get(CORE, handOffPath(SITE_A, RETURN, to)),
       );
+
       expect(response.headers.get("location"), to).toBe("/login");
     }
   });
@@ -295,6 +320,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
     const response = await handOff.handOffGET(
       get(CORE, giftPath({ missionary_id: WORKER })),
     );
+
     expect(destination(response)).toEqual({
       origin: `https://${CORE}`,
       path: "/checkout",
@@ -317,6 +343,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
       ],
     ] as const) {
       setUp();
+
       const response = await handOff.handOffGET(
         get(
           CORE,
@@ -326,6 +353,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
           ),
         ),
       );
+
       expect(destination(response)).toEqual({
         origin: `https://${CORE}`,
         path: "/checkout",
@@ -352,6 +380,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
         }),
       ),
     );
+
     expect(destination(response)).toEqual({
       origin: `https://${CORE}`,
       path: "/checkout",
@@ -368,14 +397,17 @@ describe("GET /auth/hand-off keeps an earlier binding", () => {
     const response = await handOff.handOffGET(
       get(CORE, handOffPath(site, ret)),
     );
+
     return cookiePair(response);
   }
 
   it("a later refused hand-off leaves the earlier binding in place", async () => {
     const pair = await bind(RETURN);
+
     const refused = await handOff.handOffGET(
       get(CORE, handOffPath(SITE_B, RETURN), pair),
     );
+
     expect(entryCookie(refused)).toBeNull();
     expect(
       await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),

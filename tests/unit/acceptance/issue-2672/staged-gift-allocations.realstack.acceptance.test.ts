@@ -21,6 +21,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const FN = "public.replace_staged_gift_allocations";
 const CALL = `select ${FN}($1::uuid, $2::uuid, $3::jsonb, $4::text)`;
+
 /** The conflict code the edit handler turns into 409. */
 const CHANGED = "40001";
 
@@ -36,6 +37,7 @@ interface Fixture {
 }
 
 const ORIGINAL_SPLIT = [{ amount: 10_000, memo: "original" }];
+
 const NEW_SPLIT = [
   { amount: 6_000, memo: "new A" },
   { amount: 4_000, memo: "new B" },
@@ -79,6 +81,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.staged_gift_allocations (tenant_id, staged_gift_id, amount, memo) values ($1, $2, 10000, 'original')",
         [tenantId, giftId],
       );
+
       return { tenantId, donationId, giftId };
     }
 
@@ -87,12 +90,14 @@ describe.skipIf(!ADMIN_URL)(
         "select amount::int, memo from public.staged_gift_allocations where staged_gift_id = $1 order by amount desc",
         [giftId],
       );
+
       return rows;
     }
 
     /** One check = one transaction, always rolled back. */
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await fn();
       } finally {
@@ -118,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("savepoint call");
       await db.query("set local role service_role");
+
       try {
         await db.query(CALL, [
           fixture.tenantId,
@@ -127,10 +133,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("release savepoint call");
         await db.query("reset role");
+
         return null;
       } catch (error) {
         await db.query("rollback to savepoint call");
         await db.query("reset role");
+
         return (error as { code?: string }).code ?? "unknown";
       }
     }
@@ -149,12 +157,14 @@ describe.skipIf(!ADMIN_URL)(
             and p.proname = 'replace_staged_gift_allocations'
           order by p.pronargs`,
       );
+
       const shape = {
         owner: "postgres",
         definer: false,
         config: ["search_path=public"],
         executors: ["postgres", "service_role"],
       };
+
       expect(rows).toEqual([
         {
           args: "p_tenant_id uuid, p_staged_gift_id uuid, p_allocations jsonb, p_expected_status text",
@@ -167,11 +177,14 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const fixture = await makeFixture(db, "needs_review");
         const before = await split(db, fixture.giftId);
+
         const { rows } = await db.query(
           "select to_regprocedure('public.replace_staged_gift_allocations(uuid, uuid, jsonb)') as fn",
         );
+
         expect(rows[0]?.fn).toBeNull();
         await db.query("savepoint dropped");
+
         const code = await db
           .query(
             `select ${FN}(p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_allocations => $3::jsonb)`,
@@ -181,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
             () => "ok",
             (error: { code?: string }) => error.code ?? "unknown",
           );
+
         await db.query("rollback to savepoint dropped");
         expect(code).toBe("42883");
         expect(await split(db, fixture.giftId)).toEqual(before);
@@ -218,6 +232,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("waits on a refund in flight and refuses once it commits: the check runs under the lock", async () => {
       const fixture = await makeFixture(db, "needs_review");
+
       try {
         // A refund locks the gift and changes its status, not yet committed.
         await other.query("begin");
@@ -231,9 +246,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("begin");
+
         const { rows: pidRows } = await db.query(
           "select pg_backend_pid() as pid",
         );
+
         const call = db
           .query(CALL, [
             fixture.tenantId,

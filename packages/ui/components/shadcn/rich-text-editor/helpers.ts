@@ -5,7 +5,10 @@ import {
 
 import type { JSONContent } from "@tiptap/react";
 
-export { isAllowedPostLinkHref, normalizePostLinkHref };
+export {
+  isAllowedPostLinkHref,
+  normalizePostLinkHref,
+} from "@asym/lib/posts/link-policy";
 
 /**
  * Normalise user input into a full URL.
@@ -26,8 +29,10 @@ export function isValidUrl(url: string): boolean {
  */
 export function isRichText(value: string): boolean {
   if (!value) return false;
+
   try {
     const parsed = JSON.parse(value) as unknown;
+
     return (
       parsed !== null &&
       typeof parsed === "object" &&
@@ -44,8 +49,10 @@ export function isRichText(value: string): boolean {
  */
 export function parseContent(value: string): JSONContent | string {
   if (!value) return "";
+
   try {
     const parsed = JSON.parse(value) as unknown;
+
     if (
       parsed &&
       typeof parsed === "object" &&
@@ -56,6 +63,7 @@ export function parseContent(value: string): JSONContent | string {
   } catch {
     // Not valid JSON — legacy plain text or HTML
   }
+
   return value;
 }
 
@@ -65,12 +73,14 @@ export function parseContent(value: string): JSONContent | string {
  */
 export function extractPlainText(value: string): string {
   if (!value) return "";
+
   if (!isRichText(value)) {
     return value.replace(/<[^>]*>?/gm, "").trim();
   }
 
   try {
     const doc = JSON.parse(value) as JSONContent;
+
     return extractTextFromNode(doc);
   } catch {
     return value;
@@ -79,13 +89,17 @@ export function extractPlainText(value: string): string {
 
 function extractTextFromNode(node: JSONContent): string {
   if (node.type === "text") return node.text ?? "";
+
   if (!node.content) return "";
+
   return node.content.map(extractTextFromNode).join("");
 }
 
 function docHasImage(node: JSONContent): boolean {
   if (node.type === "image") return true;
+
   if (!node.content) return false;
+
   return node.content.some(docHasImage);
 }
 
@@ -100,6 +114,7 @@ export function isPostContentEmpty(value: string): boolean {
     try {
       const doc = JSON.parse(value) as JSONContent;
       const text = extractPlainText(value);
+
       return text.trim().length === 0 && !docHasImage(doc);
     } catch {
       return true;
@@ -107,9 +122,11 @@ export function isPostContentEmpty(value: string): boolean {
   }
 
   const plain = value.replace(/<[^>]*>?/gm, "").trim();
+
   const hasImg =
     value.includes("<img") ||
     value.toLowerCase().includes("data:image") ||
     value.includes('"type":"image"');
+
   return plain.length === 0 && !hasImg;
 }

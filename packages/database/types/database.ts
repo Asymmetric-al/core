@@ -39,31 +39,37 @@ export type UserRole =
   | "admin"
   | "staff"
   | "super_admin";
+
 export type MembershipRole = "donor" | "missionary" | "staff";
+
 export type StaffSubrole =
   | "finance"
   | "mobilizer"
   | "development"
   | "hr"
   | "member_care";
+
 export type DonationStatus =
   | "pending"
   | "processing"
   | "completed"
   | "failed"
   | "refunded";
+
 export type GivingFrequency =
   | "weekly"
   | "biweekly"
   | "monthly"
   | "quarterly"
   | "yearly";
+
 export type DonationSource =
   | "direct"
   | "one_time"
   | "pledge"
   | "import"
   | string;
+
 export type MoneyCents = number;
 
 export interface Profile {
@@ -516,6 +522,18 @@ export interface ParkedProviderWorkItem {
   requestKind?: "create_payment" | "cancel_payment" | "refund";
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;
+  refundCheck?:
+    | "scheduled"
+    | "checking"
+    | "retry"
+    | "absent"
+    | "adopted"
+    | "pending"
+    | "failed"
+    | "restricted"
+    | "disconnected"
+    | "exhausted"
+    | "conflict";
   donationId?: string;
   decisionOperationId?: string;
   evidenceEventId?: string;
@@ -797,7 +815,9 @@ export type MissionControlTaskStatus =
   | "completed"
   | "dismissed"
   | "suppressed";
+
 export type MissionControlTaskUrgency = "normal" | "high" | "critical";
+
 export type MissionControlAttentionStatus =
   | "open"
   | "resolved"
@@ -868,6 +888,7 @@ export interface MissionControlAttentionItem {
 }
 
 export type MissionControlAutomationMode = "simple" | "advanced";
+
 export type MissionControlAutomationRunMode = "automatic" | "review_first";
 
 export interface MissionControlAutomationRule {
@@ -920,9 +941,11 @@ export type ContributionOperationBatchStatus =
   | "complete_with_issues"
   | "failed"
   | "cancelled";
+
 export type ContributionOperationBatchExecutionMode =
   | "immediate"
   | "background";
+
 export type ContributionOperationBatchItemStatus =
   | "pending"
   | "running"

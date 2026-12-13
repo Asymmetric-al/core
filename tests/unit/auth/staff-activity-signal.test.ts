@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -12,19 +13,23 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://local-db.example",
     key: "fixture",
   }),
 }));
+
 const bearer = vi.hoisted(() => vi.fn());
+
 vi.mock("../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: bearer,
 }));
 
 const tenant = "00000000-0000-0000-0000-000000000001";
 const cookie = "sb-local-db-auth-token.0=fixture; asym-session=fixture";
+
 const gate = createAuthMiddleware({
   roleClass: "staff",
   tenantAddress: true,
@@ -50,6 +55,7 @@ beforeEach(() => {
     proof: null,
   });
 });
+
 afterEach(() => vi.unstubAllEnvs());
 
 type Kind = {
@@ -267,6 +273,7 @@ describe.each([false, true])(
     const host = "admin.localhost";
     it.each(kinds(host))("%s", async (label, kind, renews) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
+
       const response = await gate(
         new NextRequest("http://" + host + kind.path, {
           method: kind.method ?? "GET",
@@ -274,12 +281,16 @@ describe.each([false, true])(
           body: kind.body,
         }),
       );
+
       if (REFUSED_BEFORE_THE_CHECK.has(label)) {
         expect(response.status).toBe(403);
         expect(touches()).toEqual([]);
+
         return;
       }
+
       expect(touches()).toEqual([renews]);
+
       if (!renews)
         expect(
           session.rpc.mock.calls.filter(
@@ -296,6 +307,7 @@ describe("a bearer caller renews only with the activity signal", () => {
   const claims = Buffer.from(
     JSON.stringify({ role: "authenticated" }),
   ).toString("base64url");
+
   const authorization = "Bearer fixture." + claims + ".signature";
   const host = "admin.localhost";
 
@@ -344,6 +356,7 @@ describe("a bearer caller renews only with the activity signal", () => {
 const userClaims = Buffer.from(
   JSON.stringify({ role: "authenticated" }),
 ).toString("base64url");
+
 const userBearer = "Bearer fixture." + userClaims + ".signature";
 
 describe("a request the activity handler does not answer renews nothing", () => {
@@ -365,8 +378,10 @@ describe("a request the activity handler does not answer renews nothing", () => 
           },
         ),
       );
+
       expect(response.status).toBe(404);
       expect(touches()).not.toContain(true);
+
       for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
     },
   );
@@ -387,6 +402,7 @@ describe("a request the activity handler does not answer renews nothing", () => 
         { nameTenantId: tenant, nameGeneration: 1 },
       );
       expect(touches()).not.toContain(true);
+
       for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
     },
   );
@@ -394,6 +410,7 @@ describe("a request the activity handler does not answer renews nothing", () => 
 
 describe("Proxy renews only the credential the activity handler reads", () => {
   const host = "admin.localhost";
+
   const anon = Buffer.from(JSON.stringify({ role: "anon" })).toString(
     "base64url",
   );
@@ -448,6 +465,7 @@ describe("an Eve call with a valid bearer", () => {
           body: "{}",
         }),
       );
+
       expect(response.status).toBe(200);
       expect(response.headers.get("x-middleware-next")).toBe("1");
       expect(response.headers.get("location")).toBeNull();

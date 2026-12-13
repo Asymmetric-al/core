@@ -1,4 +1,4 @@
-import { formatCents } from "@asym/missionary/components/money-units";
+import "@asym/missionary/components/money-units";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
   Briefcase,
@@ -21,7 +21,7 @@ import {
 import type { ActivityType, GiftType, RecurringStatus } from "./donor-types";
 import type { ElementType } from "react";
 
-export const formatCurrency = formatCents;
+export { formatCents as formatCurrency } from "@asym/missionary/components/money-units";
 
 export type {
   Activity,

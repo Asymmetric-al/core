@@ -57,6 +57,7 @@ import type { DocumentCutoverSurfaceEvidence } from "../../../../packages/api/sr
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -69,6 +70,7 @@ const REPO_INVENTORY_KINDS = new Set([
   "configuration",
   "prototype_test",
 ]);
+
 const NEW_DETECTORS = [
   ["users", /user/i],
   ["reports", /report/i],
@@ -80,6 +82,7 @@ function matchesNew(
   item: { surfaceKind: string; surfaceId: string; detectorId?: string },
 ): boolean {
   if (REPO_INVENTORY_KINDS.has(item.surfaceKind)) return false;
+
   return (
     pattern.test(item.surfaceKind) ||
     pattern.test(item.surfaceId) ||
@@ -95,17 +98,21 @@ async function recordedEvidence(): Promise<{
   stderr: string;
 }> {
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: decisionArgs("no_go", allowlistedOwner()),
     env: LOCAL_TARGET_ENV,
     store,
   });
+
   const [proof] = await store.list();
+
   if (!proof) {
     throw new Error(
       `#2067: the no_go run recorded no proof (exit ${result.exitCode}).\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
     );
   }
+
   return {
     evidence: proof.evidence,
     outcome: proof.outcome,
@@ -144,6 +151,7 @@ describe("issue #2067 — DC5 users, reports and integrations detectors", () => 
       const { evidence } = await recordedEvidence();
       const items = evidence.filter((item) => matchesNew(pattern, item));
       expect(items.length).toBeGreaterThan(0);
+
       for (const item of items) {
         expect(item.detectorId.trim()).not.toBe("");
         expect(item.detectorVersion.trim()).not.toBe("");
@@ -162,6 +170,7 @@ describe("issue #2067 — DC5 users, reports and integrations detectors", () => 
     "unavailable",
     "unknown_shape",
   ];
+
   describe.each(MODES)("target mode %s", (mode) => {
     it.each(NEW_DETECTORS)(
       "DC5: the %s detector returns indeterminate and the outcome is stop_the_line",
@@ -171,9 +180,11 @@ describe("issue #2067 — DC5 users, reports and integrations detectors", () => 
         const { evidence, outcome } = await recordedEvidence();
         const items = evidence.filter((item) => matchesNew(pattern, item));
         expect(items.length).toBeGreaterThan(0);
+
         for (const item of items) {
           expect(item.completeness).toBe("indeterminate");
         }
+
         expect(outcome).toBe("stop_the_line");
       },
     );
@@ -249,10 +260,12 @@ describe("PR #2169 round 3 MINOR-B — users, reports and integrations counts ar
       const { evidence, outcome } = await recordedEvidence();
       const items = evidence.filter((item) => matchesNew(pattern, item));
       expect(items.length).toBeGreaterThan(0);
+
       for (const item of items) {
         expect(item.completeness).toBe("complete");
         expect(item.relianceCounts).toEqual({ [key]: expected });
       }
+
       expect(outcome).toBe("stop_the_line");
     },
   );
@@ -260,6 +273,7 @@ describe("PR #2169 round 3 MINOR-B — users, reports and integrations counts ar
   it("all three counts at once: users 3, reports 5, integrations 7 (no zero, no swap)", async () => {
     seedDistinctCounts();
     const { evidence } = await recordedEvidence();
+
     const observed = Object.fromEntries(
       PINNED.map(([name, pattern, key]) => [
         name,
@@ -268,6 +282,7 @@ describe("PR #2169 round 3 MINOR-B — users, reports and integrations counts ar
           .map((item) => item.relianceCounts[key]),
       ]),
     );
+
     expect(observed).toEqual({
       users: [USERS],
       reports: [REPORTS],
@@ -289,6 +304,7 @@ describe("issue #2067 — DC6 distinct-tenant counting", () => {
     );
 
     const { evidence, stdout, stderr } = await recordedEvidence();
+
     const templates = evidence.find(
       (item) =>
         item.surfaceKind === "database_table" &&

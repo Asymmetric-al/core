@@ -5,6 +5,7 @@ import {
 
 export function usePathname() {
   const pathname = useWorkspacePathname();
+
   return new URLSearchParams(location.search).has("workspace")
     ? pathname
     : null;

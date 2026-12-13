@@ -26,8 +26,9 @@ import {
   pendingProblems,
   readPending,
 } from "../../../scripts/verify/lint-pending.mts";
-import eslintParity from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
+import groups from "../../../tooling/quality/parity-rules.json" with { type: "json" };
 import {
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -35,6 +36,7 @@ import {
 
 const rule = "typescript/no-floating-promises";
 const entry = { rule, workspace: "apps/admin", task: "RS-admin", count: 1 };
+
 const report = {
   number_of_files: 4,
   diagnostics: [
@@ -54,10 +56,13 @@ const report = {
     },
   ],
 };
+
 const active = new Set([rule, "react/exhaustive-deps", "eslint/curly"]);
+
 const parity = new Map([
   ["react/exhaustive-deps", ["apps/admin/**", "packages/ui/**"]],
 ]);
+
 const counts = () => countFindings(report);
 
 const fixtureCommit = [
@@ -83,6 +88,7 @@ describe("pending lint policy", () => {
       ],
       { cwd: root, encoding: "utf8", shell: false },
     );
+
     expect(run.status, run.stderr).toBe(2);
     expect(run.stderr).toContain("git rev-parse");
   });
@@ -103,10 +109,13 @@ describe("pending lint policy", () => {
         maxBuffer: 64 * 1024 * 1024,
       },
     );
+
     expect(listed.status, listed.stderr).toBe(0);
     const catalogue: unknown = JSON.parse(listed.stdout);
+
     if (!Array.isArray(catalogue))
       throw new Error("Expected native Oxlint rule catalogue");
+
     const typed = catalogue.flatMap((item: unknown) => {
       if (
         !item ||
@@ -115,6 +124,7 @@ describe("pending lint policy", () => {
         item.type_aware !== true
       )
         return [];
+
       if (
         !("scope" in item) ||
         typeof item.scope !== "string" ||
@@ -122,11 +132,14 @@ describe("pending lint policy", () => {
         typeof item.value !== "string"
       )
         throw new Error("Invalid native rule");
+
       return [`${item.scope}/${item.value}`];
     });
+
     const fixture = config.overrides?.find((override) =>
       override.files?.includes("tests/fixtures/base-ui-compliance/*.{ts,tsx}"),
     );
+
     expect(fixture?.rules).toEqual(
       Object.fromEntries(typed.map((name) => [name, "off"])),
     );
@@ -205,12 +218,14 @@ describe("pending lint policy", () => {
       rule: "react/exhaustive-deps",
       workspace: "tests",
     };
+
     const row = {
       rule: "react/exhaustive-deps",
       workspace: "tests",
       scope: "tests",
       count: 1,
     };
+
     const rows = [row];
     expect(pendingProblems([outside], active, parity, rows)).toEqual([]);
     expect(
@@ -266,16 +281,20 @@ describe("pending lint policy", () => {
     const debt = "eslint/no-unused-vars";
     const debtParity = new Map([[debt, ["apps/admin/**/*.{cjs,js,jsx,mjs}"]]]);
     const policy = new Set([...active, debt]);
+
     const added = {
       rule: debt,
       workspace: "tests",
       task: "RS-tests",
       count: 5,
     };
+
     const additions = [added];
+
     const measured = (count: number) => [
       { rule: debt, workspace: "tests", scope: "tests", count },
     ];
+
     const check = (
       entries: (typeof added)[] | Omit<typeof added, "workspace">[],
       count = 5,
@@ -411,11 +430,13 @@ describe("pending lint policy", () => {
       count,
     }: (typeof oneTimeAdditions)[number]) =>
       [name, workspace, task, count].join(" ");
+
     const pairOf = ({
       rule: name,
       workspace,
       task,
     }: (typeof oneTimeAdditions)[number]) => [name, workspace, task].join(" ");
+
     const ruled = new Set(
       [
         ["eslint/no-unused-vars", "scripts", "RS-scripts", 6],
@@ -439,6 +460,7 @@ describe("pending lint policy", () => {
         ["typescript/no-explicit-any", "tests", "RS-tests", 185],
       ].map((row) => row.join(" ")),
     );
+
     const deleted: string[] = [
       "react/globals packages/database RS-react 5",
       "react/static-components packages/database RS-react 1",
@@ -457,14 +479,18 @@ describe("pending lint policy", () => {
       "react/exhaustive-deps tests RS-tests 2",
       "react/globals tests RS-tests 4",
     ];
+
     const pinnedWith = (gone: readonly string[]) =>
       new Set([...ruled].filter((row) => !gone.includes(row)));
+
     const unruled = (
       rows: typeof oneTimeAdditions,
       pinned: ReadonlySet<string>,
     ) => rows.filter((row) => !pinned.has(rowOf(row)));
+
     const unlisted = (listed: readonly string[], pinned: ReadonlySet<string>) =>
       [...pinned].filter((row) => !listed.includes(row));
+
     const sample = {
       rule: "react/refs",
       workspace: "packages/ui",
@@ -473,13 +499,7 @@ describe("pending lint policy", () => {
     };
 
     it("lists exactly the ruled rows not listed here as deleted: the 19 pairs the rulings of 11 December 2026 admit, each with its ruled owner and ceiling, and none twice (C22)", () => {
-      const parityNames = new Set(
-        eslintParity.rules.flatMap((item) =>
-          item.mapping.kind === "oxlint" && item.mapping.name
-            ? [item.mapping.name]
-            : [],
-        ),
-      );
+      const parityNames = new Set(groups.flatMap((group) => group.rules));
       const pinned = pinnedWith(deleted);
       expect(ruled.size).toBe(19);
       expect(unruled(oneTimeAdditions, pinned)).toEqual([]);
@@ -499,6 +519,7 @@ describe("pending lint policy", () => {
         { ...sample, count: 9 },
         { ...sample, rule: "eslint/prefer-const", workspace: "tests" },
       ];
+
       expect(unruled([sample, ...outside], ruled)).toEqual(outside);
     });
 
@@ -515,6 +536,7 @@ describe("pending lint policy", () => {
       const entries = readPending().filter((item) =>
         parityRules.has(item.rule),
       );
+
       expect(entries.map(pairOf).sort()).toEqual(
         oneTimeAdditions.map(pairOf).sort(),
       );
@@ -577,30 +599,29 @@ it(
   { timeout },
   () => {
     const directory = mkdtempSync(join(tmpdir(), "quality-pending-"));
+
     try {
-      for (const file of [
-        "oxlint.config.mts",
-        "scripts/verify/lint-pending.mts",
-        "tooling/quality/lint.mts",
-        "tooling/quality/eslint-parity.json",
-        "tests/fixtures/base-ui-compliance/tsconfig.json",
-      ]) {
+      for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
         mkdirSync(dirname(join(directory, file)), { recursive: true });
         copyFileSync(join(root, file), join(directory, file));
       }
+
       symlinkSync(
         join(root, "node_modules"),
         join(directory, "node_modules"),
         "junction",
       );
+
       for (const app of ["admin", "donor"]) {
         mkdirSync(join(directory, "apps", app), { recursive: true });
+
         for (const ext of ["ts", "js"])
           writeFileSync(
             join(directory, "apps", app, `sample.${ext}`),
             'var unused = 1;\ndebugger;\nexport const path = require("node:path");\n',
           );
       }
+
       writeFileSync(join(directory, "root.js"), "debugger;\n");
       writeFileSync(
         join(directory, "root.ts"),
@@ -613,6 +634,7 @@ it(
           { ...entry, rule: "eslint/no-debugger" },
         ]),
       );
+
       const probe = (raw: boolean) => {
         const result = spawnSync(
           process.execPath,
@@ -631,10 +653,12 @@ it(
             shell: false,
           },
         );
+
         expect(
           result.status,
           result.stderr || result.stdout.slice(0, 1200),
         ).toBe(1);
+
         const javascriptReport = z
           .object({
             number_of_files: z.int().nonnegative(),
@@ -643,7 +667,9 @@ it(
             ),
           })
           .parse(JSON.parse(result.stdout));
+
         expect(javascriptReport.number_of_files).toBe(6);
+
         return (code: string) =>
           javascriptReport.diagnostics
             .filter((item) =>
@@ -652,6 +678,7 @@ it(
             .map((item) => item.filename.replaceAll("\\", "/"))
             .sort();
       };
+
       const normal = probe(false);
       expect(
         normal("no-require-imports"),
@@ -662,6 +689,7 @@ it(
         "apps/donor/sample.js",
         "apps/donor/sample.ts",
       ]);
+
       for (const shared of ["no-var", "no-unused-vars"])
         expect(
           normal(shared),
@@ -686,16 +714,19 @@ it(
           include: ["admin-shell-main.tsx"],
         }),
       );
+
       for (const file of ["admin-shell-main.tsx", "workspace-main.tsx"])
         writeFileSync(
           join(fixtures, file),
           "Promise.resolve(42);\ndebugger;\n",
         );
+
       const typed = spawnSync(
         process.execPath,
         ["tooling/quality/lint.mts", "--typed", "--format", "json", fixtures],
         { cwd: directory, encoding: "utf8", shell: false },
       );
+
       expect(typed.status, typed.stderr || typed.stdout.slice(0, 1200)).toBe(1);
       const typedReport: unknown = JSON.parse(typed.stdout);
       expect(typedReport).toHaveProperty("number_of_files", 2);
@@ -712,36 +743,37 @@ it(
 
 describe("the root config's own refusal of a pending entry (C1)", () => {
   let directory: string;
+
   const load = (entries: unknown[]) => {
     writeFileSync(
       join(directory, "tooling/quality/pending.json"),
       JSON.stringify(entries),
     );
+
     return spawnSync(
       process.execPath,
       ["--input-type=module", "-e", 'await import("./oxlint.config.mts");'],
       { cwd: directory, encoding: "utf-8", shell: false },
     );
   };
+
   const everywhere = {
     rule: "react/exhaustive-deps",
     task: "RS-react",
     count: 1,
   };
+
   const refusal =
     "Refusing to disable non-policy rule or parity rule on its parity paths:";
 
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "quality-refusal-"));
-    for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
-      "tooling/quality/eslint-parity.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
-    ]) {
+
+    for (const file of policyFiles) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       copyFileSync(join(root, file), join(directory, file));
     }
+
     symlinkSync(
       join(root, "node_modules"),
       join(directory, "node_modules"),
@@ -782,6 +814,7 @@ describe("the root config's own refusal of a pending entry (C1)", () => {
 
 describe("lint count records", () => {
   let directory: string;
+
   const recordPath =
     "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json";
 
@@ -818,17 +851,15 @@ describe("lint count records", () => {
         encoding: "utf-8",
       },
     );
+
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), "quality-counts-"));
-    for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
-      "tooling/quality/eslint-parity.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
-    ]) {
+
+    for (const file of policyFiles) {
       mkdirSync(dirname(join(directory, file)), { recursive: true });
       copyFileSync(join(root, file), join(directory, file));
     }
+
     symlinkSync(
       join(root, "node_modules"),
       join(directory, "node_modules"),
@@ -839,13 +870,14 @@ describe("lint count records", () => {
     writeFileSync(join(directory, ".gitignore"), "node_modules\n");
   });
   afterEach(() => removeFixture(tmpdir(), directory));
-  it(
-    "admits a one-time entry only when the parity record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
+  it.each(["eslint-parity", "parity-rules"])(
+    "admits a one-time entry only when the %s record at the merge base lists its rule, whatever the record says at HEAD, in the working tree or at the base branch's tip (C7, C12)",
     { timeout },
-    () => {
-      const parityFile = "tooling/quality/eslint-parity.json";
+    (format) => {
+      const parityFile = `tooling/quality/${format}.json`;
       const pendingFile = "tooling/quality/pending.json";
       const unlisted = oneTimeAdditions.at(0)?.rule;
+
       const commit = (
         message: string,
         parityRecord: string,
@@ -856,14 +888,38 @@ describe("lint count records", () => {
         git("add", "--", parityFile, pendingFile);
         git(...fixtureCommit, "--quiet", `--message=${message}`);
       };
-      const full = readFileSync(join(directory, parityFile), "utf-8");
-      const rules = eslintParity.rules.filter(
+
+      const legacyRecord = {
+        rules: groups.flatMap((group) =>
+          group.rules.map((name) => ({
+            mapping: { kind: "oxlint", name },
+            scopes: { all: group.files },
+          })),
+        ),
+      };
+
+      const full =
+        format === "eslint-parity"
+          ? JSON.stringify(legacyRecord)
+          : readFileSync(join(root, parityFile), "utf-8");
+
+      const reduced = groups.map((group) => ({
+        ...group,
+        rules: group.rules.filter((name) => name !== unlisted),
+      }));
+
+      expect(reduced).not.toEqual(groups);
+
+      const rules = legacyRecord.rules.filter(
         (item) => item.mapping.name !== unlisted,
       );
-      expect(rules.length).toBeLessThan(eslintParity.rules.length);
+
+      expect(rules.length).toBeLessThan(legacyRecord.rules.length);
       commit(
         "the merge base, whose parity record lacks one rule",
-        JSON.stringify({ ...eslintParity, rules }),
+        JSON.stringify(
+          format === "eslint-parity" ? { ...legacyRecord, rules } : reduced,
+        ),
         [],
       );
       git("branch", "base");
@@ -874,27 +930,33 @@ describe("lint count records", () => {
       git("checkout", "--quiet", "base");
       commit("the base branch moves on and lists every rule", full, []);
       git("checkout", "--quiet", "change");
+
       const rows = oneTimeAdditions.map((row) => ({
         ...row,
         workspace: row.workspace ?? "",
       }));
+
       const diagnostics = rows.map((row) => {
         const [plugin = "", name = ""] = row.rule.split("/");
+
         return {
           code: `${plugin}(${name})`,
           filename: `${row.workspace}/sample.ts`,
         };
       });
+
       writeFileSync(
         join(directory, "tooling/quality/lint.mts"),
         `process.stdout.write(${JSON.stringify(JSON.stringify({ number_of_files: diagnostics.length, diagnostics }))});process.exitCode=1;`,
       );
+
       const verify = () =>
         spawnSync(
           process.execPath,
           ["scripts/verify/lint-pending.mts", "--base", "base"],
           { cwd: directory, encoding: "utf-8" },
         );
+
       const refused = verify();
       expect(refused.stderr.trim().split("\n")).toEqual(
         rows.flatMap((row) =>
@@ -1032,17 +1094,21 @@ describe("lint count records", () => {
         directory,
         "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json",
       );
+
       const audit = join(directory, "tooling/quality/lint.mts");
+
       const diagnostics = [
         { code: "eslint(no-debugger)", filename: "apps/admin/sample.ts" },
         { code: "eslint(no-var)", filename: "scripts/sample.ts" },
       ];
+
       writeFileSync(
         audit,
         `process.stdout.write(${JSON.stringify(JSON.stringify({ number_of_files: 2, diagnostics }))});process.exitCode=1;`,
       );
       commitInputs();
       expect(command("--write").status).toBe(0);
+
       const current = z
         .object({
           revision: z.string(),
@@ -1056,6 +1122,7 @@ describe("lint count records", () => {
           ),
         })
         .parse(JSON.parse(readFileSync(target, "utf-8")));
+
       writeFileSync(
         target,
         JSON.stringify({

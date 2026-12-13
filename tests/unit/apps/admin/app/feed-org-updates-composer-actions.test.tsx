@@ -2,7 +2,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import OrgUpdates from "../../../../../apps/admin/app/(app)/feed/org-updates/page-client";
+
 afterEach(cleanup);
+
 it("explains publishing once with working alternatives and no dead Publish action (D-18: WP6 part 2b retires the website ministry-updates collection and its link)", () => {
   render(<OrgUpdates />);
   expect(screen.queryByRole("button", { name: "Publish update" })).toBeNull();

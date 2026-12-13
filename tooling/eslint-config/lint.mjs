@@ -10,6 +10,7 @@ import { uiWorkspaces } from "./design-system.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(import.meta.url);
+
 const eslintCli = path.join(
   path.dirname(require.resolve("eslint/package.json")),
   "bin/eslint.js",
@@ -28,8 +29,10 @@ export function validateSuppressions(entries) {
       "require-static-classes",
     ].map((name) => `shadcn/${name}`),
   );
+
   if (!entries || typeof entries !== "object" || Array.isArray(entries))
     throw new Error("Invalid native ESLint suppression file.");
+
   for (const [file, rules] of Object.entries(entries)) {
     if (
       file.includes("\\") ||
@@ -37,8 +40,10 @@ export function validateSuppressions(entries) {
       !uiWorkspaces.some((scope) => file.startsWith(`${scope}/`))
     )
       throw new Error(`Suppression path is outside first-party UI: ${file}`);
+
     if (!rules || typeof rules !== "object" || Array.isArray(rules))
       throw new Error(`Invalid suppressions for ${file}`);
+
     for (const [rule, entry] of Object.entries(rules)) {
       if (
         !allowed.has(rule) ||
@@ -57,6 +62,7 @@ export function validateSuppressions(entries) {
 export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
   cwd = path.resolve(cwd);
   rootDir = path.resolve(rootDir);
+
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
@@ -75,23 +81,29 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
       stats: { type: "boolean" },
     },
   });
+
   if (values.raw && values["prune-suppressions"]) {
     throw new Error("--raw and --prune-suppressions are separate operations.");
   }
+
   const workspace = uiWorkspaces.find(
     (scope) => path.resolve(rootDir, scope) === path.resolve(cwd),
   );
+
   if (cwd !== rootDir && !workspace) {
     throw new Error(
       "Run from the repository root or a supported UI workspace.",
     );
   }
+
   const targets = positionals.length
     ? positionals
     : workspace
       ? ["."]
       : uiWorkspaces;
+
   const paths = targets.map((target) => path.resolve(cwd, target));
+
   if (
     workspace &&
     paths.some((target) => target !== cwd && !target.startsWith(cwd + path.sep))
@@ -100,14 +112,17 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
       "Use the repository-root lint:ui command for cross-workspace paths.",
     );
   }
+
   const workspaces = workspace
     ? [workspace]
     : uiWorkspaces.filter((scope) =>
         paths.some((target) => {
           const directory = path.resolve(rootDir, scope);
           const globStart = target.search(/[*?{[]/);
+
           const prefix =
             globStart < 0 ? target : path.resolve(target.slice(0, globStart));
+
           return (
             prefix === rootDir ||
             prefix === directory ||
@@ -116,19 +131,25 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
           );
         }),
       );
-  const configFile = path.join(rootDir, workspace ?? "", "eslint.config.mjs");
+
+  const configFile = path.join(rootDir, "tooling/quality/eslint-ui.config.mjs");
+
   const cliArgs = [
+    "--no-config-lookup",
     "--config",
     configFile,
     "--suppressions-location",
     path.join(rootDir, "tooling/eslint-config/suppressions.json"),
   ];
+
   for (const [option, value] of Object.entries(values)) {
     if (option === "raw" || value === false) continue;
     cliArgs.push(`--${option}`);
+
     if (typeof value === "string")
       cliArgs.push(option === "output-file" ? path.resolve(cwd, value) : value);
   }
+
   return {
     cwd: rootDir,
     args: [...cliArgs, ...paths],
@@ -153,6 +174,7 @@ export async function runLint({
       ),
     ),
   );
+
   if (invocation.workspaces.length) {
     const healthStatus = await runCheckedProcess(
       fileURLToPath(new URL("./health.mjs", import.meta.url)),
@@ -168,9 +190,12 @@ export async function runLint({
       ],
       invocation.cwd,
     );
+
     if (healthStatus !== 0) return healthStatus;
   }
+
   let temporary;
+
   try {
     if (invocation.raw) {
       temporary = await mkdtemp(path.join(os.tmpdir(), "core-lint-raw-"));
@@ -179,6 +204,7 @@ export async function runLint({
       invocation.args[invocation.args.indexOf("--suppressions-location") + 1] =
         empty;
     }
+
     return await runCheckedProcess(eslintCli, invocation.args, invocation.cwd);
   } finally {
     if (temporary) await rm(temporary, { recursive: true, force: true });
@@ -192,6 +218,7 @@ export function runCheckedProcess(script, args, cwd) {
       stdio: ["inherit", "inherit", "pipe"],
       shell: false,
     });
+
     let operationalWarning = false;
     let tail = "";
     child.stderr.on("data", (chunk) => {
@@ -207,6 +234,7 @@ export function runCheckedProcess(script, args, cwd) {
           "Core design-system analysis emitted an upstream operational warning. Resolve the discovery/configuration problem above; a fallback result is not accepted.",
         );
       }
+
       resolve(operationalWarning ? 2 : (status ?? 2));
     });
   });

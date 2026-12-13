@@ -32,6 +32,7 @@ async function loadAdminView(input: {
       tenantId: input.auth.tenantId,
     }),
   ]);
+
   return {
     canManage,
     policies: catalog.policies,
@@ -44,6 +45,7 @@ export const GET = withOperation(
   async ({ auth, sessionClient, requestId, isPlatformOperator }) => {
     try {
       const platformOperator = await isPlatformOperator();
+
       return NextResponse.json({
         ...(await loadAdminView({ auth, sessionClient, platformOperator })),
         requestId,
@@ -65,15 +67,18 @@ export const POST = withOperation(
       const parsed = createEveModelPolicyDraftSchema.parse(
         await ensureJsonBody(request),
       );
+
       // A platform operator manages model policy too (AL-2675 WP2c: the
       // shared operator check, not the super_admin role name).
       const platformOperator = await isPlatformOperator();
+
       const policyId = await createEveModelPolicyDraft({
         auth,
         platformOperator,
         sessionClient,
         policy: parsed.policy,
       });
+
       return NextResponse.json(
         {
           ...(await loadAdminView({ auth, sessionClient, platformOperator })),
@@ -99,8 +104,10 @@ export const PATCH = withOperation(
       const mutation = mutateEveModelPolicySchema.parse(
         await ensureJsonBody(request),
       );
+
       const platformOperator = await isPlatformOperator();
       let overrideId: string | undefined;
+
       if (mutation.action === "evaluate") {
         await evaluateEveModelPolicyDraft({
           auth,

@@ -131,6 +131,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
       const view = render(
         <ReportsPageView isError={false} isLoading={false} report={report} />,
       );
+
       expect(view.container.textContent).toContain("€150.00");
       expect(view.container.textContent).toContain("€100.00");
       expect(view.container.textContent).not.toContain("$");
@@ -200,6 +201,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
       const view = render(
         <ReportsPageView isError={false} isLoading={false} report={report} />,
       );
+
       expect(view.container.textContent).toContain("¥8,000");
       expect(view.container.textContent).toContain("¥5,000");
       expect(view.container.textContent).not.toContain("$");
@@ -292,6 +294,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     const view = render(
       <ReportsPageView isError={false} isLoading={false} report={report} />,
     );
+
     const grid = view.getByRole("region", { name: "Funds" });
     expect(within(grid).queryByText("$100.00")).toBeNull();
     expect(
@@ -310,11 +313,14 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
         isEmpty={false}
       />,
     );
+
     const figure = view.getByRole("figure", { name: "Giving by fund" });
     const summaryId = figure.getAttribute("aria-describedby")?.split(" ")[0];
+
     const summaryText = summaryId
       ? document.getElementById(summaryId)?.textContent
       : "";
+
     expect(summaryText).toContain("Tokyo Outreach: ¥5,000");
     expect(summaryText).not.toContain("$");
   });

@@ -91,7 +91,9 @@ export type RepeatPrompt = {
 
 export function repeatAge(minutes: number): string {
   if (minutes < 1) return "just now";
+
   if (minutes < 2) return "about a minute ago";
+
   return `about ${Math.floor(minutes)} minutes ago`;
 }
 
@@ -99,6 +101,7 @@ function printable(text: string): string {
   return Array.from(text)
     .filter((ch) => {
       const code = ch.charCodeAt(0);
+
       return code >= 32 && code !== 127 && (code < 128 || code >= 160);
     })
     .join("")
@@ -110,7 +113,9 @@ export function repeatRecipient(
   name: string | null,
 ): string {
   const shown = name ? printable(name) : "";
+
   if (shown) return shown;
+
   return kind === "missionary" ? "this missionary" : "this fund";
 }
 
@@ -120,6 +125,7 @@ export function repeatPromptWords(
   money: (cents: number) => string,
 ): { text: string; confirm: string; stop: string } {
   const gift = money(prompt.amountCents);
+
   if (prompt.state === "unavailable")
     return {
       text: `We couldn't check your earlier payment. This page hasn't taken another payment. Continue with this ${gift} gift or stop here.`,
@@ -128,10 +134,12 @@ export function repeatPromptWords(
     };
   const earlier = money(prompt.priorAmountCents ?? 0);
   const when = repeatAge(prompt.minutesAgo ?? 0);
+
   const said =
     prompt.state === "paid"
       ? `We received a ${earlier} gift to ${recipient} ${when}.`
       : `A ${earlier} gift to ${recipient} from ${when} is still processing.`;
+
   return {
     text: `${said} This page hasn't taken another payment. Would you like to give ${gift} again?`,
     confirm: `Give ${gift} again`,
@@ -144,6 +152,7 @@ export function recipientLine(
   name: string | null,
 ): string {
   if (name) return `Your gift goes to ${name}.`;
+
   return kind === "missionary"
     ? CHECKOUT_WORDS.toMissionary
     : CHECKOUT_WORDS.toFund;
@@ -209,7 +218,9 @@ export function claimWords(
     | { state: "unstorable"; mayHavePayment: boolean },
 ): string {
   if (claim.state === "busy") return CHECKOUT_WORDS.openElsewhere;
+
   if (claim.state === "unsupported") return CHECKOUT_WORDS.noLocks;
+
   return notStoredWords(claim.mayHavePayment);
 }
 
@@ -230,6 +241,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export function readRefusal(status: number, body: unknown): IntakeRefusal {
   const fields = isRecord(body) ? body : {};
   const { bucket, minCents, maxCents, currency, guestGivingHost } = fields;
+
   return {
     status,
     error: typeof fields.error === "string" ? fields.error : "",
@@ -254,17 +266,21 @@ function waitOf(seconds: unknown): string | null {
     seconds > 600
   )
     return null;
+
   if (seconds < 60) return seconds === 1 ? "1 second" : `${seconds} seconds`;
   const minutes = Math.ceil(seconds / 60);
+
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
 function bucketWords(refusal: IntakeRefusal): string {
   const wait = waitOf(refusal.retryAfterSeconds);
+
   if (refusal.bucket === "person")
     return wait
       ? `You've started several gifts recently. Your card wasn't charged. Try again in ${wait}.`
       : CHECKOUT_WORDS.personBucket;
+
   return wait
     ? `Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in ${wait}.`
     : CHECKOUT_WORDS.addressBucket;
@@ -276,33 +292,52 @@ export function intakeRefusalWords(
   guestOffered = true,
 ): string {
   const { status, error } = refusal;
+
   if (paymentMayExist && !ABOUT_THIS_ATTEMPT.has(error)) {
     if (status === 401) return CHECKOUT_WORDS.signInRequiredUnconfirmed;
+
     if (error === "giving_unavailable")
       return CHECKOUT_WORDS.unavailableUnconfirmed;
+
     if (error === "no_donor_account")
       return CHECKOUT_WORDS.noDonorAccountUnconfirmed;
+
     return CHECKOUT_WORDS.unconfirmed;
   }
+
   if (status === 429) return bucketWords(refusal);
+
   if (status === 401)
     return guestOffered
       ? CHECKOUT_WORDS.signInRequired
       : CHECKOUT_WORDS.signInRequiredNoGuest;
+
   if (error === "giving_unavailable") return CHECKOUT_WORDS.unavailable;
+
   if (error === "payment_not_started") return CHECKOUT_WORDS.notStarted;
+
   if (error === "challenge_required" || error === "challenge_failed")
     return CHECKOUT_WORDS.challenge;
+
   if (error === "lines_span_entities") return CHECKOUT_WORDS.linesSpanEntities;
+
   if (error === "target_not_found") return CHECKOUT_WORDS.targetNotFound;
+
   if (error === "contact_required") return CHECKOUT_WORDS.contactRequired;
+
   if (error === "actor_not_admitted" || error === "actor_required")
     return CHECKOUT_WORDS.actorRefused;
+
   if (error === "no_donor_account") return CHECKOUT_WORDS.noDonorAccount;
+
   if (error === "idempotency_key_reused") return CHECKOUT_WORDS.keyReused;
+
   if (error === "gift_closed") return CHECKOUT_WORDS.giftClosed;
+
   if (error === "payment_unconfirmed") return CHECKOUT_WORDS.earlierConfirming;
+
   if (error === "gift_already_completed") return CHECKOUT_WORDS.alreadyReceived;
+
   if (
     error === "amount_out_of_range" &&
     typeof refusal.minCents === "number" &&
@@ -315,8 +350,10 @@ export function intakeRefusalWords(
       refusal.maxCents,
       refusal.currency,
     );
+
   if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range")
     return CHECKOUT_WORDS.detailsRefused;
+
   return CHECKOUT_WORDS.notStarted;
 }
 
@@ -329,20 +366,27 @@ export const FINAL_STATES = new Set(["succeeded", "processing"]);
 
 export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   const { status } = payment;
+
   if (status === "succeeded")
     return { tone: "success", text: CHECKOUT_WORDS.received };
+
   if (status === "processing")
     return { tone: "info", text: CHECKOUT_WORDS.pending };
+
   if (status === "canceled")
     return { tone: "error", text: CHECKOUT_WORDS.paymentCancelled };
+
   if (status === "requires_action")
     return { tone: "error", text: CHECKOUT_WORDS.cardCheckUnfinished };
+
   if (
     status === "requires_payment_method" &&
     payment.last_payment_error?.code === "payment_intent_authentication_failure"
   )
     return { tone: "error", text: CHECKOUT_WORDS.cancelled };
+
   if (status === "requires_payment_method" && payment.last_payment_error)
     return { tone: "error", text: CHECKOUT_WORDS.declined };
+
   return { tone: "error", text: CHECKOUT_WORDS.notStarted };
 }

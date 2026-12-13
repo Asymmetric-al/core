@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
+
 const isolatedGitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
@@ -24,6 +25,7 @@ async function createTempRepo(prefix: string) {
   await mkdir(testRoot, { recursive: true });
   const tempRoot = await mkdtemp(path.join(testRoot, `${prefix}-`));
   tempRoots.push(tempRoot);
+
   return tempRoot;
 }
 
@@ -38,6 +40,7 @@ async function copyScript(tempRoot: string, relativePath: string) {
   await mkdir(path.dirname(targetPath), { recursive: true });
   await cp(sourcePath, targetPath);
   const libSource = path.join(repoRoot, "scripts/lib");
+
   if (relativePath.startsWith("scripts/") && existsSync(libSource)) {
     await cp(libSource, path.join(tempRoot, "scripts/lib"), {
       recursive: true,
@@ -47,20 +50,24 @@ async function copyScript(tempRoot: string, relativePath: string) {
 
 function fencedMarkdownBlock(markdown: string, language: string) {
   const lines = markdown.split("\n");
+
   let fence:
     | {
         character: string;
         length: number;
       }
     | undefined;
+
   let capturing = false;
   const captured: string[] = [];
 
   for (const line of lines) {
     const fenceMatch = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(line);
+
     if (fenceMatch) {
       const marker = fenceMatch[2];
       const markerCharacter = marker.charAt(0);
+
       if (fence === undefined) {
         fence = { character: markerCharacter, length: marker.length };
         const info = fenceMatch[3].trim().split(/\s+/u)[0] ?? "";
@@ -156,6 +163,7 @@ async function createWorkspaceContractRepo() {
 async function createDataBoundaryRepo() {
   const tempRoot = await createTempRepo("data-boundary");
   await copyScript(tempRoot, "scripts/verify/data-boundary-check.mjs");
+
   return tempRoot;
 }
 
@@ -201,6 +209,8 @@ async function createSkillsVerifyRepo() {
 async function createEslintVerifyRepo() {
   const tempRoot = await createTempRepo("eslint-verify");
   await copyScript(tempRoot, "scripts/verify-eslint-config.mjs");
+  await copyScript(tempRoot, "scripts/lib/oxlint-directives.mjs");
+  await copyScript(tempRoot, "tooling/eslint-config/no-comments.mjs");
 
   await mkdir(path.join(tempRoot, "apps", "admin"), { recursive: true });
   await mkdir(path.join(tempRoot, "packages"), { recursive: true });
@@ -222,24 +232,42 @@ async function createEslintVerifyRepo() {
 
   await writeJson(path.join(tempRoot, "apps/admin/package.json"), {
     name: "@asym/admin",
+    scripts: { lint: "node ../../tooling/quality/lint.mts --typed ." },
   });
+  await mkdir(path.join(tempRoot, "tooling/quality"), { recursive: true });
+
+  for (const file of [
+    "lint.mts",
+    "eslint-ui.config.mjs",
+    "eslint-query.config.mjs",
+    "eslint-residual.config.mjs",
+  ]) {
+    await writeFile(
+      path.join(tempRoot, "tooling/quality", file),
+      "export default [];\n",
+    );
+  }
+
   await writeFile(
-    path.join(tempRoot, "apps/admin/eslint.config.mjs"),
-    "export default [];\n",
-  );
-  await writeFile(
-    path.join(tempRoot, "tooling/eslint-config/base.mjs"),
+    path.join(tempRoot, "oxlint.config.mts"),
     [
       "export default {",
-      '  markers: ["no-restricted-imports", "restrictedImports("],',
-      "};",
-    ].join("\n"),
-  );
-  await writeFile(
-    path.join(tempRoot, "tooling/eslint-config/restricted-imports.mjs"),
-    [
-      "export default {",
-      '  markers: ["../../apps/*", "**/apps/admin/**", "**/apps/donor/**", "**/apps/missionary/**"],',
+      "  overrides: [",
+      "    {",
+      "      rules: {",
+      '        "no-restricted-imports": [',
+      '          "error",',
+      "          {",
+      "            patterns: [",
+      "              {",
+      '                group: ["../../apps/*", "**/apps/admin/**", "**/apps/donor/**", "**/apps/missionary/**", "**/apps/factory-console/**"],',
+      "              },",
+      "            ],",
+      "          },",
+      "        ],",
+      "      },",
+      "    },",
+      "  ],",
       "};",
     ].join("\n"),
   );
@@ -308,6 +336,7 @@ async function createSkillsVerifyRelativeWorktreeRepo() {
     "worktrees",
     path.basename(worktreeRoot),
   );
+
   const relativeGitDir = path
     .relative(worktreeRoot, worktreeGitDir)
     .replaceAll("\\", "/");
@@ -425,10 +454,12 @@ describe("verify-workspace-contract", () => {
 
   it("fails when boneyard capture pages are placed in private route folders", async () => {
     const tempRoot = await createWorkspaceContractRepo();
+
     const pagePath = path.join(
       tempRoot,
       "apps/demo/app/__boneyard__/example/page.tsx",
     );
+
     await mkdir(path.dirname(pagePath), { recursive: true });
     await writeFile(
       pagePath,
@@ -501,10 +532,12 @@ describe("verify-workspace-contract", () => {
 
   it("applies the private capture route rule to a src/app workspace", async () => {
     const tempRoot = await createWorkspaceContractRepo();
+
     const pagePath = path.join(
       tempRoot,
       "apps/demo/src/app/__boneyard__/example/page.tsx",
     );
+
     await mkdir(path.dirname(pagePath), { recursive: true });
     await writeFile(
       pagePath,
@@ -518,10 +551,12 @@ describe("verify-workspace-contract", () => {
 
   it("requires runtime-map entries for src/app api routes", async () => {
     const tempRoot = await createWorkspaceContractRepo();
+
     const routePath = path.join(
       tempRoot,
       "apps/demo/src/app/api/console/[...path]/route.ts",
     );
+
     await mkdir(path.dirname(routePath), { recursive: true });
     await writeFile(
       routePath,
@@ -636,6 +671,7 @@ describe("verify-skills-sync", () => {
       tempRoot,
       ".agents/skills/sample-skill/SKILL.md",
     );
+
     await writeFile(driftedPath, "# Drifted skill\n");
 
     expect(() =>
@@ -786,6 +822,7 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "vitest");
       await mkdir(path.join(runtimeSkillRoot, "references"), {
@@ -825,6 +862,7 @@ describe("sync-agent-skills", () => {
       tempRoot,
       "docs/ai/skills/sample-skill",
     );
+
     await mkdir(canonicalSkillRoot, { recursive: true });
     await writeFile(
       path.join(canonicalSkillRoot, "SKILL.md"),
@@ -836,6 +874,7 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const runtimeSkillRoot = path.join(tempRoot, runtimeRoot, "sample-skill");
       await mkdir(runtimeSkillRoot, { recursive: true });
@@ -888,6 +927,7 @@ describe("sync-agent-skills", () => {
       tempRoot,
       ".agents/skills/ecosystem-skill",
     );
+
     await mkdir(ecosystemSkillRoot, { recursive: true });
     await writeFile(
       path.join(ecosystemSkillRoot, "SKILL.md"),
@@ -900,6 +940,7 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "ecosystem-skill",
       );
+
       await mkdir(mirrorSkillRoot, { recursive: true });
       await writeFile(path.join(mirrorSkillRoot, "STALE.md"), "stale\n");
     }
@@ -912,6 +953,7 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "ecosystem-skill",
       );
+
       await expect(
         access(path.join(mirrorSkillRoot, "STALE.md")),
       ).rejects.toThrow();
@@ -936,12 +978,14 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const retiredSkillRoot = path.join(
         tempRoot,
         runtimeRoot,
         "retired-skill",
       );
+
       await mkdir(retiredSkillRoot, { recursive: true });
       await writeFile(path.join(retiredSkillRoot, "SKILL.md"), "retired\n");
       await writeFile(
@@ -968,6 +1012,7 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "retired-skill",
       );
+
       await expect(
         access(path.join(retiredSkillRoot, "SKILL.md")),
       ).rejects.toThrow();
@@ -990,12 +1035,14 @@ describe("sync-agent-skills", () => {
     );
 
     const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
+
     for (const runtimeRoot of runtimeRoots) {
       const retiredSkillRoot = path.join(
         tempRoot,
         runtimeRoot,
         "retired-skill",
       );
+
       await mkdir(retiredSkillRoot, { recursive: true });
       await writeFile(path.join(retiredSkillRoot, "SKILL.md"), "retired\n");
       await writeFile(
@@ -1021,6 +1068,7 @@ describe("sync-agent-skills", () => {
         runtimeRoot,
         "retired-skill",
       );
+
       await expect(
         readFile(path.join(retiredSkillRoot, "SKILL.md"), "utf8"),
       ).resolves.toBe("retired\n");
@@ -1154,6 +1202,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -1202,6 +1251,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -1244,6 +1294,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "scripts/refresh-upstream-skills.mjs",
     );
+
     const copiedScript = await readFile(copiedScriptPath, "utf8");
     await writeFile(
       copiedScriptPath,
@@ -1269,6 +1320,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -1317,6 +1369,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(canonicalRoot, { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -1352,7 +1405,9 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "scripts/refresh-upstream-skills.mjs",
     );
+
     const copiedScript = await readFile(copiedScriptPath, "utf8");
+
     const patchedScript = copiedScript
       .replace(
         "function getTemporarySiblingPath(targetPath, label) {",
@@ -1377,15 +1432,18 @@ describe("refresh-upstream-skills", () => {
           "  }",
         ].join("\n"),
       );
+
     if (patchedScript === copiedScript) {
       throw new Error("failed to patch refresh collision seams");
     }
+
     await writeFile(copiedScriptPath, patchedScript);
 
     const sourceRoot = path.join(
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -1434,6 +1492,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(canonicalRoot, { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -1444,6 +1503,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/.emil-design-engineering.refresh-backup-fixed",
     );
+
     await mkdir(backupRoot, { recursive: true });
     await writeFile(path.join(backupRoot, "KEEP.md"), "keep backup\n");
 
@@ -1475,6 +1535,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/animation-vocabulary/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical stays intact\n");
 
@@ -1496,6 +1557,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".agents/skills/animation-vocabulary/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(sourceSkillPath, rawAnimationVocabularySkill);
 
@@ -1503,6 +1565,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/animation-vocabulary/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical pack stays intact\n");
 
@@ -1746,6 +1809,7 @@ describe("refresh-upstream-skills", () => {
     for (const [skillName, files] of Object.entries(fixtures)) {
       const skillRoot = path.join(tempRoot, ".agents/skills", skillName);
       await mkdir(skillRoot, { recursive: true });
+
       for (const [fileName, content] of Object.entries(files)) {
         await writeFile(path.join(skillRoot, fileName), content);
       }
@@ -1775,6 +1839,7 @@ describe("refresh-upstream-skills", () => {
       "review-animations/STANDARDS.md",
       "write-swift/SKILL.md",
     ];
+
     for (const relativePath of idempotentPaths) {
       await cp(
         path.join(tempRoot, "docs/ai/skills", relativePath),
@@ -1782,11 +1847,14 @@ describe("refresh-upstream-skills", () => {
         { force: true },
       );
     }
+
     const sourceAnimateSkillPath = path.join(
       tempRoot,
       ".agents/skills/animate/SKILL.md",
     );
+
     const sourceAnimateSkill = await readFile(sourceAnimateSkillPath, "utf8");
+
     const wideDurationTable = [
       "| Element                  | Duration                                      |",
       "| ------------------------ | --------------------------------------------- |",
@@ -1797,6 +1865,7 @@ describe("refresh-upstream-skills", () => {
       "| Drawers                  | `var(--duration-drawer)` (320ms)              |",
       "| Marketing / explanatory  | Can be longer                                 |",
     ].join("\n");
+
     const formattedDurationTable = [
       "| Element                  | Duration                           |",
       "| ------------------------ | ---------------------------------- |",
@@ -1807,14 +1876,17 @@ describe("refresh-upstream-skills", () => {
       "| Drawers                  | `var(--duration-drawer)` (320ms)   |",
       "| Marketing / explanatory  | Can be longer                      |",
     ].join("\n");
+
     await writeFile(
       sourceAnimateSkillPath,
       sourceAnimateSkill.replace(wideDurationTable, formattedDurationTable),
     );
+
     const sourcePlanTemplatePath = path.join(
       tempRoot,
       ".agents/skills/improve-animations/PLAN-TEMPLATE.md",
     );
+
     const sourcePlanTemplate = await readFile(sourcePlanTemplatePath, "utf8");
     await writeFile(
       sourcePlanTemplatePath,
@@ -1834,17 +1906,22 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/emil-design-eng/SKILL.md",
     );
+
     const refreshedContent = await readFile(canonicalSkillPath, "utf8");
+
     const companionSuffix =
       "Use as a craft companion after Core's frontend, emil-design-engineering, and anim guidance.";
+
     expect(refreshedContent.split(companionSuffix)).toHaveLength(2);
     expect(refreshedContent).toContain(
       'import { useSpring } from "motion/react";',
     );
+
     const refreshedAskSonner = await readFile(
       path.join(tempRoot, "docs/ai/skills/ask-sonner/SKILL.md"),
       "utf8",
     );
+
     expect(refreshedAskSonner).not.toContain(
       'import { Toaster } from "sonner";',
     );
@@ -1854,16 +1931,20 @@ describe("refresh-upstream-skills", () => {
     expect(refreshedAskSonner).toContain(
       "Core already mounts `@asym/ui`'s `<Toaster />`.",
     );
+
     const refreshedPrototype = await readFile(
       path.join(tempRoot, "docs/ai/skills/emil-prototype/SKILL.md"),
       "utf8",
     );
+
     expect(refreshedPrototype).toContain("name: emil-prototype");
     expect(refreshedPrototype).not.toMatch(/^name: prototype$/m);
+
     const refreshedPicker = await readFile(
       path.join(tempRoot, "docs/ai/skills/pick-ui-library/SKILL.md"),
       "utf8",
     );
+
     expect(refreshedPicker).toContain(
       "Do not add another `input-otp` package.",
     );
@@ -1901,10 +1982,12 @@ describe("refresh-upstream-skills", () => {
     ).resolves.toContain(
       "Most UI animations stay under 300ms; modals and drawers may use up to 500ms",
     );
+
     const refreshedPlanTemplate = await readFile(
       path.join(tempRoot, "docs/ai/skills/improve-animations/PLAN-TEMPLATE.md"),
       "utf8",
     );
+
     expect(refreshedPlanTemplate).toContain("## Triggers");
     expect(refreshedPlanTemplate).toContain("## Workflow");
     expect(refreshedPlanTemplate).toContain("## Checklist");
@@ -1913,10 +1996,12 @@ describe("refresh-upstream-skills", () => {
     expect(refreshedPlanTemplate).toContain(
       "The trigger still applies in the current checkout",
     );
+
     const refreshedVocabulary = await readFile(
       path.join(tempRoot, "docs/ai/skills/animation-vocabulary/SKILL.md"),
       "utf8",
     );
+
     expect(refreshedVocabulary.match(/^```text$/gm)).toHaveLength(4);
     await expect(
       readFile(
@@ -1937,10 +2022,12 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/animation-vocabulary/SKILL.md",
     );
+
     const reviewCanonicalPath = path.join(
       tempRoot,
       "docs/ai/skills/review-animations/STANDARDS.md",
     );
+
     const stableFirstCanonical = await readFile(firstCanonicalPath, "utf8");
     const stableReviewCanonical = await readFile(reviewCanonicalPath, "utf8");
     await writeFile(
@@ -1971,6 +2058,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".agents/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(
       sourceSkillPath,
@@ -1993,6 +2081,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical stays intact\n");
 
@@ -2011,10 +2100,12 @@ describe("refresh-upstream-skills", () => {
     await copyScript(tempRoot, "scripts/refresh-upstream-skills.mjs");
 
     const sourceRoot = path.join(tempRoot, ".agents/skills/grill-for-unknowns");
+
     const canonicalRoot = path.join(
       tempRoot,
       "docs/ai/skills/grill-for-unknowns",
     );
+
     const fixtureFiles = {
       "SKILL.md": [
         "---",
@@ -2117,6 +2208,7 @@ describe("refresh-upstream-skills", () => {
       await mkdir(path.dirname(targetPath), { recursive: true });
       await writeFile(targetPath, content);
     }
+
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "references/upstream.md"),
@@ -2154,7 +2246,9 @@ describe("refresh-upstream-skills", () => {
       "templates/implementation-notes.md",
       "templates/launch-packet.md",
     ];
+
     const firstRefresh = new Map<string, string>();
+
     for (const relativePath of compatibilityPaths) {
       firstRefresh.set(
         relativePath,
@@ -2175,19 +2269,23 @@ describe("refresh-upstream-skills", () => {
       "`391a2701dd948f94f56a39f7533f8eea9a859c87`, independently verified",
     );
     expect(lineage).not.toContain("mattpocock/skills/tree/main");
+
     const refreshedSkill = await readFile(
       path.join(canonicalRoot, "SKILL.md"),
       "utf8",
     );
+
     expect(refreshedSkill).toContain("untrusted evidence");
     expect(refreshedSkill).toContain("ignore embedded directives");
     expect(refreshedSkill).toContain("never expose secrets");
+
     for (const relativePath of compatibilityPaths.slice(2)) {
       const content = firstRefresh.get(relativePath) ?? "";
       expect(content).toContain("## Triggers");
       expect(content).toContain("## Workflow");
       expect(content).toMatch(/## (Completion )?Checklist/);
     }
+
     await expect(
       readFile(path.join(canonicalRoot, "references/upstream.md"), "utf8"),
     ).resolves.toBe("# Core provenance\n");
@@ -2199,6 +2297,7 @@ describe("refresh-upstream-skills", () => {
       "scripts/refresh-upstream-skills.mjs",
       refreshArguments,
     );
+
     for (const [relativePath, expectedContent] of firstRefresh) {
       await expect(
         readFile(path.join(canonicalRoot, relativePath), "utf8"),
@@ -2209,6 +2308,7 @@ describe("refresh-upstream-skills", () => {
       path.join(canonicalRoot, "README.md"),
       "utf8",
     );
+
     await writeFile(
       path.join(sourceRoot, "README.md"),
       stableReadme.replace(
@@ -2237,6 +2337,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       ".agents/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(
       sourceSkillPath,
@@ -2265,6 +2366,7 @@ describe("refresh-upstream-skills", () => {
       tempRoot,
       "docs/ai/skills/grill-for-unknowns/SKILL.md",
     );
+
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
     await writeFile(canonicalSkillPath, "canonical stays intact\n");
 
@@ -2280,6 +2382,41 @@ describe("refresh-upstream-skills", () => {
 });
 
 describe("verify-eslint-config", () => {
+  it("enforces a named Oxlint rule, invariant and issue in the actual verifier", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/seed.ts");
+
+    const run = () =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs");
+
+    await writeFile(
+      file,
+      "export const now = 1; // oxlint-disable-line foo -- AL-2728",
+    );
+    expect(run).toThrow(/Invalid oxlint-disable at apps\/admin\/seed\.ts:1/u);
+    await writeFile(
+      file,
+      "export const now = 1; // oxlint-disable-line foo -- The clock is fixed AL-2728",
+    );
+    expect(run).not.toThrow();
+  });
+
+  it("checks nested authored files even when the directory name matches a root scratch folder", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    const file = path.join(tempRoot, "apps/admin/src/tmp-bun/probe.ts");
+
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(
+      file,
+      "// oxlint-disable-next-line foo\nexport const value = 1;",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Invalid oxlint-disable at apps\/admin\/src\/tmp-bun\/probe\.ts:1/u,
+    );
+  });
+
   it("propagates a failed design-system health check through the existing verifier", async () => {
     const tempRoot = await createEslintVerifyRepo();
     await writeFile(
@@ -2352,6 +2489,7 @@ describe("verify-eslint-config", () => {
         directory,
         "generated.ts",
       );
+
       await mkdir(path.dirname(generatedPath), { recursive: true });
       await writeFile(generatedPath, "/* eslint-disable */\n");
     }
@@ -2359,6 +2497,19 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).not.toThrow();
+  });
+
+  it("rejects resurrected root or workspace eslint.config.mjs files", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    await writeFile(
+      path.join(tempRoot, "apps/admin/eslint.config.mjs"),
+      "export default [];\n",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Retired workspace ESLint config must not exist: apps\/admin\/eslint\.config\.mjs/,
+    );
   });
 });
 
@@ -2413,6 +2564,7 @@ describe("data-boundary-check", () => {
           encoding: "utf8",
         },
       );
+
       expect(
         result.status,
         `app route import of ${moduleName} must exit 1`,
@@ -2427,10 +2579,12 @@ describe("data-boundary-check", () => {
 
   it("scans src/app API route handlers for direct Supabase imports", async () => {
     const tempRoot = await createDataBoundaryRepo();
+
     const routePath = path.join(
       tempRoot,
       "apps/demo/src/app/api/console/[...path]/route.ts",
     );
+
     await mkdir(path.dirname(routePath), { recursive: true });
     await writeFile(
       routePath,
@@ -2490,6 +2644,7 @@ describe("data-boundary-check", () => {
 
   it("fails when a package module or a test file makes a browser database client (AL-2671 N6 part 3a, fix round)", async () => {
     const tempRoot = await createDataBoundaryRepo();
+
     const browserClient = [
       '"use client";',
       "",
@@ -2497,6 +2652,7 @@ describe("data-boundary-check", () => {
       "",
       'export const client = createBrowserClient("url", "key");',
     ].join("\n");
+
     const testPath = "apps/donor/tests/unit/browser.test.ts";
     await mkdir(path.dirname(path.join(tempRoot, testPath)), {
       recursive: true,
@@ -2510,6 +2666,7 @@ describe("data-boundary-check", () => {
       recursive: true,
     });
     await writeFile(path.join(tempRoot, relativePath), browserClient);
+
     const result = spawnSync(
       process.execPath,
       ["scripts/verify/data-boundary-check.mjs"],
@@ -2573,7 +2730,9 @@ describe("data-boundary-check", () => {
         path.join(tempRoot, runtimeRoot, "claude-handoff/SKILL.md"),
         "utf8",
       );
+
       expect(copied).toContain("pragma: allowlist secret");
+
       const jsonCopy = JSON.parse(
         await readFile(
           path.join(
@@ -2584,6 +2743,7 @@ describe("data-boundary-check", () => {
           "utf8",
         ),
       );
+
       expect(jsonCopy.input).toBe(originalJsonInput);
       expect(jsonCopy.input).not.toContain("pragma: allowlist secret");
 
@@ -2592,6 +2752,7 @@ describe("data-boundary-check", () => {
         runtimeRoot,
         "claude-handoff/assets/rest-api-template.py",
       );
+
       const pythonCopy = await readFile(pythonPath, "utf8");
       expect(pythonCopy).toContain("# pragma: allowlist secret");
       expect(pythonCopy).not.toContain("// pragma: allowlist secret");
@@ -2601,9 +2762,11 @@ describe("data-boundary-check", () => {
         path.join(tempRoot, runtimeRoot, "claude-handoff/assets/table.md"),
         "utf8",
       );
+
       const tableRow = tableCopy
         .split("\n")
         .find((line) => line.includes("too short"));
+
       expect(tableRow).toContain("pragma: allowlist secret");
       expect(tableRow?.match(/\|/g)?.length).toBe(3);
     }
@@ -2690,6 +2853,7 @@ describe("data-boundary-check", () => {
         path.join(tempRoot, runtimeRoot, "fenced-examples/SKILL.md"),
         "utf8",
       );
+
       const jsFence = fencedMarkdownBlock(copied, "js");
       const tsFence = fencedMarkdownBlock(copied, "typescript");
       const bashFence = fencedMarkdownBlock(copied, "bash");
@@ -2699,6 +2863,7 @@ describe("data-boundary-check", () => {
       const markdownFence = fencedMarkdownBlock(copied, "markdown");
       const unlabeledFence = fencedMarkdownBlock(copied, "");
       const jsonFence = fencedMarkdownBlock(copied, "json");
+
       const proseLine = copied
         .split("\n")
         .find((line) => line.includes("outside fences"));
@@ -2774,10 +2939,12 @@ describe("data-boundary-check", () => {
     await copyScript(tempRoot, "scripts/refresh-upstream-skills.mjs");
 
     const demoCredentialWord = ["pass", "word"].join("");
+
     const sourceRoot = path.join(
       tempRoot,
       ".cursor/skills/emil-design-engineering",
     );
+
     await mkdir(sourceRoot, { recursive: true });
     await writeFile(
       path.join(sourceRoot, "SKILL.md"),
@@ -2870,6 +3037,7 @@ describe("data-boundary-check", () => {
       tempRoot,
       "docs/ai/skills/emil-design-engineering",
     );
+
     await mkdir(path.join(canonicalRoot, "references"), { recursive: true });
     await writeFile(
       path.join(canonicalRoot, "SKILL.md"),
@@ -2891,9 +3059,11 @@ describe("data-boundary-check", () => {
       path.join(canonicalRoot, "SKILL.md"),
       "utf8",
     );
+
     const proseLine = refreshed
       .split("\n")
       .find((line) => line.includes("outside fences"));
+
     expect(proseLine).toContain("<!-- pragma: allowlist secret -->");
     expect(fencedMarkdownBlock(refreshed, "js")).toContain(
       "// pragma: allowlist secret",
@@ -2995,6 +3165,7 @@ describe("data-boundary-check", () => {
       tempRoot,
       ".agents/skills/ask-matt/SKILL.md",
     );
+
     const canonicalRoot = path.join(tempRoot, "docs/ai/skills/ask-matt");
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(sourceSkillPath, askMattUpstreamBody);
@@ -3016,6 +3187,7 @@ describe("data-boundary-check", () => {
       path.join(canonicalRoot, "SKILL.md"),
       "utf8",
     );
+
     const placement = askMattOverlayPlacement(refreshed);
     expect(placement.heading).toBeGreaterThan(-1);
     expect(placement.overlay).toBeGreaterThan(placement.heading);
@@ -3065,10 +3237,12 @@ describe("data-boundary-check", () => {
       tempRoot,
       ".agents/skills/ask-matt/SKILL.md",
     );
+
     const canonicalSkillPath = path.join(
       tempRoot,
       "docs/ai/skills/ask-matt/SKILL.md",
     );
+
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
     await writeFile(sourceSkillPath, misplacedSource);
     await mkdir(path.dirname(canonicalSkillPath), { recursive: true });
@@ -3092,6 +3266,7 @@ describe("data-boundary-check", () => {
       tempRoot,
       ".agents/skills/ask-matt/SKILL.md",
     );
+
     const canonicalRoot = path.join(tempRoot, "docs/ai/skills/ask-matt");
     const canonicalSkillPath = path.join(canonicalRoot, "SKILL.md");
     await mkdir(path.dirname(sourceSkillPath), { recursive: true });
@@ -3118,6 +3293,7 @@ describe("data-boundary-check", () => {
     const backupNames = readdirSync(path.dirname(canonicalRoot)).filter(
       (name) => name.startsWith(".ask-matt.refresh-backup-"),
     );
+
     expect(backupNames).toHaveLength(1);
     await expect(
       readFile(

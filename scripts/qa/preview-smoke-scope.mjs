@@ -112,6 +112,7 @@ export function resolvePreviewSmokeScope(inputFiles) {
       for (const surface of SURFACES) {
         result[surface] = true;
       }
+
       result.reasons.push({
         file,
         surface: "all",
@@ -164,6 +165,7 @@ function parseInput(text, argv) {
   if (trimmed.length > 0) {
     try {
       const parsed = JSON.parse(trimmed);
+
       if (Array.isArray(parsed)) {
         return parsed;
       }

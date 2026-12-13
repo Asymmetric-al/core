@@ -11,6 +11,7 @@ it.each([
   (phase, capability) => {
     const projection = `openspec/changes/add-${capability}/specs/${capability}/spec.md`;
     const before = readFileSync(projection);
+
     const result = spawnSync(
       "bun",
       [

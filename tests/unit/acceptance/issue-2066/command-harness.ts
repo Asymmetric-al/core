@@ -98,6 +98,7 @@ export interface CommandResult {
  * because every test injects detectors or mocks the client.
  */
 export const LOCAL_TARGET_URL = "http://127.0.0.1:54321";
+
 export const LOCAL_TARGET_ENV: Record<string, string> = {
   SUPABASE_URL: LOCAL_TARGET_URL,
   NEXT_PUBLIC_SUPABASE_URL: LOCAL_TARGET_URL,
@@ -133,6 +134,7 @@ function captureConsole() {
    * the supabase-js Node version warning printed on import).
    */
   const consoleCalls: string[] = [];
+
   const format = (args: unknown[]) =>
     args
       .map((arg) =>
@@ -143,6 +145,7 @@ function captureConsole() {
             : JSON.stringify(arg),
       )
       .join(" ");
+
   const spies = [
     vi.spyOn(console, "log").mockImplementation((...args) => {
       stdout.push(format(args));
@@ -160,13 +163,16 @@ function captureConsole() {
     }),
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
       stdout.push(String(chunk));
+
       return true;
     }),
     vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
       stderr.push(String(chunk));
+
       return true;
     }),
   ];
+
   return {
     stdout,
     stderr,
@@ -191,6 +197,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
   const capture = captureConsole();
   let module: Record<string, unknown>;
   let ranOnImport = false;
+
   try {
     module =
       (await import("../../../../scripts/document-cutover/assess-document-cutover")) as Record<
@@ -207,12 +214,14 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   const adapter = module.runDocumentCutoverCommand;
   const main = module.main;
+
   const entry =
     typeof adapter === "function"
       ? { fn: adapter, name: "runDocumentCutoverCommand" as const }
       : typeof main === "function"
         ? { fn: main, name: "main" as const }
         : undefined;
+
   if (!entry) {
     throw new Error(
       "#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts " +
@@ -228,6 +237,7 @@ export async function loadCommand(): Promise<LoadedCommand> {
     exportName: entry.name,
     ranOnImport,
   };
+
   return cachedCommand;
 }
 
@@ -240,6 +250,7 @@ function diffEnv(
   after: Record<string, string | undefined>,
 ): string[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+
   return [...keys].filter((key) => before[key] !== after[key]).sort();
 }
 
@@ -256,24 +267,29 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
       delete process.env[key];
     }
   }
+
   for (const [key, value] of Object.entries(deps.env)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH, ...deps.argv];
 
   const envBefore = envSnapshot();
   const capture = captureConsole();
   let exitCode: number;
   let envAfter: Record<string, string | undefined>;
+
   try {
     exitCode = await command.run({ ...deps, env: { ...deps.env } });
   } finally {
     envAfter = envSnapshot();
     capture.restore();
+
     for (const key of Object.keys(process.env)) {
       if (!(key in savedEnv)) delete process.env[key];
     }
+
     Object.assign(process.env, savedEnv);
     process.argv = savedArgv;
     process.exitCode = savedExitCode;
@@ -292,6 +308,7 @@ export function checkoutSchemaVersion(): string {
   const versions = readdirSync(path.join(REPO_ROOT, "supabase", "migrations"))
     .filter((name) => /^\d{14}_.*\.sql$/.test(name))
     .sort();
+
   return versions.at(-1)?.slice(0, 14) ?? "unknown";
 }
 
@@ -313,6 +330,7 @@ function checkoutCommit(): string {
  */
 export function serverResolvedLocalIdentity(): DocumentCutoverEnvironmentIdentity {
   const host = new URL(LOCAL_TARGET_URL).host;
+
   return {
     environmentLabel: resolveDeploymentEnvironment({}),
     productionClassification: "non_production",
@@ -348,12 +366,14 @@ export async function buildCleanProof(
   options: { now?: Date } = {},
 ): Promise<DocumentCutoverEnvironmentProof> {
   const now = options.now ? () => options.now as Date : undefined;
+
   const assessment = await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture(), {
       resolveEnvironment: async () => environment,
       ...(now ? { now } : {}),
     }),
   );
+
   return recordDocumentCutoverApproval({
     assessment,
     owner: ACCEPTANCE_OWNER,
@@ -384,15 +404,19 @@ export function serializeProof(proof: DocumentCutoverEnvironmentProof): string {
 export function tamperOneByte(serialized: string): string {
   const marker = `"ownerRole": "`;
   const index = serialized.indexOf(marker);
+
   if (index < 0) throw new Error("ownerRole not found in serialized proof");
   const at = index + marker.length;
   const original = serialized[at];
   const replacement = original === "a" ? "b" : "a";
+
   const tampered =
     serialized.slice(0, at) + replacement + serialized.slice(at + 1);
+
   if (Buffer.byteLength(tampered) !== Buffer.byteLength(serialized)) {
     throw new Error("tamper must keep the byte length");
   }
+
   return tampered;
 }
 
@@ -410,18 +434,22 @@ export function writeTempProofFile(contents: string): string {
   const dir = path.join(REPO_ROOT, "docs", "ops", "document-cutover", "proofs");
   mkdirSync(dir, { recursive: true });
   let name = `acceptance-2066-${randomBytes(8).toString("hex")}.json`;
+
   try {
     const proofPath = (JSON.parse(contents) as { proofPath?: unknown })
       .proofPath;
+
     if (typeof proofPath === "string" && proofPath.endsWith(".json")) {
       name = path.basename(proofPath);
     }
   } catch {
     // tampered bytes may not parse; keep the unique name
   }
+
   const file = path.join(dir, name);
   writeFileSync(file, contents, { encoding: "utf8", flag: "wx" });
   writtenProofFiles.add(file);
+
   return file;
 }
 
@@ -434,7 +462,9 @@ export function cleanupWrittenProofFiles(): void {
 export function destructiveCommandTokens(output: string): string[] {
   const found: string[] = [];
   const pattern = /(^|[\s`$;&|(])(delete|drop|truncate|rm)(?=[\s`;&|)]|$)/gim;
+
   for (const match of output.matchAll(pattern)) found.push(match[2] ?? "");
+
   return found;
 }
 
@@ -449,19 +479,25 @@ export function parseGroupedBlockers(output: string): {
   const groups = new Map<string, string[]>();
   const headings: string[] = [];
   let current: string | undefined;
+
   for (const line of output.split("\n")) {
     const heading = /^ {2}([a-z_]+):$/.exec(line);
+
     if (heading?.[1]) {
       current = heading[1];
       headings.push(current);
+
       if (!groups.has(current)) groups.set(current, []);
       continue;
     }
+
     if (current && /^ {4}- /.test(line)) {
       groups.get(current)?.push(line.trim());
       continue;
     }
+
     if (line.trim() !== "") current = undefined;
   }
+
   return { headings, groups };
 }

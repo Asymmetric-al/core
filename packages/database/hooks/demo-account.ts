@@ -32,11 +32,13 @@ function toDemoAvailability(
 
 export async function fetchDemoAvailability(): Promise<DemoAvailability> {
   const response = await ownApiFetch("/api/auth/demo-account");
+
   if (!response.ok) {
     throw new Error("Demo status unavailable");
   }
 
   const data = (await response.json()) as DemoAccountStatusResponse;
+
   return toDemoAvailability(data.roles ?? data.availableRoles);
 }
 

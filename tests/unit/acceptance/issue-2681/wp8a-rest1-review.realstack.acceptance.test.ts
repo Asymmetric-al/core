@@ -36,17 +36,21 @@ describe.skipIf(!ADMIN_URL)(
     async function feeGift() {
       const fx = await seedTwoTenants(db);
       const fee = await feeFund(db, fx.A);
+
       const intake = await giftIntake(db, fx.A, {
         lines: [{ amount: 7000 }, { fund: fee, fee: true, amount: 300 }],
       });
+
       await pay(db, intake);
       const gift = (await giftOf(db, intake.donationId))!;
       await grant(db, SERVICE_REVIEW_GRANTS);
+
       return { fx, fee, gift };
     }
 
     async function lines(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount, legal_entity_id
@@ -58,12 +62,15 @@ describe.skipIf(!ADMIN_URL)(
 
     async function replace(args: unknown[], overload: 3 | 4) {
       await role(db, "service_role");
+
       const sql =
         overload === 4
           ? "SELECT public.replace_staged_gift_allocations($1, $2, $3::jsonb, $4)"
           : "SELECT public.replace_staged_gift_allocations($1, $2, $3::jsonb)";
+
       await db.query("SAVEPOINT review");
       const r = await attempt(db, sql, args);
+
       if (r.ok) {
         try {
           await db.query("SET CONSTRAINTS ALL IMMEDIATE");
@@ -71,10 +78,13 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT review");
           const e = error as { code?: string; message?: string };
+
           return { ok: false, code: e.code, message: e.message, rows: [] };
         }
       }
+
       await role(db, null);
+
       return r;
     }
 
@@ -82,6 +92,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { fx, fee, gift } = await feeGift();
         const worker = await missionary(db, fx.A);
+
         const r = await replace(
           [
             fx.A.tenant,
@@ -95,6 +106,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           4,
         );
+
         expect(r.ok).toBe(true);
         expect(await lines(gift.id as string)).toEqual([
           {
@@ -133,6 +145,7 @@ describe.skipIf(!ADMIN_URL)(
           inTx(db, async () => {
             const { fx, fee, gift } = await feeGift();
             const before = await lines(gift.id as string);
+
             for (const split of [
               [
                 { fund_id: fx.A.fund, amount: 7100 },
@@ -153,15 +166,18 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ]) {
               const args = [fx.A.tenant, gift.id, JSON.stringify(split)];
+
               const r = await replace(
                 overload === 4 ? [...args, "needs_review"] : args,
                 overload,
               );
+
               expect([JSON.stringify(split), r.code]).toEqual([
                 JSON.stringify(split),
                 overload === 4 ? "23514" : "42883",
               ]);
             }
+
             expect(await lines(gift.id as string)).toEqual(before);
           }),
       );
@@ -169,6 +185,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a split whose donor lines do not sum to the gift is refused at commit by the balance (23514)", () =>
       inTx(db, async () => {
         const { fx, fee, gift } = await feeGift();
+
         const r = await replace(
           [
             fx.A.tenant,
@@ -181,6 +198,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           4,
         );
+
         expect(r.code).toBe("23514");
       }));
 
@@ -188,23 +206,28 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await role(db, null);
+
         const donation = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 1000, 'usd', 'completed') RETURNING id",
             [fx.A.tenant],
           )
         ).rows[0].id as string;
+
         const giftId = (
           await db.query(
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'needs_review') RETURNING id",
             [fx.A.tenant, donation],
           )
         ).rows[0].id as string;
+
         await grant(db, SERVICE_REVIEW_GRANTS);
+
         const split = JSON.stringify([
           { fund_id: fx.A.fund, amount: 600, memo: "a" },
           { fund_id: fx.A.fund, amount: 400 },
         ]);
+
         expect(
           (await replace([fx.A.tenant, giftId, split, "needs_review"], 4)).ok,
         ).toBe(true);

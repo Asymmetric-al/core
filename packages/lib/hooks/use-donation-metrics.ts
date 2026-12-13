@@ -86,9 +86,11 @@ const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
  */
 function giftTime(d: RawDonation): Date {
   const match = d.gift_date ? DATE_ONLY.exec(d.gift_date) : null;
+
   if (match) {
     return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   }
+
   return new Date(d.created_at);
 }
 
@@ -108,22 +110,27 @@ function qualifyShownMoney(
     now.getMonth() - (HISTORY_MONTHS - 1),
     1,
   );
+
   const historyStart = new Date(now);
   historyStart.setMonth(historyStart.getMonth() - months);
   // Last year's year-to-date comparison reaches back to 1 January when the
   // history covers it.
   const lastYearStart = new Date(now.getFullYear() - 1, 0, 1);
+
   const shownStart =
     lastYearStart >= historyStart && lastYearStart < breakdownStart
       ? lastYearStart
       : breakdownStart;
+
   let currency: string | null = null;
   let shown = false;
   let total = 0;
+
   for (const d of donations) {
     if (d.status !== "completed" || giftTime(d) < shownStart) continue;
     shown = true;
     total += d.amount;
+
     if (
       !d.currency ||
       (currency !== null && d.currency !== currency) ||
@@ -133,8 +140,10 @@ function qualifyShownMoney(
     ) {
       return { shown, currency: null };
     }
+
     currency = d.currency;
   }
+
   return { shown, currency };
 }
 
@@ -150,6 +159,7 @@ function aggregateByDay(
   const dayMap = new Map<string, number>();
 
   const current = new Date(startDate);
+
   while (current <= endDate) {
     const key = localDayKey(current);
     dayMap.set(key, 0);
@@ -158,6 +168,7 @@ function aggregateByDay(
 
   donations.forEach((d) => {
     const date = giftTime(d);
+
     if (date >= startDate && date <= endDate && d.status === "completed") {
       const key = localDayKey(date);
       dayMap.set(key, (dayMap.get(key) ?? 0) + Number(d.amount));
@@ -194,8 +205,10 @@ function aggregateByMonth(
     const date = giftTime(d);
     const key = localMonthKey(date);
     const entry = monthMap.get(key);
+
     if (entry) {
       const amount = Number(d.amount);
+
       switch (d.donation_type) {
         case "recurring":
           entry.recurring += amount;
@@ -227,6 +240,7 @@ function formatMonth(isoMonth: string): string {
   const year = parts[0] ?? "2024";
   const month = parts[1] ?? "01";
   const date = new Date(parseInt(year), parseInt(month) - 1, 1);
+
   return date.toLocaleDateString("en-US", { month: "short" });
 }
 
@@ -238,7 +252,9 @@ function calculateChange(
     // No prior amount to compare against: a percentage would be invented.
     return { change: null, trend: "neutral" };
   }
+
   const change = ((current - previous) / previous) * 100;
+
   return {
     change: Math.round(change * 10) / 10,
     trend: change > 0 ? "up" : change < 0 ? "down" : "neutral",
@@ -281,12 +297,14 @@ export function useDonationMetrics(
 ): DonationMetrics {
   const months = options.months ?? COMPARISON_HISTORY_MONTHS;
   const query = `?months=${months}`;
+
   const [{ donations, currency, moneyQualified }, setMoney] = useState<{
     donations: RawDonation[];
     currency: string | null;
     /** False when the response carried no money qualification at all. */
     moneyQualified: boolean;
   }>({ donations: [], currency: null, moneyQualified: false });
+
   const [{ calendarAnchor, isLoading, error }, dispatch] = useReducer(
     metricsRequest,
     {
@@ -295,6 +313,7 @@ export function useDonationMetrics(
       error: null,
     },
   );
+
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((count) => count + 1), []);
 
@@ -322,6 +341,7 @@ export function useDonationMetrics(
             response.status === 409
               ? await response.json().catch(() => null)
               : null;
+
           throw Object.assign(
             new Error(`HTTP error! status: ${response.status}`),
             { status: response.status, code: answeredCode(refusal) },
@@ -379,13 +399,16 @@ export function useDonationMetrics(
       type: donation.donation_type,
       status: donation.status,
     }));
+
     const qualified =
       calendarAnchor === null || !moneyQualified
         ? { shown: false, currency: null }
         : qualifyShownMoney(donations, calendarAnchor, months);
+
     // With no completed gift in any shown period the totals are zero; the
     // fetch's own currency still lets them read as "$0".
     const shownCurrency = qualified.shown ? qualified.currency : currency;
+
     if (calendarAnchor === null || shownCurrency === null) {
       const unavailable: MetricData = {
         total: null,
@@ -393,6 +416,7 @@ export function useDonationMetrics(
         trend: "neutral",
         data: [],
       };
+
       return {
         currency: null,
         thisMonth: unavailable,
@@ -402,6 +426,7 @@ export function useDonationMetrics(
         gifts,
       };
     }
+
     const now = calendarAnchor;
 
     const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -418,11 +443,13 @@ export function useDonationMetrics(
 
     const yearStart = new Date(now.getFullYear(), 0, 1);
     const lastYearStart = new Date(now.getFullYear() - 1, 0, 1);
+
     const lastYearSameDay = new Date(
       now.getFullYear() - 1,
       now.getMonth(),
       now.getDate(),
     );
+
     // The metrics API returns `months` of gifts (see
     // packages/api/src/missionaries/metrics.ts).
     const historyStart = new Date(now);
@@ -434,6 +461,7 @@ export function useDonationMetrics(
       donations
         .filter((d) => {
           const date = giftTime(d);
+
           return date >= start && date < end && d.status === "completed";
         })
         .reduce((sum, d) => sum + Number(d.amount), 0);
@@ -446,6 +474,7 @@ export function useDonationMetrics(
 
     const thisMonthChange = calculateChange(thisMonthTotal, lastMonthTotal);
     const lastMonthChange = calculateChange(lastMonthTotal, twoMonthsAgoTotal);
+
     // Last year's year-to-date window starts before the fetched history for
     // every month after January; a partial prior total would give a wrong
     // percentage, so report no comparison instead.

@@ -36,10 +36,12 @@ const unknown = (delay = 30) => ({
   result: "unknown",
   retry_delay_seconds: delay,
 });
+
 const notPerformed = (delay = 30) => ({
   result: "not_performed",
   retry_delay_seconds: delay,
 });
+
 const succeeded = (object = paymentIntent()) => ({
   result: "succeeded",
   provider_object_id: object,
@@ -53,6 +55,7 @@ const DEAD_LETTER_LINK = (operationId: string) => ({
   record_id: operationId,
   relationship: "provider_request_dead_letter",
 });
+
 const PARKED_LINK = (caseId: string) => ({
   issue_type: "provider_request_parked",
   urgency: "high",
@@ -90,6 +93,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A, { maxAttempts: 3 });
+
         for (const n of [1, 2]) {
           expect(await claim(db, intake.operationId)).toMatchObject({
             outcome: "claimed",
@@ -97,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           await retried(intake, notPerformed(), n);
         }
+
         expect(await claim(db, intake.operationId)).toMatchObject({
           outcome: "claimed",
           attempt: 3,
@@ -169,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const before = await guardIntake(db, fx.A, { maxAttempts: 1 });
         const after = await guardIntake(db, fx.A, { maxAttempts: 1 });
+
         for (const i of [before, after]) {
           expect(await claim(db, i.operationId)).toMatchObject({
             outcome: "claimed",
@@ -180,12 +186,16 @@ describe.skipIf(!ADMIN_URL)(
             reason: "attempts_exhausted",
           });
         }
+
         await windowEndsIn(db, after.operationId, -1);
+
         const retryNow =
           "UPDATE public.donation_saga_outbox SET status = 'retry_wait', next_attempt_at = clock_timestamp() WHERE id = $1";
+
         const late = await guardUpdate(db, fx.A.tenant, retryNow, [
           after.operationId,
         ]);
+
         expect(refusal(late)).toBe(
           "23514 provider_request_retry_outside_window",
         );
@@ -194,9 +204,11 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "parked",
         });
         expect(await rowOf(db, after.operationId)).toEqual(stillParked);
+
         const inTime = await guardUpdate(db, fx.A.tenant, retryNow, [
           before.operationId,
         ]);
+
         expect(inTime.ok, refusal(inTime)).toBe(true);
         const row = await rowOf(db, before.operationId);
         expect([row.status, row.parked_at, row.outcome_unknown]).toEqual([
@@ -362,12 +374,14 @@ describe.skipIf(!ADMIN_URL)(
         const object = paymentIntent();
         const r11 = await report(db, r1.operationId, 1, succeeded(object));
         await role(db, null);
+
         const intakeRef = (
           await db.query(
             "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
             [r1.donationId],
           )
         ).rows[0].stripe_payment_intent_id;
+
         const stored11 = await rowOf(db, r1.operationId);
         rows[11] = [
           r11.outcome,
@@ -383,10 +397,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const r12 = await guardIntake(db, fx.A);
         await claim(db, r12.operationId);
+
         const refused = await report(db, r12.operationId, 1, {
           result: "refused",
           error_code: "card_declined",
         });
+
         const stored12 = await rowOf(db, r12.operationId);
         rows[12] = [
           refused.outcome,
@@ -397,10 +413,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const r13 = await guardIntake(db, fx.A);
         await claim(db, r13.operationId);
+
         const scheduled = await report(db, r13.operationId, 1, {
           ...unknown(60),
           error_code: "timeout",
         });
+
         const stored13 = await rowOf(db, r13.operationId);
         rows[13] = [
           scheduled.outcome,
@@ -452,17 +470,21 @@ describe.skipIf(!ADMIN_URL)(
 
         const r14 = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, r14.operationId);
+
         const parked14 = await report(db, r14.operationId, 1, {
           ...notPerformed(),
           error_code: "network_lost",
         });
+
         expect(parked14.outcome).toBe("dead_letter");
         const r14b = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, r14b.operationId);
+
         const parked14b = await report(db, r14b.operationId, 1, {
           ...unknown(),
           error_code: "network_lost",
         });
+
         const stored14 = await rowOf(db, r14b.operationId);
         rows[14] = [
           parked14b.outcome,
@@ -491,15 +513,19 @@ describe.skipIf(!ADMIN_URL)(
           const p = await guardIntake(db, fx.A, { maxAttempts: 1 });
           await claim(db, p.operationId);
           const out = await report(db, p.operationId, 1, unknown());
+
           return { ...p, caseId: out.case_id as string };
         };
+
         const p17 = await parkedRow();
+
         const adopted = await guardUpdate(
           db,
           t,
           "UPDATE public.donation_saga_outbox SET status = 'adopted', provider_object_id = $2, outcome_unknown = false WHERE id = $1",
           [p17.operationId, paymentIntent()],
         );
+
         await resolveCase(db, p17.caseId, "adopted");
         const s17 = await rowOf(db, p17.operationId);
         rows[17] = [
@@ -511,12 +537,14 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const p18 = await parkedRow();
+
         const abandoned = await guardUpdate(
           db,
           t,
           "UPDATE public.donation_saga_outbox SET status = 'abandoned', outcome_unknown = false WHERE id = $1",
           [p18.operationId],
         );
+
         await resolveCase(db, p18.caseId, "abandoned");
         const s18 = await rowOf(db, p18.operationId);
         rows[18] = [
@@ -527,12 +555,14 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const p19 = await parkedRow();
+
         const back = await guardUpdate(
           db,
           t,
           "UPDATE public.donation_saga_outbox SET status = 'retry_wait', next_attempt_at = clock_timestamp() WHERE id = $1",
           [p19.operationId],
         );
+
         await resolveCase(db, p19.caseId, "retried");
         const s19 = await rowOf(db, p19.operationId);
         rows[19] = [
@@ -589,11 +619,13 @@ describe.skipIf(!ADMIN_URL)(
           "dead_letter>adopted",
           "dead_letter>abandoned",
         ]);
+
         const inStatus: Record<ProviderStatus, string> = {
           queued: (await guardIntake(db, fx.A)).operationId,
           sending: await (async () => {
             const s = await guardIntake(db, fx.A);
             await claim(db, s.operationId);
+
             return s.operationId;
           })(),
           retry_wait: r13.operationId,
@@ -604,20 +636,25 @@ describe.skipIf(!ADMIN_URL)(
           adopted: p17.operationId,
           abandoned: r16.operationId,
         };
+
         const others: string[] = [];
         const expected: string[] = [];
+
         for (const from of PROVIDER_STATUSES)
           for (const to of PROVIDER_STATUSES) {
             if (edges.has(`${from}>${to}`)) continue;
+
             const r = await guardUpdate(
               db,
               t,
               "UPDATE public.donation_saga_outbox SET status = $2 WHERE id = $1",
               [inStatus[from], to],
             );
+
             others.push(`${from}>${to}: ${refusal(r)}`);
             expected.push(`${from}>${to}: 23514 provider_request_bad_move`);
           }
+
         expect(others).toHaveLength(81 - edges.size);
         expect(others).toEqual(expected);
 
@@ -628,6 +665,7 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.donation_saga_outbox SET status = $2 WHERE id = $1 RETURNING status",
             [r7.operationId, to],
           );
+
         expect(await moveDeadLetter("retry_wait")).toMatchObject({
           code: "23514",
           message: "provider_request_retry_outside_window",

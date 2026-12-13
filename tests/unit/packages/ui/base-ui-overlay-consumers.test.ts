@@ -5,6 +5,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const sourceRoot = process.cwd();
+
 function parse(file: string) {
   return ts.createSourceFile(
     file,
@@ -14,12 +15,14 @@ function parse(file: string) {
     ts.ScriptKind.TSX,
   );
 }
+
 function walkFiles(directory: string): string[] {
   return readdirSync(resolve(sourceRoot, directory), {
     withFileTypes: true,
   }).flatMap((entry) => {
     if (entry.name.startsWith(".") || entry.name === "node_modules") return [];
     const path = `${directory}/${entry.name}`;
+
     return entry.isDirectory()
       ? walkFiles(path)
       : path.endsWith(".tsx")
@@ -35,25 +38,31 @@ describe("Base UI overlay consumer semantics", () => {
       const source = parse(
         `${directory}/skills/shadcn-ui/examples/data-table.tsx`,
       );
+
       const invalid: number[] = [];
+
       function visit(node: ts.Node) {
         const opening = ts.isJsxElement(node)
           ? node.openingElement
           : ts.isJsxSelfClosingElement(node)
             ? node
             : null;
+
         if (opening?.tagName.getText(source) === "DropdownMenuTrigger") {
           const names = opening.attributes.properties.flatMap((property) =>
             ts.isJsxAttribute(property) ? [property.name.getText(source)] : [],
           );
+
           if (!names.includes("render") || names.includes("asChild")) {
             invalid.push(
               source.getLineAndCharacterOfPosition(opening.getStart()).line + 1,
             );
           }
         }
+
         ts.forEachChild(node, visit);
       }
+
       visit(source);
       expect(invalid).toEqual([]);
     },
@@ -61,6 +70,7 @@ describe("Base UI overlay consumer semantics", () => {
 
   it("keeps every menu label in the group that owns its section", () => {
     const invalid: string[] = [];
+
     for (const file of [
       ...walkFiles("apps"),
       ...walkFiles("packages"),
@@ -70,19 +80,23 @@ describe("Base UI overlay consumer semantics", () => {
     ]) {
       if (file === "packages/ui/components/shadcn/menubar.tsx") continue;
       const source = parse(file);
+
       function visit(node: ts.Node) {
         const opening = ts.isJsxElement(node)
           ? node.openingElement
           : ts.isJsxSelfClosingElement(node)
             ? node
             : null;
+
         const family = opening
           ? /^(DropdownMenu|ContextMenu|Menubar)Label$/.exec(
               opening.tagName.getText(source),
             )?.[1]
           : undefined;
+
         if (family) {
           let parent: ts.Node | undefined = node.parent;
+
           while (
             parent &&
             !(
@@ -93,6 +107,7 @@ describe("Base UI overlay consumer semantics", () => {
             )
           )
             parent = parent.parent;
+
           if (
             !parent ||
             !new RegExp(
@@ -103,23 +118,29 @@ describe("Base UI overlay consumer semantics", () => {
               `${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`,
             );
         }
+
         ts.forEachChild(node, visit);
       }
+
       visit(source);
     }
+
     expect(invalid).toEqual([]);
   });
 
   it("names icon-only popup triggers throughout product sources", () => {
     const invalid: string[] = [];
+
     for (const file of [...walkFiles("apps"), ...walkFiles("packages")]) {
       const source = parse(file);
+
       function visit(node: ts.Node) {
         const opening = ts.isJsxElement(node)
           ? node.openingElement
           : ts.isJsxSelfClosingElement(node)
             ? node
             : null;
+
         if (
           opening &&
           /^(DropdownMenu|Dialog|Sheet|Popover|Drawer|Tooltip)Trigger$/.test(
@@ -131,14 +152,17 @@ describe("Base UI overlay consumer semantics", () => {
               ts.isJsxAttribute(attribute) &&
               attribute.name.getText(source) === "render",
           );
+
           const target =
             render?.initializer && ts.isJsxExpression(render.initializer)
               ? render.initializer.expression
               : null;
+
           if (target && ts.isJsxElement(target)) {
             const children = target.children.filter(
               (child) => !ts.isJsxText(child) || child.text.trim(),
             );
+
             if (
               ((children.length === 1 &&
                 ts.isJsxSelfClosingElement(children[0]!) &&
@@ -155,10 +179,13 @@ describe("Base UI overlay consumer semantics", () => {
               );
           }
         }
+
         ts.forEachChild(node, visit);
       }
+
       visit(source);
     }
+
     expect(invalid).toEqual([]);
   });
 
@@ -168,12 +195,14 @@ describe("Base UI overlay consumer semantics", () => {
   ])("names tooltip controls independently of visual hints in %s", (file) => {
     const source = parse(file);
     const unnamed: number[] = [];
+
     function visit(node: ts.Node) {
       const opening = ts.isJsxElement(node)
         ? node.openingElement
         : ts.isJsxSelfClosingElement(node)
           ? node
           : null;
+
       if (
         opening?.tagName.getText(source) === "TooltipTrigger" &&
         !/aria-label(?:ledby)?=/.test(opening.getText(source))
@@ -183,6 +212,7 @@ describe("Base UI overlay consumer semantics", () => {
         );
       ts.forEachChild(node, visit);
     }
+
     visit(source);
     expect(unnamed).toEqual([]);
   });

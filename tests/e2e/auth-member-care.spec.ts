@@ -29,6 +29,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       test.info().project.name !== "auth-mail-admin",
       "Real local admin sessions only.",
     );
+
     if (!env?.dbUrl) {
       throw new Error(
         "Member Care journeys require the local Auth/PostgREST database",
@@ -168,10 +169,12 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(page.getByText(subjectFullName)).toHaveCount(0);
 
     const headers = await documentScopeHeaders(page);
+
     const directoryReply = await page.request.get(
       "/api/admin/member-care/directory",
       { headers },
     );
+
     expect(directoryReply.status()).toBe(403);
   });
 
@@ -185,6 +188,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     const careNavLink = page
       .getByRole("link", { name: "Member Care", exact: true })
       .first();
+
     await expect(careNavLink).toBeVisible();
 
     const [dashboardReply] = await Promise.all([
@@ -196,31 +200,38 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       ),
       careNavLink.click(),
     ]);
+
     expect(dashboardReply.status()).toBe(200);
     await expect(page).toHaveURL(new RegExp(`/${DEMO}/care$`));
     await expect(page.locator("#__next_error__")).toHaveCount(0);
     await expect(page.getByRole("note")).toHaveCount(0);
 
     const headers = await documentScopeHeaders(page);
+
     const directDirectory = await page.request.get(
       "/api/admin/member-care/directory",
       { headers },
     );
+
     expect(directDirectory.status()).toBe(200);
     expect(directDirectory.headers()["x-directory-limit"]).toBe("250");
     expect(Number(directDirectory.headers()["x-total-count"])).toBeGreaterThan(
       0,
     );
+
     const directoryJson = (await directDirectory.json()) as Array<{
       id: string;
     }>;
+
     expect(directoryJson.some((row) => row.id === subjectId)).toBe(true);
 
     await page.goto(`/${DEMO}/care/directory`);
+
     const subjectLink = page
       .getByRole("region", { name: /Member Care personnel/i })
       .getByRole("link", { name: new RegExp(subjectFullName) })
       .first();
+
     await expect(subjectLink).toBeVisible();
 
     await subjectLink.click();
@@ -240,6 +251,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       ),
       page.getByRole("button", { name: "Flag for attention" }).click(),
     ]);
+
     expect(attentionReply.status()).toBe(200);
     await expect(
       page.getByRole("button", { name: "Clear attention flag" }),
@@ -248,6 +260,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     const contactText = `Contact check-in ${runTag}`;
     await page.getByRole("button", { name: "Log contact" }).click();
     await page.getByLabel("Contact note").fill(contactText);
+
     const [activityReply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -260,6 +273,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
         .getByRole("button", { name: "Log contact" })
         .click(),
     ]);
+
     expect(activityReply.status()).toBe(201);
     await expect(page.getByText(contactText)).toBeVisible();
 
@@ -269,6 +283,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(threadBox).toBeVisible();
     await threadBox.click();
     await page.keyboard.type(threadText);
+
     const [threadReply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -278,12 +293,14 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       ),
       page.getByRole("button", { name: "Post update" }).click(),
     ]);
+
     expect(threadReply.status()).toBe(201);
     await expect(page.getByText(threadText)).toBeVisible();
 
     const goalTitle = `Monthly call goal ${runTag}`;
     await page.getByRole("tab", { name: "Care plan" }).click();
     await page.getByLabel("Add a goal").fill(goalTitle);
+
     const [goalReply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -292,12 +309,14 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       ),
       page.getByRole("button", { name: "Add goal" }).click(),
     ]);
+
     expect(goalReply.status()).toBe(200);
     await expect(page.getByText(goalTitle)).toBeVisible();
 
     const scheduleNote = `Home assignment rhythm ${runTag}`;
     await page.getByLabel("Every (days)").fill("21");
     await page.getByLabel("Note (optional)").fill(scheduleNote);
+
     const [requirementReply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -307,6 +326,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       ),
       page.getByRole("button", { name: /^(Add|Update) schedule$/ }).click(),
     ]);
+
     expect(requirementReply.status()).toBe(200);
     await expect(page.getByText(/Every 21 days/)).toBeVisible();
     await expect(page.getByText(scheduleNote)).toBeVisible();
@@ -317,6 +337,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(privateBox).toBeVisible();
     await privateBox.click();
     await page.keyboard.type(privateNoteText);
+
     const [privateNoteReply] = await Promise.all([
       page.waitForResponse(
         (response) =>
@@ -326,6 +347,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       ),
       page.getByRole("button", { name: "Save note" }).click(),
     ]);
+
     expect(privateNoteReply.status()).toBe(201);
     await expect(page.getByText(privateNoteText)).toBeVisible();
   });
@@ -370,10 +392,12 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await expect(page.getByText(subjectFullName)).toHaveCount(0);
 
     const financeHeaders = await documentScopeHeaders(page);
+
     const refusedDir = await page.request.get(
       "/api/admin/member-care/directory",
       { headers: financeHeaders },
     );
+
     expect(refusedDir.status()).toBe(403);
 
     await page.goto(`/${DEMO}~member_care/care/directory`);

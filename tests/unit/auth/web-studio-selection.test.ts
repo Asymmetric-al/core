@@ -55,6 +55,7 @@ describe("the signed cookie", () => {
       { tenantId: TA, assignmentId: A.assignmentId },
       SECRET,
     );
+
     expect(value.split(".")).toHaveLength(4);
     expect(value).not.toContain(USER);
     await expect(readWebStudioCookie(value, SECRET)).resolves.toEqual({
@@ -68,9 +69,11 @@ describe("the signed cookie", () => {
       { tenantId: TA, assignmentId: A.assignmentId },
       SECRET,
     );
+
     const [version, , assignment, signature] = value.split(".");
     const retargeted = [version, TB, assignment, signature].join(".");
     const flipped = value.slice(0, -2) + (value.endsWith("A") ? "BB" : "AA");
+
     for (const forged of [
       retargeted,
       flipped,
@@ -84,6 +87,7 @@ describe("the signed cookie", () => {
         kind: "unusable",
       });
     }
+
     await expect(
       readWebStudioCookie(value, `${SECRET}-rotated`),
     ).resolves.toEqual({ kind: "unusable" });
@@ -164,6 +168,7 @@ describe("Web Studio paths", () => {
     ]) {
       expect(isWebStudioPagePath(page), page).toBe(true);
     }
+
     for (const other of [
       "/web-studio/organization",
       "/web-studio/organization/anything",
@@ -178,6 +183,7 @@ describe("Web Studio paths", () => {
     ]) {
       expect(isWebStudioPagePath(other), other).toBe(false);
     }
+
     expect(WEB_STUDIO_SEGMENT.name).toBe("/web-studio");
     expect(WEB_STUDIO_SEGMENT.contains).toBe(isWebStudioPagePath);
   });

@@ -59,6 +59,7 @@ vi.mock(
     useToggleSupportLabel: () => ({ mutate: mocks.toggleLabel }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -70,6 +71,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => mocks.currentAgentId }),
@@ -84,6 +86,7 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: LABELS }) }),
 );
+
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
 
 const conversation = {
@@ -98,6 +101,7 @@ const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
   Element.prototype,
   "scrollIntoView",
 );
+
 beforeAll(() => {
   vi.stubGlobal(
     "ResizeObserver",
@@ -112,16 +116,20 @@ beforeAll(() => {
     value: vi.fn(),
   });
 });
+
 beforeEach(() => {
   mocks.currentAgentId = "agent-1";
   mocks.assignHeld = false;
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
+
 afterAll(() => {
   vi.unstubAllGlobals();
+
   if (scrollIntoViewDescriptor)
     Object.defineProperty(
       Element.prototype,
@@ -200,6 +208,7 @@ describe("conversation assignee menu", () => {
       screen.getByRole("button", { name: "Assigned to Ben Agent" }),
     );
     const menu = await screen.findByRole("menu");
+
     for (const name of ["Assign to me", "Unassign", "Round-robin assign"])
       expect(within(menu).getByRole("menuitem", { name })).toBeTruthy();
     expect(
@@ -304,9 +313,11 @@ describe("conversation label menu", () => {
       <ConversationLabelMenu conversation={{ ...conversation, labels: [] }} />,
     );
     fireEvent.click(screen.getByRole("combobox", { name: "Edit labels" }));
+
     const search = await screen.findByRole("combobox", {
       name: "Search labels",
     });
+
     fireEvent.change(search, { target: { value: "foll" } });
     const option = await screen.findByRole("option", { name: "Follow Up" });
     await waitFor(() =>

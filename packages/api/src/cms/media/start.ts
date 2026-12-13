@@ -24,10 +24,13 @@ function parseStartRpcPayload(data: unknown): {
   if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "Failed to start media upload");
   }
+
   const record = data as Record<string, unknown>;
+
   if (typeof record.asset_id !== "string") {
     throw new ApiHttpError(500, "Failed to start media upload");
   }
+
   return {
     assetId: record.asset_id,
     declaredByteSize: Number(record.declared_byte_size),
@@ -50,9 +53,11 @@ export const POST = withOperation(
       if (error.code === "22023" || error.code === "22004") {
         throw new ApiHttpError(400, error.message);
       }
+
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       throw new ApiHttpError(500, "Failed to start media upload");
     }
 

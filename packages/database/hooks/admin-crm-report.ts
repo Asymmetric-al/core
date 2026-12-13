@@ -40,6 +40,7 @@ const ALL_TIME: CrmReportPeriod = { dateFrom: null, dateTo: null };
 function localCalendarDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
+
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
@@ -50,6 +51,7 @@ export function crmReportPeriodRange(
   const year = now.getFullYear();
   const month = now.getMonth();
   const day = now.getDate();
+
   const from = {
     all: null,
     year: new Date(year, 0, 1),
@@ -72,10 +74,15 @@ export function crmReportExportHref(
 ): string {
   const params = new URLSearchParams({ slice: report.slice });
   const { dateFrom, dateTo, search, fundKind } = report.filters;
+
   if (dateFrom) params.set("dateFrom", dateFrom);
+
   if (dateTo) params.set("dateTo", dateTo);
+
   if (search) params.set("q", search);
+
   if (fundKind) params.set("fundKind", fundKind);
+
   return `/api/admin/crm/reports/export?${params}`;
 }
 
@@ -97,9 +104,13 @@ async function fetchCrmReport({
   period: CrmReportSelection;
 }) {
   const searchParams = new URLSearchParams({ slice });
+
   if (period.dateFrom) searchParams.set("dateFrom", period.dateFrom);
+
   if (period.dateTo) searchParams.set("dateTo", period.dateTo);
+
   if (period.fundKind) searchParams.set("fundKind", period.fundKind);
+
   const response = await ownApiFetch(`/api/admin/crm/reports?${searchParams}`, {
     credentials: "same-origin",
     headers: {
@@ -126,6 +137,7 @@ export function useAdminCrmReport(
 ) {
   const { dateFrom, dateTo } = period;
   const fundKind = period.fundKind ?? null;
+
   const reportQuery = useQuery({
     queryKey: [...CRM_REPORT_QUERY_KEY, { slice, dateFrom, dateTo, fundKind }],
     queryFn: ({ signal }) =>

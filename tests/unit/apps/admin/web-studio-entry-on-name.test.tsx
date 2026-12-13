@@ -23,10 +23,13 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -37,11 +40,13 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => state.headers,
 }));
+
 class RedirectError extends Error {
   constructor(public readonly target: string) {
     super(`NEXT_REDIRECT:${target}`);
   }
 }
+
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectError(target);
@@ -54,6 +59,7 @@ vi.mock("next/navigation", () => ({
 
 const { requireWebStudioAccess } =
   await import("../../../../apps/admin/src/cms/web-studio-access");
+
 const { default: WebStudioOrganizationPage } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/page");
 
@@ -73,6 +79,7 @@ function assignment(
     isTenantAdmin: false,
   };
 }
+
 const P_DEV_A = assignment(0x901, TA);
 const P_FIN_A = assignment(0x902, TA, "staff", "finance");
 const P_DEV_B = assignment(0x903, TB);
@@ -166,9 +173,11 @@ describe("on: the chooser page reads no from", () => {
     const page = WebStudioOrganizationPage({
       searchParams: Promise.resolve(params),
     }) as ReactElement<{ children: ReactElement }>;
+
     const choices = page.props.children as ReactElement<object> & {
       type: (props: object) => Promise<ReactElement>;
     };
+
     return choices.type(choices.props);
   }
 
@@ -186,6 +195,7 @@ describe("off: today's entry (guard)", () => {
       assignmentId: P_FIN_A.assignmentId,
       addressPrefix: `/${TA}~finance`,
     };
+
     expect(webStudioEntryQuery(scope)).toEqual({
       organization: TA,
       assignment: P_FIN_A.assignmentId,

@@ -20,6 +20,7 @@ const portal = vi.hoisted(() => ({
   data: undefined as unknown,
   refetch: vi.fn(),
 }));
+
 const wallet = vi.hoisted(() => ({ isPending: false, isFetched: true }));
 
 const snapshot = {
@@ -47,9 +48,11 @@ vi.mock("@asym/database/hooks", () => ({
   postImages: () => [],
   postTitle: () => "",
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -62,14 +65,15 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The actual donor overview at its app boundary.
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
+
   const promise = new Promise<T>((settle) => {
     resolve = settle;
   });
+
   return { promise, resolve };
 }
 
@@ -90,6 +94,7 @@ function failToLoad() {
   const view = render(<DonorDashboardMainBody />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
+
   return { view, retry };
 }
 
@@ -174,6 +179,7 @@ it("hydrates without changing the first frame when the browser is in statement s
   const recoverable = vi.fn();
   let root: ReturnType<typeof hydrateRoot> | undefined;
   vi.useFakeTimers({ toFake: ["Date"] });
+
   try {
     vi.setSystemTime(new Date(2025, 11, 2));
     container.innerHTML = renderToString(<DonorDashboardMainBody />);

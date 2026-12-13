@@ -89,6 +89,7 @@ export const FEED = {
 } as const;
 
 export const TASK_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
+
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 
 export const TASK_STATUSES = [
@@ -97,6 +98,7 @@ export const TASK_STATUSES = [
   "completed",
   "cancelled",
 ] as const;
+
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
 export const HTTP_STATUS = {

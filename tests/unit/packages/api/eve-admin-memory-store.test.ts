@@ -10,6 +10,7 @@ describe("Eve admin-memory store", () => {
     const query = { select: vi.fn(), eq: vi.fn(), maybeSingle };
     query.select.mockReturnValue(query);
     query.eq.mockReturnValue(query);
+
     const client = {
       from: vi.fn().mockReturnValue(query),
     } as unknown as AdminSupabaseClient;

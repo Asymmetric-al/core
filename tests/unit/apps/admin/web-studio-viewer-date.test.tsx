@@ -9,6 +9,7 @@ import { ViewerDate } from "../../../../apps/admin/src/cms-ui/web-studio/shell/v
 afterEach(cleanup);
 
 const VALUE = "2026-11-07T21:06:00.000Z";
+
 const OPTIONS = {
   month: "short",
   day: "numeric",

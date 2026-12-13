@@ -32,6 +32,7 @@ describe("AL-2681 part C-2b fix round F4: Replay Stripe event is never offered a
       tenantDefault: null,
       entries: ENTRIES,
     });
+
     expect(resolved.actionType).not.toBe("stripe_replay");
     expect(resolved.source).toBe("system");
   });

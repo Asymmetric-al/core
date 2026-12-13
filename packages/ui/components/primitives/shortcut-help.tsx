@@ -38,12 +38,16 @@ let showMounted: (() => void) | null = null;
 // mounts its own host inside a shell that has one still shows one list.
 let hosts: readonly string[] = [];
 const hostListeners = new Set<() => void>();
+
 function setHosts(next: readonly string[]) {
   hosts = next;
+
   for (const listener of hostListeners) listener();
 }
+
 function subscribeToHosts(listener: () => void) {
   hostListeners.add(listener);
+
   return () => {
     hostListeners.delete(listener);
   };
@@ -62,13 +66,16 @@ const MENU_OR_LIST = '[role="menu"], [role="listbox"]';
  */
 export function ShortcutHelp() {
   const id = useId();
+
   const owner = useSyncExternalStore(
     subscribeToHosts,
     () => hosts[0] === id,
     () => false,
   );
+
   useEffect(() => {
     setHosts([...hosts, id]);
+
     return () => setHosts(hosts.filter((host) => host !== id));
   }, [id]);
 
@@ -81,9 +88,11 @@ export function ShortcutHelp() {
     setListed(listShortcuts().filter((shortcut) => shortcut.description));
     setOpen(true);
   }, []);
+
   useEffect(() => {
     if (!owner) return;
     showMounted = show;
+
     return () => {
       if (showMounted === show) showMounted = null;
     };
@@ -101,6 +110,7 @@ export function ShortcutHelp() {
   );
 
   if (!owner) return null;
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {/* data-shortcut-help (SHORTCUT_HELP_ATTRIBUTE): a popover under the help

@@ -11,12 +11,14 @@ import {
 } from "./identity-keys.postgrest-fixture";
 
 const PEOPLE = ["worker", "split"] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, service].some(Boolean))(
   "AL-2678 WP5 rest 2a, fix rounds F1 and F5: begin_donation_saga stores a gift on the donor the login reaches, also through its sole worker row, replays a key as that gift, and refuses a login whose Party has no donor while it holds one on another Party (real PostgREST) (D-18, AL-2681 part C-2a: POST /api/donations and GraphQL createDonation are retired, so the route cases go and the SQL cases stay) (D-18, AL-2681 WP8b: the saga is dropped, so through PostgREST its RPC is not found, PGRST202, and stores nothing)",
   () => {
     const TA = randomUUID();
+
     const k = Object.fromEntries(
       [
         "pWorker",
@@ -29,8 +31,10 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         "dSplit",
       ].map((key) => [key, randomUUID()]),
     ) as Record<string, string>;
+
     const user = {} as Record<Person, string>;
     const db = new pg.Client({ connectionString: database });
+
     const api = (path: string, init: RequestInit) =>
       fetch(`${url}/${path}`, {
         ...init,
@@ -40,6 +44,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
           "Content-Type": "application/json",
         },
       });
+
     const begin = async (who: string, key: string) => {
       const response = await fetch(`${url}/rest/v1/rpc/begin_donation_saga`, {
         method: "POST",
@@ -61,12 +66,14 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
           p_user_agent: null,
         }),
       });
+
       const answer = (await response.json()) as {
         donation_id?: string;
         replayed?: boolean;
         code?: string;
         message?: string;
       };
+
       return response.ok
         ? {
             ok: true as const,
@@ -86,6 +93,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
           [TA, key],
         )
       ).rows;
+
     beforeAll(async () => {
       if (
         !url ||
@@ -96,6 +104,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         )
       )
         throw Error("A disposable local Supabase stack is required");
+
       for (const who of PEOPLE) {
         const created = await api("auth/v1/admin/users", {
           method: "POST",
@@ -105,11 +114,14 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
             email_confirm: true,
           }),
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
       }
+
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'WP5 rest gift', 'wp5rest2-gift-' || $1::text)",
@@ -123,6 +135,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [Object.values(user)],
         );
+
         for (const who of PEOPLE)
           await db.query(
             "insert into authz.memberships (id, user_id, tenant_id, role) values ($1, $2, $3, 'donor')",
@@ -168,6 +181,7 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
     afterAll(async () => {
       try {
         await db.query("begin");
+
         for (const table of [
           "donation_saga_outbox",
           "audit_logs",
@@ -193,13 +207,16 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
       } finally {
         await db.end();
         const failures: string[] = [];
+
         for (const id of PEOPLE.map((who) => user[who]))
           if (id) {
             const deleted = await api(`auth/v1/admin/users/${id}`, {
               method: "DELETE",
             });
+
             if (!deleted.ok) failures.push(`${id}: ${deleted.status}`);
           }
+
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
     });

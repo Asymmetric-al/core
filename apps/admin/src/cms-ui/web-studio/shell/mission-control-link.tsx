@@ -21,6 +21,7 @@ export const MISSION_CONTROL_HREF = "/";
  */
 export function MissionControlLink(props: Omit<ComponentProps<"a">, "href">) {
   const organization = useWebStudioOrganization();
+
   return (
     <a
       {...props}

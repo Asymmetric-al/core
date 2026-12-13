@@ -79,9 +79,11 @@ describe("operator script arguments", () => {
 
 describe("operator script target (the release job's one address check)", () => {
   const local = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
   const ca = fileURLToPath(
     new URL("./release/fixtures/ca/ca.crt", import.meta.url),
   );
+
   const pooled = `postgresql://postgres.${REF}:secret-value@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
 
   it("admits a database on this machine without a project ref", () => {
@@ -149,11 +151,13 @@ describe("operator script target (the release job's one address check)", () => {
     ],
   ])("refuses %s, without repeating the address", (_name, env) => {
     let message = "";
+
     try {
       admitDatabase(env as Record<string, string>);
     } catch (error) {
       message = (error as Error).message;
     }
+
     expect(message).not.toBe("");
     expect(message).not.toContain("secret-value");
     expect(message).not.toContain("pooler.supabase.com");
@@ -174,6 +178,7 @@ describe("operator script target (the release job's one address check)", () => {
         },
       },
     );
+
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/install postgresql-client 16 or later/i);
     expect(result.stderr).not.toMatch(
@@ -195,6 +200,7 @@ describe("operator script target (the release job's one address check)", () => {
         },
       },
     );
+
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("OPERATORS_SUPABASE_PROJECT_REF");
     expect(r.stderr).not.toContain("could not run psql");
@@ -220,6 +226,7 @@ describe("operator script statements", () => {
         "INSERT INTO public.audit_logs (tenant_id, user_id,",
       );
     }
+
     expect(operatorStatements("list")).not.toMatch(/INSERT|DELETE|UPDATE/);
   });
 
@@ -233,7 +240,9 @@ describe("operator script statements", () => {
       "--reason",
       "$add$ break out",
     ]);
+
     const sql = operatorScript(parsed.action);
+
     for (const value of ["o'brien", "DROP TABLE x", "break out"])
       expect(sql).not.toContain(value);
     expect(psqlInputs(parsed)).toEqual({
@@ -242,6 +251,7 @@ describe("operator script statements", () => {
       [PSQL_INPUTS.actor]: "Robert'); DROP TABLE x; --",
       [PSQL_INPUTS.reason]: "$add$ break out",
     });
+
     for (const name of Object.values(PSQL_INPUTS))
       expect(sql).toMatch(new RegExp(`^\\\\getenv op_\\w+ ${name}$`, "m"));
   });

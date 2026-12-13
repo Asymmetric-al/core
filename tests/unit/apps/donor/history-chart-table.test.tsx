@@ -20,7 +20,6 @@ import {
   vi,
 } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor history page at its app boundary.
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
 import type { DonorHistoryTransaction as Transaction } from "@asym/database/hooks";
@@ -43,6 +42,7 @@ const fixture = vi.hoisted(() => ({
   data: [] as unknown[],
   donorName: null as string | null,
 }));
+
 const originalTz = process.env.TZ;
 
 vi.mock("@asym/database/hooks", () => ({
@@ -58,9 +58,11 @@ vi.mock("@asym/database/hooks", () => ({
         : { profile: { displayName: fixture.donorName } },
   }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 // The plotted chart loads on demand; a stand-in keeps the graphic's place.
 vi.mock("next/dynamic", () => ({
   default: () =>
@@ -68,6 +70,7 @@ vi.mock("next/dynamic", () => ({
       return <svg data-testid="monthly-giving-chart" />;
     },
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -207,9 +210,11 @@ it("lets donors open every month’s exact paid amount from the chart", () => {
   const trigger = screen.getByRole("button", { name: "Monthly amounts" });
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(trigger);
+
   const table = screen.getByRole("table", {
     name: `Paid gifts by month in ${year}`,
   });
+
   expect(table.closest(".sr-only")).toBeNull();
   expect(
     within(table)
@@ -250,6 +255,7 @@ it("keeps the hidden chart out of the tab order", () => {
     ),
     "utf8",
   );
+
   expect(source).toMatch(/accessibilityLayer=\{false\}/);
 });
 
@@ -271,9 +277,11 @@ it("counts date-only New Year's gifts in the selected year", () => {
 
   expect(screen.getAllByText("$10.00").length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Monthly amounts" }));
+
   const table = screen.getByRole("table", {
     name: `Paid gifts by month in ${year}`,
   });
+
   const rows = within(table).getAllByRole("row").slice(1);
   expect(within(rows[0]!).getByRole("cell").textContent).toBe("$10.00");
 });
@@ -284,6 +292,7 @@ it("keeps the year summary short on phones so the records start sooner", () => {
   const chartArea = screen
     .getByTestId("monthly-giving-chart")
     .closest('[aria-hidden="true"]')!.parentElement!;
+
   // A shorter chart on phones; full height from sm up.
   expect(chartArea.className).toMatch(/(^|\s)h-28(\s|$)/);
   expect(chartArea.className).toMatch(/(^|\s)sm:h-40(\s|$)/);
@@ -295,6 +304,7 @@ it("keeps the year summary short on phones so the records start sooner", () => {
 it("says so in the table when a year has no months to list", async () => {
   const { MonthlyGivingTable } =
     await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/history/monthly-giving-table");
+
   render(
     <MonthlyGivingTable
       caption="Paid gifts by month in 2026"
@@ -303,8 +313,10 @@ it("says so in the table when a year has no months to list", async () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Monthly amounts" }));
+
   const table = screen.getByRole("table", {
     name: "Paid gifts by month in 2026",
   });
+
   expect(within(table).getByRole("cell").textContent).toBe("No gifts in 2026.");
 });

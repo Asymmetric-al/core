@@ -18,6 +18,7 @@ describe("shared component class overrides", () => {
         Save changes
       </Button>,
     );
+
     const classes = screen.getByRole("button", {
       name: "Save changes",
     }).classList;
@@ -36,6 +37,7 @@ describe("shared component class overrides", () => {
     ]) {
       expect(classes.contains(className), className).toBe(true);
     }
+
     for (const className of [
       "rounded-md",
       "rounded-2xl",
@@ -55,6 +57,7 @@ describe("shared component class overrides", () => {
         className="h-12 bg-card text-lg text-foreground focus-visible:ring-4"
       />,
     );
+
     const classes = screen.getByRole("textbox", {
       name: "Display name",
     }).classList;
@@ -70,6 +73,7 @@ describe("shared component class overrides", () => {
     ]) {
       expect(classes.contains(className), className).toBe(true);
     }
+
     for (const className of [
       "h-9",
       "bg-transparent",

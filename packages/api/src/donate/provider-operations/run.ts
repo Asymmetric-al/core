@@ -10,6 +10,10 @@ import {
   MIN_SEND_MS,
   PAYMENT_INTENT_ID,
   REFUND_ID,
+  listedRefund,
+  refundReadClaim,
+  type ListedRefund,
+  type RefundReadResult,
   type RefundRequest,
   REPORT_RESERVE_MS,
   claimedSchema,
@@ -32,7 +36,7 @@ export type ProviderOperationRpcArgs = {
   record_provider_operation_result: {
     p_operation_id: string;
     p_attempt: number;
-    p_result: ProviderResult;
+    p_result: ProviderResult | RefundReadResult;
   };
 };
 
@@ -70,11 +74,18 @@ export type CancelPaymentInput = {
 };
 
 export type PaymentProviderAdapter = {
+  listRefunds?(input: RefundListInput): Promise<ListedRefund[]>;
   createPayment(input: CreatePaymentInput): Promise<PaymentProviderAnswer>;
   refundPayment?(
     input: Omit<CreatePaymentInput, "params"> & { params: RefundRequest },
   ): Promise<PaymentProviderAnswer>;
   cancelPayment(input: CancelPaymentInput): Promise<PaymentProviderAnswer>;
+};
+
+export type RefundListInput = {
+  account: string;
+  paymentIntent: string;
+  timeoutMs: number;
 };
 
 export type ProviderOperationClock = { monotonicMs(): number };
@@ -89,6 +100,7 @@ export type ProviderOperationLogEntry = {
 
 export type ProviderOperationRun =
   | { sent: false; claim: RpcResponse }
+  | { sent: false; claim: RpcResponse; attempt: number; report: RpcResponse }
   | {
       sent: boolean;
       claim: RpcResponse;
@@ -134,6 +146,7 @@ const BUDGET_SPENT = {
 function quietly(call: () => unknown): void {
   try {
     const out = call();
+
     if (out instanceof Promise) void out.catch(() => undefined);
   } catch {
     return;
@@ -146,14 +159,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 async function invoke(call: () => Promise<RpcResponse>): Promise<RpcResponse> {
   try {
     const response: unknown = await call();
+
     if (isRecord(response) && "data" in response && "error" in response)
       return response as RpcResponse;
+
     return {
       data: null,
       error: { message: "The RPC invoker answered outside its contract." },
     };
   } catch (error) {
     const e: Record<string, unknown> = isRecord(error) ? error : {};
+
     return {
       data: null,
       error: {
@@ -175,6 +191,7 @@ function sendable(claimed: ClaimedOperation, operationId: string): boolean {
   )
     return false;
   const request = claimed.request;
+
   if (
     claimed.request_kind === "refund" &&
     "metadata" in request &&
@@ -185,17 +202,20 @@ function sendable(claimed: ClaimedOperation, operationId: string): boolean {
       claimed.idempotency_key ===
         `gift:${request.metadata.asym_intake}:refund:${operationId}`
     );
+
   if (claimed.request_kind === "create_payment" && "currency" in request)
     return (
       request.metadata.asym_operation === operationId &&
       claimed.idempotency_key ===
         `gift:${request.metadata.asym_intake}:create_payment`
     );
+
   if (
     claimed.request_kind === "cancel_payment" &&
     "cancellation_reason" in request
   )
     return CANCEL_KEY.test(claimed.idempotency_key);
+
   return false;
 }
 
@@ -205,8 +225,10 @@ function resultOf(
 ): ProviderResult {
   if (answer.result === "succeeded")
     return { result: "succeeded", provider_object_id: answer.providerObjectId };
+
   if (answer.result === "refused")
     return { result: "refused", error_code: answer.errorCode };
+
   return {
     result: answer.result,
     retry_delay_seconds: retryDelaySeconds(attempt),
@@ -226,16 +248,67 @@ export async function runProviderOperation({
     throw new TypeError("operationId must be a lower-case UUID.");
 
   const started = clock.monotonicMs();
+
   const claim = await invoke(() =>
     rpc("claim_provider_operation", {
       p_operation_id: operationId,
       p_lease_seconds: LEASE_SECONDS,
     }),
   );
+
   const body = claim.data;
-  if (claim.error !== null || !isRecord(body) || body.outcome !== "claimed")
-    return { sent: false, claim };
+
+  if (claim.error !== null || !isRecord(body)) return { sent: false, claim };
+
+  if (body.outcome === "refund_read") {
+    const parsed = refundReadClaim.safeParse(body);
+
+    if (!parsed.success || parsed.data.operation_id !== operationId)
+      return { sent: false, claim };
+    const { attempt, provider_account: account, payment_intent } = parsed.data;
+
+    const timeoutMs = Math.floor(
+      Math.min(
+        CALL_TIMEOUT_MS,
+        (budgetMs ?? LEASE_SECONDS * 1000) -
+          CALLER_REPORT_RESERVE_MS -
+          (clock.monotonicMs() - started),
+      ),
+    );
+
+    const result = { result: "refund_read", account, payment_intent } as const;
+    let evidence: RefundReadResult = { ...result, complete: false };
+
+    if (adapter.listRefunds && timeoutMs >= MIN_SEND_MS) {
+      try {
+        const refunds = z.array(listedRefund).parse(
+          await adapter.listRefunds({
+            account,
+            paymentIntent: payment_intent,
+            timeoutMs,
+          }),
+        );
+
+        evidence = { ...result, complete: true, refunds };
+      } catch {
+        evidence = { ...result, complete: false };
+      }
+    }
+
+    const report = await invoke(() =>
+      rpc("record_provider_operation_result", {
+        p_operation_id: operationId,
+        p_attempt: attempt,
+        p_result: evidence,
+      }),
+    );
+
+    return { sent: false, claim, attempt, report };
+  }
+
+  if (body.outcome !== "claimed") return { sent: false, claim };
   const attempt = body.attempt;
+
   if (
     typeof attempt !== "number" ||
     !Number.isSafeInteger(attempt) ||
@@ -252,7 +325,9 @@ export async function runProviderOperation({
         p_result: resultOf(answer, attempt),
       }),
     );
+
     const reportError = report.error;
+
     if (reportError !== null && log !== undefined)
       quietly(() =>
         log({
@@ -265,10 +340,12 @@ export async function runProviderOperation({
           reportError,
         }),
       );
+
     return { sent, claim, attempt, answer, report };
   };
 
   const checked = claimedSchema.safeParse(body);
+
   if (!checked.success || !sendable(checked.data, operationId))
     return finish(false, {
       result: "not_performed",
@@ -279,22 +356,29 @@ export async function runProviderOperation({
     budgetMs === undefined
       ? Number.POSITIVE_INFINITY
       : started + budgetMs - CALLER_REPORT_RESERVE_MS;
+
   const remainingMs = () =>
     Math.min(started + LEASE_SECONDS * 1000 - REPORT_RESERVE_MS, callerEnd) -
     clock.monotonicMs();
+
   const remaining = remainingMs();
+
   if (!(remaining >= MIN_SEND_MS)) return finish(false, { ...BUDGET_SPENT });
 
   let answer: PaymentProviderAnswer;
+
   try {
     const request = checked.data.request;
+
     const common = {
       account: checked.data.provider_account,
       idempotencyKey: checked.data.idempotency_key,
       timeoutMs: Math.floor(Math.min(CALL_TIMEOUT_MS, remaining)),
       remainingMs,
     };
+
     let given: PaymentProviderAnswer;
+
     if ("cancellation_reason" in request) {
       given = await adapter.cancelPayment({ ...common, params: request });
     } else if ("payment_intent" in request) {
@@ -307,9 +391,12 @@ export async function runProviderOperation({
     } else {
       given = await adapter.createPayment({ ...common, params: request });
     }
+
     const parsed = answerSchema.safeParse(given);
+
     const reference =
       checked.data.request_kind === "refund" ? REFUND_ID : PAYMENT_INTENT_ID;
+
     answer =
       parsed.success &&
       (parsed.data.result !== "succeeded" ||
@@ -319,6 +406,7 @@ export async function runProviderOperation({
   } catch {
     answer = { result: "unknown", errorCode: "adapter_fault" };
   }
+
   return finish(
     !(
       answer.result === BUDGET_SPENT.result &&

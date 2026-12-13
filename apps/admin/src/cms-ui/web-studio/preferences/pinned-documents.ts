@@ -38,19 +38,25 @@ export function getPinnedItems(value: unknown): PinnedDocumentRef[] {
   ) {
     return [];
   }
+
   const seen = new Set<string>();
+
   return (value as { items: unknown[] }).items.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const { id, collectionSlug } = item as Partial<PinnedDocumentRef>;
+
     if (
       typeof collectionSlug !== "string" ||
       (typeof id !== "string" && typeof id !== "number")
     ) {
       return [];
     }
+
     const key = pinnedDocumentKey({ id, collectionSlug });
+
     if (seen.has(key)) return [];
     seen.add(key);
+
     return [{ id, collectionSlug }];
   });
 }
@@ -59,8 +65,10 @@ export async function readPinnedDocuments(
   url: string,
 ): Promise<PinnedDocumentRef[]> {
   const response = await fetch(url, { credentials: "include" });
+
   if (!response.ok) throw new Error("Unable to read pins");
   const preference = (await response.json()) as { value?: unknown };
+
   return getPinnedItems(preference.value);
 }
 
@@ -71,6 +79,7 @@ async function savePinnedDocuments(url: string, items: PinnedDocumentRef[]) {
     headers: { "Content-Type": "application/json" },
     method: "POST",
   });
+
   if (!response.ok) throw new Error("Unable to save pins");
 }
 
@@ -87,15 +96,19 @@ export async function updatePinnedDocument({
   const update = async () => {
     const existing = await readPinnedDocuments(url);
     const key = pinnedDocumentKey(document);
+
     if (shouldPin && existing.some((item) => pinnedDocumentKey(item) === key)) {
       return;
     }
+
     const remaining = existing.filter(
       (item) => pinnedDocumentKey(item) !== key,
     );
+
     const ref = { id: document.id, collectionSlug: document.collectionSlug };
     await savePinnedDocuments(url, shouldPin ? [ref, ...remaining] : remaining);
   };
+
   // Same lock name as Payload's widget, so the two never interleave writes.
   if (typeof navigator !== "undefined" && navigator.locks) {
     await navigator.locks.request(`payload:pinned-documents:${url}`, update);

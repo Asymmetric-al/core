@@ -22,14 +22,17 @@ const isNonEmpty = (value) => typeof value === "string" && value.length > 0;
 const hasPrefix = (prefix) => (value) => value.startsWith(prefix);
 const hasMinLength = (length) => (value) => value.length >= length;
 const isBooleanString = (value) => value === "true" || value === "false";
+
 const isUrl = (value) => {
   try {
     new URL(value);
+
     return true;
   } catch {
     return false;
   }
 };
+
 const isPostgresUrl = (value) =>
   value.startsWith("postgres://") || value.startsWith("postgresql://");
 
@@ -40,8 +43,10 @@ const isPostgresUrl = (value) =>
  */
 export const isRoleLoginUrl = (role) => (value) => {
   if (!isPostgresUrl(value)) return false;
+
   try {
     const user = decodeURIComponent(new URL(value).username);
+
     return user === role || user.startsWith(`${role}.`);
   } catch {
     return false;
@@ -68,6 +73,7 @@ const TURNSTILE_KEY_NAMES = [
   "TURNSTILE_SECRET_KEY",
   "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
 ];
+
 const TURNSTILE_TESTING_KEY = /^[1-3]x0{20,}[A-Z]{2}$/;
 
 export function turnstileTestingEnv(envValues) {
@@ -102,6 +108,7 @@ const stampKey = (key) =>
     "must be at least 32 UTF-8 bytes",
     (value) => Buffer.byteLength(value, "utf8") >= 32,
   );
+
 const pathRequirements = {
   admin: [stampKey("FRONT_STAMP_KEY")],
   missionary: [stampKey("FRONT_STAMP_KEY")],
@@ -230,6 +237,7 @@ export function parseVercelEnvKeys(jsonText) {
 export function parseVercelEnvEntries(jsonText) {
   const parsed = parseJson(jsonText, {});
   const envs = Array.isArray(parsed.envs) ? parsed.envs : [];
+
   return envs
     .map((env) => ({
       key: env?.key,
@@ -241,14 +249,18 @@ export function parseVercelEnvEntries(jsonText) {
 
 function appliesToProduction(env) {
   if (env?.gitBranch) return false;
+
   if (env?.target === "production") return true;
+
   if (Array.isArray(env?.target)) return env.target.includes("production");
+
   if (
     Array.isArray(env?.customEnvironmentIds) &&
     env.customEnvironmentIds.length > 0
   ) {
     return false;
   }
+
   return env?.target === undefined;
 }
 
@@ -267,6 +279,7 @@ export function resolveProductionEnv(jsonText) {
 
   for (const env of envs) {
     if (typeof env?.key !== "string" || env.key.length === 0) continue;
+
     if (!appliesToProduction(env)) continue;
     const list = byKey.get(env.key) ?? [];
     list.push(env);
@@ -275,10 +288,12 @@ export function resolveProductionEnv(jsonText) {
 
   const keys = [...byKey.keys()].sort((a, b) => a.localeCompare(b));
   const types = {};
+
   for (const key of keys) {
     const entries = byKey.get(key);
     const projectEntries = entries.filter((env) => !isSharedEnvEntry(env));
     const effective = projectEntries.length > 0 ? projectEntries : entries;
+
     if (effective.every((env) => env?.type === "sensitive")) {
       types[key] = "sensitive";
     } else {
@@ -296,6 +311,7 @@ export function resolveProductionEnvTypes(jsonText) {
 
 export function parseVercelDeployments(jsonText) {
   const parsed = parseJson(jsonText, {});
+
   const deployments = Array.isArray(parsed.deployments)
     ? parsed.deployments
     : Array.isArray(parsed)
@@ -333,6 +349,7 @@ export function branchPatternMatches(pattern, branch) {
   const regex = new RegExp(
     `^${pattern.split("*").map(escapeRegExp).join(".*")}$`,
   );
+
   return regex.test(branch);
 }
 
@@ -340,6 +357,7 @@ export function isBranchDeploymentEnabled(vercelConfig, branch) {
   const setting = vercelConfig?.git?.deploymentEnabled;
 
   if (typeof setting === "boolean") return setting;
+
   if (!setting || typeof setting !== "object") return true;
 
   const matchingValues = Object.entries(setting)
@@ -347,6 +365,7 @@ export function isBranchDeploymentEnabled(vercelConfig, branch) {
     .map(([, enabled]) => enabled);
 
   if (matchingValues.some((enabled) => enabled === true)) return true;
+
   if (matchingValues.some((enabled) => enabled === false)) return false;
 
   return true;
@@ -354,12 +373,14 @@ export function isBranchDeploymentEnabled(vercelConfig, branch) {
 
 function parseDotEnvValue(value) {
   const trimmed = value.trim();
+
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
     (trimmed.startsWith("'") && trimmed.endsWith("'"))
   ) {
     return trimmed.slice(1, -1);
   }
+
   return trimmed;
 }
 
@@ -368,14 +389,17 @@ export function parseDotEnv(text) {
 
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
+
     if (!line || line.startsWith("#")) continue;
 
     const normalizedLine = line.startsWith("export ") ? line.slice(7) : line;
     const equalsIndex = normalizedLine.indexOf("=");
+
     if (equalsIndex === -1) continue;
 
     const key = normalizedLine.slice(0, equalsIndex).trim();
     const value = normalizedLine.slice(equalsIndex + 1);
+
     if (!key) continue;
 
     values[key] = parseDotEnvValue(value);
@@ -390,6 +414,7 @@ function requirementKey(requirement) {
 
 export function missingEnvKeys(envKeys, requiredEnv) {
   const present = new Set(envKeys);
+
   return requiredEnv
     .map((requirement) => requirementKey(requirement))
     .filter((key) => !present.has(key));
@@ -402,6 +427,7 @@ export function missingEnvValues(envValues, requiredEnv) {
 }
 
 const SENSITIVE_PLACEHOLDER = "[SENSITIVE]";
+
 const LITERAL_PLACEHOLDER_REASON =
   "holds the Vercel CLI's placeholder text `[SENSITIVE]`: the variable is not of type sensitive, so this is its stored value, or its type could not be confirmed";
 
@@ -416,7 +442,9 @@ export function invalidEnvValues(envValues, requiredEnv, envTypes = {}) {
   return requiredEnv.flatMap((requirement) => {
     const key = requirementKey(requirement);
     const value = envValues[key];
+
     if (!isNonEmpty(value)) return [];
+
     if (isSensitivePlaceholder(key, envValues, envTypes)) return [];
 
     if (isSensitivePlaceholderText(value)) {
@@ -443,6 +471,7 @@ export function invalidEnvValues(envValues, requiredEnv, envTypes = {}) {
 
 function isSensitivePlaceholder(key, envValues, envTypes) {
   const value = envValues[key];
+
   return (
     envTypes?.[key] === "sensitive" &&
     (!isNonEmpty(value) || isSensitivePlaceholderText(value))
@@ -451,6 +480,7 @@ function isSensitivePlaceholder(key, envValues, envTypes) {
 
 function hiddenEnvValues(envKeys, envValues, envTypes, requiredEnv) {
   const present = new Set(envKeys);
+
   return requiredEnv
     .map((requirement) => requirementKey(requirement))
     .filter(
@@ -463,6 +493,7 @@ function hiddenEnvValues(envKeys, envValues, envTypes, requiredEnv) {
 
 function visiblyEmptyEnvValues(envKeys, envValues, envTypes, requiredEnv) {
   const present = new Set(envKeys);
+
   return requiredEnv
     .map((requirement) => requirementKey(requirement))
     .filter(
@@ -493,12 +524,15 @@ export function summarizeProjectReadiness({
   const resolvedEnvValues =
     envValues ??
     Object.fromEntries((envKeys ?? []).map((key) => [key, "present"]));
+
   const resolvedEnvKeys = envKeys ?? Object.keys(resolvedEnvValues);
   const resolvedEnvTypes = envTypes ?? {};
   const paths = pathMode(resolvedEnvValues) || requestedPaths;
+
   const requirements = paths
     ? [...project.requiredEnv, ...pathRequirements[project.key]]
     : project.requiredEnv;
+
   const missingEnv = unique([
     ...missingEnvKeys(resolvedEnvKeys, requirements),
     ...visiblyEmptyEnvValues(
@@ -508,34 +542,42 @@ export function summarizeProjectReadiness({
       requirements,
     ),
   ]);
+
   const invalidEnv = [
     ...invalidEnvValues(resolvedEnvValues, requirements, resolvedEnvTypes),
     ...turnstileTestingEnv(resolvedEnvValues),
   ];
+
   const unreadableEnv = hiddenEnvValues(
     resolvedEnvKeys,
     resolvedEnvValues,
     resolvedEnvTypes,
     requirements,
   );
+
   const deploymentForCommit = deployments.find(
     (deployment) =>
       deployment.commitSha === commit &&
       deployment.target === "production" &&
       deployment.state === "READY",
   );
+
   const latestDeployment = deployments[0] ?? null;
   const healthOk = health ? health.status >= 200 && health.status < 300 : false;
+
   const healthReleaseMatches = paths
     ? health?.releaseCommit === commit
     : !health?.releaseCommit ||
       health.releaseCommit === "unknown" ||
       health.releaseCommit === commit;
+
   const healthStateMatches = !paths || health?.serveUnderPaths === true;
+
   // Production deploys only through the release job, so Vercel's Git
   // integration must not deploy the production branch.
   const productionBranchReady =
     isNonEmpty(productionBranch) && productionGitDeployments === false;
+
   const forbiddenEnv = FORBIDDEN_RUNTIME_ENV_NAMES.filter((name) =>
     resolvedEnvKeys.includes(name),
   ).sort();
@@ -572,9 +614,11 @@ export function crossProjectSwitchProblem(reports) {
   const states = reports.map(
     (report) => `${report.key} ${report.configuredPaths ? "on" : "off"}`,
   );
+
   const agree = reports.every(
     (report) => report.configuredPaths === reports[0]?.configuredPaths,
   );
+
   return agree
     ? null
     : `CORE_SERVE_UNDER_PATHS differs across projects: ${states.join(", ")}`;
@@ -603,9 +647,11 @@ export function formatReadinessReport({ commit, reports }) {
 
     if (report.missingEnv.length > 0) {
       lines.push("Missing Production env values:");
+
       for (const key of report.missingEnv) {
         lines.push(`- \`${key}\``);
       }
+
       lines.push("");
     } else {
       lines.push("Missing Production env values: none");
@@ -614,9 +660,11 @@ export function formatReadinessReport({ commit, reports }) {
 
     if (report.invalidEnv.length > 0) {
       lines.push("Invalid Production env values:");
+
       for (const env of report.invalidEnv) {
         lines.push(`- \`${env.key}\`: ${env.reason}`);
       }
+
       lines.push("");
     } else {
       lines.push("Invalid Production env values: none");
@@ -625,17 +673,21 @@ export function formatReadinessReport({ commit, reports }) {
 
     if (report.forbiddenEnv.length > 0) {
       lines.push("Postgres connection strings in the application environment:");
+
       for (const key of report.forbiddenEnv) {
         lines.push(`- \`${key}\` (remove it; only the release job migrates)`);
       }
+
       lines.push("");
     }
 
     if (report.unreadableEnv.length > 0) {
       lines.push("Present but unreadable by Vercel CLI:");
+
       for (const key of report.unreadableEnv) {
         lines.push(`- \`${key}\``);
       }
+
       lines.push("");
     }
 
@@ -646,6 +698,7 @@ export function formatReadinessReport({ commit, reports }) {
     } else {
       lines.push("Production branch: unknown");
     }
+
     lines.push("");
 
     if (report.deploymentForCommit) {
@@ -668,9 +721,11 @@ export function formatReadinessReport({ commit, reports }) {
       lines.push(
         `Health check: HTTP ${report.health.status} at ${report.health.url}`,
       );
+
       if (report.health.bodyStatus) {
         lines.push(`Health body status: ${report.health.bodyStatus}`);
       }
+
       if (report.pathMode) {
         lines.push(
           `Release health commit: ${report.health.releaseCommit || "absent"} (${report.healthReleaseMatches ? "matches target" : "does not match target"})`,
@@ -680,21 +735,25 @@ export function formatReadinessReport({ commit, reports }) {
           `Release health commit: ${report.health.releaseCommit} (${report.healthReleaseMatches ? "matches target or legacy-unknown" : "does not match target"})`,
         );
       }
+
       if (report.pathMode) {
         lines.push(
           `Release health serveUnderPaths: ${report.health.serveUnderPaths ?? "absent"} (expected true)`,
         );
       }
+
       if (report.health.surface) {
         lines.push(
           `Release health surface: ${report.health.surface}; environment: ${report.health.releaseEnvironment || "unknown"}; ref: ${report.health.releaseRef || "unknown"}`,
         );
       }
+
       if (report.health.supabaseCheck) {
         lines.push(
           `Release health Supabase check: ${report.health.supabaseCheck}`,
         );
       }
+
       if (typeof report.health.latencyMs === "number") {
         lines.push(`Health response latency: ${report.health.latencyMs}ms`);
       }
@@ -706,16 +765,19 @@ export function formatReadinessReport({ commit, reports }) {
   }
 
   const switchProblem = crossProjectSwitchProblem(reports);
+
   if (switchProblem) {
     lines.push(`Switch: ${switchProblem}`);
     lines.push("");
   }
+
   const blocked = [
     ...reports
       .filter((report) => !report.ready)
       .map((report) => report.project),
     ...(switchProblem ? ["switch differs"] : []),
   ];
+
   lines.push(
     blocked.length === 0
       ? "Overall: READY"
@@ -735,6 +797,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--scope") {
       args.scope = argv.at(index + 1) ?? args.scope;
       index += 1;
@@ -771,6 +834,7 @@ function readCurrentCommit() {
 
 function readLocalVercelConfig(project) {
   const configPath = path.resolve(project.vercelConfigPath);
+
   return parseJson(readFileSync(configPath, "utf8"), {});
 }
 
@@ -790,6 +854,7 @@ function withLinkedProject(project, scope, fn) {
   const cwd = mkdtempSync(
     path.join(os.tmpdir(), `asym-vercel-${project.key}-`),
   );
+
   writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
 
   try {
@@ -800,6 +865,7 @@ function withLinkedProject(project, scope, fn) {
         cwd,
       },
     );
+
     return fn(cwd);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -822,6 +888,7 @@ function readProductionEnv(project, scope) {
       ],
       { cwd },
     );
+
     const { keys: envKeys, types: envTypes } = resolveProductionEnv(listOutput);
     const envPath = path.join(cwd, ".env.production.local");
     run(
@@ -839,6 +906,7 @@ function readProductionEnv(project, scope) {
       ],
       { cwd },
     );
+
     return {
       envKeys,
       envTypes,
@@ -855,6 +923,7 @@ function readDeployments(project, scope) {
     scope,
     "--format=json",
   ]);
+
   return parseVercelDeployments(output);
 }
 
@@ -873,6 +942,7 @@ export async function readHealth(
         project.healthUrl,
       ).href
     : project.healthUrl;
+
   const bypass = paths && env[BYPASS_SECRETS[project.key]];
   const startedAt = Date.now();
 
@@ -882,10 +952,13 @@ export async function readHealth(
       redirect: "error",
       headers: bypass ? { "x-vercel-protection-bypass": bypass } : {},
     });
+
     const text = await response.text();
     const body = parseJson(text, null);
+
     const observability =
       body && typeof body === "object" ? body.observability : null;
+
     const release = paths ? body?.release : observability?.release;
 
     return {
@@ -931,8 +1004,10 @@ export async function readHealth(
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
@@ -943,16 +1018,20 @@ async function main() {
   for (const project of PROJECTS) {
     const projectDetails = readProjectDetails(project, args.scope);
     const vercelConfig = readLocalVercelConfig(project);
+
     const { envKeys, envTypes, envValues } = readProductionEnv(
       project,
       args.scope,
     );
+
     const deployments = readDeployments(project, args.scope);
+
     const health = await readHealth(
       project,
       args.skipHealth,
       pathMode(envValues) || requestedPaths,
     );
+
     reports.push(
       summarizeProjectReadiness({
         project,

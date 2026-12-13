@@ -19,7 +19,7 @@ import { markStagedGiftRefunded } from "../giving/staged-gifts";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type Stripe from "stripe";
 
-export { getStripeObjectId };
+export { getStripeObjectId } from "./charge-refund-evidence";
 
 export const REFUND_LOCAL_MATCH_FAILED =
   "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.";
@@ -105,6 +105,7 @@ export function mergeStripeRefundIds(input: {
   const reported =
     input.verifiedIds ??
     (input.charge.refunds?.data ?? []).map(getStripeObjectId);
+
   return [
     ...new Set(
       [
@@ -126,6 +127,7 @@ export async function applyRefundedChargeToDonation(
   },
 ): Promise<StripeRefundOutcome> {
   const paymentIntentId = getStripeObjectId(charge.payment_intent);
+
   if (!paymentIntentId) {
     return {
       action: "charge_refund_missing_payment_intent",
@@ -154,19 +156,23 @@ export async function applyRefundedChargeToDonation(
     options.knownRefundIds ?? [],
     async () => {
       if (!options.stripe) throw new Error("No Stripe client supplied.");
+
       return options.stripe;
     },
   );
+
   const refundAmount = evidence.amount;
   const isFullRefund = refundAmount >= donation.amount;
   const status = isFullRefund ? "refunded" : donation.status;
   const previousIds = donation.stripe_refund_ids ?? [];
+
   const ids = mergeStripeRefundIds({
     existingIds: previousIds,
     charge,
     knownRefundIds: options.knownRefundIds,
     verifiedIds: evidence.ids,
   });
+
   const changed =
     donation.refund_amount !== refundAmount ||
     donation.status !== status ||
@@ -174,6 +180,7 @@ export async function applyRefundedChargeToDonation(
     (refundAmount > 0 ? !donation.refunded_at : !!donation.refunded_at) ||
     ids.length !== previousIds.length ||
     ids.some((id, index) => id !== previousIds[index]);
+
   if (changed) {
     const timestamp = new Date().toISOString();
     await updateDonation(supabaseAdmin, options.tenantId, donation.id, {
@@ -190,6 +197,7 @@ export async function applyRefundedChargeToDonation(
       updated_at: timestamp,
     });
   }
+
   const stagedGift = await markStagedGiftRefunded({
     supabaseAdmin,
     donationId: donation.id,
@@ -240,6 +248,7 @@ export async function reconcileStripeRefundLifecycle(params: {
   stripe?: StripeRefundReconciliationApi;
 }): Promise<StripeRefundOutcome> {
   const { supabaseAdmin, tenantId, refund } = params;
+
   const attempt = await loadContributionRefundAttemptByProviderReference({
     supabaseAdmin,
     tenantId,
@@ -286,6 +295,7 @@ export async function reconcileStripeRefundLifecycle(params: {
         },
       });
     }
+
     return {
       action: "refund_pending",
       donationId: attempt.donationId,
@@ -307,6 +317,7 @@ export async function reconcileStripeRefundLifecycle(params: {
         errorMessage: `Stripe reported refund status ${refund.status ?? "failed"}.`,
       },
     });
+
     return {
       action:
         terminalStatus === "canceled" ? "refund_canceled" : "refund_failed",
@@ -318,23 +329,29 @@ export async function reconcileStripeRefundLifecycle(params: {
 
   let localOutcome: StripeRefundOutcome | undefined;
   let localFailure: string | undefined;
+
   try {
     const stripe = params.stripe;
     let charge = typeof refund.charge === "object" ? refund.charge : null;
+
     if (!charge) {
       const chargeId = getStripeObjectId(refund.charge);
+
       if (!chargeId)
         throw new Error(
           "Stripe refund did not identify a charge to reconcile.",
         );
+
       if (!stripe) throw new Error("No charge evidence supplied.");
       charge = await stripe.charges.retrieve(chargeId);
     }
+
     localOutcome = await applyRefundedChargeToDonation(supabaseAdmin, charge, {
       tenantId,
       knownRefundIds: [refund.id],
       stripe,
     });
+
     if (
       localOutcome.action === "charge_refund_missing_payment_intent" ||
       localOutcome.action === "charge_refund_not_matched"
@@ -367,6 +384,7 @@ export async function reconcileStripeRefundLifecycle(params: {
       donationId: attempt.donationId,
       providerRefundId: refund.id,
     };
+
   return {
     ...localOutcome,
     handled: true,
@@ -385,6 +403,7 @@ export async function reconcileStripeRefundByProviderId(input: {
     tenantId: input.tenantId,
     providerReferenceId: input.providerRefundId,
   });
+
   if (
     attempt?.state === "finalized" &&
     attempt.providerOutcome &&
@@ -406,6 +425,7 @@ async function findProviderRefundForClaimedAttempt(params: {
   if (!params.stripe.refunds.list) {
     throw new Error("Stripe client cannot list refunds for claim recovery.");
   }
+
   const target: Pick<Stripe.RefundListParams, "payment_intent" | "charge"> =
     params.paymentIntentId
       ? { payment_intent: params.paymentIntentId }
@@ -413,6 +433,7 @@ async function findProviderRefundForClaimedAttempt(params: {
 
   const candidates = new Set<string>();
   let startingAfter: string | undefined;
+
   for (;;) {
     const page = await params.stripe.refunds.list({
       ...target,
@@ -420,9 +441,11 @@ async function findProviderRefundForClaimedAttempt(params: {
       expand: ["data.charge"],
       ...(startingAfter ? { starting_after: startingAfter } : {}),
     });
+
     for (const refund of page.data) {
       candidates.add(refund.id);
       const meta = refund.metadata ?? {};
+
       if (
         meta.refund_attempt_id === params.attempt.id ||
         meta.refund_idempotency_key === params.attempt.idempotencyKey
@@ -430,12 +453,15 @@ async function findProviderRefundForClaimedAttempt(params: {
         return refund;
       }
     }
+
     if (!page.has_more) break;
     const next = page.data.at(-1)?.id;
+
     if (!next || next === startingAfter)
       throw new Error("Incomplete refund list.");
     startingAfter = next;
   }
+
   if (
     (!params.attempt.recoveryContext ||
       params.attempt.recoveryContext.legacy) &&
@@ -443,6 +469,7 @@ async function findProviderRefundForClaimedAttempt(params: {
     params.stripe.events
   ) {
     let cursor: string | undefined;
+
     for (;;) {
       const events: Stripe.ApiList<Stripe.Event> =
         await params.stripe.events.list({
@@ -453,6 +480,7 @@ async function findProviderRefundForClaimedAttempt(params: {
           limit: 100,
           ...(cursor ? { starting_after: cursor } : {}),
         });
+
       for (const event of events.data) {
         if (
           event.type === "refund.created" &&
@@ -465,13 +493,16 @@ async function findProviderRefundForClaimedAttempt(params: {
           });
         }
       }
+
       if (!events.has_more) break;
       const next = events.data.at(-1)?.id;
+
       if (!next || next === cursor)
         throw new Error("Incomplete refund event list.");
       cursor = next;
     }
   }
+
   return null;
 }
 
@@ -482,8 +513,10 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
 }): Promise<StripeRefundOutcome> {
   const { supabaseAdmin } = params;
   const attempt = await advanceContributionRefundAttempt(params);
+
   if (!attempt)
     return { action: "refund_claim_already_resolved", handled: true };
+
   const waiting = async (reason: string, needsPerson = true) => {
     await noteContributionRefundRecovery({
       supabaseAdmin,
@@ -491,6 +524,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       reason,
       needsPerson,
     });
+
     return {
       action: "refund_claim_needs_review",
       donationId: attempt.donationId,
@@ -498,14 +532,17 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       reason,
     };
   };
+
   let matchedRefund: Stripe.Refund | null;
   const stripe = params.stripe;
+
   try {
     if (!stripe)
       return await waiting(
         "Verify the legacy refund against the original payment. Do not resend.",
       );
     const parameters = attempt.recoveryContext?.parameters;
+
     if (attempt.providerReferenceId) {
       matchedRefund = await stripe.refunds.retrieve(
         attempt.providerReferenceId,
@@ -518,12 +555,16 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         .eq("tenant_id", attempt.tenantId)
         .eq("id", attempt.donationId)
         .maybeSingle();
+
       if (error) throw new Error("Could not read refund target.");
+
       const paymentIntentId =
         parameters?.payment_intent ??
         donation?.stripe_payment_intent_id ??
         null;
+
       const chargeId = parameters?.charge ?? donation?.stripe_charge_id ?? null;
+
       if (!paymentIntentId && !chargeId)
         return waiting(
           "The original payment cannot be identified. Posting remains blocked.",
@@ -535,6 +576,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         attempt,
       });
     }
+
     if (
       !matchedRefund &&
       attempt.recoveryContext &&
@@ -546,6 +588,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         attempt,
         correctionRequestId: attempt.recoveryContext.approvalId,
       });
+
       return {
         action: released
           ? "refund_claim_expired_uncreated"
@@ -554,6 +597,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         donationId: attempt.donationId,
       };
     }
+
     if (
       !matchedRefund &&
       parameters &&
@@ -565,13 +609,17 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
           "The original refund decision is no longer current. Posting remains blocked.",
         );
       }
+
       const frozen = attempt.recoveryContext?.charge;
+
       if (!frozen?.id || !Number.isSafeInteger(frozen.amountRefunded)) {
         return waiting(
           "The original charge balance was not recorded. Posting remains blocked.",
         );
       }
+
       const charge = await stripe.charges.retrieve(frozen.id);
+
       if (
         charge.id !== frozen.id ||
         charge.amount_refunded !== frozen.amountRefunded
@@ -580,6 +628,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
           "The charge or its refunded amount has changed. Posting remains blocked.",
         );
       }
+
       try {
         matchedRefund = (
           await submitRefundParameters(
@@ -590,7 +639,9 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         ).refund;
       } catch (error) {
         const rejection = describeStripeRefundError(error);
+
         if (!rejection || rejection.ambiguous) throw error;
+
         const result = await finalizeContributionRefundAttempt({
           recovered: true,
           supabaseAdmin,
@@ -602,6 +653,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
             errorMessage: rejection.errorMessage,
           },
         });
+
         return {
           action: result.applied
             ? "refund_failed"
@@ -611,6 +663,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         };
       }
     }
+
     if (!matchedRefund)
       return waiting(
         "The provider has no refund that can be matched to this attempt. Finance must reconcile the original payment. Posting remains blocked.",
@@ -623,14 +676,17 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   }
 
   const providerStatus = matchedRefund.status ?? "pending";
+
   if (providerStatus === "succeeded") {
     let outcomeStatus: "succeeded" | "local_update_failed" = "succeeded";
     let errorCode: string | null = null;
     let errorMessage: string | null = null;
+
     const charge =
       typeof matchedRefund.charge === "object" && matchedRefund.charge !== null
         ? matchedRefund.charge
         : null;
+
     if (charge) {
       try {
         const localOutcome = await applyRefundedChargeToDonation(
@@ -642,6 +698,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
             stripe,
           },
         );
+
         if (
           localOutcome.action === "charge_refund_missing_payment_intent" ||
           localOutcome.action === "charge_refund_not_matched"
@@ -662,6 +719,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       errorMessage =
         "The Stripe refund succeeded without an expanded charge during recovery.";
     }
+
     const result = await finalizeContributionRefundAttempt({
       recovered: true,
       supabaseAdmin,
@@ -674,6 +732,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         ...(errorMessage ? { errorMessage } : {}),
       },
     });
+
     return {
       action: !result.applied
         ? "refund_claim_already_resolved"
@@ -700,6 +759,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
         : {}),
     },
   });
+
   return {
     action: !result.applied
       ? "refund_claim_already_resolved"
@@ -769,7 +829,9 @@ export async function retrieveLiveChargeForRefund(
     input.paymentIntentId,
     { expand: ["latest_charge"] },
   );
+
   const latestCharge = paymentIntent.latest_charge;
+
   if (typeof latestCharge === "object" && latestCharge !== null) {
     return latestCharge;
   }
@@ -787,17 +849,20 @@ export async function submitRefundParameters(
 ) {
   // An overdue dispatch permission must be reacquired by the scheduled worker.
   const now = Date.now();
+
   if (!(
     now < Date.parse(holder.updatedAt) + 60_000 &&
     now < Date.parse(holder.claimedAt) + REFUND_REPLAY_WINDOW_MS
   )) {
     throw new Error("Refund dispatch permission expired.");
   }
+
   const refund = await refunds.create(parameters, {
     idempotencyKey: `${holder.idempotencyKey}:refund`,
     maxNetworkRetries: 0,
     timeout: 80_000,
   });
+
   return {
     refund,
     charge: typeof refund.charge === "object" ? refund.charge : null,
@@ -834,13 +899,16 @@ export function describeStripeRefundError(
     code?: unknown;
     message?: unknown;
   };
+
   const errorType = typeof candidate.type === "string" ? candidate.type : null;
+
   if (!errorType) {
     return null;
   }
 
   const looksLikeStripeError =
     errorType.startsWith("Stripe") || typeof candidate.rawType === "string";
+
   if (!looksLikeStripeError) {
     return null;
   }
@@ -849,12 +917,14 @@ export function describeStripeRefundError(
     typeof candidate.code === "string" && candidate.code.length > 0
       ? candidate.code
       : errorType;
+
   const errorMessage =
     typeof candidate.message === "string" && candidate.message.length > 0
       ? candidate.message
       : "Stripe rejected the refund request.";
 
   const status = candidate.statusCode;
+
   const requestRejected =
     typeof status === "number"
       ? status >= 400 && status < 500
@@ -864,6 +934,7 @@ export function describeStripeRefundError(
           "StripeAuthenticationError",
           "StripePermissionError",
         ].includes(errorType);
+
   const uncertain =
     status === 408 ||
     status === 409 ||

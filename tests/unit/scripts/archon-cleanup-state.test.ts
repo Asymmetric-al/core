@@ -10,7 +10,9 @@ const labels = {
   "core.archon.run": "run-123",
   "core.archon.issue": "12",
 };
+
 const hash = "a".repeat(64);
+
 const cleanup = {
   runId: "run-123",
   issue: 12,
@@ -21,6 +23,7 @@ const cleanup = {
     labels,
   },
 };
+
 const evidence = {
   ok: true,
   cleanupConfirmed: true,
@@ -102,10 +105,12 @@ it("retains inline original evidence while permitting fully confirmed cleanup", 
     issue: cleanup.issue,
     receipt: { labels, stdout: "original output" },
   };
+
   const item = {
     cleanup: inline,
     cleanupReconciliation: { confirmed: true, evidence },
   };
+
   expect(hasUnconfirmedCleanup(item)).toBe(false);
   expect(item.cleanup).toBe(inline);
   expect(

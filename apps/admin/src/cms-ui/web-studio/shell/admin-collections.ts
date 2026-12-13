@@ -11,7 +11,9 @@ export function canReadCollection(
   slug: string,
 ): boolean {
   const read: unknown = permissions?.collections?.[slug]?.read;
+
   if (read === true) return true;
+
   return Boolean(
     read &&
     typeof read === "object" &&
@@ -28,7 +30,9 @@ export function canCreateCollection(
   slug: string,
 ): boolean {
   const create: unknown = permissions?.collections?.[slug]?.create;
+
   if (create === true) return true;
+
   return Boolean(
     create &&
     typeof create === "object" &&
@@ -41,7 +45,9 @@ export function canUpdateCollection(
   slug: string,
 ): boolean {
   const update: unknown = permissions?.collections?.[slug]?.update;
+
   if (update === true) return true;
+
   return Boolean(
     update &&
     typeof update === "object" &&

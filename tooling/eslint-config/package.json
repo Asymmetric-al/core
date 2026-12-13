@@ -5,7 +5,6 @@
   "description": "Shared ESLint configuration for Asymmetric.al monorepo (flat config exports)",
   "files": [
     "patches",
-    "workspace.mjs",
     "design-system-exceptions.mjs",
     "reui-data-grid-exceptions.mjs",
     "health.mjs",
@@ -16,23 +15,14 @@
     "oracles.mjs",
     "design-system.mjs",
     "turbo.json",
-    "base.mjs",
-    "nextjs.mjs",
-    "library.mjs",
     "own-api.mjs",
-    "restricted-imports.mjs",
     "tenant-navigation.mjs"
   ],
-  "main": "base.mjs",
+  "main": "design-system.mjs",
   "exports": {
-    "./workspace.mjs": "./workspace.mjs",
     "./design-system.mjs": "./design-system.mjs",
     "./turbo.json": "./turbo.json",
-    "./base.mjs": "./base.mjs",
-    "./nextjs.mjs": "./nextjs.mjs",
-    "./library.mjs": "./library.mjs",
     "./own-api.mjs": "./own-api.mjs",
-    "./restricted-imports.mjs": "./restricted-imports.mjs",
     "./tenant-navigation.mjs": "./tenant-navigation.mjs",
     "./no-comments.mjs": "./no-comments.mjs",
     "./oracles.mjs": "./oracles.mjs",
@@ -48,9 +38,7 @@
     "@typescript-eslint/parser": "*",
     "eslint": "^10.13.0",
     "eslint-config-next": "*",
-    "eslint-plugin-import-x": "*",
     "eslint-plugin-react-hooks": "*",
-    "eslint-plugin-unused-imports": "*",
     "typescript": "*"
   },
   "peerDependenciesMeta": {
@@ -69,13 +57,7 @@
     "eslint-config-next": {
       "optional": true
     },
-    "eslint-plugin-import-x": {
-      "optional": true
-    },
     "eslint-plugin-react-hooks": {
-      "optional": true
-    },
-    "eslint-plugin-unused-imports": {
       "optional": true
     },
     "typescript": {

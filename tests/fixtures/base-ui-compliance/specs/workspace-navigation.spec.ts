@@ -24,6 +24,7 @@ test("missionary public routes never mount or intercept workspace search", async
     await expect(
       page.getByRole("button", { name: "Search missionary pages" }),
     ).toHaveCount(0);
+
     const prevented = await page.evaluate(() => {
       const shortcut = new KeyboardEvent("keydown", {
         key: "k",
@@ -31,9 +32,12 @@ test("missionary public routes never mount or intercept workspace search", async
         bubbles: true,
         cancelable: true,
       });
+
       window.dispatchEvent(shortcut);
+
       return shortcut.defaultPrevented;
     });
+
     expect(prevented).toBe(false);
     await page.keyboard.press("Meta+k");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -44,6 +48,7 @@ test("shared palette preserves light and dark token contrast and keyboard dismis
   page,
 }, testInfo) => {
   await page.goto("/workspace.html?workspace=shared");
+
   if (testInfo.project.use.colorScheme === "dark")
     await page
       .locator("html")
@@ -54,9 +59,11 @@ test("shared palette preserves light and dark token contrast and keyboard dismis
   await expect(
     dialog.getByRole("combobox", { name: "Search shared navigation" }),
   ).toBeFocused();
+
   const result = await new AxeBuilder({ page })
     .include('[role="dialog"]')
     .analyze();
+
   expect(result.violations).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -68,10 +75,13 @@ for (const workspace of ["donor", "missionary"] as const) {
     page,
   }) => {
     await page.goto(`/workspace.html?workspace=${workspace}`);
+
     const trigger = page.getByRole("button", {
       name: `Search ${workspace} pages`,
     });
+
     await expect(page.locator("html")).toHaveClass(/light/);
+
     if (workspace === "missionary") {
       await expect(
         page.getByRole("button", { name: "Notifications" }),
@@ -85,15 +95,18 @@ for (const workspace of ["donor", "missionary"] as const) {
         page.getByRole("button", { name: "Help", exact: true }),
       ).toHaveCount(0);
       const phone = (page.viewportSize()?.width ?? 1280) < 768;
+
       if (phone)
         await page
           .locator("header")
           .getByRole("button", { name: "Toggle Sidebar", exact: true })
           .click();
+
       const account = page.getByRole("button", {
         name: "Account menu for Avery Lopez",
         exact: true,
       });
+
       const accountSize = await account.boundingBox();
       expect(accountSize?.width).toBeGreaterThanOrEqual(44);
       expect(accountSize?.height).toBeGreaterThanOrEqual(44);
@@ -103,27 +116,34 @@ for (const workspace of ["donor", "missionary"] as const) {
       ).toHaveAttribute("href", "/help/about");
       await page.keyboard.press("Escape");
       await expect(account).toBeFocused();
+
       if (phone) {
         await page.keyboard.press("Escape");
         await expect(account).toBeHidden();
       }
     }
+
     await trigger.focus();
     await page.keyboard.press("Control+k");
+
     const dialog = page.getByRole("dialog", {
       name: `${workspace === "donor" ? "Donor" : "Missionary"} navigation`,
     });
+
     const search = dialog.getByRole("combobox", {
       name: `Search ${workspace} navigation`,
     });
+
     await expect(search).toBeFocused();
     await search.fill("settings");
     await expect(
       dialog.getByRole("option", { name: "Settings" }),
     ).toBeVisible();
+
     const result = await new AxeBuilder({ page })
       .include('[role="dialog"]')
       .analyze();
+
     expect(result.violations).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
@@ -167,6 +187,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
     ],
     phone: ["Overview", "Updates", "Giving", "Recurring", "Payments"],
   };
+
   for (const [width, names] of [
     [1280, sections.desktop],
     [390, sections.phone],
@@ -174,6 +195,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
     await page.setViewportSize({ width, height: 800 });
     await page.goto("/workspace.html?workspace=donor");
     const nav = page.getByRole("navigation", { name: "Donor workspace" });
+
     for (const name of names) {
       const link = nav.getByRole("link", { name, exact: true });
       await expect(link).toBeVisible();
@@ -181,6 +203,7 @@ test("donor portal sections are labelled links at desktop and phone widths", asy
       expect(size?.width).toBeGreaterThanOrEqual(44);
       expect(size?.height).toBeGreaterThanOrEqual(44);
     }
+
     await expect(
       page.getByRole("button", { name: "Account menu for Avery Lopez" }),
     ).toBeVisible();

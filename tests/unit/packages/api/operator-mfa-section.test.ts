@@ -4,6 +4,7 @@ const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "owner@example.test",
 };
+
 const GOOD = "492039";
 const LEASE_MS = 2 * 60 * 1000;
 
@@ -31,6 +32,7 @@ async function pass(method: string, factorId?: string) {
       gate.method === method &&
       (gate.factorId === undefined || gate.factorId === factorId),
   );
+
   if (index < 0) return;
   const [gate] = h.gates.splice(index, 1);
   gate!.reached();
@@ -41,6 +43,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (_scope: unknown, transport: unknown) => {
     h.transport(transport);
     const session = { level: h.levels.shift() ?? "aal1" };
+
     return {
       auth: {
         getUser: async () => ({ data: { user: OPERATOR }, error: null }),
@@ -48,6 +51,7 @@ vi.mock("@asym/database/supabase/server", () => ({
         mfa: {
           listFactors: async () => {
             await pass("listFactors");
+
             return {
               data: {
                 all: [...h.factors].map(([id, status]) => ({
@@ -71,6 +75,7 @@ vi.mock("@asym/database/supabase/server", () => ({
             const id = `f-new-${h.seq}`;
             h.factors.set(id, "unverified");
             h.calls.push(`enroll:${id}`);
+
             return {
               data: { id, totp: { qr_code: "<svg/>", secret: "S" } },
               error: null,
@@ -85,18 +90,22 @@ vi.mock("@asym/database/supabase/server", () => ({
           }) => {
             await pass("challengeAndVerify", factorId);
             h.calls.push(`verify:${factorId}`);
+
             if (!h.factors.has(factorId))
               return { error: { code: "mfa_factor_not_found", status: 404 } };
+
             if (code !== GOOD)
               return {
                 error: { code: "mfa_verification_failed", status: 422 },
               };
             h.factors.set(factorId, "verified");
             session.level = "aal2";
+
             return { error: null };
           },
           unenroll: async ({ factorId }: { factorId: string }) => {
             await pass("unenroll", factorId);
+
             if (
               h.factors.get(factorId) === "verified" &&
               session.level !== "aal2"
@@ -104,6 +113,7 @@ vi.mock("@asym/database/supabase/server", () => ({
               return { error: { code: "insufficient_aal", status: 403 } };
             h.calls.push(`unenroll:${factorId}`);
             h.factors.delete(factorId);
+
             return { error: null };
           },
         },
@@ -115,26 +125,32 @@ vi.mock("@asym/database/supabase/server", () => ({
     };
   },
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => {
     await Promise.resolve();
+
     if (h.lease) return null;
     h.leases += 1;
     h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+
     return h.lease;
   },
   releaseLinkIssuanceLease: async (_account: string, token: string) => {
     if (h.lease === token) h.lease = null;
   },
 }));
+
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: async (key: object) => ({ ...key, window: "w-1" }),
   settleSignInAttempt: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   operatorCodesLeft: async () => true,
   recordRefusedCode: async () => undefined,
 }));
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
@@ -159,8 +175,10 @@ function call(path: string, body?: unknown) {
 }
 
 const enrol = () => enrolPOST(call("/api/operator/mfa/enrol", {}));
+
 const remove = (factorId: string) =>
   removePOST(call("/api/operator/mfa/remove", { factorId }));
+
 const verify = (factorId: string, code = GOOD) =>
   verifyPOST(call("/api/operator/mfa/verify", { factorId, code }));
 
@@ -170,6 +188,7 @@ function hold(method: string, factorId?: string) {
   const opened = new Promise<void>((resolve) => (release = resolve));
   const arrived = new Promise<void>((resolve) => (reached = resolve));
   h.gates.push({ method, factorId, reached, opened });
+
   return { arrived, release };
 }
 
@@ -257,9 +276,11 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
   it("a stalled provider call ends well before the section's lease would", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await readState(call("/api/operator/mfa"));
+
     const transport = h.transport.mock.calls.at(-1)?.[0] as {
       fetch?: typeof fetch;
     };
+
     expect(typeof transport?.fetch).toBe("function");
     vi.stubGlobal(
       "fetch",
@@ -271,6 +292,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
         }),
     );
     let settled = false;
+
     const pending = transport.fetch!(
       "https://example.supabase.co/auth/v1/factors/f-1",
       { method: "DELETE" },
@@ -278,6 +300,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
       () => (settled = true),
       () => (settled = true),
     );
+
     await vi.advanceTimersByTimeAsync(LEASE_MS / 2);
     await pending;
     expect(settled).toBe(true);

@@ -53,12 +53,14 @@ it("rejects incomplete intake and staging rows before creating a payment fixture
   expect(
     stagedGift.parse({ ...stage, revision: "2026-12-12 00:00:00+00" }).amount,
   ).toBe(50);
+
   const state = {
     amount: "50",
     revision: "2026-12-12 00:00:00+00",
     allocation_status: "single_allocation",
     reviewed_at: null,
   };
+
   expect(reviewState.safeParse(state).success).toBe(true);
   expect(reviewState.safeParse({ ...state, amount: null }).success).toBe(false);
 });
@@ -73,8 +75,10 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     let reviews: ReviewSeen[] = [];
     let world: World;
+
     const { db, setup, close, call, footprint, linesOf, commitChecks } =
       moneyFixture();
+
     beforeAll(async () => {
       world = await setup();
     }, 60_000);
@@ -84,6 +88,7 @@ describe.skipIf(!ADMIN_URL)(
       const entity = c.lines[0]!.target.entity;
       const amount = total(c.lines.map((line) => line.amount)) + c.fee;
       const a = await call(c);
+
       if (!a.ok)
         throw new Error(
           `a gift the plan accepts was refused while preparing a review: ${refusalOf(a)} ${show(c)}`,
@@ -91,6 +96,7 @@ describe.skipIf(!ADMIN_URL)(
       const r = createdGift.parse(a.rows[0]?.r);
       const pi = paymentIntent();
       await recordReference(db, r.donation_id, pi);
+
       const event = await storeEvent(
         db,
         { ...world.side, account: world.account[entity] },
@@ -103,18 +109,22 @@ describe.skipIf(!ADMIN_URL)(
           },
         },
       );
+
       const outcome = await work(db, event.id);
       await role(db, null);
+
       const stage = await db.query(
         `SELECT id, amount::bigint AS amount, legal_entity_id, updated_at::text AS revision
              FROM public.staged_gifts WHERE donation_id = $1`,
         [r.donation_id],
       );
+
       if (!stage.rows.length)
         throw new Error(
           `paying ${r.donation_id} staged no gift for the review campaign: the payment answered ${show(outcome)}`,
         );
       const gift = stagedGift.parse(stage.rows[0]);
+
       return {
         id: gift.id,
         amount,
@@ -142,16 +152,20 @@ describe.skipIf(!ADMIN_URL)(
 
     async function giftState(id: string): Promise<GiftState> {
       await role(db, null);
+
       const state = await db.query(
         "SELECT amount::bigint AS amount, updated_at::text AS revision, allocation_status, reviewed_at::text AS reviewed_at FROM public.staged_gifts WHERE id = $1",
         [id],
       );
+
       const gift = reviewState.parse(state.rows[0]);
+
       const lines = await linesOf(
         "staged_gift_allocations",
         "staged_gift_id",
         id,
       );
+
       const result = await db.query(
         `SELECT
            (SELECT count(*)::int FROM public.audit_logs
@@ -164,7 +178,9 @@ describe.skipIf(!ADMIN_URL)(
                AND action = 'contributions.staged_gift.review_allocations') AS commands`,
         [world.side.tenant, world.reviewer.user, id],
       );
+
       const { audit, commands } = reviewCounts.parse(result.rows[0]);
+
       return {
         gift,
         lines,
@@ -179,15 +195,19 @@ describe.skipIf(!ADMIN_URL)(
       edit: ReviewCase,
     ): Promise<ReviewSeen["command"]> {
       const writes: string[] = [];
+
       const observe = (notice: { code?: string; message?: string }) => {
         if (notice.code === "P2671") writes.push(notice.message ?? "");
       };
+
       await db.query(`SAVEPOINT money_review;
         SET LOCAL client_min_messages = notice;
         SET LOCAL test.observe_review_writes = 'on'`);
+
       try {
         const before = await giftState(gift.id);
         db.on("notice", observe);
+
         const a = await asCaller(
           db,
           world.reviewer,
@@ -200,7 +220,9 @@ describe.skipIf(!ADMIN_URL)(
             "Generated re-designation of the donor's lines",
           ],
         ).finally(() => db.off("notice", observe));
+
         const atCommit = a.ok ? await commitChecks() : null;
+
         return {
           writes,
           stage: !a.ok ? "call" : atCommit === null ? "accepted" : "commit",
@@ -218,14 +240,17 @@ describe.skipIf(!ADMIN_URL)(
       edit: ReviewCase,
     ): Promise<ReviewSeen["direct"]> {
       await db.query("SAVEPOINT money_direct");
+
       try {
         const before = await giftState(gift.id);
         await role(db, "service_role");
+
         const removed = await attempt(
           db,
           "DELETE FROM public.staged_gift_allocations WHERE tenant_id = $1 AND staged_gift_id = $2",
           [world.side.tenant, gift.id],
         );
+
         const written = removed.ok
           ? await attempt(
               db,
@@ -249,13 +274,18 @@ describe.skipIf(!ADMIN_URL)(
               ],
             )
           : removed;
+
         await role(db, null);
+
         const deleteRefusal = written.ok
           ? await commitChecks("allocation-delete")
           : null;
+
         const atCommit = written.ok ? await commitChecks() : null;
+
         if (!written.ok || atCommit !== null)
           await db.query("ROLLBACK TO SAVEPOINT money_direct");
+
         return {
           deleteRefusal,
           stage: !written.ok
@@ -271,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT money_direct");
       }
     }
+
     describe("a paid gift's allocations reviewed by staff and written directly, each rolled back", () => {
       beforeAll(async () => {
         await role(db, null);
@@ -284,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
             RETURN NULL;
           END $$;
         `);
+
         for (const table of [
           "staged_gifts",
           "staged_gift_allocations",
@@ -296,14 +328,18 @@ describe.skipIf(!ADMIN_URL)(
             FOR EACH STATEMENT EXECUTE FUNCTION pg_temp.observe_review_write()
           `);
         reviews = [];
+
         const raws = [
           ...fc.sample(rawReview, { seed: SEED, numRuns: REVIEW_RUNS }),
           ...REVIEW_EDGES.map(edgeReview),
         ];
+
         for (const [i, raw] of raws.entries()) {
           await db.query("SAVEPOINT money_staged");
+
           try {
             const gift = await paid(reviewGift(world, raw));
+
             const review = editOf(
               world,
               gift,
@@ -312,6 +348,7 @@ describe.skipIf(!ADMIN_URL)(
                 ? `generated review ${i + 1}`
                 : `constructed review on ${raw.cents} cents, ${raw.edit}, delta ${raw.delta}`,
             );
+
             reviews.push({
               gift,
               review,
@@ -329,6 +366,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("each generated review isolates the intended rule, even when a requested fee increase would consume the last donor cent", () => {
         expect(reviews.length).toBe(REVIEW_RUNS + REVIEW_EDGES.length);
+
         for (const [i, edge] of REVIEW_EDGES.entries()) {
           const { gift, review } = reviews[REVIEW_RUNS + i]!;
           expect(gift.fee, review.label).toBe(edge.covered ? 32 : 0);
@@ -341,40 +379,50 @@ describe.skipIf(!ADMIN_URL)(
             ...edge.fees.map((amount) => [true, amount]),
           ]);
         }
+
         for (const { gift, review, owed } of reviews) {
           const why = `${review.label} (${review.edit}) ${show(review.elements)}`;
           const donors = review.elements.filter((e) => !e.fee);
           expect(donors.length, why).toBeGreaterThan(0);
+
           for (const line of review.elements) {
             expect(
               Number.isSafeInteger(line.amount) && line.amount > 0,
               why,
             ).toBe(true);
           }
+
           const sum = total(review.elements.map((e) => e.amount));
+
           if (review.edit === "sum_low" || review.edit === "sum_high") {
             expect(owed.broken, why).toEqual([
               "the lines do not sum to the amount charged",
             ]);
+
             if (review.edit === "sum_low")
               expect(sum, why).toBeLessThan(gift.amount);
             else expect(sum, why).toBeGreaterThan(gift.amount);
             continue;
           }
+
           expect(sum, why).toBe(gift.amount);
+
           if (review.edit === "redesignate") {
             expect(owed.broken, why).toEqual([]);
             continue;
           }
+
           if (review.edit === "other_entity") {
             expect(owed.broken, why).toEqual([
               "the lines name two legal entities",
             ]);
             continue;
           }
+
           expect(owed.broken, why).toEqual([
             "the fee-cover line is not the intake's",
           ]);
+
           for (const line of donors) {
             expect(world.targets[gift.entity], why).toContainEqual({
               entity: gift.entity,
@@ -383,9 +431,12 @@ describe.skipIf(!ADMIN_URL)(
                 : { missionary: line.missionary_id }),
             });
           }
+
           const fees = review.elements.filter((e) => e.fee);
+
           for (const fee of fees)
             expect(fee.fund_id, why).toBe(world.feeFund[gift.entity]);
+
           if (review.edit === "fee_changed") {
             expect(fees, why).toHaveLength(1);
             expect(fees[0]!.amount, why).not.toBe(gift.fee);
@@ -403,6 +454,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("staging preserves intake lines and staff can re-designate donor lines within one legal entity while preserving the charge and fee line (plan 430, 464, 1165)", () => {
         expect(reviews.length).toBe(REVIEW_RUNS + REVIEW_EDGES.length);
+
         for (const { gift, review } of reviews) {
           const why = `${review.label}: ${show(gift)}`;
           expect(gift.observed, why).toEqual({
@@ -415,6 +467,7 @@ describe.skipIf(!ADMIN_URL)(
             sortedKeys(gift.intakeLines),
           );
         }
+
         const accepted = reviews.filter((r) => r.owed.accept);
         expect(
           accepted.filter((r) => r.gift.fee > 0).length,
@@ -424,6 +477,7 @@ describe.skipIf(!ADMIN_URL)(
           accepted.filter((r) => r.gift.fee === 0).length,
           "the campaign reaches re-designations of gifts with no fee cover",
         ).toBeGreaterThan(10);
+
         for (const { gift, review, command } of accepted) {
           const why = `${review.label}: ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("accepted");
@@ -449,6 +503,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("review refuses wrong totals, changed fee lines and targets of another legal entity before any write to the gift, lines, audit or command log (plan 430, 464, 1177)", () => {
         const refused = reviews.filter((r) => !r.owed.accept);
+
         for (const edit of [
           "sum_low",
           "sum_high",
@@ -464,6 +519,7 @@ describe.skipIf(!ADMIN_URL)(
               .filter((r) => !r.owed.accept && r.review.edit === edit).length,
             `the campaign reaches a ${edit} review`,
           ).toBeGreaterThan(2);
+
         for (const { gift, review, owed, command } of refused) {
           const why = `${review.label} (${review.edit}; the plan refuses: ${owed.broken.join("; ")}): ${command.stage} ${command.refusal} ${show({ gift, elements: review.elements })}`;
           expect(command.stage, why).toBe("call");
@@ -477,11 +533,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(command.after, why).toEqual(command.before);
           expect(command.writes, why).toEqual([]);
         }
+
         const controls = reviews.filter((r) => r.owed.accept);
         expect(
           controls.length,
           "valid reviews calibrate the write probe",
         ).toBeGreaterThan(0);
+
         for (const { command, review } of controls) {
           const why = `${review.label}: valid review control (${command.refusal ?? "accepted"})`;
           expect(command.stage, why).toBe("accepted");
@@ -499,6 +557,7 @@ describe.skipIf(!ADMIN_URL)(
       it("every accepted review adds one audit and one successful command for this reviewer and gift", () => {
         const approved = reviews.filter(({ owed }) => owed.accept);
         expect(approved.length).toBeGreaterThan(0);
+
         for (const { command, review } of approved) {
           expect(command.after.reviewAudit, review.label).toBe(
             command.before.reviewAudit + 1,
@@ -511,17 +570,21 @@ describe.skipIf(!ADMIN_URL)(
 
       it("inserting one extra donor cent without a delete fails the deferred allocation check", async () => {
         await db.query("SAVEPOINT money_extra_cent");
+
         try {
           const gift = await paid(
             reviewGift(world, edgeReview(REVIEW_EDGES[0]!)),
           );
+
           expect(gift.stagedAtCommit).toBeNull();
           await role(db, null);
+
           const constraint = await db.query(
             `SELECT condeferrable, condeferred FROM pg_catalog.pg_constraint
               WHERE conrelid = 'public.staged_gift_allocations'::regclass
                 AND conname = 'staged_gift_allocations_balance'`,
           );
+
           expect(constraint.rows).toEqual([
             { condeferrable: true, condeferred: true },
           ]);
@@ -530,6 +593,7 @@ describe.skipIf(!ADMIN_URL)(
             "SET CONSTRAINTS public.staged_gift_allocations_balance DEFERRED",
           );
           await role(db, "service_role");
+
           const extra = await attempt(
             db,
             `INSERT INTO public.staged_gift_allocations
@@ -540,6 +604,7 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY line_number LIMIT 1 RETURNING amount::int AS cents`,
             [world.side.tenant, gift.id],
           );
+
           expect(extra.ok, show(extra)).toBe(true);
           expect(extra.rows).toEqual([{ cents: 1 }]);
           expect(await commitChecks()).toBe(
@@ -554,6 +619,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("deferred checks allow balanced two-statement rewrites under default timing and reject wrong totals or a changed fee line by commit (Phase 13 PRD 815, 2026, plan 430 and donation-lifecycle 70–71)", () => {
         const balanced = reviews.filter((r) => r.owed.accept);
+
         const unbalanced = reviews
           .slice(0, REVIEW_RUNS)
           .filter(
@@ -561,6 +627,7 @@ describe.skipIf(!ADMIN_URL)(
               !r.owed.accept &&
               !r.owed.broken.includes("the lines name two legal entities"),
           );
+
         expect(
           balanced.length,
           "the campaign reaches balanced rewrites",
@@ -575,6 +642,7 @@ describe.skipIf(!ADMIN_URL)(
           unbalanced.filter((r) => r.review.edit.startsWith("fee_")).length,
           "the campaign reaches rewrites that change the fee-cover line",
         ).toBeGreaterThan(5);
+
         for (const { gift, review, direct } of balanced) {
           const why = `${review.label}: ${direct.refusal} ${show({ gift, elements: review.elements })}`;
           expect(direct.deleteRefusal, why).toBeNull();
@@ -584,10 +652,12 @@ describe.skipIf(!ADMIN_URL)(
             sortedKeys(review.elements),
           );
         }
+
         for (const { gift, review, owed, direct } of reviews) {
           if (owed.accept) continue;
           const why = `${review.label} (${review.edit}): ${direct.refusal} ${show({ gift, elements: review.elements })}`;
           expect(direct.stage, why).not.toBe("accepted");
+
           if (review.edit === "other_entity" || review.edit === "fee_doubled") {
             expect(direct.stage, why).toBe("call");
             expect(direct.refusal, why).toMatch(
@@ -603,6 +673,7 @@ describe.skipIf(!ADMIN_URL)(
               "23514 staged_gift_allocations_unbalanced",
             );
           }
+
           expect(direct.after, why).toEqual(direct.before);
         }
       });

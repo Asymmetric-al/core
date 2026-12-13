@@ -16,12 +16,15 @@ export const POST = withNoStore(
   withOperation(
     async ({ auth, request, sessionClient, requestId }) => {
       const body = await readBody(request, brandBodySchema, "displayName");
+
       if (!body.ok) return body.response;
       const client = sessionClient as unknown as SitesRpcClient;
+
       const { data, error } = await client.rpc("set_account_brand", {
         p_tenant_id: auth.tenantId,
         p_display_name: body.data.displayName,
       });
+
       if (error) {
         return commandRefusal(
           "brand",
@@ -30,8 +33,11 @@ export const POST = withNoStore(
           requestId,
         );
       }
+
       const brand = brandFromCommand(data, auth.tenantId);
+
       if (!brand) return sitesFailure("brand", null, requestId);
+
       return NextResponse.json({ brand }, { status: 200 });
     },
     { freshProof: true, capability: SITES_CAPABILITY },

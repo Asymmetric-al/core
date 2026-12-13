@@ -143,6 +143,7 @@ function rawUrl({ repo, ref, sourcePath }) {
 
 async function fetchText(url) {
   const response = await fetch(url);
+
   if (!response.ok) {
     throw new Error(`Unable to fetch ${url}: ${response.status}`);
   }
@@ -171,10 +172,13 @@ async function writeReference({
   targetSkillName,
 }) {
   let referenceText = await fetchText(rawUrl({ repo, ref, sourcePath }));
+
   if (targetSkillName === "inngest-api" && fileName === "rest-api-v2.md") {
     const upstreamLink = "(cli-commands.md#insights-sql-over-execution-data)";
+
     const resolvedLink =
       "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)";
+
     if (referenceText.includes(upstreamLink)) {
       referenceText = referenceText.replace(upstreamLink, resolvedLink);
     } else if (!referenceText.includes(resolvedLink)) {
@@ -183,6 +187,7 @@ async function writeReference({
       );
     }
   }
+
   const referencesDir = path.join(skillsRoot, targetSkillName, "references");
 
   await mkdir(referencesDir, { recursive: true });
@@ -204,11 +209,13 @@ function applyRepoOverlay(skillName, content) {
   if (["inngest-api", "inngest-api-cli"].includes(skillName)) {
     const cloudRoute =
       "For Cloud operations with connected MCP tools, use `inngest-cloud` first.";
+
     if (!nextContent.includes(cloudRoute)) {
       throw new Error(
         "Unable to apply Inngest Cloud routing overlay; upstream text changed.",
       );
     }
+
     nextContent = nextContent.replace(
       cloudRoute,
       "For Cloud operations, prefer available connected Inngest Cloud MCP tools. This repository does not install the upstream inngest-cloud skill.",
@@ -477,6 +484,7 @@ async function main() {
       "references",
       retired.fileName,
     );
+
     await rm(retiredPath, { force: true });
   }
 

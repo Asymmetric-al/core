@@ -72,8 +72,10 @@ const ROW_INTERACTIVE_SELECTOR = [
 
 function startsOnRowControl(target: EventTarget | null) {
   const element = target as Element | null;
+
   if (typeof element?.closest !== "function") return false;
   const control = element.closest(ROW_INTERACTIVE_SELECTOR);
+
   return Boolean(control && control.closest("tr, li"));
 }
 
@@ -154,19 +156,28 @@ function usePanelWidth<T extends HTMLElement>(
   const [width, setWidth] = useState<number | null>(null);
   useIsomorphicLayoutEffect(() => {
     const element = ref.current;
+
     if (!enabled || !element) return;
+
     const update = (next: number) => {
       if (next > 0) setWidth(Math.round(next));
     };
+
     update(element.getBoundingClientRect().width);
+
     if (typeof ResizeObserver === "undefined") return;
+
     const observer = new ResizeObserver((entries) => {
       const entry = entries.find((candidate) => candidate.target === element);
+
       if (entry) update(entry.contentRect.width);
     });
+
     observer.observe(element);
+
     return () => observer.disconnect();
   }, [enabled, ref]);
+
   return width;
 }
 
@@ -218,6 +229,7 @@ function DataGridPanelMobileList<TData extends object>({
   const balancedCards = cards && cardLayout === "balanced";
   // A 3n + 1 result ends with two pairs rather than a stranded single card.
   const trailingPairCount = rows.length % 3 === 1 ? 4 : rows.length % 3;
+
   if (isLoading && rows.length === 0) {
     return (
       <div aria-busy="true" className="flex flex-col gap-2 px-4">
@@ -227,9 +239,11 @@ function DataGridPanelMobileList<TData extends object>({
       </div>
     );
   }
+
   if (rows.length === 0) {
     return <div className="px-4">{empty}</div>;
   }
+
   return (
     <div className="flex flex-col gap-3 px-4">
       <ul
@@ -322,30 +336,38 @@ export function DataGridPanel<TData extends object>({
 }: DataGridPanelProps<TData>) {
   const isMobile = useIsMobile();
   const sectionRef = useRef<HTMLElement>(null);
+
   const panelWidth = usePanelWidth(
     sectionRef,
     view === "auto" && Boolean(renderMobileRow),
   );
+
   const columnsWidth = table
     .getVisibleLeafColumns()
     .reduce((sum, column) => sum + column.getSize(), 0);
+
   const columnsOverflow =
     view === "auto" && panelWidth !== null && columnsWidth > panelWidth;
+
   const showMobileList =
     Boolean(renderMobileRow) &&
     (isMobile === true || view === "list" || columnsOverflow);
+
   // No records means nothing to page through: no "0 - 0 of 0" pager.
   const showPagination = Boolean(pagination) && !error && recordCount > 0;
   // Set in the capture phase, read by the row's (bubble) click handler and
   // cleared once the click reaches the panel again.
   const clickStartedOnRowControl = useRef(false);
+
   const handleRowClick = onRowClick
     ? (row: TData) => {
         if (clickStartedOnRowControl.current) return;
         onRowClick(row);
       }
     : undefined;
+
   const enableRowSelection = Boolean(table.options.enableRowSelection);
+
   const paginationSizes =
     typeof pagination === "object" ? pagination.sizes : undefined;
 

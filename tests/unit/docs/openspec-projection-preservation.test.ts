@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
 const require = createRequire(path.join(root, "package.json"));
+
 const mergerPath = path.join(
   path.dirname(require.resolve("@fission-ai/openspec")),
   "core/specs-apply.js",
@@ -35,13 +36,16 @@ describe("source-owned OpenSpec projection merging", () => {
       const { findSpecUpdates, buildUpdatedSpec } = await import(
         pathToFileURL(mergerPath).href
       );
+
       const updates = await findSpecUpdates(
         path.join(root, "openspec/changes", change),
         path.join(root, "openspec/specs"),
       );
+
       const update = updates.find(
         (item: { id: string }) => item.id === capability,
       );
+
       expect(update).toBeDefined();
       const result = await buildUpdatedSpec(update, change, { silent: true });
       expect(result.warnings).toEqual([]);

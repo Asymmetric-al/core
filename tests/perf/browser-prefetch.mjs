@@ -4,6 +4,7 @@ import { expect } from "@playwright/test";
 
 function forLink(request, link) {
   const url = new URL(request.url);
+
   return (
     Boolean(request.prefetch) &&
     url.origin === link.origin &&
@@ -20,9 +21,11 @@ export function directoryPrefetchCost(
   readsPerRequest,
 ) {
   const link = new URL(target);
+
   const requestsPerLink = requests.filter((request) =>
     forLink(request, link),
   ).length;
+
   return {
     link: link.pathname,
     linksPerView,
@@ -50,10 +53,12 @@ export async function observeDirectoryPrefetch(
   const requests = [];
   const failed = [];
   const cancelled = [];
+
   const observation = (req) => ({
     url: req.url(),
     prefetch: req.headers()["next-router-prefetch"],
   });
+
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === site.origin
       ? route.continue()
@@ -63,6 +68,7 @@ export async function observeDirectoryPrefetch(
   page.on("requestfailed", (req) => {
     const sink =
       req.failure()?.errorText === "net::ERR_ABORTED" ? cancelled : failed;
+
     sink.push(observation(req));
   });
   page.on("response", (res) => {
@@ -79,15 +85,18 @@ export async function observeDirectoryPrefetch(
   await page.waitForLoadState("networkidle");
   const failedRequests = failed.filter((req) => forLink(req, target)).length;
   assert.equal(failedRequests, 0, "Unexpected browser prefetch failures");
+
   const cancelledRequests = cancelled.filter((req) =>
     forLink(req, target),
   ).length;
+
   const linksPerView = await links.count();
   assert.equal(
     linksPerView,
     1,
     "The stand-in measures one visible directory link.",
   );
+
   return {
     ...directoryPrefetchCost(
       requests,

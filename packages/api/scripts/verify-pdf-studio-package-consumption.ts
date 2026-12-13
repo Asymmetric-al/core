@@ -16,6 +16,7 @@ import {
 } from "@asym/pdf-template-schema";
 
 const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
 const preflight = preflightPdfTemplate({
   template: fixture.template,
   dataContext: fixture.sampleData,

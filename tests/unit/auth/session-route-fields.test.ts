@@ -4,6 +4,7 @@ const USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
   email: "ada@example.test",
 };
+
 const NAMED = [
   "avatar_url",
   "display_name",
@@ -13,6 +14,7 @@ const NAMED = [
   "last_name",
   "user_id",
 ];
+
 const ROW = {
   id: "p-1",
   user_id: USER.id,
@@ -40,6 +42,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     from: () => ({
       select: (columns: string) => {
         h.select(columns);
+
         return {
           eq: () => ({ maybeSingle: async () => ({ data: ROW, error: null }) }),
         };
@@ -58,10 +61,12 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
   it("asks for the named fields one by one, never every column", async () => {
     await GET(new Request("http://localhost:3000/api/auth/session?profile=1"));
     expect(h.select).toHaveBeenCalledTimes(1);
+
     const columns = String(h.select.mock.calls[0]![0])
       .split(",")
       .map((column) => column.trim())
       .sort();
+
     expect(columns).toEqual(NAMED);
   });
 
@@ -69,9 +74,11 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
     const response = await GET(
       new Request("http://localhost:3000/api/auth/session?profile=1"),
     );
+
     const body = (await response.json()) as {
       profile: Record<string, unknown>;
     };
+
     expect(Object.keys(body.profile).sort()).toEqual(NAMED);
     expect(body.profile).not.toHaveProperty("tenant_id");
     expect(body.profile).not.toHaveProperty("role");

@@ -8,11 +8,14 @@ export interface ReencryptionReport {
 function failureDetail(error: unknown): string {
   if (typeof error === "object" && error !== null) {
     const { code, status } = error as { code?: unknown; status?: unknown };
+
     if (typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code))
       return `code ${code}`;
+
     if (typeof status === "number" && Number.isInteger(status))
       return `status ${status}`;
   }
+
   return "no code";
 }
 
@@ -26,9 +29,11 @@ interface ScriptArguments {
 
 function parseArguments(argv: readonly string[]): ScriptArguments | null {
   const parsed: ScriptArguments = { write: false, projectRef: null };
+
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     const value = argv[index + 1] ?? "";
+
     if (argument === "--write" && !parsed.write) {
       parsed.write = true;
     } else if (
@@ -42,12 +47,14 @@ function parseArguments(argv: readonly string[]): ScriptArguments | null {
       return null;
     }
   }
+
   return parsed;
 }
 
 function databaseAddress(databaseUrl: string | undefined): URL | null {
   if (!databaseUrl || !URL.canParse(databaseUrl)) return null;
   const address = new URL(databaseUrl);
+
   return address.hostname && ["http:", "https:"].includes(address.protocol)
     ? address
     : null;
@@ -62,8 +69,10 @@ function hostOfProject(host: string, projectRef: string): boolean {
 function targetRefusal(parsed: ScriptArguments, host: string): string | null {
   if (parsed.write && parsed.projectRef === null)
     return `${STOPPED} --write needs --project-ref <ref>.`;
+
   if (parsed.projectRef !== null && !hostOfProject(host, parsed.projectRef))
     return `${STOPPED} the database host is not the one --project-ref names.`;
+
   return null;
 }
 
@@ -74,31 +83,44 @@ export async function runReencryption(input: {
   write: (line: string) => void;
 }): Promise<number> {
   const parsed = parseArguments(input.argv);
+
   if (parsed === null) {
     input.write(
       `${STOPPED} run with no argument to scan, or with --write --project-ref <ref> to write.`,
     );
+
     return 1;
   }
+
   const address = databaseAddress(input.databaseUrl);
+
   if (address === null) {
     input.write(
       `${STOPPED} NEXT_PUBLIC_SUPABASE_URL is missing or is not an address.`,
     );
+
     return 1;
   }
+
   const host = address.hostname;
   input.write(`Database host: ${host}`);
+
   if (address.protocol !== "https:" && !LOOPBACK_HOSTS.has(host)) {
     input.write(`${STOPPED} a non-loopback database requires HTTPS.`);
+
     return 1;
   }
+
   const refusal = targetRefusal(parsed, host);
+
   if (refusal !== null) {
     input.write(refusal);
+
     return 1;
   }
+
   const write = parsed.write;
+
   try {
     const report = await input.reencrypt({ write });
     input.write(
@@ -110,6 +132,7 @@ export async function runReencryption(input: {
         unreadable: report.unreadable,
       }),
     );
+
     return report.unreadable > 0 || (write && report.conflicted > 0) ? 1 : 0;
   } catch (error) {
     if (
@@ -119,11 +142,14 @@ export async function runReencryption(input: {
       error.code === "MISSING_ROTATION_KEY"
     ) {
       input.write(`${STOPPED} RESEND_ENCRYPTION_KEY is missing.`);
+
       return 1;
     }
+
     input.write(
       `Re-encryption stopped: a read or write failed (${failureDetail(error)}).`,
     );
+
     return 1;
   }
 }
@@ -139,10 +165,12 @@ async function reencrypt(options: {
       options: { write: boolean },
     ) => Promise<ReencryptionReport>;
   };
+
   return await rotation.reencryptStoredTenantEmailKeys(async () => {
     const settings = (await import(`${EMAIL_SOURCE}/sender-secrets.ts`)) as {
       storedTenantEmailKeys: unknown;
     };
+
     return settings.storedTenantEmailKeys;
   }, options);
 }

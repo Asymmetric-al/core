@@ -7,6 +7,7 @@ import {
 } from "../../../scripts/verify/shadcn-diff.mjs";
 
 const canonicalPath = "components/shadcn/button.tsx";
+
 const windowsPaths = [
   String.raw`components\shadcn\button.tsx`,
   String.raw`components/shadcn\button.tsx`,
@@ -134,6 +135,7 @@ describe("shadcn CLI path presentation", () => {
         "├ Dependencies",
         `│ ~ ${windowsPaths[0]}  overwrite\n├ Dependencies`,
       );
+
     expect(() => parseDryRun(output, "button")).toThrow(
       "Duplicate button files coverage",
     );

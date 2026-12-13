@@ -13,6 +13,7 @@ import {
 
 const KEY =
   "11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.pdf";
+
 const BYTES = new TextEncoder().encode("%PDF-1.7 stored");
 
 function client(answer: {
@@ -22,6 +23,7 @@ function client(answer: {
 }) {
   const buckets: string[] = [];
   const upload = vi.fn(async () => answer.upload ?? { data: {}, error: null });
+
   const download = vi.fn(() =>
     Object.assign(
       Promise.resolve(answer.download ?? { data: null, error: null }),
@@ -31,6 +33,7 @@ function client(answer: {
       },
     ),
   );
+
   return {
     buckets,
     upload,
@@ -39,6 +42,7 @@ function client(answer: {
       storage: {
         from: (bucket: string) => {
           buckets.push(bucket);
+
           return { upload, download };
         },
       },
@@ -89,6 +93,7 @@ describe("AL-2681 WP8b P4a: the receipt file store", () => {
         ),
       ).resolves.toBeUndefined();
     }
+
     await expect(
       storeReceiptFileIfAbsent(
         client({

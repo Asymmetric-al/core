@@ -9,23 +9,29 @@ const LEGACY_CARE_STORAGE_PATH =
 export function custodyImagePath(src: unknown): string | null {
   if (typeof src !== "string") return null;
   const match = CUSTODY_IMAGE.exec(src);
+
   if (!match) return null;
   const path = `/api/media/${match[1]!.toLowerCase()}`;
+
   return match[2] ? `${path}?variant=${match[2].toLowerCase()}` : path;
 }
 
 export function custodyImageSource(src: unknown): string | null {
   const path = custodyImagePath(src);
+
   return path ? withAppBasePath(path) : null;
 }
 
 export function legacyCareImageSource(src: unknown): string | null {
   if (typeof src !== "string") return null;
   const configured = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+
   if (!configured) return null;
+
   try {
     const storage = new URL(configured);
     const parsed = new URL(src);
+
     if (
       parsed.origin !== storage.origin ||
       parsed.username ||
@@ -36,6 +42,7 @@ export function legacyCareImageSource(src: unknown): string | null {
     ) {
       return null;
     }
+
     return parsed.href;
   } catch {
     return null;

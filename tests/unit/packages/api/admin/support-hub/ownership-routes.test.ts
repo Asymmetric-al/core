@@ -24,6 +24,7 @@ vi.mock(
     const actual = await vi.importActual<
       typeof import("../../../../../../packages/api/src/admin/support-hub/adapter")
     >("../../../../../../packages/api/src/admin/support-hub/adapter");
+
     return {
       ...actual,
       supportHubAdapter: actual.inMemorySupportHubAdapter,
@@ -116,6 +117,7 @@ const view = (name: string, scope: "personal" | "workspace") => ({
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => __resetInMemorySupportHubStore());
+
 afterEach(() => {
   __resetInMemorySupportHubStore();
   getAuthContextMock.mockReset();
@@ -124,15 +126,18 @@ afterEach(() => {
 describe("notification preferences routes", () => {
   it("lists only the staff member's own preferences and says what they can change", async () => {
     signIn("care@givehope.org", "staff");
+
     const response = await getPreferences(
       new Request("https://example.org/api/admin/support", {
         headers: { cookie: SESSION_COOKIE },
       }),
     );
+
     const body = (await response.json()) as {
       preferences: Array<{ agentId: string }>;
       access: unknown;
     };
+
     expect(body.preferences.map((row) => row.agentId)).toEqual([DAVID]);
     expect(body.access).toEqual({ agentId: DAVID, canManageAll: false });
   });
@@ -144,8 +149,10 @@ describe("notification preferences routes", () => {
     expect(await response.json()).toEqual({
       error: "You can only change your own notification preferences.",
     });
+
     const emily =
       await inMemorySupportHubAdapter.notificationPreferences.get(EMILY);
+
     expect(emily?.inAppAssignments).not.toBe(false);
   });
 
@@ -170,21 +177,26 @@ describe("saved view routes", () => {
     signIn("care@givehope.org", "staff");
     const response = await postView(json("POST", view("Mine", "personal")));
     expect(response.status).toBe(201);
+
     const body = (await response.json()) as {
       savedView: { ownerAgentId: string | null };
     };
+
     expect(body.savedView.ownerAgentId).toBe(DAVID);
   });
 
   it("refuses staff renaming or deleting another agent's view", async () => {
     signIn("admin@givehope.org", "admin");
+
     const created = (await (
       await postView(json("POST", view("Emily only", "personal")))
     ).json()) as { savedView: { id: string; ownerAgentId: string | null } };
+
     expect(created.savedView.ownerAgentId).toBe(EMILY);
     const id = created.savedView.id;
 
     signIn("care@givehope.org", "staff");
+
     const listed = (await (
       await getViews(
         new Request("https://example.org/api/admin/support", {
@@ -192,13 +204,16 @@ describe("saved view routes", () => {
         }),
       )
     ).json()) as { savedViews: Array<{ id: string }> };
+
     expect(listed.savedViews.map((row) => row.id)).not.toContain(id);
 
     const rename = await patchView(
       json("PATCH", view("Taken", "personal")),
       params(id),
     );
+
     expect(rename.status).toBe(403);
+
     const remove = await deleteView(
       new Request("https://example.org/api/admin/support", {
         method: "DELETE",
@@ -206,6 +221,7 @@ describe("saved view routes", () => {
       }),
       params(id),
     );
+
     expect(remove.status).toBe(403);
     expect(
       (await inMemorySupportHubAdapter.savedViews.list()).some(

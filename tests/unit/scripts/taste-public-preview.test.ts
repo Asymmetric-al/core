@@ -18,13 +18,17 @@ import {
   renderSceneContactSheet,
 } from "../../../scripts/refresh-overlays/taste-preview-boundary.mjs";
 import { applyTastePreviewCompatibility } from "../../../scripts/lib/taste-preview-adapter.mjs";
+
 const repo = process.cwd(),
   roots: string[] = [];
+
 const source = path.join(repo, "docs/ai/skills/design-taste-frontend");
+
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), "taste-preview-"));
   roots.push(root);
   await mkdir(path.join(root, "scripts/lib"), { recursive: true });
+
   for (const name of ["inspect", "scenes"])
     await cp(
       path.join(
@@ -34,24 +38,30 @@ async function fixture() {
       ),
       path.join(root, "scripts", name + ".mjs"),
     );
+
   for (const relative of ["SKILL.md", "references/scenes.md"]) {
     const from = path.join(
       repo,
       "tests/fixtures/managed-skill-refresh/design-taste-frontend",
       relative + ".raw",
     );
+
     const to = path.join(root, relative);
     await mkdir(path.dirname(to), { recursive: true });
     await cp(from, to);
   }
+
   return root;
 }
+
 afterEach(async () => {
   vi.restoreAllMocks();
+
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
   vi.unstubAllGlobals();
 });
+
 describe("Core taste browser boundaries", () => {
   it.each([
     "index.html",
@@ -71,6 +81,7 @@ describe("Core taste browser boundaries", () => {
     expect(sceneScreenshotName(0, "desktop")).toBe("scene-1-desktop.jpg");
     expect(sceneScreenshotName(1, "desktop")).toBe("scene-2-desktop.jpg");
     expect(sceneScreenshotName(0, "phone")).toBe("scene-1-phone.jpg");
+
     for (const [index, label] of [
       [-1, "desktop"],
       [Infinity, "desktop"],
@@ -86,11 +97,13 @@ describe("Core taste browser boundaries", () => {
       configurable: true,
       value: async () => {},
     });
+
     const labels = [
       '<img src=x onerror="alert(1)">',
       "../../scene",
       "<svg onload=alert(1)>",
     ];
+
     await renderSceneContactSheet({
       frames: ["AA==", "AA==", "AA=="],
       labels,
@@ -125,11 +138,13 @@ describe("Core taste browser boundaries", () => {
         path.join(root, "scripts/lib/rules.mjs"),
         "export const judge=()=>[],judgeLayout=judge,judgeApp=judge,APP_SKIP=new Set();",
       );
+
       const run = (input: string) =>
         spawnSync(process.execPath, ["scripts/" + name + ".mjs", input], {
           cwd: root,
           encoding: "utf8",
         });
+
       const local = run("index.html");
       expect(local.status, local.stderr).toBe(2);
       expect(local.stderr).toContain("HTTP(S)");
@@ -189,24 +204,29 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       path.join(root, "scripts/lib/rules.mjs"),
       "export const judge=()=>[],judgeLayout=judge,judgeApp=judge,APP_SKIP=new Set();",
     );
+
     const result = spawnSync(
       process.execPath,
       ["scripts/inspect.mjs", url, "--widths", "390", "--json"],
       { cwd: root, encoding: "utf8" },
     );
+
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toBe("");
+
     const report = JSON.parse(
       await readFile(
         path.join(root, ".taste-skill/inspect/report.json"),
         "utf8",
       ),
     );
+
     expect(report.url).toBe(url);
     expect(report.viewports).toHaveLength(1);
     expect(report.viewports[0]).toMatchObject({ width: 390, load: "load" });
     expect(report.findings).toEqual([]);
     expect(JSON.parse(result.stdout)).toEqual(report);
+
     for (const image of [report.images[0].fold, ...report.images[0].pages])
       expect(await readFile(image, "utf8")).toBe("synthetic screenshot");
     expect(
@@ -225,6 +245,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
   it("restores reviewed raw tools without execution and is idempotent", async () => {
     const root = await fixture();
     await applyTastePreviewCompatibility(root);
+
     for (const file of [
       "scripts/inspect.mjs",
       "scripts/scenes.mjs",
@@ -233,17 +254,21 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       expect(await readFile(path.join(root, file), "utf8")).toBe(
         await readFile(path.join(source, file), "utf8"),
       );
+
     for (const relative of ["SKILL.md", "references/scenes.md"]) {
       const document = await readFile(path.join(root, relative), "utf8");
       expect(document).toContain("<existing-dev-server-url>");
       expect(document).not.toContain("--public-root");
       expect(document).not.toContain("The inspector serves local files");
     }
+
     await applyTastePreviewCompatibility(root);
+
     const scenes = await readFile(
       path.join(root, "scripts/scenes.mjs"),
       "utf8",
     );
+
     expect(scenes).toContain("sceneScreenshotName(sceneIndex, label)");
     expect(scenes).toContain("renderSceneContactSheet");
     expect(scenes).not.toContain("createServer");

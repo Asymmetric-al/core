@@ -29,6 +29,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const FN = Object.keys(GRANTS);
+
 /** §1.2 grantees plus tenant_guard on the two membership helpers (AL-2674). */
 const EXPECTED: Record<string, string[]> = Object.fromEntries(
   Object.entries(GRANTS).map(([f, roles]) => [
@@ -38,12 +39,15 @@ const EXPECTED: Record<string, string[]> = Object.fromEntries(
       : roles,
   ]),
 );
+
 const CUM = "public.current_user_memberships($1::uuid)";
+
 const HELPERS = [
   "authz.is_super_admin()",
   "authz.has_membership($1::uuid)",
   "authz.has_staff_membership($1::uuid)",
 ];
+
 /** The predicate the standing policies carry since WP2c rest B (AL-2675). */
 const PRED_NOW =
   "((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.staff_read() AS staff_read))";
@@ -66,8 +70,10 @@ const DROPPED_LATER = [
   "authz staff tenant insert crm_record_links",
   "authz staff tenant update crm_record_links",
 ];
+
 const RETIRED = ["crm_merge_candidates"];
 const LIVE_CRM_TABLES = CRM_TABLES.filter((t) => !RETIRED.includes(t));
+
 /** The policies of POLICIES that stand on this chain. */
 const STANDING = POLICIES.filter(
   ([t, c]) =>
@@ -84,6 +90,7 @@ function migrationBody() {
   expect(existsSync(MIGRATION), `${MIGRATION} must exist (spec §6)`).toBe(true);
   const m = /^\s*BEGIN;\s*$([\s\S]*)^\s*COMMIT;\s*$/m.exec(read(MIGRATION));
   expect(m, "migration wraps its body in BEGIN; ... COMMIT;").not.toBeNull();
+
   return m![1]!
     .split("\n")
     .filter(
@@ -110,6 +117,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
 
   async function tx(fn: () => Promise<void>, { restore = true } = {}) {
     await db.query("begin");
+
     try {
       if (restore)
         await db.query(`create function authz.is_super_admin() returns boolean
@@ -141,6 +149,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       await db.query("rollback");
     }
   }
+
   /**
    * Run one query as `role` (optionally with a JWT sub); the role never leaks.
    * Amended by AL-2675 (WP2b, second release; record D-18): the membership
@@ -156,6 +165,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
     args = [TA],
   ) {
     await db.query("savepoint q");
+
     try {
       const sessionId = await fixtureSessionId(db, role, sub);
       await db.query(`set local role ${role}`);
@@ -173,6 +183,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         ],
       );
       const r = await db.query(sql, sql.includes("$1") ? args : []);
+
       return { rows: r.rows as Record<string, unknown>[], code: null };
     } catch (e) {
       return { rows: [], code: (e as { code?: string }).code ?? String(e) };
@@ -180,16 +191,21 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       await db.query("rollback to savepoint q");
     }
   }
+
   async function hosted(reapply = true) {
     const body = reapply ? migrationBody() : "";
+
     for (const f of FN)
       await db.query(
         `grant execute on function ${f.startsWith("authz.") ? f : `public.${f}`} to public, anon, service_role`,
       );
+
     for (const t of LIVE_CRM_TABLES)
       await db.query(`grant select on public.${t} to anon`);
+
     if (reapply) await db.query(body);
   }
+
   async function acl() {
     const r = await db.query(
       `select p.oid::regprocedure::text fn, p.prosecdef, p.proowner::regrole::text owner,
@@ -199,6 +215,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
        from pg_proc p where p.oid = any(array(select to_regprocedure(f) from unnest($1::text[]) f))`,
       [FN.map((f) => (f.startsWith("authz.") ? f : `public.${f}`))],
     );
+
     return Object.fromEntries(
       r.rows.map((x: Record<string, unknown>) => [x.fn, x]),
     ) as Record<
@@ -206,9 +223,11 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       { prosecdef: boolean; owner: string; grantees: string[] }
     >;
   }
+
   async function expectExact() {
     const got = await acl();
     expect(Object.keys(got).sort()).toEqual([...FN].sort());
+
     for (const f of FN) {
       expect(got[f]!.grantees, `${f} EXECUTE grantees`).toEqual(EXPECTED[f]);
       expect(got[f]!.prosecdef, `${f} stays SECURITY DEFINER`).toBe(true);
@@ -222,6 +241,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         const got = await acl();
         const standing = FN.filter((f) => f !== "authz.is_super_admin()");
         expect(Object.keys(got).sort()).toEqual([...standing].sort());
+
         for (const f of standing) {
           expect(got[f]!.grantees, `${f} EXECUTE grantees`).toEqual(
             EXPECTED[f],
@@ -229,6 +249,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
           expect(got[f]!.prosecdef, `${f} stays SECURITY DEFINER`).toBe(true);
           expect(got[f]!.owner).toBe("postgres");
         }
+
         expect(
           (await db.query("select to_regprocedure('authz.is_super_admin()') f"))
             .rows[0]!.f,
@@ -244,6 +265,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
            where a.grantee = 0 and a.privilege_type = 'EXECUTE') pub
          from pg_proc p where p.pronamespace = 'authz'::regnamespace and p.proname in ('current_user_id', 'current_tenant_id') order by 1`,
       );
+
       expect(r.rows).toEqual([
         { proname: "current_tenant_id", prosecdef: false, pub: true },
         { proname: "current_user_id", prosecdef: false, pub: true },
@@ -266,6 +288,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
     it(`C3: ${sim ? "hosted simulation" : "plain DB"}: anon (with and without sub) and service_role get 42501 on current_user_memberships`, () =>
       tx(async () => {
         if (sim) await hosted();
+
         for (const [role, sub] of [
           ["anon", null],
           ["anon", U],
@@ -282,6 +305,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
     tx(async () => {
       await hosted();
       await db.query("grant usage on schema authz to anon");
+
       for (const sub of [null, U])
         for (const h of HELPERS)
           expect((await as("anon", sub, `select ${h}`)).code, `anon ${h}`).toBe(
@@ -293,11 +317,13 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
     it(`C5: ${sim ? "hosted simulation" : "plain DB"}: an authenticated staff member keeps their memberships and CRM reads`, () =>
       tx(async () => {
         if (sim) await hosted();
+
         const own = await as(
           "authenticated",
           U,
           `select role, staff_role from ${CUM} order by role, staff_role`,
         );
+
         expect(own).toEqual({
           code: null,
           rows: [
@@ -309,6 +335,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         expect(
           await as("authenticated", U, `select * from ${CUM}`, [TB]),
         ).toEqual({ code: null, rows: [] });
+
         for (const h of HELPERS.slice(1))
           expect(await as("authenticated", U, `select ${h} ok`)).toEqual({
             code: null,
@@ -317,6 +344,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         expect(
           await as("authenticated", U, "select authz.is_super_admin() ok"),
         ).toEqual({ code: null, rows: [{ ok: false }] });
+
         for (const t of LIVE_CRM_TABLES)
           expect(
             await as(
@@ -334,6 +362,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
   it("C8: hosted simulation: anon counts 0 rows on the CRM tables that stand, without error", () =>
     tx(async () => {
       await hosted();
+
       for (const sub of [null, U])
         for (const t of LIVE_CRM_TABLES)
           expect(
@@ -354,6 +383,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         "select policyname from pg_policies where schemaname = 'public' and policyname = any($1)",
         [DROPPED_LATER],
       );
+
       expect(gone.rows).toEqual([]);
       expect(
         (
@@ -363,6 +393,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
           )
         ).rows,
       ).toEqual(RETIRED.map((t) => ({ t, dropped: true, policies: 0 })));
+
       for (const [t, privilege] of [
         ["crm_command_logs", "INSERT"],
         ["crm_record_links", "INSERT"],
@@ -379,12 +410,14 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
           ).rows[0].ok,
           `${t} ${privilege}`,
         ).toBe(false);
+
       for (const [t, c] of STANDING) {
         const p = await db.query(
           `select cmd, roles::text[] roles, permissive, qual, with_check from pg_policies
            where schemaname = 'public' and tablename = $1 and policyname = $2`,
           [t, `authz staff tenant ${c} ${t}`],
         );
+
         const insert = c === "insert";
         expect(p.rows, `${c} ${t}`).toEqual([
           {

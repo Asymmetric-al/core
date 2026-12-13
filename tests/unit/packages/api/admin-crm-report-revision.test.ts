@@ -15,6 +15,7 @@ const completeness = {
   donationLimit: 100,
   includedGiftCount: 1,
 };
+
 const row = {
   id: "fund-1",
   label: "General Fund",
@@ -25,6 +26,7 @@ const row = {
   status: null,
   metadata: {},
 };
+
 const assignment = {
   assignmentId: "membership-1",
   userId: "user-1",
@@ -34,10 +36,12 @@ const assignment = {
   staffRole: "finance",
   isTenantAdmin: false,
 } as const;
+
 const fields = policies("mission_control", "crm_report_groups", [
   { fieldKey: "label" },
   { fieldKey: "net_amount_cents" },
 ]);
+
 const bound = {
   anonymous: false,
   revision: reportGroupRevision({
@@ -53,6 +57,7 @@ const bound = {
   completeness,
   row,
 };
+
 const serialize = (group: typeof bound) =>
   serializeAdminCrmReportCsv(
     { slice: "funds", search: null, rows: [group] },
@@ -87,6 +92,7 @@ describe("report group revision", () => {
       completeness,
       anonymous: false,
     };
+
     expect(
       reportGroupRevision({
         ...facts,
@@ -115,6 +121,7 @@ describe("report group revision", () => {
       completeness,
       anonymous: false,
     };
+
     const digests = new Set([
       reportGroupRevision(facts),
       reportGroupRevision({ ...facts, groupId: "funds:fund-9" }),
@@ -122,6 +129,7 @@ describe("report group revision", () => {
       reportGroupRevision({ ...facts, tenantId: "tenant-2" }),
       reportGroupRevision({ ...facts, anonymous: true }),
     ]);
+
     expect(digests.size).toBe(5);
   });
 });

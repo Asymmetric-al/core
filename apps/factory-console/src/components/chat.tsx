@@ -60,11 +60,14 @@ import {
 } from "../lib/factory";
 
 type Conversation = ChatView["conversations"][number];
+
 type Message = Conversation["messages"][number];
+
 type EndState = "PR_READY" | "MERGED";
 
 const QUESTION_MAX = 2000;
 const REPLY_WINDOW_MS = 10 * 60_000;
+
 /** Ask outcomes after which Samson's reply is expected to be recorded. */
 const STARTED: ReadonlySet<ControlOutcome> = new Set([
   "started",
@@ -72,7 +75,9 @@ const STARTED: ReadonlySet<ControlOutcome> = new Set([
   "applied",
   "already-applied",
 ]);
+
 const END_STATES: readonly EndState[] = ["PR_READY", "MERGED"];
+
 const END_STATE_LABELS: Record<EndState, string> = {
   PR_READY: "PR ready",
   MERGED: "Merged",
@@ -119,6 +124,7 @@ function baseOf(turn: Turn): TurnBase {
     sentAt,
     discarded,
   } = turn;
+
   return {
     attempt,
     requestId,
@@ -133,7 +139,9 @@ function baseOf(turn: Turn): TurnBase {
 /** An unconfirmed send that may be repeated with the same request id. */
 function retryable(turn: Turn) {
   if (turn.discarded || !turn.requestId) return false;
+
   if (turn.phase === "error") return turn.transport;
+
   return (
     turn.phase === "sent" &&
     (turn.receipt.outcome === "unknown" || turn.receipt.outcome === "failed")
@@ -143,10 +151,12 @@ function retryable(turn: Turn) {
 /** Whether Samson may still record a reply for this turn. */
 function mayReply(turn: Turn) {
   if (!turn.requestId) return false;
+
   if (turn.phase === "sent")
     return (
       turn.receipt.outcome !== "refused" && turn.receipt.outcome !== "failed"
     );
+
   return turn.phase === "error" && turn.transport;
 }
 
@@ -203,10 +213,12 @@ function useTurn(scope: string, select: (id: string | null) => void) {
       busy.current = true;
       attempts.current += 1;
       const attempt = attempts.current;
+
       const update = (next: (current: Turn) => Turn) =>
         setTurn((current) =>
           current?.attempt === attempt ? next(current) : current,
         );
+
       setTurn({
         ...input,
         attempt,
@@ -215,13 +227,16 @@ function useTurn(scope: string, select: (id: string | null) => void) {
         phase: "sending",
       });
       let requestId = input.requestId;
+
       try {
         if (!requestId) {
           const minted = (await api<{ requestId: string }>("request-ids", {}))
             .requestId;
+
           requestId = minted;
           update((current) => ({ ...current, requestId: minted }));
         }
+
         const result = await api<{
           conversation: string;
           receipt: ControlReceipt;
@@ -230,6 +245,7 @@ function useTurn(scope: string, select: (id: string | null) => void) {
           conversation: input.conversation,
           question: input.question,
         });
+
         update((current) => ({
           ...baseOf(current),
           resolved: result.conversation,
@@ -237,18 +253,21 @@ function useTurn(scope: string, select: (id: string | null) => void) {
           receipt: result.receipt,
         }));
         select(result.conversation);
+
         return result.receipt;
       } catch (error) {
         const { message, transport } = failure(
           error,
           "The message was not confirmed.",
         );
+
         update((current) => ({
           ...baseOf(current),
           phase: "error",
           message,
           transport,
         }));
+
         return null;
       } finally {
         busy.current = false;
@@ -316,6 +335,7 @@ function useApply(scope: string) {
         requestId: null,
         startedAt: new Date().toISOString(),
       });
+
       try {
         const receipt = await api<ControlReceipt>("chat/apply", request);
         setState({ phase: "done", receipt });
@@ -374,14 +394,17 @@ function describeOperation(
       const issues = operation.issues.length
         ? operation.issues.map((issue) => `#${issue}`).join(", ")
         : "(no issues named)";
+
       const end =
         operation.endState !== "unchanged"
           ? operation.endState
           : currentEnd
             ? `${currentEnd} (current end state)`
             : "an end state you choose";
+
       return `Assign scope ${issues} → ${end}`;
     }
+
     case "reprioritize":
       return `Reprioritize issue ${issueLabel(operation.issue)}`;
     default:
@@ -411,8 +434,10 @@ function proposalProblem(operation: ProposedOperation) {
 
 function parsePriority(value: string) {
   const trimmed = value.trim();
+
   if (!/^\d{1,3}$/.test(trimmed)) return null;
   const priority = Number(trimmed);
+
   return priority <= 100 ? priority : null;
 }
 
@@ -420,8 +445,11 @@ function previewOf(conversation: Conversation) {
   const first =
     conversation.messages.find((message) => message.role === "operator") ??
     conversation.messages[0];
+
   const text = (first?.text ?? "").replace(/\s+/g, " ").trim();
+
   if (!text) return "Empty conversation";
+
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 }
 
@@ -440,6 +468,7 @@ export function Chat({ active: shown }: { active: boolean }) {
   const { turn } = turns;
 
   const sentMs = turn ? Date.parse(turn.sentAt) : Number.NaN;
+
   const timedOut = Boolean(
     turn &&
     turn.phase !== "sending" &&
@@ -447,6 +476,7 @@ export function Chat({ active: shown }: { active: boolean }) {
     Number.isFinite(sentMs) &&
     now - sentMs > REPLY_WINDOW_MS,
   );
+
   const target = turn ? (turn.resolved ?? turn.conversation) : null;
   const watching = Boolean(turn && target && mayReply(turn));
 
@@ -463,11 +493,14 @@ export function Chat({ active: shown }: { active: boolean }) {
       ),
     ),
   );
+
   const view = chat.data ?? null;
   const conversations = view?.conversations ?? [];
   const selectedId = choice ? choice.id : (conversations[0]?.id ?? null);
+
   const selected =
     conversations.find((entry) => entry.id === selectedId) ?? null;
+
   const listed = Boolean(
     turn &&
     hasReply(
@@ -481,9 +514,11 @@ export function Chat({ active: shown }: { active: boolean }) {
     target,
     watching && !listed && !timedOut && !paused,
   );
+
   const replyRecorded = Boolean(
     turn && !listed && hasReply(reply.data?.doc?.messages, turn.requestId),
   );
+
   useEffect(() => {
     if (replyRecorded)
       void client.invalidateQueries({ queryKey: keys.chat(scope) });
@@ -491,10 +526,13 @@ export function Chat({ active: shown }: { active: boolean }) {
 
   const active = turn && !listed ? turn : null;
   const sending = turn?.phase === "sending";
+
   const waiting = Boolean(
     active?.phase === "sent" && STARTED.has(active.receipt.outcome),
   );
+
   const unconfirmed = Boolean(active && retryable(active) && !replyRecorded);
+
   const pending =
     sending || unconfirmed || ((waiting || replyRecorded) && !timedOut);
 
@@ -514,8 +552,10 @@ export function Chat({ active: shown }: { active: boolean }) {
 
   const submit = async () => {
     const question = draft.trim();
+
     if (!question || blockedReason) return;
     const receipt = await turns.send(question, selectedId);
+
     if (receipt && STARTED.has(receipt.outcome))
       setDraft((current) => (current.trim() === question ? "" : current));
   };
@@ -677,6 +717,7 @@ function ConversationsPanel({
   onSelect: (id: string | null) => void;
 }) {
   const heading = useId();
+
   return (
     <Panel
       title="Conversations"
@@ -721,6 +762,7 @@ function ConversationsPanel({
           >
             {view.conversations.map((conversation) => {
               const current = conversation.id === selectedId;
+
               return (
                 <li key={conversation.id} className="min-w-0">
                   <Button
@@ -784,6 +826,7 @@ function Thread({
           : "Ask Samson about the factory. The question and Samson's reply are recorded together when the turn finishes."}
       </EmptyNote>
     );
+
   return (
     <ol
       aria-label="Conversation with Samson"
@@ -808,6 +851,7 @@ function MessageItem({
   message: Message;
 }) {
   const operator = message.role === "operator";
+
   return (
     <li
       className={`flex min-w-0 flex-col gap-2 rounded-lg border p-3 ${operator ? "bg-background" : "bg-card"}`}
@@ -867,21 +911,26 @@ function Proposal({
 
   const factory =
     snapshot?.factory.state === "available" ? snapshot.factory.data : null;
+
   const description = describeOperation(
     operation,
     factory?.scope?.endState ?? null,
   );
+
   const destructive = operation.kind === "stop" || operation.kind === "drain";
   const needsPriority = operation.kind === "reprioritize";
+
   const needsEndState =
     operation.kind === "assign-scope" &&
     operation.endState === "unchanged" &&
     factory !== null &&
     !factory.scope;
+
   const priorityValue = parsePriority(priority);
   const request = message.request ?? null;
 
   let missing: string | null = proposalProblem(operation);
+
   if (!request)
     missing =
       "This turn has no request id, so the Console cannot apply its proposal.";
@@ -891,15 +940,18 @@ function Proposal({
     missing = "Choose an end state to apply.";
 
   const running = control.state.phase === "running";
+
   const reason = !authority
     ? (authorityReason ?? "No current observation authorizes Apply.")
     : missing;
+
   const blocked = running || reason !== null;
   const applied = message.applied;
   // Older than the target's retained request history: it may already be
   // applied, so applying asks for an explicit confirmation.
   const unknown = applied?.recorded === null;
   const confirmFirst = destructive || unknown;
+
   if (confirming && blocked && !running) setConfirming(false);
 
   const go = (confirmed: boolean) => {
@@ -982,6 +1034,7 @@ function Proposal({
           aria-label={`Apply: ${description}`}
           onClick={() => {
             if (blocked) return;
+
             if (confirmFirst) setConfirming(true);
             else go(false);
           }}
@@ -1023,6 +1076,7 @@ function Proposal({
                 disabled={blocked}
                 onClick={() => {
                   setConfirming(false);
+
                   if (blocked) return;
                   go(true);
                 }}
@@ -1048,6 +1102,7 @@ function PriorityField({
 }) {
   const id = useId();
   const hint = useId();
+
   return (
     <div className="flex w-full max-w-xs flex-col gap-2">
       <Label htmlFor={id}>Priority (0–100)</Label>
@@ -1082,6 +1137,7 @@ function EndStateField({
 }) {
   const id = useId();
   const hint = useId();
+
   return (
     <div className="flex w-full max-w-xs flex-col gap-2">
       <Select<EndState>
@@ -1129,6 +1185,7 @@ function PendingTurn({
   const late = (waiting || unconfirmed) && timedOut && !replyRecorded;
   const refused = turn.phase === "sent" && turn.receipt.outcome === "refused";
   const rejected = turn.phase === "error" && !unconfirmed && !turn.discarded;
+
   return (
     <section
       aria-label="Message not yet recorded"
@@ -1200,6 +1257,7 @@ function PendingTurn({
 
 function Answering({ view }: { view: ChatView }) {
   if (!view.answering.length && !view.answeringError) return null;
+
   return (
     <div className="flex flex-col gap-2">
       {view.answering.length ? (
@@ -1249,6 +1307,7 @@ function Composer({
   const id = useId();
   const help = useId();
   const counter = useId();
+
   return (
     <form
       className="flex min-w-0 flex-col gap-3 border-t pt-4"

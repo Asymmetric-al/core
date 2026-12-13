@@ -58,6 +58,7 @@ function AddPartnerButton({
     disabled: !canSubmit || isSubmitting,
     pending: isSubmitting,
   });
+
   return (
     <Button
       ref={saveRef}
@@ -106,10 +107,13 @@ export function AddPartnerDialog({
         onSuccess?.();
       } catch (error: unknown) {
         console.error("Error adding partner:", error);
+
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
+
           return;
         }
+
         // Plain words, never the server's own message (WP2b, AL-2675).
         if (error instanceof AddPartnerRefused && error.status === 409) {
           toast.error("This form was already used for a different partner.", {

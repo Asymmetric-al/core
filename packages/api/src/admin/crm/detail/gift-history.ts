@@ -64,6 +64,7 @@ export function buildCrmGiftHistoryRow(
   input: BuildCrmGiftHistoryRowInput,
 ): CrmGiftHistoryRow {
   const { donation, donor, fund, missionary, stagedGift } = input;
+
   const canViewProviderIdentifiers = (input.viewerCapabilities ?? []).includes(
     "contributions.use_provider_actions",
   );
@@ -85,6 +86,7 @@ export function buildCrmGiftHistoryRow(
     corrections: input.corrections,
     designationSet: input.designationSet,
     refundBasis: input.refundBasis,
+    amountNetOfRefunds: input.isPostedLineBasedGift,
   });
 
   // Inline operations reuse the exact availability derivation contribution
@@ -114,6 +116,7 @@ export function buildCrmGiftHistoryRow(
       ),
     },
   });
+
   const inlineActions = buildInlineContributionActions({
     availability,
     providerPaymentIntentId: input.provider?.stripePaymentIntentId ?? null,

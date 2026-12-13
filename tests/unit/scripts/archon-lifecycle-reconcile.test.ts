@@ -14,6 +14,7 @@ import {
 // reconciled to `waiting` on the run's route, never while a lease is live.
 
 type Lease = { runId: string; live: boolean } | null;
+
 type Doc = {
   name: string;
   revision: number;
@@ -59,12 +60,14 @@ function abandoned(
 ): Doc {
   const waiting =
     base ?? observed({ ...assign(), status: "waiting", route, round: 2 }, 6);
+
   const plan = planClaim(waiting, {
     runId,
     assignmentId: ASSIGNMENT,
     policyRevision: POLICY,
     now: T1,
   });
+
   return observed(plan.value, waiting.revision + 1, { runId, live: false });
 }
 
@@ -81,6 +84,7 @@ function code(action: () => unknown) {
       return (error as Refusal & { code: string }).code;
     throw error;
   }
+
   return "accepted";
 }
 
@@ -107,6 +111,7 @@ describe("planReconcile", () => {
       route: "repair",
       cleanup: { runId: "run-3", receipt: {} },
     });
+
     expect(
       code(() =>
         planClaim(waiting, {
@@ -132,11 +137,13 @@ describe("planReconcile", () => {
 
   it("settles an item whose run ended without recording as waiting on the run's route", () => {
     const stuck = abandoned("repair");
+
     const plan = planReconcile(stuck, {
       now: T2,
       runStatus: ended(),
       limits: LIMITS,
     });
+
     expect({
       name: plan.name,
       ifRevision: plan.ifRevision,
@@ -188,9 +195,12 @@ describe("planReconcile", () => {
           6,
         ),
       );
+
       Object.assign(stuck.value, during);
+
       return planReconcile(stuck, { now: T2, runStatus: ended() }).value;
     };
+
     const acceptance = (run: string) => ({ revision: "d".repeat(64), run });
 
     it.each(["initial", "repair", "oracle"])(
@@ -201,6 +211,7 @@ describe("planReconcile", () => {
           { head: route === "initial" ? null : "a".repeat(40) },
           { head: "b".repeat(40), acceptance: acceptance("run-3") },
         );
+
         expect({ status: next.status, route: next.route }).toEqual({
           status: "waiting",
           route: "review",
@@ -221,6 +232,7 @@ describe("planReconcile", () => {
           { head: route === "initial" ? null : "a".repeat(40) },
           { acceptance: acceptance("run-3") },
         );
+
         expect(next.route).toBe("repair");
       },
     );
@@ -255,6 +267,7 @@ describe("planReconcile", () => {
           { head: "a".repeat(40), acceptance: acceptance("run-1") },
           { head: "b".repeat(40) },
         );
+
         expect(next.route).toBe(route);
       },
     );
@@ -271,6 +284,7 @@ describe("planReconcile", () => {
 
   it("lets the reconciled item be claimed again under a new round", () => {
     const plan = planReconcile(abandoned(), { now: T2, runStatus: ended() });
+
     const claim = planClaim(
       observed(plan.value, 8, { runId: "run-3", live: false }),
       {
@@ -280,6 +294,7 @@ describe("planReconcile", () => {
         now: T2,
       },
     );
+
     expect({ round: claim.value.round, route: claim.value.run.route }).toEqual({
       round: 4,
       route: "repair",
@@ -336,17 +351,20 @@ describe("planReconcile", () => {
       { ...assign(), status: "waiting", route: "repair" },
       3,
     );
+
     expect(code(() => planReconcile(waiting, { now: T2 }))).toBe("not-active");
   });
 
   it("blocks the third consecutive unfinished run through the no-progress rule", () => {
     let document = abandoned("repair", "run-3");
+
     for (const next of ["run-4", "run-5"]) {
       const plan = planReconcile(document, {
         now: T2,
         runStatus: ended(document.value.run.id),
         limits: LIMITS,
       });
+
       document = abandoned(
         "repair",
         next,
@@ -356,11 +374,13 @@ describe("planReconcile", () => {
         }),
       );
     }
+
     const plan = planReconcile(document, {
       now: T2,
       runStatus: ended("run-5"),
       limits: LIMITS,
     });
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -381,11 +401,13 @@ describe("planReconcile", () => {
 
   it("settles an item an operator stopped as stopped", () => {
     const stuck = abandoned();
+
     const stopping = observed(
       { ...stuck.value, control: "stop" },
       stuck.revision,
       stuck.lease,
     );
+
     const plan = planReconcile(stopping, { now: T2, runStatus: ended() });
     expect({ status: plan.value.status, route: plan.value.route }).toEqual({
       status: "stopped",
@@ -425,6 +447,7 @@ describe("operator controls on an item whose run ended", () => {
       runStatus: ended(),
       limits: LIMITS,
     });
+
     expect({
       status: plan.value.status,
       route: plan.value.route,
@@ -455,11 +478,13 @@ describe("operator controls on an item whose run ended", () => {
 
   it("stops an active item whose lease is not live outright, so it can be reopened", () => {
     const stopped = act(abandoned("oracle"), "stop", "req-stop-0001");
+
     const reopened = act(
       observed(stopped.value, 8, { runId: "run-3", live: false }),
       "reopen",
       "req-reopen-0001",
     );
+
     expect({
       status: stopped.value.status,
       run: stopped.value.run,

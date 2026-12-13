@@ -26,9 +26,9 @@ PR #962 — and epic #520).
   `@asym/api/cms/public` — deep imports are not exposed.
 - **Dependencies point inward.** Apps depend on this package; the package
   never imports Payload, `@payloadcms/*`, or any `apps/*` code. Enforced by a
-  scoped `no-restricted-imports` rule in `packages/api/eslint.config.mjs`
-  (the config CI's per-package lint resolves; the root `eslint.config.mjs`
-  mirrors it for root-cwd runs) and by the boundary unit test
+  scoped `no-restricted-imports` tier (`publicContract`) in root
+  `oxlint.config.mts` (enforced by `bun run lint` and CI) and by the boundary
+  unit test
   (`packages/api/tests/unit/cms-public-boundary.test.ts`).
 - **Serialized output only.** Consumers never see raw Payload documents or
   the `cms` schema. Rich-text `content`/`body` fields carry Lexical JSON —

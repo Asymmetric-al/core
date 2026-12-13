@@ -31,6 +31,7 @@ describe("admin/crm/table-preferences route contract", () => {
       "const tenantDefaultSchema =",
       "function settingsPatchFromBody",
     );
+
     const settingsPatchFromBody = sourceSection(
       routeSource,
       "function settingsPatchFromBody",
@@ -52,6 +53,7 @@ describe("admin/crm/table-preferences route contract", () => {
       "export const GET =",
       "export const PUT =",
     );
+
     const putTenantDefault = sourceSection(
       routeSource,
       "export const PUT_TENANT_DEFAULT =",

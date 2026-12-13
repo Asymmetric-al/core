@@ -38,11 +38,14 @@ export async function readLimited(
   const decoder = new TextDecoder();
   let size = 0;
   let text = "";
+
   try {
     while (true) {
       const chunk = await reader.read();
+
       if (chunk.done) break;
       size += chunk.value.byteLength;
+
       if (size > maximum) {
         await reader.cancel();
         throw new BackendError(
@@ -50,8 +53,10 @@ export async function readLimited(
           413,
         );
       }
+
       text += decoder.decode(chunk.value, { stream: true });
     }
+
     return text + decoder.decode();
   } finally {
     reader.releaseLock();
@@ -78,11 +83,14 @@ export function nodeTimings(
   events: z.infer<typeof detailSchema>["events"],
 ): Record<string, NodeTiming> {
   const timings: Record<string, NodeTiming> = {};
+
   const ordered = [...events].sort(
     (left, right) => Date.parse(left.created_at) - Date.parse(right.created_at),
   );
+
   for (const event of ordered) {
     if (!event.step_name || !NODE_EVENTS.has(event.event_type)) continue;
+
     const timing = (timings[event.step_name] ??= {
       node: event.step_name,
       startedAt: null,
@@ -94,7 +102,9 @@ export function nodeTimings(
       provider: null,
       durationMs: null,
     });
+
     const data = event.data ?? {};
+
     if (event.event_type === "node_started") {
       // The latest attempt's start: a retried node reports its current attempt.
       timing.attempts += 1;
@@ -103,18 +113,23 @@ export function nodeTimings(
     } else if (event.event_type !== "node_suspended") {
       timing.endedAt = event.created_at;
     }
+
     timing.lastEvent = event.event_type;
+
     const usage =
       data.model_usage && typeof data.model_usage === "object"
         ? (data.model_usage as Record<string, unknown>)
         : null;
+
     timing.model =
       textField(usage?.resolved) ?? textField(data.model) ?? timing.model;
     timing.effort = textField(data.effort, 40) ?? timing.effort;
     timing.provider = textField(data.provider, 40) ?? timing.provider;
+
     if (typeof data.duration_ms === "number" && data.duration_ms >= 0)
       timing.durationMs = data.duration_ms;
   }
+
   return timings;
 }
 
@@ -122,6 +137,7 @@ function publicRun(run: RunRow): Run {
   // Node states (and their unbounded error text) reach the browser only
   // through RunDetailView.nodes, which clips each error.
   const { attention, user_message, nodes: _nodes, ...rest } = run;
+
   return scrubDeep({
     ...rest,
     user_message: user_message.slice(0, 600),
@@ -137,6 +153,7 @@ export class Archon {
 
   private async request(path: string, maximum = 2_000_000) {
     let response: Response;
+
     try {
       response = await this.transport(`${this.config.backend}${path}`, {
         method: "GET",
@@ -148,11 +165,13 @@ export class Archon {
     } catch {
       throw new BackendError("Archon disconnected or timed out", 503);
     }
+
     if (!response.ok)
       throw new BackendError(
         `Archon refused the request (HTTP ${response.status})`,
         response.status === 404 ? 404 : 502,
       );
+
     return readLimited(response.body, maximum);
   }
 
@@ -173,11 +192,13 @@ export class Archon {
 
   async health() {
     const health = await this.json("/api/health", healthSchema);
+
     if (health.storeId !== this.config.storeId || health.version !== "0.14.0")
       throw new BackendError(
         "Unexpected Archon instance or version. The owner must reconcile configuration.",
         503,
       );
+
     return health;
   }
 
@@ -192,19 +213,24 @@ export class Archon {
     { checked = false } = {},
   ): Promise<RunDetailView> {
     this.id(runId);
+
     if (!checked) await this.health();
+
     const detail = await this.json(
       `/api/workflows/runs/${runId}`,
       detailSchema,
       16_000_000,
     );
+
     if (detail.run.id !== runId)
       throw new BackendError("Archon returned another run", 502);
+
     if (detail.run.codebase_id !== this.config.codebaseId)
       throw new BackendError(
         "Run is outside the authorized project scope",
         403,
       );
+
     return {
       run: publicRun(detail.run),
       nodes: (detail.run.nodes ?? []).map((node) => ({
@@ -229,19 +255,23 @@ export class Archon {
 
   async runs(offset = 0, { checked = false } = {}) {
     if (!checked) await this.health();
+
     const query = new URLSearchParams({
       codebaseId: this.config.codebaseId,
       limit: "50",
       offset: String(offset),
     });
+
     const dashboard = await this.json(
       `/api/dashboard/runs?${query}`,
       dashboardSchema,
     );
+
     if (
       dashboard.runs.some((run) => run.codebase_id !== this.config.codebaseId)
     )
       throw new BackendError("Native run list violated project scope", 403);
+
     return {
       runs: dashboard.runs.map(publicRun),
       total: dashboard.total,
@@ -251,6 +281,7 @@ export class Archon {
 
   async artifacts(runId: string) {
     await this.detail(runId);
+
     const result = await this.json(
       `/api/runs/${runId}/artifacts`,
       z.object({
@@ -263,6 +294,7 @@ export class Archon {
         ),
       }),
     );
+
     return {
       files: result.files
         .slice(0, 500)

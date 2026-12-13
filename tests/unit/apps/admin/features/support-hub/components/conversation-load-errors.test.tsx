@@ -3,7 +3,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { ConversationTimeline } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline";
+
 const state = vi.hoisted(() => ({ isNotFound: false, refetch: vi.fn() }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
   () => ({
@@ -16,6 +18,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-messages",
   () => ({
@@ -27,22 +30,27 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-11-10T12:00:00.000Z",
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer",
   () => ({ ConversationComposer: () => null }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationHeader",
   () => ({ ConversationHeader: () => null }),
 );
+
 afterEach(() => {
   cleanup();
   state.isNotFound = false;
   vi.clearAllMocks();
 });
+
 it.each(["sheet", "inline"] as const)(
   "offers retry for non-404 detail failure in %s layout",
   (layout) => {
@@ -58,6 +66,7 @@ it.each(["sheet", "inline"] as const)(
     expect(state.refetch).toHaveBeenCalledOnce();
   },
 );
+
 it("reserves missing-conversation wording for a 404", () => {
   state.isNotFound = true;
   render(
@@ -69,6 +78,7 @@ it("reserves missing-conversation wording for a 404", () => {
   );
   expect(screen.queryByText("Couldn’t load conversation")).toBeNull();
 });
+
 it("does not turn a failed timeline into no messages", () => {
   render(<ConversationTimeline conversationId="c1" />);
   expect(screen.getByText("Couldn’t load messages")).toBeTruthy();

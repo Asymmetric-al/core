@@ -1,0 +1,19 @@
+export type Database = {
+  public: {
+    Tables: {
+      missionaries: {
+        Row: {
+          id: string;
+          party_id: string;
+          tenant_id: string;
+          manual_attention: boolean;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+    };
+    Views: Record<never, never>;
+    Functions: Record<never, never>;
+  };
+};

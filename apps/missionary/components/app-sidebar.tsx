@@ -50,7 +50,9 @@ export function isActivePath(pathname: string, href: string) {
 /** Overdue open tasks, from the portal snapshot the dashboard already loads. */
 function useOverdueTaskCount(enabled: boolean) {
   const portal = useMissionaryPortalSnapshot();
+
   if (!enabled || !portal.data) return 0;
+
   return buildMissionaryDashboardView(portal.data).pendingTasks.filter(
     (task) => task.overdue,
   ).length;
@@ -66,8 +68,10 @@ export function AppSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const isMissionary = role === "missionary";
   const overdueTasks = useOverdueTaskCount(isMissionary);
+
   const followRequests =
     usePendingFollowRequestCount({ enabled: isMissionary }).data ?? 0;
+
   // Counts are always in words: a bare "4" beside Updates would read as four
   // updates. The spoken name says it in full and contains the visible words.
   const cues: Record<string, { shown: string; spoken: string } | null> = {
@@ -88,11 +92,13 @@ export function AppSidebar({
             }
         : null,
   };
+
   // The shell persists across routes, so the mobile sheet must close itself
   // when a destination is chosen.
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
+
   const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
 
   return (
@@ -136,6 +142,7 @@ export function AppSidebar({
                 {group.items.map((item) => {
                   const isActive = isActivePath(pathname, item.href);
                   const cue = cues[item.href] ?? null;
+
                   return (
                     <SidebarMenuItem key={item.href}>
                       <SidebarMenuButton

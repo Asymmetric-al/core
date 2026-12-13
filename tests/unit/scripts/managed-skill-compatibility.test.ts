@@ -22,6 +22,7 @@ import {
 const repo = process.cwd();
 const fixtureRoot = path.join(repo, "tests/fixtures/managed-skill-refresh");
 const roots: string[] = [];
+
 const emil = [
   "animate",
   "animate-expo",
@@ -72,6 +73,7 @@ const componentsPrevious = JSON.parse(
   retainedCompiledSections: Record<string, string>;
   retainedSectionMetadata: Record<string, string>;
 };
+
 const componentsRawFiles: Record<string, string> = {
   ...componentsPrevious.files,
   ...componentsLegacy.files,
@@ -80,10 +82,12 @@ const componentsRawFiles: Record<string, string> = {
   "references/LICENSE.md": "MIT\nOriginal rights notice.\n",
   "references/original.md.raw": "Original raw source: clsx and twMerge.\n",
 };
+
 function restoreCompiledChapter(number: number, raw: string) {
   const content = componentsRawFiles["AGENTS.md"]!;
   const headings = [...content.matchAll(/^## (\d+)\. /gmu)];
   const index = headings.findIndex((heading) => Number(heading[1]) === number);
+
   if (index === -1)
     throw new Error("Missing independent compiled fixture chapter");
   const from = headings[index]!.index;
@@ -91,9 +95,13 @@ function restoreCompiledChapter(number: number, raw: string) {
   componentsRawFiles["AGENTS.md"] =
     content.slice(0, from) + raw.trimEnd() + "\n\n" + content.slice(through);
 }
+
 restoreCompiledChapter(4, componentsLegacy.compiledChapter4);
+
 restoreCompiledChapter(6, componentsLegacy.compiledState);
+
 restoreCompiledChapter(9, componentsLegacy.compiledRender);
+
 componentsRawFiles["AGENTS.md"] =
   componentsRawFiles["AGENTS.md"]!.replace(
     /^9\. \[Render Composition\].+\n[ \t]+- 9\.1.+$/mu,
@@ -103,18 +111,21 @@ componentsRawFiles["AGENTS.md"] =
     'import { cn } from "@/lib/utils";',
   ) +
   "\n## 17. Unrelated retained chapter\n\nSentinel guidance remains unchanged.\n";
+
 componentsRawFiles["rules/overview.md"] = componentsRawFiles[
   "rules/overview.md"
 ]!.replace(
   'import { cn } from "@asym/ui/lib/utils";',
   'import { cn } from "@/lib/utils";',
 );
+
 componentsRawFiles["rules/styling.md"] = componentsRawFiles[
   "rules/styling.md"
 ]!.replace(
   'import { cn } from "@asym/ui/lib/utils";',
   'import { type ClassValue, clsx } from "clsx";\nimport { twMerge } from "tailwind-merge";\n\nexport function cn(...inputs: ClassValue[]) {\n  return twMerge(clsx(inputs));\n}',
 );
+
 componentsRawFiles["SKILL.md"] =
   componentsRawFiles["SKILL.md"]!.replace(
     /^\|\s*9\s*\|.+$/mu,
@@ -122,6 +133,7 @@ componentsRawFiles["SKILL.md"] =
       .split("\n")
       .find((line: string) => /^\|\s*9\s*\|/u.test(line))!,
   ) + "\nExisting Base UI overlay stays intact.\n";
+
 componentsRawFiles["README.md"] = componentsRawFiles["README.md"]!.replace(
   /^\|\s*9\s*\|.+$/mu,
   componentsLegacy.readmeIndex
@@ -133,18 +145,23 @@ async function componentsFixture() {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
   const root = await mkdtemp(path.join(repo, ".tmp/components-build-test-"));
   roots.push(root);
+
   for (const [relative, content] of Object.entries(componentsRawFiles)) {
     const file = path.join(root, relative);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, content);
   }
+
   return root;
 }
+
 async function componentsSyncFixture() {
   const raw = await componentsFixture();
+
   const root = await mkdtemp(
     path.join(repo, ".tmp/components-build-sync-test-"),
   );
+
   roots.push(root);
   await mkdir(path.join(root, "scripts"), { recursive: true });
   await cp(
@@ -163,8 +180,10 @@ async function componentsSyncFixture() {
   await cp(raw, path.join(root, "docs/ai/skills/components-build"), {
     recursive: true,
   });
+
   return root;
 }
+
 function syncComponents(root: string) {
   return spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
     cwd: root,
@@ -172,27 +191,35 @@ function syncComponents(root: string) {
     timeout: 30_000,
   });
 }
+
 async function snapshotDocuments(root: string) {
   const files: Record<string, string> = {};
+
   const visit = async (relative: string): Promise<void> => {
     for (const entry of await readdir(path.join(root, relative), {
       withFileTypes: true,
     })) {
       const file = path.join(relative, entry.name);
+
       if (entry.isDirectory()) await visit(file);
       else files[file] = await readFile(path.join(root, file), "utf8");
     }
   };
+
   for (const relative of ["docs", ".agents", ".cursor", ".claude"])
     await visit(relative);
+
   return files;
 }
+
 async function rawTree(name: string, target: string, relative = "") {
   await mkdir(path.join(target, relative), { recursive: true });
+
   for (const entry of await readdir(path.join(fixtureRoot, name, relative), {
     withFileTypes: true,
   })) {
     const from = path.join(fixtureRoot, name, relative, entry.name);
+
     if (entry.isDirectory())
       await rawTree(name, target, path.join(relative, entry.name));
     else
@@ -202,6 +229,7 @@ async function rawTree(name: string, target: string, relative = "") {
       );
   }
 }
+
 async function fixture(names: string[]) {
   const root = await mkdtemp(path.join(repo, ".tmp/managed-refresh-test-"));
   roots.push(root);
@@ -222,6 +250,7 @@ async function fixture(names: string[]) {
     path.join(repo, "skills-lock.json"),
     path.join(root, "skills-lock.json"),
   );
+
   for (const name of names) {
     await cp(
       path.join(repo, "docs/ai/skills", name),
@@ -230,8 +259,10 @@ async function fixture(names: string[]) {
     );
     await rawTree(name, path.join(root, ".agents/skills", name));
   }
+
   return root;
 }
+
 function refresh(root: string, source: string) {
   return spawnSync(
     process.execPath,
@@ -239,10 +270,12 @@ function refresh(root: string, source: string) {
     { cwd: root, encoding: "utf8", timeout: 30_000 },
   );
 }
+
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
 });
+
 describe("reviewed raw managed-skill restoration", () => {
   it.each(
     [false, true].flatMap((adapted) =>
@@ -261,6 +294,7 @@ describe("reviewed raw managed-skill restoration", () => {
     "allows import expressions before semicolon-free exports (adapted=%s, %s)",
     async (adapted, expression) => {
       const root = await componentsFixture();
+
       if (adapted)
         await applyManagedSkillCompatibility("components-build", root);
       const file = path.join(root, "rules/definitions.md");
@@ -302,6 +336,7 @@ describe("reviewed raw managed-skill restoration", () => {
     "rejects static cn ownership drift including aliases and type-only declarations (adapted=%s, %s)",
     async (adapted, statement) => {
       const root = await componentsFixture();
+
       if (adapted)
         await applyManagedSkillCompatibility("components-build", root);
       const file = path.join(root, "rules/definitions.md");
@@ -318,11 +353,13 @@ describe("reviewed raw managed-skill restoration", () => {
           "\n",
       );
       const before = new Map<string, string>();
+
       for (const relative of Object.keys(componentsRawFiles))
         before.set(relative, await readFile(path.join(root, relative), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("cn import");
+
       for (const [relative, expected] of before)
         expect(
           await readFile(path.join(root, relative), "utf8"),
@@ -334,10 +371,12 @@ describe("reviewed raw managed-skill restoration", () => {
   it("adapts the advertised definitions utility without publishing another primitive state implementation", async () => {
     const root = await componentsFixture();
     await applyManagedSkillCompatibility("components-build", root);
+
     const definitions = await readFile(
       path.join(root, "rules/definitions.md"),
       "utf8",
     );
+
     expect(definitions).not.toContain("useControllableState");
     expect(definitions).toContain('import { cn } from "@asym/ui/lib/utils";');
     expect(definitions).toContain("A caller may own");
@@ -355,11 +394,13 @@ describe("reviewed raw managed-skill restoration", () => {
       ),
     );
     const before = new Map<string, string>();
+
     for (const relative of Object.keys(componentsRawFiles))
       before.set(relative, await readFile(path.join(root, relative), "utf8"));
     await expect(
       applyManagedSkillCompatibility("components-build", root),
     ).rejects.toThrow("guidance drifted");
+
     for (const [relative, expected] of before)
       expect(await readFile(path.join(root, relative), "utf8"), relative).toBe(
         expected,
@@ -369,6 +410,7 @@ describe("reviewed raw managed-skill restoration", () => {
     "rejects an extra definitions state recipe (adapted=%s) before writes",
     async (adapted) => {
       const root = await componentsFixture();
+
       if (adapted)
         await applyManagedSkillCompatibility("components-build", root);
       const file = path.join(root, "rules/definitions.md");
@@ -383,11 +425,13 @@ describe("reviewed raw managed-skill restoration", () => {
           "\n",
       );
       const before = new Map<string, string>();
+
       for (const relative of Object.keys(componentsRawFiles))
         before.set(relative, await readFile(path.join(root, relative), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("components-build");
+
       for (const [relative, expected] of before)
         expect(
           await readFile(path.join(root, relative), "utf8"),
@@ -401,10 +445,12 @@ describe("reviewed raw managed-skill restoration", () => {
     await applyManagedSkillCompatibility("components-build", root);
     const render = await readFile(path.join(root, "rules/as-child.md"), "utf8");
     const state = await readFile(path.join(root, "rules/state.md"), "utf8");
+
     const composition = await readFile(
       path.join(root, "rules/composition.md"),
       "utf8",
     );
+
     const compiled = await readFile(path.join(root, "AGENTS.md"), "utf8");
     expect(render).toContain("DialogTrigger render={<Button");
     expect(render).toContain("buttonVariants");
@@ -413,12 +459,14 @@ describe("reviewed raw managed-skill restoration", () => {
     expect(render).toContain("{...props}");
     expect(render).toContain("nativeButton={false}");
     expect(render).not.toMatch(/<Button[^>]*render=\{<a/u);
+
     for (const content of [render, state, composition, compiled]) {
       expect(content).not.toContain("@radix-ui/");
       expect(content).not.toMatch(
         /<Slot\b|\basChild(?:\s*=|\s*>|,)|useControllableState/u,
       );
     }
+
     expect(state).toContain("defaultChecked");
     expect(state).toContain("onCheckedChange");
     expect(state).toContain("defaultValue");
@@ -427,10 +475,12 @@ describe("reviewed raw managed-skill restoration", () => {
       'from "@asym/ui/components/shadcn/accordion"',
     );
     expect(composition).not.toContain("createContext");
+
     const metadata = await readFile(
       path.join(root, "rules/_sections.md"),
       "utf8",
     );
+
     expect(metadata).toContain("## 9. Render Composition (as-child)");
     expect(metadata).not.toMatch(/useControllableState|Radix UI Slot/u);
     expect(compiled).toContain("## 9. Render Composition");
@@ -444,10 +494,12 @@ describe("reviewed raw managed-skill restoration", () => {
     const root = await componentsFixture();
     await applyManagedSkillCompatibility("components-build", root);
     const compiled = await readFile(path.join(root, "AGENTS.md"), "utf8");
+
     const chapter = compiled.slice(
       compiled.indexOf("## 4. Composition\n"),
       compiled.indexOf("## 6. State\n"),
     );
+
     expect(chapter).toContain('from "@asym/ui/components/shadcn/accordion"');
     expect(chapter).toContain('<Accordion defaultValue={["details"]}>');
     expect(chapter).toContain("Import the existing flat exports");
@@ -468,9 +520,11 @@ describe("reviewed raw managed-skill restoration", () => {
     const root = await componentsFixture();
     await applyManagedSkillCompatibility("components-build", root);
     const first = new Map<string, string>();
+
     for (const relative of Object.keys(componentsRawFiles)) {
       const actual = await readFile(path.join(root, relative), "utf8");
       first.set(relative, actual);
+
       if (relative.startsWith("references/")) {
         expect(actual, relative).toBe(componentsRawFiles[relative]);
       } else if (
@@ -489,6 +543,7 @@ describe("reviewed raw managed-skill restoration", () => {
         expect(actual, relative).toContain("non-operative in Core");
       }
     }
+
     const styling = first.get("rules/styling.md")!;
     expect(styling).not.toContain("export function cn(");
     expect(styling).not.toContain("twMerge(");
@@ -504,8 +559,10 @@ describe("reviewed raw managed-skill restoration", () => {
     expect(first.get("SKILL.md")).toContain(
       "Existing Base UI overlay stays intact.",
     );
+
     for (const author of ["Hayden Bleasel", "shadcn", "Jordan Gilliam"])
       expect(first.get("README.md")).toContain(author);
+
     // Formatting the restored Markdown must not invalidate the owned notice.
     for (const [relative, content] of first) {
       if (relative.startsWith("references/")) continue;
@@ -513,7 +570,9 @@ describe("reviewed raw managed-skill restoration", () => {
       await writeFile(path.join(root, relative), formatted);
       first.set(relative, formatted);
     }
+
     await applyManagedSkillCompatibility("components-build", root);
+
     for (const [relative, expected] of first) {
       expect(await readFile(path.join(root, relative), "utf8"), relative).toBe(
         expected,
@@ -526,11 +585,14 @@ describe("reviewed raw managed-skill restoration", () => {
       recursive: true,
     });
     const before = new Map<string, string>();
+
     for (const relative of Object.keys(componentsRawFiles)) {
       if (relative.startsWith("references/")) continue;
       before.set(relative, await readFile(path.join(root, relative), "utf8"));
     }
+
     await applyManagedSkillCompatibility("components-build", root);
+
     for (const [relative, content] of before)
       expect(await readFile(path.join(root, relative), "utf8"), relative).toBe(
         content,
@@ -541,16 +603,20 @@ describe("reviewed raw managed-skill restoration", () => {
       path.join(repo, "docs/ai/skills/components-build/AGENTS.md"),
       "utf8",
     );
+
     const headings = [...compiled.matchAll(/^## (\d+)\. /gmu)];
+
     for (const [chapter, expected] of Object.entries(
       componentsPrevious.retainedCompiledSections,
     )) {
       const index = headings.findIndex((heading) => heading[1] === chapter);
       expect(index, chapter).toBeGreaterThanOrEqual(0);
+
       const section = compiled.slice(
         headings[index]!.index,
         headings[index + 1]?.index,
       );
+
       expect(createHash("sha256").update(section).digest("hex"), chapter).toBe(
         expected,
       );
@@ -561,16 +627,20 @@ describe("reviewed raw managed-skill restoration", () => {
       path.join(repo, "docs/ai/skills/components-build/rules/_sections.md"),
       "utf8",
     );
+
     const headings = [...metadata.matchAll(/^## (\d+)\. /gmu)];
+
     for (const [chapter, expected] of Object.entries(
       componentsPrevious.retainedSectionMetadata,
     )) {
       const index = headings.findIndex((heading) => heading[1] === chapter);
       expect(index, chapter).toBeGreaterThanOrEqual(0);
+
       const section = metadata.slice(
         headings[index]!.index,
         headings[index + 1]?.index,
       );
+
       expect(createHash("sha256").update(section).digest("hex"), chapter).toBe(
         expected,
       );
@@ -587,11 +657,13 @@ describe("reviewed raw managed-skill restoration", () => {
       ),
     );
     const before = new Map<string, string>();
+
     for (const relative of Object.keys(componentsRawFiles))
       before.set(relative, await readFile(path.join(root, relative), "utf8"));
     await expect(
       applyManagedSkillCompatibility("components-build", root),
     ).rejects.toThrow("guidance drifted");
+
     for (const [relative, content] of before)
       expect(await readFile(path.join(root, relative), "utf8"), relative).toBe(
         content,
@@ -608,11 +680,13 @@ describe("reviewed raw managed-skill restoration", () => {
       ),
     );
     const before = new Map<string, string>();
+
     for (const relative of Object.keys(componentsRawFiles))
       before.set(relative, await readFile(path.join(root, relative), "utf8"));
     await expect(
       applyManagedSkillCompatibility("components-build", root),
     ).rejects.toThrow("components-build");
+
     for (const [relative, content] of before)
       expect(await readFile(path.join(root, relative), "utf8"), relative).toBe(
         content,
@@ -638,11 +712,13 @@ describe("reviewed raw managed-skill restoration", () => {
         ),
       );
       const before = new Map<string, string>();
+
       for (const name of Object.keys(componentsRawFiles))
         before.set(name, await readFile(path.join(root, name), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("guidance drifted");
+
       for (const [name, body] of before)
         expect(await readFile(path.join(root, name), "utf8"), name).toBe(body);
     },
@@ -660,11 +736,13 @@ describe("reviewed raw managed-skill restoration", () => {
         ),
       );
       const before = new Map<string, string>();
+
       for (const name of Object.keys(componentsRawFiles))
         before.set(name, await readFile(path.join(root, name), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("index drifted");
+
       for (const [name, body] of before)
         expect(await readFile(path.join(root, name), "utf8"), name).toBe(body);
     },
@@ -691,17 +769,22 @@ describe("reviewed raw managed-skill restoration", () => {
     "rejects a drifted cn import in %s (adapted=%s, %s) despite another valid import",
     async (relative, adapted, legacyImport) => {
       const root = await componentsFixture();
+
       if (adapted)
         await applyManagedSkillCompatibility("components-build", root);
       const file = path.join(root, relative);
       let content = await readFile(file, "utf8");
       const shared = 'import { cn } from "@asym/ui/lib/utils";';
+
       if (adapted) {
         const noticeFrom = content.indexOf("<!-- CORE-COMPONENTS-CN-START -->");
+
         const noticeThrough =
           content.indexOf("<!-- CORE-COMPONENTS-CN-END -->") +
           "<!-- CORE-COMPONENTS-CN-END -->".length;
+
         let at = content.indexOf(shared);
+
         if (at >= noticeFrom && at < noticeThrough)
           at = content.indexOf(shared, noticeThrough);
         expect(at).toBeGreaterThan(0);
@@ -718,10 +801,12 @@ describe("reviewed raw managed-skill restoration", () => {
             "utf8",
           ),
         );
+
         const rule = guidance.replacements.find(
           (row: { path: string; allowRepeatedCore?: boolean }) =>
             row.path === relative && row.allowRepeatedCore,
         );
+
         expect(content).toContain(rule.upstream);
         content = content.replace(rule.upstream, legacyImport);
       } else {
@@ -731,17 +816,20 @@ describe("reviewed raw managed-skill restoration", () => {
           legacyImport,
         );
       }
+
       const fence = String.fromCharCode(96).repeat(3);
       await writeFile(
         file,
         content + "\n" + fence + "tsx\n" + shared + "\n" + fence + "\n",
       );
       const before = new Map<string, string>();
+
       for (const name of Object.keys(componentsRawFiles))
         before.set(name, await readFile(path.join(root, name), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("components-build");
+
       for (const [name, body] of before)
         expect(await readFile(path.join(root, name), "utf8"), name).toBe(body);
     },
@@ -767,11 +855,13 @@ describe("reviewed raw managed-skill restoration", () => {
           "\n",
       );
       const before = new Map<string, string>();
+
       for (const name of Object.keys(componentsRawFiles))
         before.set(name, await readFile(path.join(root, name), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("composition or state implementation");
+
       for (const [name, body] of before)
         expect(await readFile(path.join(root, name), "utf8"), name).toBe(body);
     },
@@ -790,11 +880,13 @@ describe("reviewed raw managed-skill restoration", () => {
         "\n",
     );
     const before = new Map<string, string>();
+
     for (const name of Object.keys(componentsRawFiles))
       before.set(name, await readFile(path.join(root, name), "utf8"));
     await expect(
       applyManagedSkillCompatibility("components-build", root),
     ).rejects.toThrow("composition or state implementation");
+
     for (const [name, body] of before)
       expect(await readFile(path.join(root, name), "utf8"), name).toBe(body);
   });
@@ -815,11 +907,13 @@ describe("reviewed raw managed-skill restoration", () => {
             ),
       );
       const before = new Map<string, string>();
+
       for (const relative of Object.keys(componentsRawFiles))
         before.set(relative, await readFile(path.join(root, relative), "utf8"));
       await expect(
         applyManagedSkillCompatibility("components-build", root),
       ).rejects.toThrow("notice drifted");
+
       for (const [relative, expected] of before)
         expect(
           await readFile(path.join(root, relative), "utf8"),
@@ -832,6 +926,7 @@ describe("reviewed raw managed-skill restoration", () => {
     const first = syncComponents(root);
     expect(first.status, first.stdout + first.stderr).toBe(0);
     const mirrored = new Map<string, string>();
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       for (const relative of Object.keys(componentsRawFiles)) {
         const file = path.join(
@@ -840,15 +935,19 @@ describe("reviewed raw managed-skill restoration", () => {
           "skills/components-build",
           relative,
         );
+
         const content = await readFile(file, "utf8");
+
         const canonical = path.join(
           root,
           "docs/ai/skills/components-build",
           relative,
         );
+
         expect(content, file).toBe(await readFile(canonical, "utf8"));
         mirrored.set(file, content);
         mirrored.set(canonical, content);
+
         if (relative.startsWith("references/"))
           expect(content, file).toBe(componentsRawFiles[relative]);
         else if (
@@ -869,13 +968,16 @@ describe("reviewed raw managed-skill restoration", () => {
         }
       }
     }
+
     const again = syncComponents(root);
     expect(again.status, again.stdout + again.stderr).toBe(0);
+
     for (const [file, expected] of mirrored)
       expect(await readFile(file, "utf8"), file).toBe(expected);
   });
   it("rejects raw components drift before canonical edits, mirror copies or manifests", async () => {
     const root = await componentsSyncFixture();
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const installed = path.join(root, runtime, "skills/components-build");
       await mkdir(installed, { recursive: true });
@@ -884,10 +986,12 @@ describe("reviewed raw managed-skill restoration", () => {
         "Previously reviewed guidance.\n",
       );
     }
+
     const file = path.join(
       root,
       "docs/ai/skills/components-build/rules/composition.md",
     );
+
     await writeFile(
       file,
       (await readFile(file, "utf8")).replace("asChild,", "asChild: true,"),
@@ -903,6 +1007,7 @@ describe("reviewed raw managed-skill restoration", () => {
     const manifest = JSON.parse(
       await readFile(path.join(fixtureRoot, "source-manifest.json"), "utf8"),
     );
+
     for (const [name, entry] of Object.entries(manifest.files) as Array<
       [string, { rawSkillHash: string }]
     >) {
@@ -918,8 +1023,10 @@ describe("reviewed raw managed-skill restoration", () => {
     const root = await fixture(emil);
     const result = refresh(root, "emilkowalski/skills");
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     const read = (name: string, file = "SKILL.md") =>
       readFile(path.join(root, "docs/ai/skills", name, file), "utf8");
+
     const animate = await read("animate");
     expect(animate).toContain("reuse");
     expect(animate).toContain("@asym/ui");
@@ -942,15 +1049,18 @@ describe("reviewed raw managed-skill restoration", () => {
     // Compare every reviewed Markdown companion with the independently adapted
     // installed baseline, ignoring formatter whitespace only.
     const diffs: string[] = [];
+
     for (const name of emil) {
       for (const entry of await readdir(path.join(fixtureRoot, name))) {
         if (!entry.endsWith(".md.raw")) continue;
         const file = entry.replace(/\.raw$/u, "");
         const actual = await read(name, file);
+
         const expected = await readFile(
           path.join(repo, "docs/ai/skills", name, file),
           "utf8",
         );
+
         if (
           actual.replace(/\s+/gu, " ").trim() !==
           expected.replace(/\s+/gu, " ").trim()
@@ -963,6 +1073,7 @@ describe("reviewed raw managed-skill restoration", () => {
         }
       }
     }
+
     expect(
       diffs,
       "raw refresh lost a reviewed compatibility correction; output in .tmp/managed-roundtrip-*",
@@ -976,12 +1087,15 @@ describe("reviewed raw managed-skill restoration", () => {
     const root = await fixture(["ask-matt"]);
     const result = refresh(root, "mattpocock/skills");
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     const text = await readFile(
       path.join(root, "docs/ai/skills/ask-matt/SKILL.md"),
       "utf8",
     );
+
     for (const name of ["to-questionnaire", "wait-what", "GLOSSARY.md"])
       expect(text).not.toContain(name);
+
     for (const installed of [
       "implement-spec",
       "/pr" + String.fromCharCode(96),
@@ -999,10 +1113,12 @@ describe("reviewed raw managed-skill restoration", () => {
         "utf8",
       ),
     );
+
     const detour = text.slice(
       text.indexOf("2. **Branch"),
       text.indexOf("3. **Branch"),
     );
+
     expect(detour.match(/^   - /gmu)).toHaveLength(3);
     expect(detour).not.toContain("resolving-merge-conflicts");
     expect(text.slice(text.indexOf("## Standalone"))).toContain(
@@ -1021,10 +1137,12 @@ describe("reviewed raw managed-skill restoration", () => {
     );
     const result = refresh(root, "leonxlnx/taste-skill");
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     const text = await readFile(
       path.join(root, "docs/ai/skills/design-taste-frontend/SKILL.md"),
       "utf8",
     );
+
     expect(text).toContain("disable-model-invocation: true");
     expect(text).toContain("# tasteskill v2");
     expect(
@@ -1037,6 +1155,7 @@ describe("reviewed raw managed-skill restoration", () => {
   it("restores Core TDD policy, project CONTEXT filenames, current icon tokens and authorized implementation steps", async () => {
     const root = await mkdtemp(path.join(repo, ".tmp/managed-helpers-test-"));
     roots.push(root);
+
     for (const name of [
       "tdd",
       "domain-modeling",
@@ -1049,8 +1168,10 @@ describe("reviewed raw managed-skill restoration", () => {
       await applyManagedSkillCompatibility(name, target);
       await applyManagedSkillCompatibility(name, target);
     }
+
     const read = (name: string, file = "SKILL.md") =>
       readFile(path.join(root, name, file), "utf8");
+
     expect(await read("tdd")).toContain(
       "Do **not** invent an artificial RED test",
     );
@@ -1095,17 +1216,21 @@ describe("reviewed raw managed-skill restoration", () => {
       "---\\nname: fixture\\ndescription: Fixture\\n---\\n",
     );
     await rawTree("wizard", path.join(root, ".agents/skills/wizard"));
+
     const result = spawnSync(
       process.execPath,
       ["scripts/sync-agent-skills.mjs"],
       { cwd: root, encoding: "utf8" },
     );
+
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const metadata = await readFile(
         path.join(root, runtime, "skills/wizard/agents/openai.yaml"),
         "utf8",
       );
+
       expect(metadata).toContain("allow_implicit_invocation: false");
     }
   });

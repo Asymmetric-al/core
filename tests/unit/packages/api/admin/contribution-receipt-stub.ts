@@ -16,6 +16,7 @@ export const FUND_W = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f01";
 export const FUND_OTHER = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f02";
 export const FUND_X = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f03";
 export const FUND_V = "0d8f6a52-4f0e-4a77-9a55-1f3f2b6c0f04";
+
 export const FORBIDDEN =
   /Profile Rowan|Profile Vale|Profile Xu|Profile Gone|Party Xu|Legal Rowan/;
 
@@ -118,23 +119,30 @@ export function topLevel(text: string) {
   const parts: string[] = [];
   let depth = 0;
   let start = 0;
+
   for (let i = 0; i < text.length; i++) {
     if (text[i] === "(") depth++;
+
     if (text[i] === ")") depth--;
+
     if (text[i] === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
   }
+
   parts.push(text.slice(start));
+
   return parts.map((p) => p.trim()).filter(Boolean);
 }
 
 export function project(row: Row, select: string): Row {
   const out: Row = {};
+
   for (const part of topLevel(select)) {
     const embed = /^(?:(\w+):)?(\w+)(?:![\w!]+)?\((.+)\)$/s.exec(part);
     const key = embed ? (embed[1] ?? embed[2]!) : null;
+
     if (embed && key && EMBEDDED.has(key)) {
       const value = row[key] as Row | null | undefined;
       out[key] = value ? project(value, embed[3]!) : (value ?? null);
@@ -147,6 +155,7 @@ export function project(row: Row, select: string): Row {
       out[part] = row[part];
     } else throw new Error(`the stub cannot project "${part}"`);
   }
+
   return out;
 }
 
@@ -263,17 +272,22 @@ function notNullRefusal(
   payload: Row,
 ): { code: string; message: string } | null {
   const rules = TABLE_RULES[table];
+
   if (!rules) return null;
+
   const missing =
     operation === "insert"
       ? rules.required.find(
           (column) => payload[column] === undefined || payload[column] === null,
         )
       : undefined;
+
   const nulled = rules.notNull.find(
     (column) => Object.hasOwn(payload, column) && payload[column] === null,
   );
+
   const column = missing ?? nulled;
+
   return column
     ? {
         code: "23502",
@@ -300,6 +314,7 @@ function uniqueRefusal(
 ): { code: string; message: string } | null {
   for (const key of TABLE_RULES[table]?.unique ?? []) {
     if (key.some((column) => candidate[column] == null)) continue;
+
     if (
       rows.some(
         (row) =>
@@ -312,6 +327,7 @@ function uniqueRefusal(
         message: `duplicate key value violates unique constraint ${table}_${key.join("_")}_key`,
       };
   }
+
   return null;
 }
 
@@ -367,33 +383,40 @@ export class QueryBuilder {
       this.columns = columns;
       this.state.selects.push([this.table, columns]);
     }
+
     return this;
   }
   insert(payload: Row) {
     this.operation = "insert";
     this.payload = payload;
+
     return this;
   }
   update(payload: Row) {
     this.operation = "update";
     this.payload = payload;
+
     return this;
   }
   eq(column: string, value: unknown) {
     this.eqs.push([column, value]);
+
     return this;
   }
   neq(column: string, value: unknown) {
     this.neqs.push([column, value]);
+
     return this;
   }
   or(filters: string) {
     this.ors.push(
       filters.split(",").map((clause) => {
         const [column, op, ...rest] = clause.split(".");
+
         return [column!, op!, rest.join(".")];
       }),
     );
+
     return this;
   }
   ilike() {
@@ -404,6 +427,7 @@ export class QueryBuilder {
   }
   in(_column: string, values: unknown[]) {
     this.inValues = values;
+
     return this;
   }
   order() {
@@ -414,10 +438,12 @@ export class QueryBuilder {
   }
   single() {
     this.wantsSingle = true;
+
     return this;
   }
   maybeSingle() {
     this.wantsSingle = true;
+
     return this;
   }
 
@@ -434,8 +460,11 @@ export class QueryBuilder {
       this.ors.every((clauses) =>
         clauses.some(([column, op, value]) => {
           const actual = this.cell(row, column);
+
           if (op === "is" && value === "null") return actual == null;
+
           if (op === "eq") return actual != null && String(actual) === value;
+
           if (op === "neq") return actual != null && String(actual) !== value;
           throw new Error(`the stub cannot filter ${column}.${op}.${value}`);
         }),
@@ -448,11 +477,15 @@ export class QueryBuilder {
     error: { code?: string; message: string } | null;
   } {
     const { state } = this;
+
     if (this.operation !== "select" && this.payload) {
       const refused = notNullRefusal(this.table, this.operation, this.payload);
+
       if (refused) return { data: null, error: refused };
     }
+
     const store = STORES[this.table]?.(state);
+
     if (store && this.operation === "insert" && this.payload) {
       const refused = uniqueRefusal(
         this.table,
@@ -460,28 +493,35 @@ export class QueryBuilder {
         store,
         new Set(),
       );
+
       if (refused) return { data: null, error: refused };
     }
+
     if (store && this.operation === "update" && this.payload) {
       const targets = store.filter((row) => this.matches(row));
       const updated: Row[] = [];
+
       for (const row of targets) {
         const candidate = { ...row, ...this.payload };
+
         const refused = uniqueRefusal(
           this.table,
           candidate,
           [...store, ...updated],
           new Set(targets),
         );
+
         if (refused) return { data: null, error: refused };
         updated.push(candidate);
       }
     }
+
     state.ops?.push(
       this.operation === "select"
         ? `select ${this.table} ${this.columns}`
         : `${this.operation} ${this.table}`,
     );
+
     switch (this.table) {
       case "donations":
         return {
@@ -506,15 +546,19 @@ export class QueryBuilder {
         if (this.operation === "update") {
           if (this.matches(state.stagedGift))
             Object.assign(state.stagedGift, this.payload);
+
           return { data: null, error: null };
         }
+
         return { data: state.stagedGift, error: null };
       case "staged_gift_allocations":
         return { data: state.allocations, error: null };
       case "donors": {
         const id = this.eqs.find(([column]) => column === "id")?.[1];
         const own = typeof id === "string" ? state.donorRows?.[id] : undefined;
+
         if (own) return { data: structuredClone(own), error: null };
+
         return {
           data: {
             id: "donor-1",
@@ -527,18 +571,23 @@ export class QueryBuilder {
           error: null,
         };
       }
+
       case "missionaries": {
         const wantsPublicName = /\bworker_public_name\b/.test(this.columns);
+
         if (wantsPublicName && (state.failWorkerNames ?? 0) > 0) {
           state.failWorkerNames! -= 1;
+
           return {
             data: null,
             error: { message: "worker public names are unavailable" },
           };
         }
+
         return {
           data: this.inValues.flatMap((id) => {
             const row = WORKER_ROWS[id as string];
+
             if (
               !row ||
               (wantsPublicName && !("worker_public_name" in row)) ||
@@ -547,19 +596,23 @@ export class QueryBuilder {
               )
             )
               return [];
+
             return [project(row, this.columns)];
           }),
           error: null,
         };
       }
+
       case "funds": {
         if (
           this.columns === "id, name, system_purpose, missionary_id" &&
           (state.failFundWorkers ?? 0) > 0
         ) {
           state.failFundWorkers! -= 1;
+
           return { data: null, error: { message: "funds are unavailable" } };
         }
+
         return {
           data: (state.funds ?? []).filter(
             (row) =>
@@ -569,6 +622,7 @@ export class QueryBuilder {
           error: null,
         };
       }
+
       case "account_links":
         return {
           data: ACCOUNT_LINK_ROWS.filter(
@@ -602,8 +656,10 @@ export class QueryBuilder {
         if (this.operation === "update") {
           for (const row of state.snapshots.filter((r) => this.matches(r)))
             Object.assign(row, structuredClone(this.payload));
+
           return { data: null, error: null };
         }
+
         if (this.operation !== "insert")
           return {
             data: state.snapshots
@@ -613,13 +669,16 @@ export class QueryBuilder {
               .map((row) => structuredClone(row)),
             error: null,
           };
+
         if ((state.failSnapshotInserts ?? 0) > 0) {
           state.failSnapshotInserts! -= 1;
+
           return {
             data: null,
             error: { message: "snapshots are unavailable" },
           };
         }
+
         if (state.snapshotConflictOnce) {
           state.snapshotConflictOnce = false;
           state.snapshots.push({
@@ -627,6 +686,7 @@ export class QueryBuilder {
             created_at: new Date().toISOString(),
             ...structuredClone(this.payload),
           });
+
           return {
             data: null,
             error: {
@@ -635,14 +695,18 @@ export class QueryBuilder {
             },
           };
         }
+
         const row = {
           id: `snap-${state.snapshots.length + 1}`,
           created_at: new Date().toISOString(),
           ...structuredClone(this.payload),
         };
+
         state.snapshots.push(row);
+
         return { data: { id: row.id }, error: null };
       }
+
       case "email_send_logs": {
         const matching = () =>
           state.emailSendLogs
@@ -652,26 +716,34 @@ export class QueryBuilder {
                 String(a.requested_at ?? ""),
               ),
             );
+
         if (this.operation === "update") {
           for (const row of matching())
             Object.assign(row, structuredClone(this.payload));
+
           return { data: null, error: null };
         }
+
         if (this.operation === "select") {
           const rows = matching().map((row) => structuredClone(row));
+
           return {
             data: this.wantsSingle ? (rows[0] ?? null) : rows,
             error: null,
           };
         }
+
         const row = {
           id: `send-log-${state.emailSendLogs.length + 1}`,
           ...DEFAULTS.email_send_logs,
           ...structuredClone(this.payload),
         };
+
         state.emailSendLogs.push(row);
+
         return { data: { id: row.id, status: row.status }, error: null };
       }
+
       case "email_suppressions":
         return {
           data: (state.suppressionTypes ?? []).map((type) => ({
@@ -686,18 +758,23 @@ export class QueryBuilder {
         if (this.operation === "update") {
           for (const row of state.adjustments.filter((r) => this.matches(r)))
             Object.assign(row, structuredClone(this.payload));
+
           return { data: null, error: null };
         }
+
         if (this.operation === "insert") {
           const key = this.payload?.idempotency_key;
+
           if (state.winnerRow && state.winnerRow.idempotency_key === key) {
             state.adjustments.push(state.winnerRow);
             state.winnerRow = undefined;
+
             return {
               data: null,
               error: { code: "23505", message: "duplicate idempotency key" },
             };
           }
+
           const row = {
             id: `adj-${state.adjustments.length + 1}`,
             created_at: new Date(
@@ -705,22 +782,28 @@ export class QueryBuilder {
             ).toISOString(),
             ...this.payload,
           };
+
           state.adjustments.push(row);
+
           return { data: { id: row.id }, error: null };
         }
+
         if (this.eqs.some(([column]) => column === "idempotency_key")) {
           state.keyLookups = (state.keyLookups ?? 0) + 1;
+
           if (state.keyLookups === 2 && state.commitOnSecondKeyLookup) {
             state.adjustments.push(state.commitOnSecondKeyLookup);
             state.commitOnSecondKeyLookup = undefined;
             state.onSecondKeyLookup?.();
           }
         }
+
         const adjustments = state.adjustments.filter((row) =>
           this.eqs.every(
             ([column, value]) => !(column in row) || row[column] === value,
           ),
         );
+
         if (
           state.commitOnFirstKeyLookup &&
           this.eqs.some(([column]) => column === "idempotency_key")
@@ -728,11 +811,13 @@ export class QueryBuilder {
           state.adjustments.push(state.commitOnFirstKeyLookup);
           state.commitOnFirstKeyLookup = undefined;
         }
+
         return {
           data: this.wantsSingle ? (adjustments[0] ?? null) : adjustments,
           error: null,
         };
       }
+
       default:
         return { data: null, error: null };
     }
@@ -752,6 +837,7 @@ export class QueryBuilder {
             this.operation,
             this.payload ?? {},
           );
+
     return Promise.resolve(gate)
       .then(() => this.resolve())
       .then(onfulfilled);
@@ -760,12 +846,15 @@ export class QueryBuilder {
 
 function parseStubTimestampNs(value: unknown): bigint {
   if (typeof value !== "string") return 0n;
+
   const match =
     /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/i.exec(
       value.trim(),
     );
+
   if (!match) return 0n;
   const [, y, mo, d, h, mi, s, frac = "", tz = "Z"] = match;
+
   const baseMs = Date.UTC(
     Number(y),
     Number(mo) - 1,
@@ -774,7 +863,9 @@ function parseStubTimestampNs(value: unknown): bigint {
     Number(mi),
     Number(s),
   );
+
   let offsetMinutes = 0;
+
   if (tz !== "Z" && tz !== "z") {
     const sign = tz[0] === "-" ? -1 : 1;
     const digits = tz.slice(1).replace(":", "");
@@ -782,7 +873,9 @@ function parseStubTimestampNs(value: unknown): bigint {
       sign *
       (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2, 4) || 0));
   }
+
   const utcMs = BigInt(baseMs) - BigInt(offsetMinutes) * 60_000n;
+
   return utcMs * 1_000_000n + BigInt(frac.slice(0, 9).padEnd(9, "0"));
 }
 
@@ -792,14 +885,17 @@ async function runClaimCorrectionReceiptSnapshotStub(
 ) {
   const tenantId = String(args.p_tenant_id ?? "");
   const donationId = String(args.p_donation_id ?? "");
+
   const adjustmentId =
     typeof args.p_adjustment_id === "string" ? args.p_adjustment_id : null;
+
   const kind = String(args.p_kind ?? "");
   const content = (args.p_content ?? {}) as Record<string, unknown>;
   const allowResend = args.p_allow_resend === true;
   const inFlightMs = Number(args.p_in_flight_ms ?? 300_000);
 
   let hasNewer = false;
+
   if (adjustmentId) {
     const own = state.adjustments.find(
       (row) =>
@@ -808,6 +904,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         row.id === adjustmentId &&
         row.status === "applied",
     );
+
     if (!own) {
       hasNewer = true;
     } else {
@@ -821,8 +918,11 @@ async function runClaimCorrectionReceiptSnapshotStub(
         ) {
           return false;
         }
+
         const otherNs = parseStubTimestampNs(other.created_at);
+
         if (otherNs !== ownNs) return otherNs > ownNs;
+
         return String(other.id) > adjustmentId;
       });
     }
@@ -852,6 +952,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
   }
 
   const nowMs = Date.now();
+
   if (snap) {
     if (kind === "pdf") {
       return {
@@ -868,6 +969,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         error: null,
       };
     }
+
     const matchingLogs = state.emailSendLogs
       .filter(
         (log) =>
@@ -885,9 +987,12 @@ async function runClaimCorrectionReceiptSnapshotStub(
             String(a.requested_at ?? ""),
           ) || String(b.id).localeCompare(String(a.id)),
       );
+
     const latestLog = matchingLogs[0];
+
     const lastStatus =
       typeof latestLog?.status === "string" ? latestLog.status : null;
+
     const lastRequestedMs =
       typeof latestLog?.requested_at === "string"
         ? Date.parse(latestLog.requested_at)
@@ -913,6 +1018,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         error: null,
       };
     }
+
     if (
       lastStatus !== null &&
       lastStatus !== "pending" &&
@@ -953,6 +1059,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
       typeof snap.created_at === "string"
         ? Date.parse(snap.created_at)
         : Number.NaN;
+
     const inFlight =
       lastStatus === null || lastStatus === "pending"
         ? Number.isNaN(snapCreatedMs) || nowMs - snapCreatedMs < inFlightMs
@@ -976,6 +1083,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         error: null,
       };
     }
+
     if (!allowResend) {
       return {
         data: [
@@ -991,6 +1099,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         error: null,
       };
     }
+
     if (hasNewer) {
       return {
         data: [
@@ -1006,10 +1115,13 @@ async function runClaimCorrectionReceiptSnapshotStub(
         error: null,
       };
     }
+
     const bumpedMs = Number.isNaN(lastRequestedMs)
       ? nowMs
       : Math.max(nowMs, lastRequestedMs + 1);
+
     snap.created_at = new Date(bumpedMs).toISOString();
+
     return {
       data: [
         {
@@ -1051,6 +1163,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
 
   if ((state.failSnapshotInserts ?? 0) > 0) {
     state.failSnapshotInserts! -= 1;
+
     return {
       data: null,
       error: { message: "snapshots are unavailable" },
@@ -1066,7 +1179,9 @@ async function runClaimCorrectionReceiptSnapshotStub(
     content: structuredClone(content),
     created_at: new Date().toISOString(),
   };
+
   state.snapshots.push(created);
+
   return {
     data: [
       {
@@ -1100,13 +1215,17 @@ export function stub(state: State): AdminSupabaseClient {
         name,
         args,
       );
+
       if (mail) return mail;
+
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
+
         if (state.winnerRow && state.winnerRow.idempotency_key === key) {
           const winner = state.winnerRow;
           state.adjustments.push(winner);
           state.winnerRow = undefined;
+
           return {
             data: [
               {
@@ -1122,6 +1241,7 @@ export function stub(state: State): AdminSupabaseClient {
             error: null,
           };
         }
+
         const existing =
           typeof key === "string"
             ? state.adjustments.find(
@@ -1130,6 +1250,7 @@ export function stub(state: State): AdminSupabaseClient {
                   row.idempotency_key === key,
               )
             : undefined;
+
         if (existing) {
           return {
             data: [
@@ -1146,6 +1267,7 @@ export function stub(state: State): AdminSupabaseClient {
             error: null,
           };
         }
+
         await state.writeGate?.("contribution_adjustments", "insert", {
           tenant_id: args.p_tenant_id,
           donation_id: args.p_donation_id,
@@ -1155,6 +1277,7 @@ export function stub(state: State): AdminSupabaseClient {
           idempotency_key: args.p_idempotency_key,
         });
         state.ops?.push("insert contribution_adjustments");
+
         const row = {
           id: `adj-${state.adjustments.length + 1}`,
           tenant_id: args.p_tenant_id,
@@ -1172,7 +1295,9 @@ export function stub(state: State): AdminSupabaseClient {
             Date.UTC(2026, 5, 1, 0, 0, state.adjustments.length),
           ).toISOString(),
         };
+
         state.adjustments.push(row);
+
         return {
           data: [
             {
@@ -1188,17 +1313,22 @@ export function stub(state: State): AdminSupabaseClient {
           error: null,
         };
       }
+
       if (name === "claim_correction_receipt_snapshot") {
         return runClaimCorrectionReceiptSnapshotStub(state, args);
       }
+
       if (name === "check_correction_receipt_claim_current") {
         const tenantId = String(args.p_tenant_id ?? "");
         const donationId = String(args.p_donation_id ?? "");
+
         const adjustmentId =
           typeof args.p_adjustment_id === "string"
             ? args.p_adjustment_id
             : null;
+
         const snapshotId = String(args.p_snapshot_id ?? "");
+
         const snapExists = state.snapshots.some(
           (row) =>
             row.tenant_id === tenantId &&
@@ -1207,7 +1337,9 @@ export function stub(state: State): AdminSupabaseClient {
             row.kind === "email" &&
             (adjustmentId === null || row.adjustment_id === adjustmentId),
         );
+
         if (!snapExists) return { data: false, error: null };
+
         if (adjustmentId === null) {
           const anyApplied = state.adjustments.some(
             (row) =>
@@ -1215,8 +1347,10 @@ export function stub(state: State): AdminSupabaseClient {
               row.donation_id === donationId &&
               row.status === "applied",
           );
+
           return { data: !anyApplied, error: null };
         }
+
         const own = state.adjustments.find(
           (row) =>
             row.tenant_id === tenantId &&
@@ -1224,8 +1358,10 @@ export function stub(state: State): AdminSupabaseClient {
             row.id === adjustmentId &&
             row.status === "applied",
         );
+
         if (!own) return { data: false, error: null };
         const ownNs = parseStubTimestampNs(own.created_at);
+
         const hasNewer = state.adjustments.some((other) => {
           if (
             other.tenant_id !== tenantId ||
@@ -1235,12 +1371,17 @@ export function stub(state: State): AdminSupabaseClient {
           ) {
             return false;
           }
+
           const otherNs = parseStubTimestampNs(other.created_at);
+
           if (otherNs !== ownNs) return otherNs > ownNs;
+
           return String(other.id) > adjustmentId;
         });
+
         return { data: !hasNewer, error: null };
       }
+
       return { data: null, error: null };
     },
   } as unknown as AdminSupabaseClient;

@@ -17,9 +17,11 @@ vi.mock("@asym/lib/hooks", () => ({
   useAuth: mocks.auth,
   useDonationMetrics: mocks.metrics,
 }));
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
+
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
@@ -27,6 +29,7 @@ import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
 /** A month offset from now, mid-month so time zones can't move it. */
 function monthsAgo(months: number) {
   const now = new Date();
+
   return new Date(
     now.getFullYear(),
     now.getMonth() - months,
@@ -91,6 +94,7 @@ function showMonthlyAmounts() {
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(toggle);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
   return toggle;
 }
 
@@ -139,9 +143,11 @@ describe("missionary analytics", () => {
 
   it("states each number with a written comparison", () => {
     render(<AnalyticsPage />);
+
     const given = screen.getByRole("region", {
       name: "Given in the last 12 months",
     });
+
     expect(within(given).getByText("$400.00")).toBeTruthy();
     expect(
       within(given).getByText("Up 100% on the 12 months before ($200.00)"),
@@ -150,6 +156,7 @@ describe("missionary analytics", () => {
     const retention = screen.getByRole("region", {
       name: "Partners who gave again",
     });
+
     expect(within(retention).getByText("50%")).toBeTruthy();
     expect(
       within(retention).getByText(
@@ -171,10 +178,12 @@ describe("missionary analytics", () => {
     expect(within(mix).getByText("$200.00 · 50%")).toBeTruthy();
     expect(within(mix).getByText("$50.00 · 13%")).toBeTruthy();
     expect(within(mix).getByText("$150.00 · 38%")).toBeTruthy();
+
     // One bar split by kind, in the same colours as the home chart.
     const bar = within(mix).getByRole("img", {
       name: "Recurring 50%, One-time 13%, Offline (cash and checks) 38%",
     });
+
     expect(
       [...bar.children].map((part) => part.getAttribute("data-kind")),
     ).toEqual(["recurring", "one-time", "offline"]);
@@ -197,9 +206,11 @@ describe("missionary analytics", () => {
       error: null,
     });
     render(<AnalyticsPage />);
+
     const given = screen.getByRole("region", {
       name: "Given in the last 12 months",
     });
+
     expect(within(given).getByText("$830.12")).toBeTruthy();
     expect(
       within(given).getByText("Up 66% on the 12 months before ($500.00)"),
@@ -229,9 +240,11 @@ describe("missionary analytics", () => {
       error: null,
     });
     render(<AnalyticsPage />);
+
     const chart = screen.getByRole("region", {
       name: "The last 12 months beside the year before",
     });
+
     // The summary sentence stays as it was, with the exact amount.
     expect(
       within(chart).getByText(
@@ -241,9 +254,11 @@ describe("missionary analytics", () => {
     // No image wrapper repeats what the table says.
     expect(within(chart).queryByRole("img")).toBeNull();
     const toggle = showMonthlyAmounts();
+
     const table = within(chart).getByRole("table", {
       name: "The last 12 months beside the year before, December 2025 to November 2026",
     });
+
     expect(table.closest(".sr-only")).toBeNull();
     expect(
       within(table)
@@ -291,12 +306,15 @@ describe("missionary analytics", () => {
     });
     render(<AnalyticsPage />);
     showMonthlyAmounts();
+
     const table = screen.getByRole("table", {
       name: "The last 12 months beside the year before, January 2026 to December 2026",
     });
+
     const months = within(table)
       .getAllByRole("rowheader")
       .map((header) => header.textContent);
+
     expect(months[0]).toBe("January");
     expect(months.at(-1)).toBe("December");
   });
@@ -405,11 +423,13 @@ describe("Analytics stat cards fit their figures", () => {
 
   it("goes three across from the cards' own column width, not the viewport alone", () => {
     render(<AnalyticsPage />);
+
     const grids = new Set(
       STAT_TITLES.map(
         (name) => screen.getByRole("region", { name }).parentElement,
       ),
     );
+
     expect(grids.size).toBe(1);
     const [grid] = [...grids];
     expect(grid?.classList.contains("md:@2xl/stats:grid-cols-3")).toBe(true);
@@ -421,6 +441,7 @@ describe("Analytics stat cards fit their figures", () => {
 
   it("steps a value down one size in a card too narrow for six figures, never truncating it", () => {
     render(<AnalyticsPage />);
+
     for (const name of STAT_TITLES) {
       const card = screen.getByRole("region", { name });
       const content = card.querySelector('[data-slot="card-content"]');
@@ -436,6 +457,7 @@ describe("Analytics stat cards fit their figures", () => {
         true,
       );
       expect(value?.classList.contains("text-3xl")).toBe(false);
+
       for (const element of [card, content, valueBox, value]) {
         expect(element?.className).not.toMatch(
           /\b(truncate|text-ellipsis|line-clamp-\d|overflow-hidden|overflow-clip)\b/,

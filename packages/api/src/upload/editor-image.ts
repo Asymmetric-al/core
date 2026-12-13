@@ -22,24 +22,30 @@ export async function adminPOST(request: Request) {
     assertUploadSession(request);
     const ctx = await getAuthContext(request);
     requireAuth(ctx);
+
     const client = await createRequestSessionClient(
       request,
       requestScopeOf(ctx),
     );
+
     const form = await readForm(request);
     const purpose = form.get("purpose");
+
     if (!isEditorImagePurpose(purpose)) {
       throw new ApiHttpError(
         400,
         "Image purpose must be care-thread or care-note.",
       );
     }
+
     if (!hasContextCapability(ctx, "care.access") || !ctx.tenantId)
       throw new ApiHttpError(403, "Forbidden");
     const file = await validateImageFile(form.get("file"));
+
     if (!isAllowedMediaMimeType(file.type))
       throw new ApiHttpError(415, "Unsupported image type.");
     const sessionClient = commandClient(client);
+
     const { data: assetId, error } = await sessionClient.rpc(
       "start_care_media_upload",
       {
@@ -49,10 +55,13 @@ export async function adminPOST(request: Request) {
         p_mime_type: file.type,
       },
     );
+
     if (error?.code === "42501") throw new ApiHttpError(403, "Forbidden");
+
     if (error || typeof assetId !== "string")
       throw new ApiHttpError(500, "Could not start the image upload.");
     const signed = await issueSignedUpload(ctx, { assetId });
+
     const staged = await client.storage
       .from(MEDIA_BUCKET)
       .uploadToSignedUrl(signed.stagingPath, signed.token, file, {
@@ -60,6 +69,7 @@ export async function adminPOST(request: Request) {
         upsert: false,
       })
       .catch(() => null);
+
     if (!staged || staged.error)
       throw new ApiHttpError(502, "Could not store the image.");
     await finalizeMediaUpload(ctx, {
@@ -69,6 +79,7 @@ export async function adminPOST(request: Request) {
       signal: request.signal,
     });
     const path = `/api/media/${assetId}`;
+
     return NextResponse.json({ url: path, path }, { status: 201 });
   } catch (error) {
     return toErrorResponse(error);

@@ -19,10 +19,12 @@ const h = vi.hoisted(() => ({
   session: vi.fn(),
   serviceKeyUsed: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: new Proxy(
@@ -37,9 +39,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
     error: null,
   }),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -57,6 +61,7 @@ type Call = [string, ...unknown[]];
 /** The caller-token client: records the query and answers with `result`. */
 function sessionClient(result: { data: unknown; error: unknown }) {
   const calls: Call[] = [];
+
   const query = {
     eq: (...a: unknown[]) => (calls.push(["eq", ...a]), query),
     order: (...a: unknown[]) => (calls.push(["order", ...a]), query),
@@ -64,6 +69,7 @@ function sessionClient(result: { data: unknown; error: unknown }) {
     setHeader: (...a: unknown[]) => (calls.push(["setHeader", ...a]), query),
     then: (resolve: (value: unknown) => unknown) => resolve(result),
   };
+
   return {
     calls,
     client: {
@@ -202,10 +208,12 @@ describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
   it("lists nobody for super_admin or an unknown label, without a query", async () => {
     const session = sessionClient({ data: [], error: null });
     h.session.mockResolvedValue(session.client);
+
     for (const label of ["super_admin", "events"]) {
       const response = await list(`role=${label}`);
       expect(await response.json()).toEqual({ users: [] });
     }
+
     expect(session.calls).toEqual([]);
   });
 

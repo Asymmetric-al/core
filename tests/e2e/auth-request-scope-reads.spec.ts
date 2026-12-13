@@ -91,14 +91,19 @@ let fixtures: Fixtures | null = null;
 
 function surface(): "admin" | "missionary" | "donor" | null {
   const name = test.info().project.name;
+
   if (name === "auth-mail-admin") return "admin";
+
   if (name === "auth-mail-missionary") return "missionary";
+
   if (name === "auth-mail-donor") return "donor";
+
   return null;
 }
 
 test.beforeAll(async () => {
   const { project } = test.info();
+
   if (!env?.dbUrl || !surface() || !project.use.baseURL) return;
   staffInBoth = await createPerson(env, "staff", [
     { role: "staff", tenantId: DEMO, staffRole: "development", admin: true },
@@ -119,6 +124,7 @@ test.beforeAll(async () => {
     missionary: missionaryInBoth,
     donor: secondDonor,
   });
+
   // Every route a journey opens, compiled before a browser opens it: a cold
   // development server reloads open pages while it compiles. The own-API
   // routes compile without a session (they answer 401).
@@ -153,7 +159,9 @@ test.beforeAll(async () => {
       "/api/donor/feed-preferences",
     ],
   };
+
   await warmUpRoutes(project.use.baseURL, WARM[surface()!]!);
+
   // The workspace's demo-owner journey also reads Mission Control's CRM.
   if (surface() === "missionary")
     await warmUpRoutes(ADMIN_ORIGIN, [
@@ -166,6 +174,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (!env?.dbUrl) return;
   await removeFixtures(env, fixtures);
+
   for (const person of [
     staffInBoth,
     missionaryInBoth,
@@ -177,12 +186,14 @@ test.afterAll(async () => {
 
 function requireStack() {
   test.skip(!env?.dbUrl, "Needs a local Supabase stack.");
+
   return env!;
 }
 
 /** Every read carried the organization and the row the page was opened for. */
 function expectScoped(reads: readonly PageRead[], tenant: string, row: string) {
   expect(reads.length).toBeGreaterThan(0);
+
   for (const read of reads) {
     expect(read.status, read.path).toBe(200);
     expect(read.tenant, read.path).toBe(tenant);
@@ -245,6 +256,7 @@ test.describe("Mission Control", () => {
       });
       await expect.poll(() => directory.length).toBeGreaterThanOrEqual(1);
       expectScoped(directory, tenant, row);
+
       const listed = new Set(
         directory.flatMap((read) =>
           (read.json as { users: { id: string; role: string }[] }).users
@@ -252,6 +264,7 @@ test.describe("Mission Control", () => {
             .map((user) => user.id),
         ),
       );
+
       const staff = await ownerIds(
         stack,
         `select distinct coalesce(p.id, m.user_id)::text
@@ -259,30 +272,38 @@ test.describe("Mission Control", () => {
           where m.tenant_id = $1 and m.role = 'staff' and m.is_active and m.revoked_at is null`,
         [tenant],
       );
+
       expect(sorted([...listed])).toEqual(staff);
+
       const otherAdmin =
         tenant === DEMO ? SEEDED.morgan.name : SEEDED.owner.name;
+
       await expect(page.getByText(otherAdmin)).toHaveCount(0);
 
       // The CRM list, through the own-API wrapper.
       const crm = await nextRead(page, /^\/api\/admin\/crm\/records$/, () =>
         page.goto(`/${tenant}/crm`),
       );
+
       expectScoped([crm], tenant, row);
+
       const donors = await ownerIds(
         stack,
         "select id::text from public.donors where tenant_id = $1",
         [tenant],
       );
+
       expect(donors.length).toBeGreaterThan(0);
       expect(
         sorted((crm.json as { rows: { id: string }[] }).rows.map((r) => r.id)),
       ).toEqual(donors);
+
       const elsewhere = await ownerIds(
         stack,
         "select id::text from public.donors where tenant_id = $1",
         [other],
       );
+
       for (const id of (crm.json as { rows: { id: string }[] }).rows)
         expect(elsewhere).not.toContain(id.id);
     }
@@ -293,6 +314,7 @@ test.describe("Mission Control", () => {
     browser,
   }) => {
     const stack = requireStack();
+
     const studioLists = async (studio: Page, tenant: string) => {
       const missionaries = await nextRead(
         studio,
@@ -302,6 +324,7 @@ test.describe("Mission Control", () => {
             "/web-studio/pages/new-from-template?template=missionary-giving",
           ),
       );
+
       expect(missionaries.status).toBe(200);
       expect(missionaries.tenant).toBe(tenant);
       expect(
@@ -317,9 +340,11 @@ test.describe("Mission Control", () => {
           [tenant],
         ),
       );
+
       const funds = await nextRead(studio, /^\/api\/admin\/funds$/, () =>
         studio.goto("/web-studio/pages/new-from-template?template=project"),
       );
+
       expect(funds.status).toBe(200);
       expect(funds.tenant).toBe(tenant);
       expect(
@@ -333,6 +358,7 @@ test.describe("Mission Control", () => {
           [tenant],
         ),
       );
+
       return { missionaries, funds };
     };
 
@@ -359,11 +385,13 @@ test.describe("Mission Control", () => {
     // A staff member of both organizations, through Web Studio's chooser.
     const context = await browser.newContext({ baseURL: ADMIN_ORIGIN });
     const studio = await context.newPage();
+
     try {
       await signIn(studio, staffInBoth!.email, staffInBoth!.password);
       await expect(studio).toHaveURL(/\/choose-organization/, {
         timeout: 120_000,
       });
+
       for (const tenant of [DEMO, SECOND]) {
         await studio.goto("/web-studio/organization?next=%2Fweb-studio");
         await chooseNamedOrganization(studio, ORGANIZATION_NAME[tenant]!);
@@ -372,13 +400,16 @@ test.describe("Mission Control", () => {
           studio.locator("[data-web-studio-scope]").first(),
         ).toHaveAttribute("data-web-studio-scope", tenant);
         const { missionaries } = await studioLists(studio, tenant);
+
         const ids = (
           missionaries.json as { missionaries: { id: string }[] }
         ).missionaries.map((m) => m.id);
+
         const [mine, notMine] =
           tenant === DEMO
             ? [fixtures!.missionaryInDemo, fixtures!.missionaryInSecond]
             : [fixtures!.missionaryInSecond, fixtures!.missionaryInDemo];
+
         expect(ids).toContain(mine);
         expect(ids).not.toContain(notMine);
       }
@@ -400,17 +431,22 @@ test.describe("the missionary workspace", () => {
     const person = missionaryInBoth!;
     await signIn(page, person.email, person.password);
     await expect(page).toHaveURL(/\/choose-organization/, { timeout: 120_000 });
+
     for (const tenant of [DEMO, SECOND]) {
       await choose(page, `Open ${ORGANIZATION_NAME[tenant]}`, tenant);
+
       const partners = await nextRead(page, /^\/api\/missionary\/donors$/, () =>
         page.goto(`/${tenant}/donors`),
       );
+
       expectScoped([partners], tenant, person.rows[`${tenant}:missionary`]!);
+
       const expected = await ownerIds(
         stack,
         "select id::text from public.donors where tenant_id = $1 and missionary_id = $2",
         [tenant, person.userId],
       );
+
       expect(expected.length).toBeGreaterThan(0);
       expect(
         sorted(
@@ -419,14 +455,17 @@ test.describe("the missionary workspace", () => {
           ),
         ),
       ).toEqual(expected);
+
       const name =
         tenant === DEMO
           ? `Demo partner ${fixtures!.tag}`
           : `Harbor partner A ${fixtures!.tag}`;
+
       const absent =
         tenant === DEMO
           ? `Harbor partner A ${fixtures!.tag}`
           : `Demo partner ${fixtures!.tag}`;
+
       await expect(page.getByText(name).first()).toBeVisible({
         timeout: 120_000,
       });
@@ -443,18 +482,23 @@ test.describe("the missionary workspace", () => {
     await expect(page).toHaveURL((url) => url.pathname === `/${DEMO}`, {
       timeout: 120_000,
     });
+
     const partners = await nextRead(page, /^\/api\/missionary\/donors$/, () =>
       page.goto(`/${DEMO}/donors`),
     );
+
     expectScoped([partners], DEMO, rows[`${DEMO}:missionary`]!);
+
     const own = await ownerIds(
       stack,
       "select id::text from public.donors where tenant_id = $1 and missionary_id = $2",
       [DEMO, SEEDED.owner.userId],
     );
+
     const ownIds = (partners.json as { donors: { id: string }[] }).donors.map(
       (d) => d.id,
     );
+
     expect(sorted(ownIds)).toEqual(own);
     expect(ownIds).not.toContain(fixtures!.partnerInDemo);
 
@@ -462,15 +506,19 @@ test.describe("the missionary workspace", () => {
     const crm = await nextRead(page, /^\/api\/admin\/crm\/records$/, () =>
       page.goto(`${ADMIN_ORIGIN}/${DEMO}/crm`),
     );
+
     expectScoped([crm], DEMO, rows[`${DEMO}:staff`]!);
+
     const all = await ownerIds(
       stack,
       "select id::text from public.donors where tenant_id = $1",
       [DEMO],
     );
+
     const crmIds = (crm.json as { rows: { id: string }[] }).rows.map(
       (r) => r.id,
     );
+
     expect(sorted(crmIds)).toEqual(all);
     expect(crmIds).toContain(fixtures!.partnerInDemo);
   });
@@ -489,6 +537,7 @@ test.describe("the missionary workspace", () => {
     baseURL,
   }) => {
     const stack = requireStack();
+
     const [post] = await ownerIds(
       stack,
       `select p.id::text from public.posts p
@@ -499,8 +548,11 @@ test.describe("the missionary workspace", () => {
         order by p.id limit 1`,
       [DEMO],
     );
+
     expect(post, "a published public post with a named commenter").toBeTruthy();
+
     type Shown = { id: string; name: string; last: string; avatar: unknown };
+
     const named = await withOwner(
       stack,
       async (db) =>
@@ -555,14 +607,19 @@ test.describe("the missionary workspace", () => {
           )
         ).rows as Shown[],
     );
+
     expect(named.some((c) => c.name !== "")).toBe(true);
+
     /** The comments as the route answers a page, with the page's own scope. */
     const shown = async (reader: Page): Promise<Shown[]> => {
       const headers = await documentScopeHeaders(reader);
+
       const response = await reader.request.get(`/api/posts/${post}/comments`, {
         headers,
       });
+
       expect(response.status()).toBe(200);
+
       const { comments } = (await response.json()) as {
         comments: {
           id: string;
@@ -574,10 +631,12 @@ test.describe("the missionary workspace", () => {
           };
         }[];
       };
+
       for (const comment of comments) {
         expect(comment).not.toHaveProperty("user_id");
         expect(comment.user.id).toBeNull();
       }
+
       return comments
         .map((c) => ({
           id: c.id,
@@ -608,9 +667,11 @@ test.describe("the missionary workspace", () => {
     expect((await documentScopeHeaders(outsider))["x-asym-tenant"]).toBe(
       SECOND,
     );
+
     const refused = await outsider.request.get(`/api/posts/${post}/comments`, {
       headers: await documentScopeHeaders(outsider),
     });
+
     expect(refused.status()).toBe(404);
     expect(await refused.json()).toEqual({ error: "Post not found" });
     await context.close();
@@ -628,6 +689,7 @@ test.describe("the donor portal", () => {
     baseURL,
   }) => {
     const stack = requireStack();
+
     const giftsOf = (tenant: string, userId: string) =>
       ownerIds(
         stack,
@@ -637,18 +699,23 @@ test.describe("the donor portal", () => {
           order by 1 limit 250`,
         [tenant, userId],
       );
+
     const history = async (p: Page, tenant: string, userId: string) => {
       const portal = await nextRead(p, /^\/api\/donor\/portal$/, () =>
         p.goto("/donor-dashboard/history"),
       );
+
       expect(portal.status).toBe(200);
       expect(portal.tenant).toBe(tenant);
+
       const ids = (
         portal.json as { portal: { donations: { id: string }[] } }
       ).portal.donations.map((d) => d.id);
+
       const expected = await giftsOf(tenant, userId);
       expect(expected.length).toBeGreaterThan(0);
       expect(sorted(ids)).toEqual(expected);
+
       return ids;
     };
 
@@ -658,11 +725,13 @@ test.describe("the donor portal", () => {
 
     const context = await browser.newContext({ baseURL });
     const other = await context.newPage();
+
     try {
       await signIn(other, secondDonor!.email, secondDonor!.password);
       await expect(other).toHaveURL(/\/donor-dashboard/, { timeout: 120_000 });
       const theirs = await history(other, SECOND, secondDonor!.userId);
       expect(sorted(theirs)).toEqual(sorted(fixtures!.secondGifts));
+
       for (const id of theirs) expect(ownerGifts).not.toContain(id);
     } finally {
       await context.close();
@@ -676,12 +745,14 @@ test.describe("the donor portal", () => {
     await signIn(page, secondDonor!.email, secondDonor!.password);
     await expect(page).toHaveURL(/\/donor-dashboard/, { timeout: 120_000 });
     const rows = await seededRows(stack, secondDonor!.userId);
+
     const response = await page.request.get("/api/donor/feed-preferences", {
       headers: {
         "x-asym-tenant": SECOND,
         "x-asym-assignment": rows[`${SECOND}:donor`]!,
       },
     });
+
     expect(response.status()).toBe(200);
     // The fixture's values, none of them the route's defaults.
     expect(await response.json()).toEqual({
@@ -714,7 +785,9 @@ test.describe("the donor portal", () => {
 /** Every value of a `tenantId` or `tenant_id` key anywhere in a payload. */
 function tenantIdsIn(value: unknown): unknown[] {
   if (Array.isArray(value)) return value.flatMap(tenantIdsIn);
+
   if (!value || typeof value !== "object") return [];
+
   return Object.entries(value).flatMap(([key, inner]) =>
     key === "tenantId" || key === "tenant_id"
       ? [inner, ...tenantIdsIn(inner)]
@@ -751,6 +824,7 @@ test.describe("a stale tab sends neither header", () => {
     // A value the same account reads with its headers, which the stale tab
     // must not show (admin and missionary).
     let guarded: string | null = null;
+
     if (app === "admin") {
       await signIn(page, staffInBoth!.email, staffInBoth!.password);
       await choose(page, `${ORGANIZATION_NAME[DEMO]}: Development`, DEMO);
@@ -790,6 +864,7 @@ test.describe("a stale tab sends neither header", () => {
       opened = "/donor-dashboard/history";
       watched = /^\/api\/donor\/portal$/;
     }
+
     if (app !== "donor") {
       expect(guarded, "a name read with the headers").toBeTruthy();
       // With its headers the page shows it, so its absence later means
@@ -798,12 +873,15 @@ test.describe("a stale tab sends neither header", () => {
         timeout: 120_000,
       });
     }
+
     const stripped = await stripScopeHeaders(page);
+
     const reads = collectReads(
       page,
       watched,
       app === "donor" ? "json" : "status",
     );
+
     const loads = countDocumentLoads(page);
     await page.goto(opened);
     await expect
@@ -816,6 +894,7 @@ test.describe("a stale tab sends neither header", () => {
       .poll(() => loads.count, { timeout: 15_000 })
       .toBeGreaterThan(2)
       .catch(() => undefined);
+
     // A crash is the page itself gone: its heading replaced by a route's
     // error page. A message inside an intact page ("Unauthorized", "Could
     // not load staff") is the refusal an ambiguous scope gets.
@@ -835,6 +914,7 @@ test.describe("a stale tab sends neither header", () => {
       ).slice(0, 2),
       url: new URL(page.url()).pathname,
     };
+
     test.info().annotations.push({
       type: "stale tab",
       description: JSON.stringify(outcome),
@@ -847,6 +927,7 @@ test.describe("a stale tab sends neither header", () => {
     );
     expect(outcome.pageHeading, JSON.stringify(outcome)).toBeGreaterThan(0);
     expect(outcome.routeError, JSON.stringify(outcome)).toBe(0);
+
     if (app === "donor") {
       // One live donor row: every read is answered from it, with the owner's
       // own snapshot and no other donor's id or name.
@@ -860,20 +941,26 @@ test.describe("a stale tab sends neither header", () => {
             )
           ).rows as { id: string; name: string }[],
       );
+
       expect(others.length).toBeGreaterThan(0);
+
       for (const read of reads)
         expect(read.status, JSON.stringify(outcome)).toBe(200);
       const answered = reads.filter((read) => read.json !== null);
       expect(answered.length, JSON.stringify(outcome)).toBeGreaterThan(0);
+
       for (const read of answered) {
         const { portal } = read.json as { portal: { donor: { id: string } } };
         expect(portal.donor.id).toBe(OWNER_DONOR);
         const text = JSON.stringify(read.json);
+
         for (const other of others) {
           expect(text, other.id).not.toContain(other.id);
+
           if (other.name.trim().length > 3)
             expect(text, other.name).not.toContain(other.name);
         }
+
         for (const tenant of tenantIdsIn(read.json)) expect(tenant).toBe(DEMO);
       }
     } else {

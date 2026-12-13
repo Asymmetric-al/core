@@ -13,18 +13,23 @@ test("actual analytics stat values and titles remain inside their cards across s
     await expect(
       page.getByRole("heading", { name: "Analytics", exact: true }),
     ).toBeVisible();
+
     const loadedFonts = await page.evaluate(async () => {
       const fonts = await document.fonts.load(
         "600 24px 'Analytics Fixture Inter'",
         "Unavailable",
       );
+
       await document.fonts.ready;
+
       return fonts.map((font) => font.status);
     });
+
     expect(
       loadedFonts,
       `${width}px: actual stored Inter face loaded`,
     ).toContain("loaded");
+
     for (const state of width >= 768 ? ["expanded", "collapsed"] : ["mobile"]) {
       if (state === "collapsed") {
         await page
@@ -32,6 +37,7 @@ test("actual analytics stat values and titles remain inside their cards across s
           .getByRole("button", { name: "Toggle Sidebar", exact: true })
           .click();
       }
+
       await page.evaluate(async () => {
         await Promise.all(
           document
@@ -40,6 +46,7 @@ test("actual analytics stat values and titles remain inside their cards across s
         );
         await new Promise((done) => requestAnimationFrame(done));
       });
+
       // The page leads with three stat regions, each named by its title.
       const cards = await Promise.all(
         [
@@ -52,22 +59,28 @@ test("actual analytics stat values and titles remain inside their cards across s
             .evaluate((card) => {
               const heading = card.querySelector("h2");
               const value = card.querySelector('[data-slot="card-content"] p');
+
               if (!heading || !value)
                 throw new Error("Expected real stat card title and value");
               const outer = card.getBoundingClientRect();
               const style = getComputedStyle(card);
+
               const left =
                 outer.left + Number.parseFloat(style.borderLeftWidth);
+
               const right =
                 outer.right - Number.parseFloat(style.borderRightWidth);
+
               const fits = (element: Element) => {
                 const range = document.createRange();
                 range.selectNodeContents(element);
+
                 return [...range.getClientRects()].every(
                   (rect) =>
                     rect.left >= left - 0.5 && rect.right <= right + 0.5,
                 );
               };
+
               return {
                 valueFits: fits(value),
                 titleFits: fits(heading),
@@ -76,6 +89,7 @@ test("actual analytics stat values and titles remain inside their cards across s
             }),
         ),
       );
+
       expect(
         cards,
         `${width}px ${state}: all three actual stat cards`,

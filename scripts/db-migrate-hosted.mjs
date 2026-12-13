@@ -10,4 +10,5 @@ console.error(
     "See docs/ops/release-job.md. For a local database use `bun run db:migrate:local`.",
   ].join("\n"),
 );
+
 process.exit(1);

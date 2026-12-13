@@ -20,10 +20,14 @@ function respondWith(pages: Array<Array<{ id: string }>>) {
     const offset = Number(
       new URL(url, "http://local").searchParams.get("offset") ?? 0,
     );
+
     const page = pages[offset / DONOR_FEED_PAGE_SIZE] ?? [];
+
     return new Response(JSON.stringify({ posts: page }), { status: 200 });
   });
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -55,6 +59,7 @@ describe("useDonorFeedPostPages", () => {
     const full = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
       post(i),
     );
+
     const fetchMock = respondWith([full, [post(100), post(101)]]);
     const { result } = renderPages();
 
@@ -82,6 +87,7 @@ describe("useDonorFeedPostPages", () => {
     const full = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
       post(i),
     );
+
     const last = full.at(-1)!;
     // Newest first, by offset: an update published after the first page
     // loaded moves that page's last update to the start of the next one.
@@ -212,6 +218,7 @@ describe("useDonorFeedPostPages", () => {
     expect(result.current.isFetching).toBe(false);
 
     let answer: (response: Response) => void = () => {};
+
     fetchMock.mockImplementationOnce(
       () =>
         new Promise<Response>((resolve) => {
@@ -252,9 +259,11 @@ describe("useDonorFeedPosts", () => {
     client.setQueryDefaults([DONOR_FEED_POSTS_QUERY_KEY], { retry: false });
     const fetchMock = respondWith([[post(1)]]);
     fetchMock.mockResolvedValueOnce(new Response("{}", { status: 503 }));
+
     const { result } = renderHook(() => useDonorFeedPosts({ limit: 5 }), {
       wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
     });
+
     await waitFor(() => expect(result.current.error).not.toBeNull());
     expect(result.current.data).toEqual([]);
 
@@ -273,9 +282,11 @@ describe("useDonorFeedPosts", () => {
     // Offline before anything is cached, the first load waits without
     // fetching.
     setOnline(false);
+
     const { result } = renderHook(() => useDonorFeedPosts({ limit: 5 }), {
       wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
     });
+
     await waitFor(() => expect(result.current.isPaused).toBe(true));
     expect(result.current.isPending).toBe(true);
     expect(result.current.isLoading).toBe(false);
@@ -292,9 +303,11 @@ describe("useDonorFeedPosts", () => {
 
   it("does not call a loaded empty feed pending while its refresh waits for a connection", async () => {
     respondWith([[]]);
+
     const { result } = renderHook(() => useDonorFeedPosts({ limit: 5 }), {
       wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.isPending).toBe(false);
 

@@ -4198,6 +4198,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "revocation_reason": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "sites": {

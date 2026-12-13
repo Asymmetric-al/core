@@ -18,21 +18,26 @@ test("support intake validation/reset and server GET FormData", async ({
   });
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
+
     if (
       url.origin === "http://127.0.0.1:5198" &&
       url.pathname === "/api/admin/support/tickets"
     ) {
       requests.push(route.request().postDataJSON());
       pendingRoute = route;
+
       return;
     }
+
     if (
       url.origin === "http://127.0.0.1:5198" &&
       !url.pathname.startsWith("/api/")
     ) {
       await route.continue();
+
       return;
     }
+
     errors.push(`Unexpected request: ${url.origin}${url.pathname}`);
     await route.abort();
   });
@@ -76,6 +81,7 @@ test("support intake validation/reset and server GET FormData", async ({
     subject: "Receipt help",
     summary: "Please resend the receipt.",
   });
+
   if (!pendingRoute) throw new Error("Expected a held local ticket request");
   await pendingRoute.fulfill({ json: { id: "fixture-ticket" } });
   await expect(intake.getByText("Created ticket fixture-ticket")).toBeVisible();
@@ -145,15 +151,19 @@ test.describe("Support controls at narrow widths", () => {
     await page.goto("/support.html?layout=report");
     const agent = page.getByRole("combobox", { name: "Agent", exact: true });
     await expect(agent).toBeVisible();
+
     const fits = await agent.evaluate((control) => {
       const card = document.querySelector("#report-layout > div")!;
       const style = getComputedStyle(card);
+
       const contentRight =
         card.getBoundingClientRect().right -
         parseFloat(style.paddingRight) -
         parseFloat(style.borderRightWidth);
+
       return control.getBoundingClientRect().right <= contentRight + 1;
     });
+
     expect(fits).toBe(true);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -171,9 +181,11 @@ test.describe("Support controls at narrow widths", () => {
   }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile-light");
     await page.goto("/support.html?layout=saved");
+
     const trigger = page.getByRole("button", {
       name: "Saved view actions for Priority escalations",
     });
+
     await expect(trigger).toBeVisible();
     const bounds = await trigger.boundingBox();
     expect(bounds).not.toBeNull();
@@ -199,13 +211,16 @@ test.describe("Support controls at narrow widths", () => {
     await page.getByRole("combobox", { name: "Labels", exact: true }).click();
     const list = page.getByRole("listbox");
     await expect(list.getByRole("option")).toHaveCount(3);
+
     for (const name of [/TierAlpha$/, /TierBeta$/, /Zeta$/]) {
       const label = list.getByText(name);
+
       const dimensions = await label.evaluate((node) => {
         const listbox = node.closest("[role=listbox]")!;
         const bounds = listbox.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(node);
+
         return {
           textFits: Array.from(range.getClientRects()).every(
             (rect) => rect.left >= bounds.left && rect.right <= bounds.right,
@@ -214,8 +229,10 @@ test.describe("Support controls at narrow widths", () => {
             node.previousElementSibling!.getBoundingClientRect().width,
         };
       });
+
       expect(dimensions).toEqual({ textFits: true, indicatorWidth: 16 });
     }
+
     expect(
       await list.evaluate((node) => node.scrollWidth - node.clientWidth),
     ).toBe(0);
@@ -243,17 +260,21 @@ test.describe("Support controls at narrow widths", () => {
     await page.getByRole("button", { name: "Open macros" }).click();
     const popup = page.locator('[data-slot="popover-content"]');
     await expect(popup.getByRole("option")).toHaveCount(3);
+
     for (const name of [/PendingAlpha$/, /PendingBeta$/, /Omega$/]) {
       const fits = await popup.getByText(name).evaluate((label) => {
         const bounds = label
           .closest("[data-slot=command-item]")!
           .getBoundingClientRect();
+
         const text = document.createRange();
         text.selectNodeContents(label);
+
         return Array.from(text.getClientRects()).every(
           (rect) => rect.left >= bounds.left && rect.right <= bounds.right,
         );
       });
+
       expect(fits).toBe(true);
     }
 

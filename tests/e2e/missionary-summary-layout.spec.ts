@@ -9,9 +9,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -65,17 +67,21 @@ for (const theme of ["light", "dark"]) {
       await page.addStyleTag({ content: css });
       await page.addScriptTag({ content: javascript });
       await expect(page.getByTestId("missionary-summary")).toBeVisible();
+
       for (const balance of [0, -1234.56, 1234567890123.45]) {
         const card = page.getByTestId(`balance-${balance}`);
         await expect(card.getByRole("heading")).toHaveText(
           `$${balance.toLocaleString("en-US")}`,
         );
+
         const amount = await card.getByRole("heading").evaluate((node) => ({
           available: node.clientWidth,
           used: node.scrollWidth,
         }));
+
         expect(amount.used).toBeLessThanOrEqual(amount.available + 1);
       }
+
       await expect(
         page.getByTestId("metrics").locator('[data-slot="skeleton"]'),
       ).toHaveCount(16);
@@ -85,12 +91,14 @@ for (const theme of ["light", "dark"]) {
       await expect(
         page.getByTestId("activity").locator('[data-slot="skeleton"]'),
       ).toHaveCount(19);
+
       const placeholders = await page
         .locator('[data-slot="skeleton"]')
         .evaluateAll((nodes) =>
           nodes.map((node) => {
             const bounds = node.getBoundingClientRect();
             const parent = node.parentElement!.getBoundingClientRect();
+
             return {
               right: bounds.right,
               left: bounds.left,
@@ -100,6 +108,7 @@ for (const theme of ["light", "dark"]) {
             };
           }),
         );
+
       for (const placeholder of placeholders) {
         expect(placeholder.right).toBeLessThanOrEqual(
           placeholder.parentRight + 1,
@@ -111,6 +120,7 @@ for (const theme of ["light", "dark"]) {
           0.001,
         );
       }
+
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);

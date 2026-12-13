@@ -8,7 +8,9 @@ import { expect, it } from "vitest";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const metrics = ["lines", "statements", "branches", "functions"] as const;
+
 type Metric = { total: number; covered: number; pct: number };
+
 type FileCoverage = {
   path: string;
   statementMap: Record<string, { start: { line: number } }>;
@@ -21,8 +23,10 @@ it("merges isolated TypeScript execution into measured coverage and enforces thr
   const temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-vitest-coverage-"),
   );
+
   const configFile = path.join(temporaryDirectory, "vitest.config.mjs");
   const reportsDirectory = path.join(temporaryDirectory, "reports");
+
   const runFixture = (thresholds = {}) => {
     writeFileSync(
       configFile,
@@ -49,6 +53,7 @@ export default {
 };
 `,
     );
+
     const result = spawnSync(
       process.execPath,
       [
@@ -64,21 +69,26 @@ export default {
         maxBuffer: 2 * 1024 * 1024,
       },
     );
+
     expect(result.error).toBeUndefined();
     expect(result.stdout + result.stderr).toMatch(/2 passed/);
+
     return result;
   };
 
   try {
     const result = runFixture();
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     const coverage: Record<string, FileCoverage> = JSON.parse(
       readFileSync(path.join(reportsDirectory, "coverage-final.json"), "utf8"),
     );
+
     const sourcePath = path.join(
       rootDir,
       "tests/fixtures/vitest-coverage/covered.ts",
     );
+
     const source = coverage[sourcePath];
     expect(
       source,
@@ -91,14 +101,17 @@ export default {
       ),
     ).toBe(true);
     const functions = Object.entries(source.fnMap);
+
     for (const name of ["coverageLabel", "coverageDouble"]) {
       const fn = functions.find(([, definition]) => definition.name === name);
       expect(fn, name).toBeDefined();
       expect(source.f[fn![0]], name).toBeGreaterThan(0);
     }
+
     const unexecuted = functions.find(
       ([, definition]) => definition.name === "coverageNever",
     );
+
     expect(unexecuted).toBeDefined();
     expect(source.f[unexecuted![0]]).toBe(0);
     const branches = Object.values(source.b).flat();
@@ -114,10 +127,12 @@ export default {
         "utf8",
       ),
     );
+
     const unimportedPath = path.join(
       rootDir,
       "tests/fixtures/vitest-coverage/unimported.ts",
     );
+
     for (const metric of metrics) {
       expect(summary.total[metric].total, metric).toBeGreaterThan(0);
       expect(summary.total[metric].covered, metric).toBeGreaterThan(0);

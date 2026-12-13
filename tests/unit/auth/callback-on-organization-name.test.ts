@@ -7,6 +7,7 @@ vi.mock("@asym/database/supabase/server", () => ({
     auth: {
       exchangeCodeForSession: async () => {
         exchanges.count += 1;
+
         return { error: null };
       },
       getUser: async () => ({ data: { user: null } }),
@@ -15,6 +16,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 }));
 
 const callback = await import("../../../packages/api/src/auth/callback");
+
 const recovery =
   await import("../../../packages/api/src/auth/password-recovery");
 
@@ -42,6 +44,7 @@ describe("the callbacks on a name that is not Core's", () => {
       expect(response.headers.get("location"), name).toBeNull();
       expect(response.headers.get("set-cookie"), name).toBeNull();
     }
+
     expect(exchanges.count).toBe(0);
   });
 

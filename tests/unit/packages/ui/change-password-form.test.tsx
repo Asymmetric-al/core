@@ -27,6 +27,7 @@ beforeEach(() => {
     }),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -35,8 +36,10 @@ afterEach(() => {
 
 const fill = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
 const submit = () =>
   fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
 const refusal = (status: number, code: string, error: string) =>
   Response.json({ ok: false, code, error }, { status });
 
@@ -136,6 +139,7 @@ describe("ChangePasswordForm", () => {
   describe("the words after a save was sent (N4 closing round, J5)", () => {
     const UNCONFIRMED =
       "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
+
     const NOT_CHANGED =
       "Your password wasn’t changed. Reload the page and try again.";
 

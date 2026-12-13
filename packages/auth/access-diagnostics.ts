@@ -30,6 +30,7 @@ function safeErrorCode(error: unknown) {
       error && typeof error === "object" && "code" in error
         ? error.code
         : undefined;
+
     return SAFE_ERROR_CODES.find((allowed) => allowed === code) ?? "other";
   } catch {
     return "other";
@@ -75,26 +76,33 @@ type ReadFailureClass =
 function uncodedFailureClass(error: object): ReadFailureClass {
   const name = "name" in error ? error.name : undefined;
   const message = "message" in error ? error.message : undefined;
+
   if (name === "AbortError" || name === "TimeoutError") return "timeout";
+
   if (name === "TypeError" && message === "fetch failed") return "connection";
+
   if (typeof message !== "string") return "other";
+
   if (
     message.startsWith("AbortError: ") ||
     message.startsWith("TimeoutError: ")
   ) {
     return "timeout";
   }
+
   return message === "TypeError: fetch failed" ? "connection" : "other";
 }
 
 function reportMembershipReadFailure(error: unknown): void {
   let code: string | null = "other";
   let errorClass: ReadFailureClass = "other";
+
   try {
     const raw =
       error && typeof error === "object" && "code" in error
         ? error.code
         : undefined;
+
     if (raw === undefined || raw === null || raw === "") {
       code = null;
       errorClass =
@@ -112,6 +120,7 @@ function reportMembershipReadFailure(error: unknown): void {
     code = "other";
     errorClass = "other";
   }
+
   try {
     console.error({
       event: "auth_membership_read_failed",
@@ -127,11 +136,13 @@ export function reportAccessDiagnostic(
   error?: unknown,
 ): void {
   if (kind === "membership_query_failed") reportMembershipReadFailure(error);
+
   try {
     const environment = {
       VERCEL_ENV: process.env.VERCEL_ENV,
       VERCEL_TARGET_ENV: process.env.VERCEL_TARGET_ENV,
     };
+
     if (
       resolveDeploymentEnvironment(environment) !== "preview" ||
       isProtectedDeployment(environment) ||

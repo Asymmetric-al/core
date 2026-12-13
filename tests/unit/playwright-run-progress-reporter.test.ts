@@ -16,6 +16,7 @@ it("retains incomplete progress after a hard kill and replaces the previous fina
   const directory = mkdtempSync(
     path.join(tmpdir(), "core-playwright-progress-"),
   );
+
   const sentinel = path.join(directory, "test-results", "sentinel.txt");
   mkdirSync(path.dirname(sentinel), { recursive: true });
   writeFileSync(sentinel, "caller-owned-results");
@@ -53,25 +54,31 @@ reporter: [
   [${JSON.stringify(reporter)}, {outputFile: ${JSON.stringify(statusFile)}}]
 ]};`,
   );
+
   const args = [
     path.resolve("node_modules/@playwright/test/cli.js"),
     "test",
     "-c",
     configFile,
   ];
+
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
     CI: "1",
     REPORTER_INTERRUPT: "0",
   };
+
   delete environment.NO_COLOR;
+
   const completed = spawnSync(process.execPath, args, {
     cwd: directory,
     encoding: "utf8",
     env: environment,
     timeout: 15_000,
   });
+
   let child: ReturnType<typeof spawn> | undefined;
+
   try {
     expect(completed.status, completed.stderr).toBe(0);
     expect(existsSync(sentinel)).toBe(true);
@@ -95,13 +102,16 @@ reporter: [
       stdio: "ignore",
       detached: process.platform !== "win32",
     });
+
     const closed = new Promise<void>((resolve) =>
       child!.once("exit", () => resolve()),
     );
+
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
       timeout: 10_000,
       interval: 25,
     });
+
     if (process.platform === "win32") child.kill("SIGKILL");
     else process.kill(-child.pid!, "SIGKILL");
     await closed;
@@ -138,6 +148,7 @@ reporter: [
       env: { ...environment, REPORTER_FAIL: "1" },
       timeout: 15_000,
     });
+
     expect(failed.status).toBe(1);
     expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
     const failureContent = readFileSync(statusFile, "utf8");
@@ -157,6 +168,7 @@ reporter: [
       if (process.platform === "win32") child.kill("SIGKILL");
       else process.kill(-child.pid!, "SIGKILL");
     }
+
     rmSync(directory, { recursive: true, force: true });
   }
 }, 25_000);
@@ -165,6 +177,7 @@ it("survives HTML folder removal and a hard kill during report finalization with
   const directory = mkdtempSync(
     path.join(tmpdir(), "core-playwright-finalization-"),
   );
+
   const sentinel = path.join(directory, "test-results", "sentinel.txt");
   mkdirSync(path.dirname(sentinel), { recursive: true });
   writeFileSync(sentinel, "caller-owned-results");
@@ -227,18 +240,22 @@ it("survives HTML folder removal and a hard kill during report finalization with
       }) +
       ";",
   );
+
   const args = [
     path.resolve("node_modules/@playwright/test/cli.js"),
     "test",
     "-c",
     configFile,
   ];
+
   const environment = {
     ...process.env,
     CI: "1",
     REPORTER_FINALIZATION_HANG: "0",
   };
+
   let child: ReturnType<typeof spawn> | undefined;
+
   try {
     const completed = spawnSync(process.execPath, args, {
       cwd: directory,
@@ -246,6 +263,7 @@ it("survives HTML folder removal and a hard kill during report finalization with
       encoding: "utf8",
       timeout: 15_000,
     });
+
     expect(completed.status, completed.stderr).toBe(0);
     expect(JSON.parse(readFileSync(statusFile, "utf8"))).toMatchObject({
       status: "passed",
@@ -257,9 +275,11 @@ it("survives HTML folder removal and a hard kill during report finalization with
       stdio: "ignore",
       detached: process.platform !== "win32",
     });
+
     const closed = new Promise<void>((resolve) =>
       child!.once("exit", () => resolve()),
     );
+
     await vi.waitFor(() => expect(existsSync(marker)).toBe(true), {
       timeout: 10_000,
       interval: 25,
@@ -269,6 +289,7 @@ it("survives HTML folder removal and a hard kill during report finalization with
       json: true,
     });
     expect(existsSync(report)).toBe(false);
+
     if (process.platform === "win32") child.kill("SIGKILL");
     else process.kill(-child.pid!, "SIGKILL");
     await closed;
@@ -288,6 +309,7 @@ it("survives HTML folder removal and a hard kill during report finalization with
       if (process.platform === "win32") child.kill("SIGKILL");
       else process.kill(-child.pid!, "SIGKILL");
     }
+
     rmSync(directory, { recursive: true, force: true });
   }
 }, 25_000);

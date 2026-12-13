@@ -10,12 +10,15 @@ export const DOMAIN_SURFACES = [
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
 export const DOMAIN_ENVIRONMENTS = ["production", "preview"] as const;
+
 export const DOMAIN_EXPECTED_PROJECTS = [
   "donor",
   "admin",
   "missionary",
 ] as const;
+
 export type DomainExpectedProject = (typeof DOMAIN_EXPECTED_PROJECTS)[number];
+
 export const domainSurfaceSchema = z.enum(DOMAIN_SURFACES);
 export const domainEnvironmentSchema = z.enum(DOMAIN_ENVIRONMENTS);
 export const domainExpectedProjectSchema = z.enum(DOMAIN_EXPECTED_PROJECTS);

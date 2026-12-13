@@ -94,17 +94,21 @@ async function sendOnce(
   const fake = createStripeProviderFake({
     wait: options.wait ?? (async () => {}),
   });
+
   fake.script(...behaviours);
+
   const adapter = createStripePaymentAdapter({
     secretKey: TEST_KEY,
     transport: fake.transport,
   });
+
   const result = await adapter.createPayment({
     account: ACCOUNT,
     idempotencyKey: KEY,
     params: request(),
     timeoutMs,
   });
+
   return { fake, result };
 }
 
@@ -112,16 +116,19 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("A1 row 1: a created PaymentIntent of this request, and its replay, is succeeded with the object's id; one transport call each", async () => {
     const fake = createStripeProviderFake();
     fake.script(succeed());
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport: fake.transport,
     });
+
     const input = {
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 5_000,
     };
+
     const first = await adapter.createPayment(input);
     expect(fake.calls()).toBe(1);
     const second = await adapter.createPayment(input);
@@ -280,6 +287,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         };
       },
     };
+
     const { fake, result } = await sendOnce([odd]);
     expect(result).toEqual({
       result: "unknown",
@@ -290,6 +298,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
   it("A16 order and fall-through: each answer lands in the row the order gives, never a definite result it does not earn", async () => {
     const replayed = { "idempotent-replayed": "true" };
+
     const cases: [string, FakeBehaviour, string][] = [
       [
         "409 typed idempotency_error",
@@ -432,13 +441,16 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         "refused stripe_card_error",
       ],
     ];
+
     const got: string[] = [];
+
     for (const [label, behaviour] of cases) {
       const { fake, result } = await sendOnce([behaviour]);
       got.push(
         `${label}: ${result.result} ${"errorCode" in result ? result.errorCode : result.providerObjectId} (${fake.calls()} call)`,
       );
     }
+
     expect(got).toEqual(
       cases.map(([label, , expected]) => `${label}: ${expected} (1 call)`),
     );
@@ -447,6 +459,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("A17: a live, restricted live, publishable or blank key throws before any client or transport call", () => {
     const fake = createStripeProviderFake();
     const refused: string[] = [];
+
     for (const key of [
       "sk_live_placeholder",
       "rk_live_placeholder",
@@ -466,6 +479,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         refused.push(`${JSON.stringify(key)}: thrown`);
       }
     }
+
     expect(refused.every((line) => line.endsWith("thrown"))).toBe(true);
     expect(fake.calls()).toBe(0);
   });
@@ -481,6 +495,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("A18 one send: one-send's second call returns a rejected promise coded ASYM_ONE_SEND_REFUSED, never a synchronous throw, and does not reach the transport", async () => {
     const fake = createStripeProviderFake();
     const once = createOneSend(fake.transport);
+
     const args = [
       "api.stripe.com",
       "443",
@@ -491,6 +506,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       "https",
       1000,
     ] as const;
+
     const first = await once.client.makeRequest(...args);
     expect(first.getStatusCode()).toBe(200);
     expect(once.status()).toBe(200);
@@ -524,6 +540,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       "fetch",
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         seen.push({ url: String(url), init: init ?? {} });
+
         return new Response(JSON.stringify(intentBody()), {
           status: 200,
           headers: { "content-type": "application/json" },
@@ -531,12 +548,14 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       }),
     );
     const adapter = createStripePaymentAdapter({ secretKey: TEST_KEY });
+
     const result = await adapter.createPayment({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 5_000,
     });
+
     expect(result).toEqual({
       result: "succeeded",
       providerObjectId: "pi_3ProviderFakeObject0001",
@@ -556,14 +575,17 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
           headers: { location: "https://elsewhere.invalid/v1/payment_intents" },
         }),
     );
+
     vi.stubGlobal("fetch", fetchSpy);
     const adapter = createStripePaymentAdapter({ secretKey: TEST_KEY });
+
     const result = await adapter.createPayment({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 5_000,
     });
+
     expect(result.result).toBe("unknown");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
@@ -575,11 +597,14 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
   it("A20 timers: a non-finite or below-1 timeoutMs throws before any transport call", async () => {
     const fake = createStripeProviderFake();
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport: fake.transport,
     });
+
     const got: string[] = [];
+
     for (const timeoutMs of [Number.NaN, Infinity, -1, 0, 0.99]) {
       await adapter
         .createPayment({
@@ -593,6 +618,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
           () => got.push(`${timeoutMs}: thrown`),
         );
     }
+
     expect(got).toEqual([
       "NaN: thrown",
       "Infinity: thrown",
@@ -609,6 +635,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       "fetch",
       vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
         signal = init?.signal ?? undefined;
+
         return new Response(new ReadableStream({ start() {} }), {
           status: 200,
           headers: { "content-type": "application/json" },
@@ -617,12 +644,14 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
     );
     const adapter = createStripePaymentAdapter({ secretKey: TEST_KEY });
     const started = performance.now();
+
     const result = await adapter.createPayment({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 300,
     });
+
     const elapsed = performance.now() - started;
     expect(result).toEqual({ result: "unknown", errorCode: "stripe_timeout" });
     expect(elapsed).toBeLessThan(1_300);
@@ -644,6 +673,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("A20 timers: after any answer, timed out or not, no timer of the adapter is left pending", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const got: string[] = [];
+
     for (const behaviour of [
       succeed(),
       refuse(),
@@ -653,18 +683,22 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       const { result } = await sendOnce([behaviour], 60_000);
       got.push(`${result.result} ${vi.getTimerCount()}`);
     }
+
     const fake = createStripeProviderFake();
     fake.script(hold());
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport: fake.transport,
     });
+
     const pending = adapter.createPayment({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 60_000,
     });
+
     await fake.held();
     await vi.advanceTimersByTimeAsync(60_000);
     const timedOut = await pending;
@@ -685,6 +719,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       statusCode: 402,
       message: "Your card was declined.",
     };
+
     expect(
       classifyStripeAnswer(
         { kind: "rejected", error: fake, status: 402 },
@@ -706,17 +741,22 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       ["307 false", 307, "false", "stripe_unclassified"],
       ["200 null", 200, "null", "adapter_fault"],
     ];
+
     const got: string[] = [];
+
     for (const [label, status, rawBody] of cases) {
       const unhandled: unknown[] = [];
       const listener = (reason: unknown) => unhandled.push(reason);
       process.on("unhandledRejection", listener);
+
       try {
         const started = performance.now();
+
         const { fake, result } = await sendOnce(
           [answer({ status, rawBody })],
           5_000,
         );
+
         const elapsed = performance.now() - started;
         await new Promise((done) => setTimeout(done, 50));
         got.push(
@@ -726,6 +766,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         process.off("unhandledRejection", listener);
       }
     }
+
     expect(got).toEqual(
       cases.map(
         ([label, , , code]) =>
@@ -740,6 +781,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       answer({ status: 201, rawBody: '{"a":1}', headers: { "x-a": "b" } }),
     );
     const once = createOneSend(fake.transport);
+
     const response = await once.client.makeRequest(
       "api.stripe.com",
       "443",
@@ -750,14 +792,17 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       "https",
       1000,
     );
+
     expect(response.getStatusCode()).toBe(201);
     expect(response.getHeaders()).toMatchObject({ "x-a": "b" });
     expect(response.getRawResponse()).toEqual({});
     expect(response.toStream(() => {})).toBeNull();
     await expect(response.toJSON()).resolves.toEqual({ a: 1 });
+
     for (const rawBody of ['"x"', "1", "false"]) {
       const other = createStripeProviderFake();
       other.script(answer({ status: 200, rawBody }));
+
       const r = await createOneSend(other.transport).client.makeRequest(
         "api.stripe.com",
         "443",
@@ -768,6 +813,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         "https",
         1000,
       );
+
       await expect(r.toJSON()).rejects.toBeInstanceOf(TypeError);
     }
   });
@@ -775,9 +821,11 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("F4 (review finding 4): an Idempotent-Replayed header that arrives twice, in capitals or padded is a replay, so a 429 with the reason header and a 401 are row 11; only an absent header or exactly false is not", async () => {
     const values = ["true, true", "TRUE", " true ", "yes", "", "false", null];
     const got: string[] = [];
+
     for (const value of values) {
       const replay: FakeHeaders =
         value === null ? {} : { "idempotent-replayed": value };
+
       for (const [label, behaviour] of [
         [
           "429",
@@ -795,6 +843,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         );
       }
     }
+
     expect(got).toEqual([
       '"true, true" 429: unknown stripe_unclassified',
       '"true, true" 401: unknown stripe_unclassified',
@@ -824,16 +873,19 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("F6: the fake's replay of an answer whose body hung the first time answers at once", async () => {
     const fake = createStripeProviderFake();
     fake.script(bodyHangs());
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport: fake.transport,
     });
+
     const input = {
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 1_000,
     };
+
     expect(await adapter.createPayment(input)).toEqual({
       result: "unknown",
       errorCode: "stripe_timeout",
@@ -859,10 +911,13 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
       "false",
       null,
     ];
+
     const got: string[] = [];
+
     for (const value of values) {
       const replay: FakeHeaders =
         value === null ? {} : { "idempotent-replayed": value };
+
       for (const [label, behaviour] of [
         [
           "429",
@@ -880,6 +935,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         );
       }
     }
+
     expect(got).toEqual(
       values.flatMap((value) =>
         value === "false" || value === null
@@ -897,10 +953,12 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
 
   it("B2: a replay marker that arrives as a list of values, even of false, is a replay", async () => {
     let calls = 0;
+
     const transport = {
       getClientName: () => "listed-headers",
       async makeRequest() {
         calls += 1;
+
         return {
           getStatusCode: () => 429,
           getHeaders: () => ({
@@ -915,10 +973,12 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         };
       },
     };
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport,
     });
+
     expect(
       await adapter.createPayment({
         account: ACCOUNT,
@@ -933,16 +993,19 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("B4 (bot round): the adapter takes its send budget when it arms its timer: below 10,000 ms left it sends nothing and answers not_performed lease_budget_spent; otherwise the call's timeout is the smaller of timeoutMs and what is left", async () => {
     const fake = createStripeProviderFake();
     fake.script(succeed());
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport: fake.transport,
     });
+
     const base = {
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
       timeoutMs: 60_000,
     };
+
     expect(
       await adapter.createPayment({ ...base, remainingMs: () => 9_999.9 }),
     ).toEqual({ result: "not_performed", errorCode: "lease_budget_spent" });
@@ -956,10 +1019,12 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
   it("B5 (bot round): the fake keeps two requests held at once releasable, in arrival order, and held() counts only pending holds", async () => {
     const fake = createStripeProviderFake();
     fake.script(hold(), hold());
+
     const adapter = createStripePaymentAdapter({
       secretKey: TEST_KEY,
       transport: fake.transport,
     });
+
     const send = (account: string, key: string) =>
       adapter.createPayment({
         account,
@@ -967,6 +1032,7 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
         params: request(),
         timeoutMs: 3_000,
       });
+
     const first = send(ACCOUNT, KEY);
     const second = send("acct_1ProviderFake0002", `${KEY}:other`);
     await fake.held(2);
@@ -974,10 +1040,12 @@ describe("WP8a part 2 R1b: the Stripe adapter over the fake provider (index sect
     fake.release();
     const answers = await Promise.all([first, second]);
     expect(answers.map((a) => a.result)).toEqual(["succeeded", "succeeded"]);
+
     const stillHeld = await Promise.race([
       fake.held().then(() => "a hold is pending"),
       new Promise((done) => setTimeout(() => done("no hold pending"), 100)),
     ]);
+
     expect(stillHeld).toBe("no hold pending");
   });
 });

@@ -23,6 +23,7 @@ export const HOME_A_NAME = "home-a.localhost";
 
 export function sqlHost(host: string): string | null {
   if (Buffer.byteLength(host, "utf8") > 300) return null;
+
   return host.replace(/\.?(:[0-9]+)?$/, "").toLowerCase();
 }
 
@@ -98,7 +99,9 @@ export function siteRequest(
 ) {
   const { url, ...rest } = init;
   const headers: Record<string, string> = { ...(rest.headers ?? {}) };
+
   if (host !== null && !("host" in headers)) headers.host = host;
+
   return new NextRequest(url ?? `http://${host ?? SITE_A}${path}`, {
     ...rest,
     headers,

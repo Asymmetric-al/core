@@ -2,9 +2,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Chart keyboard layer regression.
 import { ReportBarChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Chart keyboard layer regression.
 import { ReportLineChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart";
 
 import type { ComponentProps } from "react";
@@ -18,6 +16,7 @@ function seriesOf(days: number): Series {
     value: index + 1,
     secondaryValue: null,
   }));
+
   return {
     slice: "volume",
     generatedAt: "2026-11-11T00:00:00.000Z",
@@ -32,6 +31,7 @@ function seriesOf(days: number): Series {
 const originalRect = HTMLElement.prototype.getBoundingClientRect;
 const originalResizeObserver = window.ResizeObserver;
 const originalMatchMedia = window.matchMedia;
+
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -43,20 +43,25 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   class NoopResizeObserver {
     observe() {}
     unobserve() {}
     disconnect() {}
   }
+
   Object.defineProperty(window, "ResizeObserver", {
     configurable: true,
     value: NoopResizeObserver,
   });
+
   const sized = (element: Element) =>
     element.classList.contains("recharts-responsive-container") ||
     element.classList.contains("recharts-wrapper");
+
   HTMLElement.prototype.getBoundingClientRect = function () {
     const [width, height] = sized(this) ? [600, 300] : [0, 0];
+
     return {
       x: 0,
       y: 0,
@@ -69,6 +74,7 @@ beforeAll(() => {
       toJSON() {},
     } as DOMRect;
   };
+
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
     configurable: true,
     get() {
@@ -82,6 +88,7 @@ beforeAll(() => {
     },
   });
 });
+
 afterAll(() => {
   HTMLElement.prototype.getBoundingClientRect = originalRect;
   Object.defineProperty(window, "ResizeObserver", {
@@ -95,6 +102,7 @@ afterAll(() => {
   Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth");
   Reflect.deleteProperty(HTMLElement.prototype, "offsetHeight");
 });
+
 afterEach(cleanup);
 
 async function renderedSurface(container: HTMLElement) {
@@ -102,6 +110,7 @@ async function renderedSurface(container: HTMLElement) {
     () => {
       const svg = container.querySelector("svg.recharts-surface");
       expect(svg).not.toBeNull();
+
       return svg!;
     },
     { timeout: 10_000 },

@@ -8,6 +8,7 @@ import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 
 const SKIP_REASON =
   "Payload cannot reach Postgres. Use a Supavisor session pooler URL in PAYLOAD_DATABASE_URI on IPv4-only hosts, or run `supabase start` for 127.0.0.1:54322.";
+
 const MISSING_PROOF_USER_REASON =
   "Payload CMS proof user is not available in this environment. Provide a Supabase-backed staff/admin session to assert the authenticated native shell.";
 
@@ -23,26 +24,32 @@ const payloadDbGetterByPage = new WeakMap<Page, PayloadDbGetter>();
 
 export function attachPayloadDbConsoleListener(page: Page): PayloadDbGetter {
   const existing = payloadDbGetterByPage.get(page);
+
   if (existing) {
     return existing;
   }
 
   let sawPayloadDbFailure = false;
+
   const onConsole = (msg: { text: () => string }) => {
     const t = msg.text();
+
     if (textMatchesPayloadDbFailure(t)) {
       sawPayloadDbFailure = true;
     }
   };
+
   const onPageError = (err: Error) => {
     if (textMatchesPayloadDbFailure(String(err))) {
       sawPayloadDbFailure = true;
     }
   };
+
   page.on("console", onConsole);
   page.on("pageerror", onPageError);
   const getter = () => sawPayloadDbFailure;
   payloadDbGetterByPage.set(page, getter);
+
   return getter;
 }
 
@@ -53,10 +60,12 @@ export function attachPayloadDbConsoleListener(page: Page): PayloadDbGetter {
  */
 export async function skipIfPayloadDatabaseUnreachable(page: Page) {
   const html = await page.content();
+
   const bodyText = await page
     .locator("body")
     .innerText()
     .catch(() => "");
+
   if (textMatchesPayloadDbFailure(`${html}\n${bodyText}`)) {
     requireCmsSetup(SKIP_REASON);
   }
@@ -73,6 +82,7 @@ export async function waitForWebStudioShellOrSkip(
 ) {
   const consoleGetter =
     sawFailureViaConsole ?? attachPayloadDbConsoleListener(page);
+
   const shell = page.getByTestId("web-studio-native-shell");
   const failure = page.getByText(/cannot connect to Postgres/i);
   const payloadLogin = page.getByText(/Site Studio\s+CMS/i);
@@ -90,12 +100,15 @@ export async function waitForWebStudioShellOrSkip(
   await skipIfPayloadDatabaseUnreachable(page);
 
   const shellVisible = await shell.isVisible().catch(() => false);
+
   const bodyText = await page
     .locator("body")
     .innerText()
     .catch(() => "");
+
   const html = await page.content().catch(() => "");
   const textHaystack = `${html}\n${bodyText}`;
+
   const payloadLoginVisible =
     (await payloadLogin.isVisible().catch(() => false)) ||
     (textHaystack.includes("Site Studio") && textHaystack.includes("CMS"));

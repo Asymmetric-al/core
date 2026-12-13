@@ -4,9 +4,7 @@ import { cleanup, render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2675: the fallback must hold the route's own loading skeleton.
 import AnalyticsLoading from "../../../../apps/missionary/app/analytics/loading";
-// eslint-disable-next-line no-restricted-imports -- AL-2675: the fallback must hold the route's own loading skeleton.
 import TasksLoading from "../../../../apps/missionary/app/tasks/loading";
 
 /**
@@ -22,6 +20,7 @@ import TasksLoading from "../../../../apps/missionary/app/tasks/loading";
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const navigation = vi.hoisted(() => ({ pathname: "/" }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
 }));

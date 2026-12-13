@@ -25,9 +25,11 @@ import { withOperation } from "../shared/with-operation";
 const pdfTemplateCategorySchema = z.enum(PDF_TEMPLATE_CATEGORIES);
 const pdfTemplateStatusSchema = z.enum(PDF_TEMPLATE_STATUSES);
 const pdfTemplateEngineSchema = z.enum(PDF_TEMPLATE_ENGINES);
+
 const pdfTemplateMigrationStatusSchema = z.enum(
   PDF_TEMPLATE_MIGRATION_STATUSES,
 );
+
 const pdfTemplatePageSizeSchema = z.enum(PDF_TEMPLATE_PAGE_SIZES);
 const pdfTemplateOrientationSchema = z.enum(PDF_TEMPLATE_ORIENTATIONS);
 const jsonRecordSchema = z.record(z.string(), z.unknown());
@@ -80,6 +82,7 @@ const templateIdSchema = z.string().uuid("Template id must be a UUID");
 function parseTemplateFilters(request: NextRequest): PdfTemplateListFilters {
   const category = request.nextUrl.searchParams.get("category");
   const status = request.nextUrl.searchParams.get("status");
+
   const includeArchived =
     request.nextUrl.searchParams.get("includeArchived") === "true";
 
@@ -94,12 +97,14 @@ type TemplateContext = { params: Promise<{ templateId: string }> };
 
 async function parseTemplateId(context: TemplateContext): Promise<string> {
   const { templateId } = await context.params;
+
   return templateIdSchema.parse(templateId);
 }
 
 export const GET = withOperation(
   async ({ auth, request, sessionClient }) => {
     const filters = parseTemplateFilters(request);
+
     const templates = await listPdfTemplates(
       sessionClient,
       auth.tenantId,
@@ -117,6 +122,7 @@ export const GET = withOperation(
 export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = pdfTemplateMutationSchema.parse(await ensureJsonBody(request));
+
     const template = await createPdfTemplate({
       client: sessionClient,
       tenantId: auth.tenantId,
@@ -134,6 +140,7 @@ export const POST = withOperation(
 export const GET_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const templateId = await parseTemplateId(context!);
+
     const template = await readPdfTemplate(
       sessionClient,
       auth.tenantId,
@@ -156,6 +163,7 @@ export const PUT_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, request, sessionClient }, context) => {
     const templateId = await parseTemplateId(context!);
     const body = pdfTemplatePatchSchema.parse(await ensureJsonBody(request));
+
     const template = await updatePdfTemplate({
       client: sessionClient,
       tenantId: auth.tenantId,
@@ -177,6 +185,7 @@ export const DELETE_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const templateId = await parseTemplateId(context!);
     await archivePdfTemplate(sessionClient, auth.tenantId, templateId);
+
     return new NextResponse(null, { status: 204 });
   },
   { tenantAdministrator: true },

@@ -1,4 +1,5 @@
 import localFont from "next/font/local";
+
 const GeistMono = localFont({
   src: [
     {
@@ -19,4 +20,5 @@ const GeistMono = localFont({
     },
   ],
 });
+
 export default GeistMono;

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { CONTRIBUTIONS_PAGE_META } from "../../../../apps/admin/components/table-page-meta";
 
 const root = new URL("../../../../apps/admin/app/", import.meta.url);
+
 describe("shell-owned page metadata", () => {
   it("describes the complete contribution task", () => {
     expect(CONTRIBUTIONS_PAGE_META.description).toBe(
@@ -28,9 +29,11 @@ describe("shell-owned page metadata", () => {
     ["(auth)/login/page.tsx", "Sign in"],
   ])("gives %s a page-specific history and tab title", (path, title) => {
     const source = readFileSync(new URL(path, root), "utf8");
+
     const metadata = source.match(
       /export const metadata:\s*Metadata\s*=\s*\{([\s\S]*?)\};/,
     );
+
     expect(metadata).not.toBeNull();
     expect(metadata?.[1]).toContain(`title: "${title}"`);
     expect(source).not.toMatch(/^"use client"/);

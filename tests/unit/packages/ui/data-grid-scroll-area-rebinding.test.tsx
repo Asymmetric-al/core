@@ -17,6 +17,7 @@ import type { DataGridColumnDef } from "../../../../packages/ui/components/data-
 import type { DataGridScrollAreaOrientation } from "../../../../packages/ui/components/reui/data-grid/data-grid-scroll-area";
 
 type Person = { id: string; name: string };
+
 const rows: Person[] = [{ id: "one", name: "Actual table engine row" }];
 const columns: DataGridColumnDef<Person>[] = [{ accessorKey: "name" }];
 const tableOptions = { features: dataGridFeatures, data: rows, columns };
@@ -44,6 +45,7 @@ function GridFixture({
   sticky = true,
 }: FixtureProps) {
   const table = useTable(tableOptions);
+
   return (
     <DataGrid
       table={table}
@@ -86,6 +88,7 @@ function requireElement(container: HTMLElement, selector: string) {
     element,
     `Missing public rendered element: ${selector}`,
   ).not.toBeNull();
+
   return element!;
 }
 
@@ -143,17 +146,22 @@ function ownerFor(header: HTMLElement) {
   const owners = infrastructure.resizeObservers.filter((observer) =>
     observer.targets.has(header),
   );
+
   expect(owners).toHaveLength(1);
+
   return owners[0]!;
 }
 
 function mutationWitness(container: HTMLElement) {
   const records: MutationRecord[] = [];
+
   const observer = new MutationObserver((delivered) =>
     records.push(...delivered),
   );
+
   observer.observe(container, { childList: true, subtree: true });
   testWitnesses.push(observer);
+
   return { records, observer };
 }
 
@@ -171,6 +179,7 @@ function assertEnabled(nodes: ReturnType<typeof readNodes>, height: number) {
   expect(owner.targets.has(nodes.table)).toBe(true);
   expect(owner.targets.has(nodes.tableViewport)).toBe(true);
   expect(owner.targets.has(nodes.viewport)).toBe(true);
+
   return owner;
 }
 
@@ -182,11 +191,14 @@ async function checkReplacement(
   const view = render(
     <GridFixture {...initialProps} present={!discoverLate} />,
   );
+
   await infrastructure.settle();
+
   if (discoverLate) {
     view.rerender(<GridFixture {...initialProps} />);
     await infrastructure.settle();
   }
+
   const initial = readNodes(view.container);
   const owner = assertEnabled(initial, initialProps.headerHeight ?? 24);
   const witness = mutationWitness(view.container);
@@ -232,6 +244,7 @@ async function checkReplacement(
       "A detached header must stop being retained as a resize target.",
     )
     .toBe(false);
+
   if (next.table !== initial.table) {
     expect
       .soft(
@@ -246,6 +259,7 @@ async function checkReplacement(
       )
       .toBe(false);
   }
+
   if (next.tableViewport !== initial.tableViewport) {
     expect.soft(owner.targets.has(next.tableViewport)).toBe(true);
     expect.soft(owner.targets.has(initial.tableViewport)).toBe(false);
@@ -342,9 +356,11 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     await infrastructure.settle();
     const nodes = readNodes(view.container);
     const container = nodes.root.parentElement!;
+
     const observer = infrastructure.mutationObservers.find((candidate) =>
       candidate.targets.has(container),
     );
+
     expect(observer).toBeDefined();
     expect(observer!.targets.get(container)).toEqual({
       childList: true,
@@ -378,14 +394,17 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     async (props) => {
       const view = render(<GridFixture {...props} />);
       await infrastructure.settle();
+
       const root = requireElement(
         view.container,
         '[data-slot="data-grid-scroll-area"]',
       );
+
       const header = requireElement(
         view.container,
         '[data-slot="data-grid-table"] thead',
       );
+
       expect(
         view.container.querySelector(
           '[style*="--data-grid-scrollbar-header-height"]',
@@ -409,9 +428,11 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     await infrastructure.settle();
     const initial = readNodes(view.container);
     const owner = assertEnabled(initial, 24);
+
     const mutationOwner = infrastructure.mutationObservers.find((observer) =>
       observer.targets.has(initial.root.parentElement!),
     );
+
     expect(mutationOwner).toBeDefined();
     await act(async () => {
       infrastructure.deliverResize(initial.header);
@@ -483,11 +504,13 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
   it("late initial table/header discovery uses native child-list records", async () => {
     const view = render(<GridFixture present={false} />);
     await infrastructure.settle();
+
     const discovery = infrastructure.mutationObservers.find((observer) =>
       [...observer.targets.values()].some(
         (options) => options.childList && options.subtree,
       ),
     );
+
     expect(discovery).toBeDefined();
     view.rerender(
       <GridFixture tableKey="first-late-table" headerHeight={60} />,
@@ -505,12 +528,15 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
     "unmount cancels pending RAF, releases subscriptions and pairs passive listeners (StrictMode=%s)",
     async (strict) => {
       const fixture = <GridFixture />;
+
       const view = render(
         strict ? <StrictMode>{fixture}</StrictMode> : fixture,
       );
+
       await infrastructure.settle();
       const nodes = readNodes(view.container);
       const owner = assertEnabled(nodes, 24);
+
       if (strict) {
         expect(
           infrastructure.resizeObservers.some(
@@ -521,9 +547,11 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
           ),
         ).toBe(true);
       }
+
       const passiveRegistrations =
         infrastructure.addedListeners.mock.calls.flatMap((args, index) => {
           const [type, handler, options] = args;
+
           return type === "scroll" &&
             infrastructure.addedListeners.mock.contexts[index] ===
               nodes.viewport &&
@@ -532,6 +560,7 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
             ? [handler]
             : [];
         });
+
       expect(passiveRegistrations.length).toBeGreaterThan(0);
       await act(async () => {
         infrastructure.deliverResize(nodes.header);
@@ -541,6 +570,7 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       view.unmount();
       expect(owner.targets.size).toBe(0);
       expect(infrastructure.frames.size).toBe(0);
+
       for (const handler of passiveRegistrations) {
         expect(
           infrastructure.removedListeners.mock.calls.some(
@@ -553,6 +583,7 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
           ),
         ).toBe(true);
       }
+
       await act(async () => {
         expect(infrastructure.deliverResize(nodes.header)).toBe(0);
         nodes.header.dataset.testHeight = "99";
@@ -567,11 +598,13 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
 
   it("unmount before late discovery releases its still-active observer and pending frame", async () => {
     const view = render(<GridFixture present={false} />);
+
     const discovery = infrastructure.mutationObservers.find((observer) =>
       [...observer.targets.values()].some(
         (options) => options.childList && options.subtree,
       ),
     );
+
     expect(discovery).toBeDefined();
     expect(discovery!.targets.size).toBe(1);
     expect(infrastructure.frames.size).toBeGreaterThan(0);

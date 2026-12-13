@@ -93,16 +93,20 @@ export function buildContributionCrmPostState(input: {
 }): ContributionCrmPostState {
   const parentLink =
     input.links.find((link) => link.scope === "parent") ?? null;
+
   const childLinks = input.links.filter((link) => link.scope === "designation");
 
   const aggregateParentStatus = normalizeSharedCrmPostStatus(
     input.stagedGiftCrmPostStatus,
   );
+
   const parentLinkStatus = normalizeLinkStatus(parentLink?.linkStatus ?? null);
+
   const parentStatus =
     parentLinkStatus === "failed" || parentLinkStatus === "blocked"
       ? parentLinkStatus
       : (aggregateParentStatus ?? parentLinkStatus);
+
   const parent = {
     status: parentStatus,
     twentyRecordId:
@@ -120,9 +124,11 @@ export function buildContributionCrmPostState(input: {
   );
 
   const failedScopes: CrmPostFailedScope[] = [];
+
   if (parent.status === "failed" || parent.status === "blocked") {
     failedScopes.push({ scope: "parent" });
   }
+
   for (const record of designationRecords) {
     if (record.status === "failed" || record.status === "blocked") {
       failedScopes.push({

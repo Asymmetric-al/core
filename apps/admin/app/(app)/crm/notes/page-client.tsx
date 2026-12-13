@@ -114,6 +114,7 @@ const CRM_NOTE_SORT_LABELS: Record<string, string> = {
   "title:asc": "Title: A–Z",
   "title:desc": "Title: Z–A",
 };
+
 const TITLE_MAX = 160;
 const NOTE_TITLE_FIELD_ID = "crm-note-title";
 
@@ -168,6 +169,7 @@ function CrmNotesCount({
   searching: boolean;
 }) {
   if (count === 0) return null;
+
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
       {`${count} ${count === 1 ? "note" : "notes"}${
@@ -186,6 +188,7 @@ function CrmNoteDialog({
 }) {
   // A long note opens at its title, not scrolled to the Close button.
   const headerRef = useRef<HTMLDivElement>(null);
+
   return (
     <Dialog open={note !== null} onOpenChange={(open) => !open && onClose()}>
       {note ? (
@@ -274,12 +277,15 @@ function crmNoteWriteBlocker(input: {
   if (!input.configured || input.missing.length > 0) {
     return "CRM notes are not available in this environment.";
   }
+
   if (isCrmPermissionError(input.tableError)) {
     return "You need staff CRM access to add notes.";
   }
+
   if (input.isLoading && !input.hasNotes && !input.tableError) {
     return "Checking your CRM access…";
   }
+
   return null;
 }
 
@@ -306,8 +312,10 @@ function CrmNoteComposer({
   const hasInput = title.trim().length > 0 && body.trim().length > 0;
   const canSubmit = hasInput && !writeBlocker;
   const saveHintId = useId();
+
   const saveHint =
     writeBlocker ?? (hasInput ? null : "Add a title and note to save.");
+
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -318,6 +326,7 @@ function CrmNoteComposer({
   // Only parked focus moves on: Safari focuses the form on a button click.
   useLayoutEffect(() => {
     const save = saveRef.current;
+
     if (saveDisabled && document.activeElement === save) {
       if (isCreatingNote) {
         formRef.current?.focus({ preventScroll: true });
@@ -326,16 +335,20 @@ function CrmNoteComposer({
         // A blocked composer disables Title too.
         (writeBlocker ? formRef.current : titleRef.current)?.focus();
       }
+
       return;
     }
+
     if (isCreatingNote || !parkedRef.current) return;
     parkedRef.current = false;
+
     if (document.activeElement !== formRef.current) return;
     (saveDisabled ? titleRef.current : save)?.focus();
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (!canSubmit) {
       return;
     }
@@ -460,7 +473,9 @@ export default function CrmNotesPageClient() {
     tableError,
     totalCount,
   } = useAdminCrmNotesGrid();
+
   const isMobile = useIsMobile();
+
   const writeBlocker = crmNoteWriteBlocker({
     configured,
     hasNotes: notes.length > 0,
@@ -468,24 +483,30 @@ export default function CrmNotesPageClient() {
     missing,
     tableError,
   });
+
   const [openNote, setOpenNoteState] = useState<CrmNoteRow | null>(null);
+
   // A save toast lingers a few seconds; on phones it would sit over the
   // bottom of the note just opened, so opening a note clears it.
   const setOpenNote = useCallback((note: CrmNoteRow | null) => {
     if (note) toast.dismiss();
     setOpenNoteState(note);
   }, []);
+
   const columns = useMemo(
     () => getCrmNoteColumns({ onOpenNote: setOpenNote }),
     [setOpenNote],
   );
+
   const { panelRef, columnVisibility, columnSizing, onColumnVisibilityChange } =
     useCrmGridLayout({
       columns,
       fillColumnId: CRM_NOTE_FILL_COLUMN_ID,
       tiers: CRM_NOTE_COLUMN_TIERS,
     });
+
   const virtualAllowance = useCrmVirtualAllowance(panelRef);
+
   const table = useTable({
     features: dataGridFeatures,
     data: notes,
@@ -498,7 +519,9 @@ export default function CrmNotesPageClient() {
     // The notes hook pages by cursor; show every loaded note.
     manualPagination: true,
   });
+
   const searching = search.trim().length > 0;
+
   const searchBox = (
     <DataGridSearch
       label="Search CRM notes"

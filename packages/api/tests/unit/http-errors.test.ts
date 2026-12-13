@@ -29,6 +29,7 @@ describe("session refusal response headers", () => {
         "SCOPE_REFUSED",
       ),
     );
+
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({
       error: "Unauthorized",
@@ -45,6 +46,7 @@ describe("session refusal response headers", () => {
         "cache-control": "public, max-age=60",
       }),
     );
+
     expect(response.headers.get("cache-control")).toContain("no-store");
   });
   it("retains an error's stricter cache policy and cookie", () => {
@@ -54,6 +56,7 @@ describe("session refusal response headers", () => {
         "set-cookie": "preference=; Max-Age=0; Path=/",
       }),
     );
+
     expect(response.headers.get("cache-control")).toBe(
       "private, no-store, no-transform",
     );
@@ -66,6 +69,7 @@ describe("session refusal response headers", () => {
     const response = toErrorResponse(
       new ApiHttpError(429, "Later", { "Retry-After": "12" }),
     );
+
     expect(response.headers.get("retry-after")).toBe("12");
     expect(response.headers.has("cache-control")).toBe(false);
   });

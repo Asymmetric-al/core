@@ -87,9 +87,11 @@ export function mapContributionAdjustmentRow(
 function creationTime(createdAt: string) {
   const fraction = /\.\d+/.exec(createdAt)?.[0] ?? "";
   const wholeSecond = Date.parse(createdAt.replace(fraction, ""));
+
   if (Number.isNaN(wholeSecond)) {
     return { wholeSecond: -Infinity, fraction: 0 };
   }
+
   return { wholeSecond, fraction: Number(fraction) };
 }
 
@@ -120,6 +122,7 @@ export function contributionAdjustmentRecordedBy(
 ): boolean {
   const { wholeSecond, fraction } = creationTime(adjustment.createdAt);
   const second = Math.floor(instant.getTime() / 1000) * 1000;
+
   return (
     wholeSecond !== -Infinity &&
     (wholeSecond < second ||
@@ -139,23 +142,29 @@ export function deriveEffectiveContribution(input: {
   );
 
   const effective: OriginalContributionValues = { ...input.original };
+
   let effectiveDesignationLines: EffectiveContributionResult["effectiveDesignationLines"] =
     null;
 
   for (const adjustment of applied) {
     const values = adjustment.effectiveValues;
+
     if (values.amountCents !== undefined) {
       effective.amountCents = values.amountCents;
     }
+
     if (values.fundId !== undefined) {
       effective.fundId = values.fundId;
     }
+
     if (values.missionaryId !== undefined) {
       effective.missionaryId = values.missionaryId;
     }
+
     if (values.paymentStatus !== undefined) {
       effective.paymentStatus = values.paymentStatus;
     }
+
     if (values.designationLines !== undefined) {
       effectiveDesignationLines = values.designationLines;
     }
@@ -163,8 +172,10 @@ export function deriveEffectiveContribution(input: {
 
   let designationsChanged = effectiveDesignationLines !== null;
   const comparison = { ...input.original };
+
   if (input.postedLines) {
     const lines = input.postedLines;
+
     if (!lines.length)
       throw new Error("The posted gift has no projection lines.");
     effective.amountCents = lines.reduce(
@@ -176,9 +187,11 @@ export function deriveEffectiveContribution(input: {
     effective.fundId = single?.fund_id ?? null;
     effective.missionaryId = single?.missionary_id ?? null;
     const staged = input.originalAllocations ?? [];
+
     const originals = new Map(
       staged.map((line, index) => [line.line_number ?? index + 1, line]),
     );
+
     const originalWorker = (
       original: DesignationAllocationInput | undefined,
       posted: LineBasedGiftLine | undefined,
@@ -187,19 +200,23 @@ export function deriveEffectiveContribution(input: {
       (original?.fund_id && original.fund_id === posted?.fund_id
         ? posted.missionary_id
         : null);
+
     if (originals.size) {
       const originalTarget =
         designated.length === 1 && single
           ? originals.get(single.line_number)
           : undefined;
+
       comparison.fundId = originalTarget?.fund_id ?? null;
       comparison.missionaryId = originalWorker(originalTarget, single);
     }
+
     designationsChanged =
       originals.size > 0 &&
       (originals.size !== lines.length ||
         lines.some((line) => {
           const previous = originals.get(line.line_number);
+
           return (
             !previous ||
             previous.amount !== line.amount ||
@@ -209,6 +226,7 @@ export function deriveEffectiveContribution(input: {
         }));
     effectiveDesignationLines = lines.map((line) => {
       const previous = originals.get(line.line_number);
+
       return {
         id: previous?.id ?? line.donation_id + ":" + line.line_number,
         amountCents: line.amount,
@@ -222,6 +240,7 @@ export function deriveEffectiveContribution(input: {
   const changedFields: string[] = (
     Object.keys(input.original) as Array<keyof OriginalContributionValues>
   ).filter((field) => effective[field] !== comparison[field]);
+
   if (designationsChanged) {
     changedFields.push("designationLines");
   }

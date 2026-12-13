@@ -15,10 +15,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const FILE = "supabase/migrations/20261127090500_wp7_1b_post_key_lock.sql";
 const REVIEW = "supabase/migrations/20261127070000_wp7_1_review.sql";
+
 const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
+
 const MOVE =
   "insert into public.account_links (tenant_id, user_id, party_id, linked_via) select m.tenant_id, $1, m.party_id, 'account_claim' from public.missionaries m where m.id = $2";
+
 const REACTIONS = [
   "atomic_like_post",
   "atomic_pray_for_post",
@@ -44,6 +47,7 @@ const outcome = (call: Promise<unknown>) =>
     () => "done",
     (e) => {
       const err = e as { code?: string; message?: string };
+
       return `${err.code ?? "?"} ${err.message ?? ""}`;
     },
   );
@@ -65,10 +69,13 @@ async function waitedOn(
     })
     .catch(() => undefined);
   const end = Date.now() + ms;
+
   for (;;) {
     if (settled) return false;
+
     if ((await observer.query(BLOCKED, [waiter, holder])).rows[0].blocked)
       return true;
+
     if (Date.now() > end)
       throw new Error(`backend ${waiter} neither waited nor settled`);
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -82,12 +89,14 @@ async function signIn(
   assignment: string,
 ) {
   await client.query("begin");
+
   const sessionId = await fixtureSessionId(
     client,
     "authenticated",
     user,
     tenant,
   );
+
   await client.query(
     `set local role authenticated;
      select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
@@ -114,6 +123,7 @@ function reviewedBody() {
   const text = readFileSync(REVIEW, "utf8");
   const start = text.indexOf("CREATE FUNCTION private.posts_review_on_write()");
   const open = text.indexOf("AS $$", start) + "AS $$".length;
+
   return text.slice(open, text.indexOf("$$;", open));
 }
 
@@ -131,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
       const admin = new pg.Client({ connectionString: ADMIN_URL });
       const first = new pg.Client({ connectionString: ADMIN_URL });
       const second = new pg.Client({ connectionString: ADMIN_URL });
+
       const f: Fixture = {
         tenant: randomUUID(),
         author: randomUUID(),
@@ -141,8 +152,10 @@ describe.skipIf(!ADMIN_URL)(
         party: randomUUID(),
         ministry: randomUUID(),
       };
+
       const users = [f.author, f.admin, f.donor];
       await admin.connect();
+
       try {
         await admin.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2680 key lock', 'acc2680-key-lock-' || $1::text)",
@@ -174,15 +187,18 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
           [f.ministry, f.tenant, f.party],
         );
+
         if (linked)
           await admin.query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
             [f.tenant, f.author, f.party],
           );
+
         const inserted = await admin.query(
           "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
           [f.tenant, f.author, linked ? f.ministry : null],
         );
+
         expect(inserted.rows[0].ministry_assignment_id).toBe(
           linked ? f.ministry : null,
         );
@@ -193,6 +209,7 @@ describe.skipIf(!ADMIN_URL)(
         await first.end().catch(() => undefined);
         await second.end().catch(() => undefined);
         await admin.query("rollback").catch(() => undefined);
+
         for (const sql of [
           "delete from public.audit_logs where tenant_id = $1",
           "delete from public.membership_invitations where tenant_id = $1",
@@ -234,15 +251,18 @@ describe.skipIf(!ADMIN_URL)(
           worker_withheld: false,
         });
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
+
         const restriction = outcome(
           restrictor.query(RESTRICT, [f.tenant, f.party]),
         );
+
         const waited = await waitedOn(
           observer,
           restriction,
           restrictorPid,
           moverPid,
         );
+
         await mover.query("commit");
         expect(await restriction).toBe("done");
         await restrictor.query("commit");
@@ -274,26 +294,32 @@ describe.skipIf(!ADMIN_URL)(
 
     const INVITE =
       "select public.invite_worker(p_tenant_id => $1, p_email => $2, p_party_id => $3, p_display_name => null, p_legal_name => null, p_real_country => null, p_precise_location => null, p_legal_entity_id => null, p_reason => 'Sign in to your record') as r";
+
     const ACCEPT = "select public.accept_membership_invitation($1, $2)";
 
     async function invitation(client: pg.Client, f: Fixture) {
       await signIn(client, f.admin, f.tenant, f.adminAssignment);
+
       const { rows } = await client.query(INVITE, [
         f.tenant,
         `acc2680-key-${f.author}@example.test`,
         f.party,
       ]);
+
       await client.query("commit");
+
       return rows[0].r as { selector: string; verifier: string };
     }
 
     async function asInvited(client: pg.Client, f: Fixture) {
       await client.query("begin");
+
       const sessionId = await fixtureSessionId(
         client,
         "authenticated",
         f.author,
       );
+
       await client.query(
         `set local role authenticated;
          select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: f.author, role: "authenticated" })}', true),
@@ -310,15 +336,18 @@ describe.skipIf(!ADMIN_URL)(
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
         await restrictor.query(RESTRICT, [f.tenant, f.party]);
         await asInvited(acceptor, f);
+
         const acceptance = outcome(
           acceptor.query(ACCEPT, [link.selector, link.verifier]),
         );
+
         const waited = await waitedOn(
           observer,
           acceptance,
           acceptorPid,
           restrictorPid,
         );
+
         await restrictor.query("commit");
         expect(await acceptance).toBe("done");
         await acceptor.query("commit");
@@ -341,15 +370,18 @@ describe.skipIf(!ADMIN_URL)(
           worker_withheld: false,
         });
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
+
         const restriction = outcome(
           restrictor.query(RESTRICT, [f.tenant, f.party]),
         );
+
         const waited = await waitedOn(
           observer,
           restriction,
           restrictorPid,
           acceptorPid,
         );
+
         await acceptor.query("commit");
         expect(await restriction).toBe("done");
         await restrictor.query("commit");
@@ -369,6 +401,7 @@ describe.skipIf(!ADMIN_URL)(
           "select 1 from public.parties where id = $1 for update",
           [f.party],
         );
+
         try {
           for (const fn of REACTIONS)
             expect(
@@ -389,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await holder.query("rollback");
         }
+
         expect(await stateOf(observer, post)).toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: false,
@@ -398,16 +432,19 @@ describe.skipIf(!ADMIN_URL)(
     it("its committed check is true on the chain, false under 2863's function, which its Down restores byte for byte; a second run of the file commits the same text", async () => {
       const client = new pg.Client({ connectionString: ADMIN_URL });
       await client.connect();
+
       const source = () =>
         client
           .query(
             "select prosrc from pg_catalog.pg_proc where oid = 'private.posts_review_on_write()'::pg_catalog.regprocedure",
           )
           .then((r) => r.rows[0].prosrc as string);
+
       const committed = () =>
         client
           .query(checkSql(FILE))
           .then((r) => r.rows[0].committed as boolean);
+
       try {
         await client.query("begin");
         expect(await committed()).toBe(true);

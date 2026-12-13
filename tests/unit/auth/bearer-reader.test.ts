@@ -6,10 +6,12 @@ import { expect, it } from "vitest";
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(dir, entry.name);
+
     if (entry.isDirectory())
       return ["node_modules", "dist", "tests", ".turbo"].includes(entry.name)
         ? []
         : sources(file);
+
     return /(?<!\.test)\.tsx?$/.test(entry.name) ? [file] : [];
   });
 }
@@ -17,11 +19,14 @@ function sources(dir: string): string[] {
 function readsBearer(file: string, text: string): boolean {
   if (!/authorization/i.test(text)) return false;
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+
   function visit(node: ts.Node, owner?: string): boolean {
     if (ts.isFunctionDeclaration(node)) owner = node.name?.text;
+
     if (ts.isCallExpression(node)) {
       const access = node.expression;
       const key = node.arguments[0];
+
       if (
         ts.isPropertyAccessExpression(access) &&
         access.name.text === "get" &&
@@ -36,12 +41,14 @@ function readsBearer(file: string, text: string): boolean {
         );
       }
     }
+
     if (
       ts.isPropertyAccessExpression(node) &&
       /(?:^|\.)headers$/i.test(node.expression.getText(tree)) &&
       node.name.text.toLowerCase() === "authorization"
     )
       return true;
+
     if (
       ts.isElementAccessExpression(node) &&
       /(?:^|\.)headers$/i.test(node.expression.getText(tree)) &&
@@ -49,11 +56,13 @@ function readsBearer(file: string, text: string): boolean {
       node.argumentExpression.text.toLowerCase() === "authorization"
     )
       return true;
+
     return (
       ts.forEachChild(node, (child) => visit(child, owner) || undefined) ===
       true
     );
   }
+
   return visit(tree);
 }
 
@@ -62,6 +71,7 @@ it("reads inbound bearer headers in one shared module", () => {
     .flatMap(sources)
     .map((f) => f.split(path.sep).join("/"))
     .filter((file) => readsBearer(file, readFileSync(file, "utf8")));
+
   expect(readers.sort()).toEqual(["packages/auth/bearer.ts"]);
 });
 
