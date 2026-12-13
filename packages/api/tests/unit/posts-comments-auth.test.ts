@@ -97,10 +97,9 @@ function mockClient() {
   }));
   const select = vi.fn(() => ({ eq }));
   const from = vi.fn(() => ({ select }));
-  // The commenters' names and avatars (`post_comment_authors`; AL-2675, JB11).
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   createClientMock.mockResolvedValue({ from, rpc });
-  return { from };
+  return { from, rpc };
 }
 
 describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => {
@@ -114,13 +113,16 @@ describe("posts/comments GET — explicit auth check (finding 06 Gap 3)", () => 
     expect(from).not.toHaveBeenCalled();
   });
 
-  it("returns comments for an authenticated caller (feature still works)", async () => {
+  it("returns comments for an authenticated caller (feature still works; AL-2671: through post_comments_for_reader, not the comment rows)", async () => {
     signedIn("user-1");
-    const { from } = mockClient();
+    const { from, rpc } = mockClient();
     const res = await GET(request, ctx());
     expect(res.status).toBe(200);
     expect(from).toHaveBeenCalledWith("posts");
-    expect(from).toHaveBeenCalledWith("post_comments");
+    expect(from).not.toHaveBeenCalledWith("post_comments");
+    expect(rpc).toHaveBeenCalledWith("post_comments_for_reader", {
+      p_post_id: POST_ID,
+    });
   });
 
   it("reads with a session client that sends the resolved tenant and assignment (D-18, AL-2671 N6 PR 1: the client names its cookie from the request's own address)", async () => {
