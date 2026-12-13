@@ -74,7 +74,7 @@ export interface PasswordLanding {
   ): string | null | Promise<string | null | "unavailable">;
   afterSave?(
     context: DoorwayContext,
-    client: VerifiedClient | Supabase,
+    client: VerifiedClient,
     credential: string,
   ): Promise<Response | null>;
   home?: (surface: string) => string;
@@ -120,7 +120,7 @@ export function defaultHome(surface: string): string {
 type Tokens = { access_token: string; refresh_token: string };
 
 type Session = {
-  client: VerifiedClient | Supabase;
+  client: VerifiedClient;
   end(): Promise<void>;
 };
 

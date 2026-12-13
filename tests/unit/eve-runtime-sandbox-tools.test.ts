@@ -51,10 +51,7 @@ afterEach(() => {
   };
 });
 
-async function approvalFor(
-  tool: typeof bashTool | typeof writeFileTool,
-  toolInput: unknown,
-) {
+async function approvalFor(tool: typeof bashTool, toolInput: unknown) {
   if (typeof tool.approval !== "function") {
     throw new Error("Expected an authored approval policy.");
   }

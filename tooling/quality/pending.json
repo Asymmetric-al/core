@@ -1808,6 +1808,7 @@
   },
   {
     "rule": "typescript/no-duplicate-type-constituents",
+    "workspace": "packages/api",
     "task": "RS-typescript",
     "count": 2
   },
