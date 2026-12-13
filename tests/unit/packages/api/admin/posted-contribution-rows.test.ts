@@ -367,11 +367,12 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
           posted_gift_id: postedGiftId,
         },
       ],
-      posted_gift_successors: [
+      posted_gift_entries: [
         {
           id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
           tenant_id: tenantId,
           posted_gift_id: postedGiftId,
+          entry_kind: "correction_delta",
         },
       ],
       contribution_corrections: [],

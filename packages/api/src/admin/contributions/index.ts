@@ -97,7 +97,7 @@ function createLocalE2EPostedRowsClient(
       const [
         linesByDonation,
         postedLinesResult,
-        successorsResult,
+        correctionEntriesResult,
         requestsResult,
       ] = await Promise.all([
         loadLineBasedGiftLines(supabaseAdmin, ctx.tenantId, donationIds),
@@ -107,23 +107,24 @@ function createLocalE2EPostedRowsClient(
           .eq("tenant_id", ctx.tenantId)
           .in("posted_gift_id", postedGiftIds),
         supabaseAdmin
-          .from("posted_gift_successors")
+          .from("posted_gift_entries")
           .select("posted_gift_id")
           .eq("tenant_id", ctx.tenantId)
-          .in("posted_gift_id", postedGiftIds),
+          .in("posted_gift_id", postedGiftIds)
+          .eq("entry_kind", "correction_delta"),
         supabaseAdmin
           .from("contribution_correction_requests")
-          .select("posted_gift_id, requested_by_profile_id")
+          .select("posted_gift_id, requested_by_profile_id, status")
           .eq("tenant_id", ctx.tenantId)
           .in("posted_gift_id", postedGiftIds)
-          .eq("status", "decision_pending")
+          .in("status", ["decision_pending", "decision_approved"])
           .neq("action_type", "refund"),
       ]);
       if (postedLinesResult.error) {
         return { data: null, error: postedLinesResult.error };
       }
-      if (successorsResult.error) {
-        return { data: null, error: successorsResult.error };
+      if (correctionEntriesResult.error) {
+        return { data: null, error: correctionEntriesResult.error };
       }
       if (requestsResult.error) {
         return { data: null, error: requestsResult.error };
@@ -139,22 +140,28 @@ function createLocalE2EPostedRowsClient(
         );
       }
 
-      const appliedPostedGiftIds = new Set(
-        (
-          (successorsResult.data ?? []) as Array<{ posted_gift_id: string }>
-        ).map((row) => row.posted_gift_id),
-      );
-      const pendingPostedGiftIds = new Set(
-        (
-          (requestsResult.data ?? []) as Array<{
+      const requestRows = (requestsResult.data ?? []) as Array<{
+        posted_gift_id: string;
+        requested_by_profile_id: string | null;
+        status: string;
+      }>;
+      const appliedPostedGiftIds = new Set([
+        ...(
+          (correctionEntriesResult.data ?? []) as Array<{
             posted_gift_id: string;
-            requested_by_profile_id: string | null;
           }>
-        )
+        ).map((row) => row.posted_gift_id),
+        ...requestRows
+          .filter((row) => row.status === "decision_approved")
+          .map((row) => row.posted_gift_id),
+      ]);
+      const pendingPostedGiftIds = new Set(
+        requestRows
           .filter(
             (row) =>
-              approver ||
-              (requester && row.requested_by_profile_id === ctx.userId),
+              row.status === "decision_pending" &&
+              (approver ||
+                (requester && row.requested_by_profile_id === ctx.userId)),
           )
           .map((row) => row.posted_gift_id),
       );
