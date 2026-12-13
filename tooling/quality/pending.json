@@ -1279,12 +1279,6 @@
     "count": 2
   },
   {
-    "rule": "import/no-empty-named-blocks",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 3
-  },
-  {
     "rule": "import/no-mutable-exports",
     "workspace": "tests",
     "task": "RS-tests",

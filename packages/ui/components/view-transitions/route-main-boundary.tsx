@@ -1,7 +1,5 @@
 "use client";
 
-import type {} from "react/experimental";
-
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { useReducedMotion } from "@asym/lib/motion";
 import {

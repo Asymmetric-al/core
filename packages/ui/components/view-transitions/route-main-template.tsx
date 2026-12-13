@@ -1,7 +1,5 @@
 "use client";
 
-import type {} from "react/experimental";
-
 import { useReducedMotion } from "@asym/lib/motion";
 import {
   ViewTransitionRouteLayerContext,
