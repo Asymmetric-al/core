@@ -199,7 +199,7 @@ const CASES: [string, string, string[][]][] = [
     [["OWNER_NO_BYPASS", "acc2253_owned"]],
   ],
   [
-    "DEFINER_OWNER_NO_BYPASS in public/authz/document_cutover/private only; invoker exempt; tenant_guard-owned outside its schema fails (4)",
+    "DEFINER_OWNER_NO_BYPASS in public/authz/document_cutover/private only; invoker exempt; tenant_guard-owned outside its schema fails; request-USAGE definers also report DEFINER_CALLER_CHECK_MISSING (4)",
     `${NOBYPASS} create schema acc2253_s; do $$ declare s text; begin
       foreach s in array array['public', 'authz', 'document_cutover', 'private', 'acc2253_s'] loop
         execute format('create function %I.acc2253_def_%s() returns int language sql security definer as ''select 1''', s, s);
@@ -216,9 +216,13 @@ const CASES: [string, string, string[][]][] = [
           "DEFINER_SEARCH_PATH_UNSET",
           "DEFINER_PUBLIC_EXECUTE",
           "DEFINER_ANON_EXECUTE",
+          ...(s === "authz" || s === "public"
+            ? ["DEFINER_CALLER_CHECK_MISSING"]
+            : []),
         ].map((code) => [code, `acc2253_def_${s}`]),
       ),
       ...[
+        "DEFINER_CALLER_CHECK_MISSING",
         "DEFINER_OWNER_NO_BYPASS",
         "DEFINER_SEARCH_PATH_UNSET",
         "DEFINER_PUBLIC_EXECUTE",
