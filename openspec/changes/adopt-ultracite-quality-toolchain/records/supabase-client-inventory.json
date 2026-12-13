@@ -3353,13 +3353,13 @@
   {
     "file": "packages/api/src/email/inbound-recovery.ts",
     "scope": "production",
-    "line": 146,
+    "line": 165,
     "column": 26,
     "kind": "assertion",
     "name": "as { id: string; tenant_id: string; connection_verified_at: string; resend_api_key_encrypted: string; }[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/email/inbound-recovery.ts:129 from(tenant_email_settings)"
+      "packages/api/src/email/inbound-recovery.ts:148 from(tenant_email_settings)"
     ]
   },
   {
@@ -4440,8 +4440,8 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 215,
-    "column": 18,
+    "line": 217,
+    "column": 36,
     "kind": "call",
     "name": "adminClient",
     "database": "untyped"
@@ -4449,7 +4449,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 235,
+    "line": 237,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -4458,7 +4458,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 278,
+    "line": 283,
     "column": 20,
     "kind": "call",
     "name": "adminClient",
@@ -4467,19 +4467,19 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 288,
+    "line": 295,
     "column": 37,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow",
     "database": "untyped",
     "reads": [
-      "packages/api/src/identity/auth-mail-store.ts:264 from(workflow_dispatch_requests)"
+      "packages/api/src/identity/auth-mail-store.ts:266 from(workflow_dispatch_requests)"
     ]
   },
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 334,
+    "line": 341,
     "column": 33,
     "kind": "call",
     "name": "mailClient",
@@ -4488,7 +4488,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 365,
+    "line": 372,
     "column": 28,
     "kind": "call",
     "name": "adminClient",
@@ -4497,7 +4497,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 376,
+    "line": 383,
     "column": 27,
     "kind": "call",
     "name": "adminClient",
@@ -4506,7 +4506,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 409,
+    "line": 416,
     "column": 18,
     "kind": "call",
     "name": "adminClient",
@@ -4515,7 +4515,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 412,
+    "line": 419,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -4524,7 +4524,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 451,
+    "line": 458,
     "column": 53,
     "kind": "call",
     "name": "adminClient",
@@ -4533,7 +4533,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 455,
+    "line": 462,
     "column": 10,
     "kind": "assertion",
     "name": "as string",
@@ -4543,7 +4543,7 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 459,
+    "line": 466,
     "column": 33,
     "kind": "call",
     "name": "adminClient",
@@ -4552,13 +4552,13 @@
   {
     "file": "packages/api/src/identity/auth-mail-store.ts",
     "scope": "production",
-    "line": 479,
+    "line": 486,
     "column": 14,
     "kind": "assertion",
     "name": "as | \"sent\" | \"delivered\" | \"bounced\" | \"complained\" | \"suppressed\" | \"failed\" | \"not_sent\"",
     "database": "untyped",
     "reads": [
-      "packages/api/src/identity/auth-mail-store.ts:459 from(email_send_logs)"
+      "packages/api/src/identity/auth-mail-store.ts:466 from(email_send_logs)"
     ]
   },
   {
@@ -5071,37 +5071,37 @@
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 564,
+    "line": 567,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<OwnTaskRpcRow[]>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:554 rpc(missionary_own_tasks)"
+      "packages/api/src/missionary-portal/service.ts:557 rpc(missionary_own_tasks)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 578,
+    "line": 583,
     "column": 5,
     "kind": "assertion",
     "name": "as SupabaseResult<WrittenTaskRow>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:578 rpc(write_missionary_task)"
+      "packages/api/src/missionary-portal/service.ts:583 rpc(write_missionary_task)"
     ]
   },
   {
     "file": "packages/api/src/missionary-portal/service.ts",
     "scope": "production",
-    "line": 600,
+    "line": 605,
     "column": 26,
     "kind": "assertion",
     "name": "as SupabaseResult<{ id: string; name: string | null; email: string | null; avatar_url: string | null; named_to_worker?: boolean | null; }>",
     "database": "untyped",
     "reads": [
-      "packages/api/src/missionary-portal/service.ts:600 rpc(missionary_own_partners)"
+      "packages/api/src/missionary-portal/service.ts:605 rpc(missionary_own_partners)"
     ]
   },
   {
@@ -6316,16 +6316,7 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 81,
-    "column": 22,
-    "kind": "call",
-    "name": "getWorkflowAdminClient",
-    "database": "untyped"
-  },
-  {
-    "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
-    "scope": "production",
-    "line": 104,
+    "line": 86,
     "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
@@ -6334,8 +6325,8 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 130,
-    "column": 22,
+    "line": 111,
+    "column": 28,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "untyped"
@@ -6343,8 +6334,8 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 150,
-    "column": 22,
+    "line": 138,
+    "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "untyped"
@@ -6352,8 +6343,17 @@
   {
     "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
     "scope": "production",
-    "line": 171,
-    "column": 22,
+    "line": 160,
+    "column": 26,
+    "kind": "call",
+    "name": "getWorkflowAdminClient",
+    "database": "untyped"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/inbound-email-processing.ts",
+    "scope": "production",
+    "line": 182,
+    "column": 24,
     "kind": "call",
     "name": "getWorkflowAdminClient",
     "database": "untyped"
@@ -6504,22 +6504,22 @@
   {
     "file": "packages/api/src/workflows/recovery.ts",
     "scope": "production",
-    "line": 237,
+    "line": 241,
     "column": 9,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow[]",
     "database": "untyped",
-    "reads": ["packages/api/src/workflows/recovery.ts:205 from(*)"]
+    "reads": ["packages/api/src/workflows/recovery.ts:209 from(*)"]
   },
   {
     "file": "packages/api/src/workflows/recovery.ts",
     "scope": "production",
-    "line": 238,
+    "line": 242,
     "column": 9,
     "kind": "assertion",
     "name": "as WorkflowDispatchRequestRow[]",
     "database": "untyped",
-    "reads": ["packages/api/src/workflows/recovery.ts:205 from(*)"]
+    "reads": ["packages/api/src/workflows/recovery.ts:209 from(*)"]
   },
   {
     "file": "packages/api/src/workflows/summaries.ts",
@@ -6536,7 +6536,7 @@
   {
     "file": "packages/api/tests/oracles/workflow-dispatch-ledger.oracle.ts",
     "scope": "test",
-    "line": 631,
+    "line": 632,
     "column": 18,
     "kind": "call",
     "name": "client",
@@ -8100,7 +8100,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 39,
+    "line": 42,
     "column": 14,
     "kind": "factory",
     "name": "createClient",
@@ -8110,7 +8110,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 234,
+    "line": 237,
     "column": 24,
     "kind": "factory",
     "name": "createClient",
@@ -8120,19 +8120,19 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 278,
+    "line": 281,
     "column": 23,
     "kind": "assertion",
     "name": "as string",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts:244 rpc(current_user_assignments)"
+      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts:247 rpc(current_user_assignments)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 481,
+    "line": 484,
     "column": 34,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8141,7 +8141,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 872,
+    "line": 875,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8150,7 +8150,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 929,
+    "line": 932,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8159,7 +8159,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 965,
+    "line": 968,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8168,7 +8168,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1280,
+    "line": 1283,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8177,7 +8177,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1324,
+    "line": 1327,
     "column": 36,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8186,7 +8186,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1605,
+    "line": 1609,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -9476,7 +9476,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 887,
+    "line": 886,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9485,7 +9485,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 912,
+    "line": 911,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9494,7 +9494,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 972,
+    "line": 971,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9566,7 +9566,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 950,
+    "line": 947,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
