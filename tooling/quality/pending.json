@@ -3353,11 +3353,6 @@
     "count": 11
   },
   {
-    "rule": "vitest/prefer-mock-promise-shorthand",
-    "task": "RS-vitest",
-    "count": 4
-  },
-  {
     "rule": "vitest/prefer-mock-return-shorthand",
     "task": "RS-vitest",
     "count": 79
