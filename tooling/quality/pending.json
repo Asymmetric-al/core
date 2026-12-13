@@ -1221,11 +1221,6 @@
     "count": 25
   },
   {
-    "rule": "eslint/unicode-bom",
-    "task": "RS-javascript",
-    "count": 5
-  },
-  {
     "rule": "import/first",
     "workspace": "packages/api",
     "task": "RS-packages-api",
