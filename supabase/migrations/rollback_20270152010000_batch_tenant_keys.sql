@@ -1,9 +1,16 @@
--- Rollback for 20270152010000_batch_tenant_keys.sql
+-- Rollback for 20270152010000_batch_tenant_keys.sql (and 20270152020000_validate_batch_tenant_keys.sql)
 -- Puts back each single-column key under its own name with its old delete
 -- action (and the retry key's plain SET NULL), then drops the five parent
--- uniques the composite keys used. One transaction, so no committed state has
--- two keys from one table to one parent (PGRST201). It touches no data. Each
--- key ADD scans its child under SHARE ROW EXCLUSIVE on child and parent.
+-- UNIQUE constraints the composite keys used. Dropping those five UNIQUE
+-- constraints also drops the five underlying indexes built by
+-- 20270152000100 through 20270152000500, so reapplying via `supabase db push`
+-- requires reverting all seven ledger versions (20270152000100,
+-- 20270152000200, 20270152000300, 20270152000400, 20270152000500,
+-- 20270152010000, and 20270152020000), not only 20270152010000 and
+-- 20270152020000 (otherwise 20270152010000 fails with SQLSTATE 42704 because
+-- the parent indexes no longer exist). One transaction, so no committed state
+-- has two keys from one table to one parent (PGRST201). It touches no data.
+-- Each key ADD scans its child under SHARE ROW EXCLUSIVE on child and parent.
 
 BEGIN;
 

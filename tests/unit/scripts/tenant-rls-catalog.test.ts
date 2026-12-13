@@ -4407,3 +4407,149 @@ describe("every-policy snapshot (AL-2671 lane A3, B1-S4)", () => {
     );
   });
 });
+
+describe("same-tenant keys validation (AL-2671)", () => {
+  const compositeRef = (convalidated: boolean) => ({
+    table: "public.follower_requests",
+    constraint: "follower_requests_donor_id_fkey",
+    columns: ["tenant_id", "donor_id"],
+    pairs: [
+      ["tenant_id", "tenant_id"],
+      ["donor_id", "id"],
+    ],
+    parent: "public.donors",
+    convalidated,
+  });
+
+  const singleColumnRef = {
+    table: "public.follower_requests",
+    constraint: "follower_requests_legacy_donor_fkey",
+    columns: ["donor_id"],
+    pairs: [["donor_id", "id"]],
+    parent: "public.donors",
+    convalidated: true,
+  };
+
+  const baseSnapshot = (tenantReferences: unknown[]) => ({
+    tables: [],
+    definers: [],
+    commands: [],
+    wrappers: [],
+    grants: [],
+    policies: [],
+    published: [],
+    tenant_delete_violations: [],
+    tenant_update_violations: [],
+    tenant_keys: [],
+    tenant_references: tenantReferences,
+    set_null_keys: [],
+  });
+
+  it("reads c.convalidated for every tenant_references foreign key in TENANT_RLS_CATALOG_SQL", () => {
+    const start = TENANT_RLS_CATALOG_SQL.indexOf(
+      "'tenant_references', coalesce((",
+    );
+    const end = TENANT_RLS_CATALOG_SQL.indexOf("'set_null_keys', coalesce((");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const sql = TENANT_RLS_CATALOG_SQL.slice(start, end);
+    expect(sql).toMatch(/\bc\.convalidated\b/);
+    expect(sql).toMatch(/'convalidated',\s*r\.convalidated/);
+  });
+
+  it("enforces SAME_TENANT_KEYS starting at 20270152020000 after VALIDATE CONSTRAINT", () => {
+    expect(tenantRlsCatalog.CATALOG_RULES_SINCE.SAME_TENANT_KEYS).toBe(
+      "20270152020000",
+    );
+    expect(
+      tenantRlsCatalog.catalogRuleHolds("SAME_TENANT_KEYS", "20270152010000"),
+    ).toBe(false);
+    expect(
+      tenantRlsCatalog.catalogRuleHolds("SAME_TENANT_KEYS", "20270152020000"),
+    ).toBe(true);
+  });
+
+  it("fails an unvalidated (convalidated: false) composite same-tenant FK and passes when convalidated: true", () => {
+    const emptyExceptions = { description: "none", reasons: {}, entries: [] };
+    const unvalidatedFailures = tenantRlsCatalog.evaluateSameTenantKeys(
+      { tenant_references: [compositeRef(false)], set_null_keys: [] },
+      emptyExceptions,
+    ) as { code: string; table: string; detail: string }[];
+    expect(unvalidatedFailures.map((f) => `${f.code} ${f.table}`)).toEqual([
+      "SAME_TENANT_KEY_UNVALIDATED public.follower_requests",
+    ]);
+    expect(unvalidatedFailures[0]!.detail).toContain(
+      "follower_requests_donor_id_fkey",
+    );
+    expect(unvalidatedFailures[0]!.detail).toContain("VALIDATE CONSTRAINT");
+
+    const validatedFailures = tenantRlsCatalog.evaluateSameTenantKeys(
+      { tenant_references: [compositeRef(true)], set_null_keys: [] },
+      emptyExceptions,
+    );
+    expect(validatedFailures).toEqual([]);
+  });
+
+  it("refuses to let an unvalidated composite FK cover an unscoped FK on the same table and parent", () => {
+    const emptyExceptions = { description: "none", reasons: {}, entries: [] };
+    const unvalidatedCovering = tenantRlsCatalog.evaluateSameTenantKeys(
+      {
+        tenant_references: [singleColumnRef, compositeRef(false)],
+        set_null_keys: [],
+      },
+      emptyExceptions,
+    ) as { code: string; table: string; detail: string }[];
+    expect(unvalidatedCovering.map((f) => f.code)).toEqual([
+      "SAME_TENANT_KEY_UNSCOPED",
+      "SAME_TENANT_KEY_UNVALIDATED",
+    ]);
+
+    const validatedCovering = tenantRlsCatalog.evaluateSameTenantKeys(
+      {
+        tenant_references: [singleColumnRef, compositeRef(true)],
+        set_null_keys: [],
+      },
+      emptyExceptions,
+    );
+    expect(validatedCovering).toEqual([]);
+  });
+
+  it("gates unvalidated composite FKs through evaluateTenantRlsCatalog at 20270152020000 while skipping partial replay at 20270152010000", () => {
+    const atSwap = evaluateTenantRlsCatalog(
+      baseSnapshot([compositeRef(false)]),
+      listed(),
+      allow(),
+      { entries: [] },
+      undefined,
+      undefined,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      "20270152010000",
+    ) as { failures: { code: string; table?: string }[] };
+    expect(
+      atSwap.failures.filter((f) => f.code === "SAME_TENANT_KEY_UNVALIDATED"),
+    ).toEqual([]);
+
+    for (const appliedThrough of ["20270152020000", undefined]) {
+      const result = evaluateTenantRlsCatalog(
+        baseSnapshot([compositeRef(false)]),
+        listed(),
+        allow(),
+        { entries: [] },
+        undefined,
+        undefined,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        appliedThrough,
+      ) as { failures: { code: string; table?: string }[] };
+      expect(
+        result.failures.filter((f) => f.code === "SAME_TENANT_KEY_UNVALIDATED"),
+        String(appliedThrough),
+      ).toHaveLength(1);
+    }
+  });
+});

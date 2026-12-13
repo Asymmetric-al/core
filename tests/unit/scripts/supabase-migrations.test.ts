@@ -179,6 +179,7 @@ function runVerifier(
         columns: [column],
         pairs: [[column, "id"]],
         parent,
+        convalidated: true,
       }),
     ),
     set_null_keys: [],
