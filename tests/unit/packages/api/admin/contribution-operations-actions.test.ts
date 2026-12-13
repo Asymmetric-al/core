@@ -525,47 +525,127 @@ describe("contribution operations action executor", () => {
     expect(result.auditEventId).toBe("audit_1");
   });
 
-  it("routes donor relinks through correction requests under default approval policy", async () => {
+  it("executes donor relinks directly without filing a correction request under separation_of_duties and stronger-approval policies", async () => {
+    for (const approvalPolicy of [
+      resolveCorrectionApprovalPolicy(null),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "separation_of_duties",
+        suppressed_gates: [],
+        stronger_approval_categories: ["donor_relink"],
+      }),
+    ]) {
+      const relinkDonor = vi.fn().mockResolvedValue({
+        before: { donorId: "donor_old" },
+        after: { donorId: "donor_new" },
+      });
+
+      const createCorrectionRequest = vi.fn();
+      const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
+      const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
+      const loadContributionDetail = vi.fn().mockResolvedValue({
+        id: "donation_1",
+        donor: { id: "donor_new" },
+      });
+
+      const result = await executeContributionAction({
+        tenantId: "tenant_1",
+        actorProfileId: "profile_1",
+        actorPermissions: [],
+        actorCapabilities: ["contributions.apply_corrections"],
+        sourceSurface: "donor_crm_record",
+        contributionId: "donation_1",
+        actionType: "donor_relink",
+        reason: "Merged duplicate donor",
+        confirmationToken: "confirm",
+        payload: { donorId: "donor_new" },
+        approvalPolicy,
+        dependencies: {
+          relinkDonor,
+          createCorrectionRequest,
+          createCorrectionRecord,
+          appendAuditEvent,
+          loadContributionDetail,
+        },
+      });
+
+      expect(relinkDonor).toHaveBeenCalledOnce();
+      expect(createCorrectionRequest).not.toHaveBeenCalled();
+      expect(createCorrectionRecord).toHaveBeenCalledOnce();
+      expect(result.correctionId).toBe("correction_1");
+      expect(result.correctionRequestId).toBeUndefined();
+      expect(result.approvalStatus).not.toBe("pending_approval");
+    }
+  });
+
+  it("refuses donor relink for request-only staff even under separation_of_duties", async () => {
     const relinkDonor = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_7");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+    const createCorrectionRequest = vi.fn();
 
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "donor_relink",
-      reason: "Merged duplicate donor",
-      confirmationToken: "confirm",
-      payload: { donorId: "donor_new" },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        relinkDonor,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
+    await expect(
+      executeContributionAction({
+        tenantId: "tenant_1",
+        actorProfileId: "profile_1",
+        actorPermissions: [],
+        actorCapabilities: ["contributions.request_corrections"],
+        sourceSurface: "donor_crm_record",
+        contributionId: "donation_1",
+        actionType: "donor_relink",
+        reason: "Merged duplicate donor",
+        confirmationToken: "confirm",
+        payload: { donorId: "donor_new" },
+        approvalPolicy: resolveCorrectionApprovalPolicy(null),
+        dependencies: {
+          relinkDonor,
+          createCorrectionRequest,
+          appendAuditEvent: vi.fn(),
+          loadContributionDetail: vi.fn(),
+        },
+      }),
+    ).rejects.toThrow(/apply_corrections/);
 
     expect(relinkDonor).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionType: "donor_relink",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
-        ),
-        payload: { donorId: "donor_new" },
-      }),
-    );
-    expect(result.approvalStatus).toBe("pending_approval");
-    expect(result.correctionRequestId).toBe("request_7");
+    expect(createCorrectionRequest).not.toHaveBeenCalled();
+  });
+
+  it("refuses legacy direct refund actions cleanly with 410 without filing a correction request under any policy", async () => {
+    for (const approvalPolicy of [
+      resolveCorrectionApprovalPolicy(null),
+      APPROVAL_SUPPRESSED_POLICY,
+    ]) {
+      const createCorrectionRequest = vi.fn();
+      const createCorrectionRecord = vi.fn();
+      const appendAuditEvent = vi.fn();
+
+      await expect(
+        executeContributionAction({
+          tenantId: "tenant_1",
+          actorProfileId: "profile_1",
+          actorPermissions: [],
+          actorCapabilities: [
+            "contributions.run_refunds",
+            "contributions.request_corrections",
+          ],
+          sourceSurface: "contribution_hub",
+          contributionId: "donation_1",
+          actionType: "refund",
+          reason: "Donor requested a refund",
+          confirmationToken: "confirm",
+          payload: { amount: 500 },
+          approvalPolicy,
+          dependencies: {
+            createCorrectionRequest,
+            createCorrectionRecord,
+            appendAuditEvent,
+            loadContributionDetail: vi.fn(),
+          },
+        }),
+      ).rejects.toMatchObject({ status: 410 });
+
+      expect(createCorrectionRequest).not.toHaveBeenCalled();
+      expect(createCorrectionRecord).not.toHaveBeenCalled();
+      expect(appendAuditEvent).not.toHaveBeenCalled();
+    }
   });
 
   it("uses normalized donor IDs for direct fallback idempotency keys", async () => {
