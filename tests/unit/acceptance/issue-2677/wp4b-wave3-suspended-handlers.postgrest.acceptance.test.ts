@@ -646,17 +646,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toMatchObject({
         template: { id, name: "Renamed", default_subject: "First subject" },
       });
-      expect(
-        EmailTemplateVersionsAnswer.parse(
-          await ok(
-            "GET versions",
-            listVersions(
-              call(o.admin, "GET", at("/versions")),
-              route({ templateId: id }),
-            ),
+      const { versions } = EmailTemplateVersionsAnswer.parse(
+        await ok(
+          "GET versions",
+          listVersions(
+            call(o.admin, "GET", at("/versions")),
+            route({ templateId: id }),
           ),
-        ).versions.length,
-      ).toBeGreaterThan(1);
+        ),
+      );
+      expect(versions.length).toBeGreaterThan(1);
+      expect(versions.map((version) => version.subject)).toEqual(
+        expect.arrayContaining(["First subject", "Second subject"]),
+      );
       const before = await tenantState(o.tenant);
 
       await suspend(o.tenant);
@@ -676,6 +678,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           call(o.admin, "GET", at("/versions")),
           route({ templateId: id }),
         ),
+        "First subject",
+        "Second subject",
       );
       await refused(
         "POST",

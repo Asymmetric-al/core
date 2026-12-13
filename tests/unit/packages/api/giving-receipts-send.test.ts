@@ -857,6 +857,55 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
     expect(sentOptions.html).toContain("Ada Posted Legal Name");
   });
 
+  it.each([
+    ["usd", 10000, "$100.00"],
+    ["jpy", 10000, "¥10,000"],
+    ["kwd", 10000, "KWD\u00a010.000"],
+  ] as const)(
+    "formats posted %s minor units %i in receipt emails using ISO-4217 exponents (%s)",
+    async (currency, totalAmountMinorUnits, expected) => {
+      loadStagedGiftByIdMock.mockResolvedValueOnce({
+        ...gift,
+        amount: totalAmountMinorUnits,
+        currency,
+        intakeFormat: "line_based",
+        status: "posted",
+      });
+      const admin = buildAdmin({
+        giftReceiptFacts: [
+          {
+            tenant_id: gift.tenantId,
+            id: "facts",
+            posted_gift_id: "posted",
+            donor_id: gift.donorId,
+            receipt_number: 78,
+            facts_version: 1,
+            fact_reason: "initial",
+            donor_legal_name: "Ada Posted Legal Name",
+            currency,
+            gift_date: "2026-05-01",
+            total_amount_cents: totalAmountMinorUnits,
+            lines_snapshot: [{ line_number: 1 }],
+          },
+        ],
+      });
+      const sent = await sendStagedGiftReceipt({
+        supabaseAdmin: admin.client,
+        tenantId: gift.tenantId,
+        stagedGiftId: gift.id,
+      });
+      expect(sent.status).toBe("sent");
+      const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
+        subject: string;
+        text: string;
+        html: string;
+      };
+      expect(sentOptions.subject).toBe(`Your donation receipt for ${expected}`);
+      expect(sentOptions.html).toContain(`<strong>${expected}</strong>`);
+      expect(sentOptions.text).toContain(`your gift of ${expected} on`);
+    },
+  );
+
   it("replays a pre-cutover opened ordinary receipt with its exact pre-cutover keyed bytes unchanged", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-01T12:01:00.000Z"));

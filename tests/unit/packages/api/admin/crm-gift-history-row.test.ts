@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { buildSharedContributionRowFields } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
@@ -343,7 +342,6 @@ describe("admin/crm/detail/gift-history", () => {
         id: failedStagedGift.id,
         status: failedStagedGift.status,
         receiptStatus: failedStagedGift.receipt_status,
-        crmPostStatus: failedStagedGift.crm_post_status,
       },
       paymentStatus: donation.status,
       refund: {
@@ -369,20 +367,6 @@ describe("admin/crm/detail/gift-history", () => {
       available: false,
       blockedReason: expect.stringMatching(/not awaiting finance review/i),
     });
-    expect(
-      row.inlineActions.entries.find(
-        (entry) => entry.actionType === "retry_staged_gift",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
-    expect(
-      row.inlineActions.entries.map((entry) => entry.actionType),
-    ).toContain("stripe_replay");
     expect(row.twentyRecordId).toBe(failedStagedGift.twenty_record_id);
   });
 
@@ -409,50 +393,6 @@ describe("admin/crm/detail/gift-history", () => {
       available: true,
       blockedReason: null,
     });
-  });
-
-  it("shows provider replay retired for charge-only gifts like contribution detail (AL-2681 part C-2b)", () => {
-    const row = buildCrmGiftHistoryRow({
-      donation,
-      donor,
-      fund,
-      missionary,
-      stagedGift,
-      provider: { stripePaymentIntentId: null, stripeChargeId: "ch_1" },
-      viewerCapabilities: [
-        "contributions.use_provider_actions",
-        "contributions.request_corrections",
-      ],
-    });
-
-    expect(
-      row.inlineActions.entries.find(
-        (entry) => entry.actionType === "stripe_replay",
-      ),
-    ).toMatchObject({
-      actionType: "stripe_replay",
-      available: false,
-      blockedReason:
-        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
-    });
-  });
-
-  it("omits approval-gated replay when provider staff cannot request corrections", () => {
-    const row = buildCrmGiftHistoryRow({
-      donation,
-      donor,
-      fund,
-      missionary,
-      stagedGift,
-      provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
-      viewerCapabilities: ["contributions.use_provider_actions"],
-    });
-
-    expect(
-      row.inlineActions.entries.find(
-        (entry) => entry.actionType === "stripe_replay",
-      ),
-    ).toBeUndefined();
   });
 
   it.each([
@@ -527,7 +467,6 @@ describe("admin/crm/detail/gift-history", () => {
         id: stagedGift.id,
         status: stagedGift.status,
         receiptStatus: stagedGift.receipt_status,
-        crmPostStatus: stagedGift.crm_post_status,
       },
       paymentStatus: donation.status,
       refund: {
@@ -607,39 +546,6 @@ describe("admin/crm/detail/gift-history", () => {
     });
   });
 
-  it("keeps provider replay identical inline and in detail for charge-only gifts (#270)", () => {
-    const row = buildCrmGiftHistoryRow({
-      donation,
-      donor,
-      fund,
-      missionary,
-      stagedGift: { ...stagedGift, twenty_record_id: null },
-      provider: { stripePaymentIntentId: null, stripeChargeId: "ch_only" },
-      viewerCapabilities: FULL_CAPABILITIES,
-    });
-    const projected = projectContributionDetailForViewer(
-      buildDetailForParity({
-        stripePaymentIntentId: null,
-        stripeChargeId: "ch_only",
-      }),
-      FULL_CAPABILITIES,
-    );
-
-    const detailReplay = projected.actionAvailability.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-    const inlineReplay = row.inlineActions.entries.find(
-      (entry) => entry.actionType === "stripe_replay",
-    );
-
-    expect(inlineReplay).toEqual(detailReplay);
-    expect(inlineReplay).toMatchObject({
-      available: false,
-      blockedReason:
-        "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.",
-    });
-  });
-
   it("keeps no-staged-gift workflow actions visible with blocked reasons (#258)", () => {
     const row = buildCrmGiftHistoryRow({
       donation,
@@ -672,18 +578,6 @@ describe("admin/crm/detail/gift-history", () => {
     expect(approveEntry?.blockedReason).not.toMatch(
       /invalid|missing donation/i,
     );
-
-    const retryEntry = row.inlineActions.entries.find(
-      (entry) => entry.actionType === "retry_staged_gift",
-    );
-    expect(retryEntry).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
-    expect(retryEntry?.blockedReason).not.toMatch(/invalid|missing donation/i);
 
     const receiptEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "resend_receipt",

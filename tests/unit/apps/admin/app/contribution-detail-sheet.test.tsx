@@ -196,19 +196,10 @@ describe("ContributionDetailSheet stale detail after a failed refresh", () => {
   });
 });
 
-describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
+describe("ContributionDetailSheet staged gift workflow", () => {
   const noStagedGiftAvailability = [
     {
       actionType: "approve_staged_gift" as const,
-      available: false,
-      blockedReason:
-        "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
-      nextStep:
-        "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.",
-      riskLevel: "low" as const,
-    },
-    {
-      actionType: "retry_staged_gift" as const,
       available: false,
       blockedReason:
         "This gift has no staged gift workflow record, so finance workflow actions are unavailable.",
@@ -250,7 +241,6 @@ describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
 
     expect(view.queryByRole("button", { name: /send receipt/i })).toBeNull();
     expect(view.queryByRole("button", { name: /approve/i })).toBeNull();
-    expect(view.queryByRole("button", { name: /retry posting/i })).toBeNull();
 
     // Financial truth, donor context, and designations still render fully:
     // a missing staged gift never degrades the read-only detail (#258).
@@ -260,14 +250,13 @@ describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
     expect(view.queryByText(/invalid|missing donation|not found/i)).toBeNull();
   });
 
-  it("fails closed on stale posting availability while preserving safe actions", () => {
+  it("shows approval and receipt actions together for a staged gift awaiting review", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged-1",
       stagedGiftStatus: "needs_review" as const,
       receiptSent: false,
     };
-
     const view = render(
       <ContributionDetailSheet
         contribution={contribution}
@@ -281,14 +270,6 @@ describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
             riskLevel: "low",
           },
           {
-            actionType: "retry_staged_gift",
-            available: false,
-            blockedReason: "There is no failed or blocked posting to retry.",
-            nextStep:
-              "Retry becomes available when staged gift processing or CRM posting fails.",
-            riskLevel: "low",
-          },
-          {
             actionType: "resend_receipt",
             available: true,
             blockedReason: null,
@@ -299,15 +280,9 @@ describe("ContributionDetailSheet read-only gifts without staged gifts", () => {
       />,
     );
 
-    expect(view.getByRole("button", { name: /approve/i })).toBeTruthy();
-    expect(view.getByRole("button", { name: /send receipt/i })).toBeTruthy();
-    expect(view.queryByRole("button", { name: /retry posting/i })).toBeNull();
-    expect(
-      view.getAllByText(/no longer an active product workflow/i).length,
-    ).toBeGreaterThan(0);
-    expect(
-      view.getAllByText(/historical evidence.*maintained in Asym/i).length,
-    ).toBeGreaterThan(0);
+    const actions = within(view.getByRole("region", { name: "Actions" }));
+    expect(actions.getByRole("button", { name: /approve/i })).toBeTruthy();
+    expect(actions.getByRole("button", { name: /send receipt/i })).toBeTruthy();
   });
 });
 
@@ -469,160 +444,6 @@ describe("ContributionDetailSheet honest presentation", () => {
       <ContributionDetailSheet contribution={base} onClose={vi.fn()} />,
     );
     expect(view.queryByText(/^Refunded \$/)).toBeNull();
-  });
-
-  it("states a reason shared by both retired CRM posting actions once", () => {
-    const contribution = {
-      ...boneyardContributionsFixture[0]!,
-      stagedGiftId: "staged-1",
-      stagedGiftStatus: "failed" as const,
-    };
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        actionAvailability={[
-          {
-            actionType: "approve_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-          {
-            actionType: "retry_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-        ]}
-      />,
-    );
-
-    expect(
-      view.getAllByText(/no longer an active product workflow/i),
-    ).toHaveLength(1);
-    expect(view.getByText("CRM posting retry")).toBeTruthy();
-  });
-
-  it("folds the retired CRM posting reasons into a one-line disclosure after the working actions", () => {
-    const contribution = {
-      ...boneyardContributionsFixture[0]!,
-      stagedGiftId: "staged-1",
-      stagedGiftStatus: "needs_review" as const,
-      receiptSent: false,
-    };
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        actionAvailability={[
-          {
-            actionType: "approve_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-          {
-            actionType: "retry_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-          {
-            actionType: "resend_receipt",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-        ]}
-      />,
-    );
-
-    const actions = view.getByRole("region", { name: "Actions" });
-    expect(
-      within(actions).getByRole("button", { name: /send receipt/i }),
-    ).toBeTruthy();
-    // One short, collapsed line instead of a block of retired-workflow copy.
-    // The shared Collapsible: a real button that reports its state, with
-    // the panel kept in the page (hidden until found) for find-in-page.
-    const trigger = within(actions).getByRole("button", {
-      name: "CRM posting is retired; posting state is shown for history only.",
-    });
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    const disclosure = trigger.closest('[data-slot="collapsible"]');
-    expect(disclosure).toBeTruthy();
-    expect(disclosure!.querySelector("details")).toBeNull();
-    // The full reason, next step and affected actions stay one click away.
-    const reason = within(actions).getByText(
-      /no longer an active product workflow/i,
-    );
-    expect(disclosure!.contains(reason)).toBe(true);
-    expect(
-      disclosure!.contains(within(actions).getByText("CRM posting retry")),
-    ).toBe(true);
-    expect(
-      disclosure!.contains(
-        within(actions).getByText(/historical evidence.*maintained in Asym/i),
-      ),
-    ).toBe(true);
-  });
-
-  it("explains retired CRM posting inside Historical CRM posting when that history exists", () => {
-    const contribution = {
-      ...boneyardContributionsFixture[0]!,
-      stagedGiftId: "staged-1",
-      stagedGiftStatus: "failed" as const,
-      crmPostStatus: "failed" as const,
-    };
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        actionAvailability={[
-          {
-            actionType: "retry_staged_gift",
-            available: true,
-            blockedReason: null,
-            nextStep: null,
-            riskLevel: "low",
-          },
-        ]}
-        crmPostState={{
-          parent: {
-            status: "failed",
-            twentyRecordId: null,
-            lastError: "Twenty timed out while creating the gift record.",
-          },
-          designationRecords: [],
-          failedScopes: [{ scope: "parent" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    const actions = view.getByRole("region", { name: "Actions" });
-    const history = view.getByRole("region", {
-      name: "Historical CRM posting",
-    });
-    expect(
-      within(actions).queryByText(/no longer an active product workflow/i),
-    ).toBeNull();
-    expect(
-      within(history).getByText(
-        "CRM posting is retired; posting state is shown for history only.",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(history).getAllByText(/no longer an active product workflow/i),
-    ).toHaveLength(1);
   });
 });
 
@@ -1695,16 +1516,6 @@ describe("ContributionDetailSheet designation set", () => {
 });
 
 describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
-  const retryAvailableAvailability = [
-    {
-      actionType: "retry_staged_gift" as const,
-      available: true,
-      blockedReason: null,
-      nextStep: null,
-      riskLevel: "low" as const,
-    },
-  ];
-
   const contributionWithStagedGift = () => ({
     ...boneyardContributionsFixture[0]!,
     stagedGiftId: "staged-1",
@@ -1839,15 +1650,23 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
         contribution={contributionWithStagedGift()}
         onClose={vi.fn()}
         crmPostState={{
-          parent: { status: "failed", twentyRecordId: null, lastError: "x" },
+          parent: {
+            status: "failed",
+            twentyRecordId: null,
+            lastError: "Timed out while creating the gift record.",
+          },
           designationRecords: [],
-          failedScopes: [],
+          failedScopes: [{ scope: "parent" }],
           adapterLimitation: null,
         }}
       />,
     );
+    const history = within(
+      view.getByRole("region", { name: "Historical CRM posting" }),
+    );
+    expect(history.getByText(/timed out while creating/i)).toBeTruthy();
     expect(
-      view.queryByRole("button", { name: "Historical record IDs" }),
+      history.queryByRole("button", { name: "Historical record IDs" }),
     ).toBeNull();
   });
 
@@ -1928,223 +1747,19 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
     expect(within(history).queryAllByRole("alert")).toHaveLength(0);
     const note = limitation.closest("[data-slot='crm-history-note']");
     expect(note).not.toBeNull();
+    const trigger = within(history).getByRole("button", {
+      name: /CRM posting is retired/i,
+    });
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    const disclosure = trigger.closest('[data-slot="collapsible"]');
+    expect(disclosure?.contains(limitation)).toBe(true);
+    expect(disclosure!.querySelector("details")).toBeNull();
     expect(note!.textContent).toContain(
       "CRM posting is retired; posting state is shown for history only.",
     );
     expect(
       history.querySelectorAll("[data-slot='crm-history-note']"),
     ).toHaveLength(1);
-    expect(
-      view.queryByRole("button", { name: /retry parent record/i }),
-    ).toBeNull();
-    expect(view.queryByRole("button", { name: /retry this line/i })).toBeNull();
-  });
-
-  it("does not offer designation retry while the current route adapter rejects it", () => {
-    const onRetryCrmPost = vi.fn();
-    const contribution = contributionWithStagedGift();
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        actionAvailability={retryAvailableAvailability}
-        onRetryCrmPost={onRetryCrmPost}
-        crmPostState={{
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-1",
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(
-      view.queryByRole("button", { name: /retry parent record/i }),
-    ).toBeNull();
-
-    expect(view.queryByRole("button", { name: /retry this line/i })).toBeNull();
-    expect(view.queryByRole("button", { name: /^retry posting$/i })).toBeNull();
-    expect(onRetryCrmPost).not.toHaveBeenCalled();
-    expect(view.getByText(/rejected the designation record/i)).toBeTruthy();
-  });
-
-  it("keeps an independently failed staged gift read-only", () => {
-    const contribution = {
-      ...contributionWithStagedGift(),
-      stagedGiftStatus: "failed" as const,
-    };
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        actionAvailability={retryAvailableAvailability}
-        onRetryStagedGift={vi.fn()}
-        crmPostState={{
-          parent: {
-            status: "posted",
-            twentyRecordId: "twenty-parent-1",
-            lastError: null,
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [{ scope: "designation", allocationId: "alloc-2" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(view.queryByRole("button", { name: /^retry posting$/i })).toBeNull();
-    expect(
-      view.getAllByText(/no longer an active product workflow/i).length,
-    ).toBeGreaterThan(0);
-  });
-
-  it("does not invoke a retired scoped parent retry", () => {
-    const onRetryCrmPost = vi.fn();
-    const contribution = {
-      ...contributionWithStagedGift(),
-      stagedGiftStatus: "ready_to_post" as const,
-    };
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contribution}
-        onClose={vi.fn()}
-        actionAvailability={retryAvailableAvailability}
-        onRetryCrmPost={onRetryCrmPost}
-        crmPostState={{
-          parent: {
-            status: "failed",
-            twentyRecordId: null,
-            lastError: "Twenty timed out while creating the gift record.",
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [
-            { scope: "parent" },
-            { scope: "designation", allocationId: "alloc-2" },
-          ],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(view.getByText(/timed out while creating/i)).toBeTruthy();
-    expect(view.queryByRole("button", { name: /retry this line/i })).toBeNull();
-    expect(
-      view.getAllByText(/no longer an active product workflow/i).length,
-    ).toBeGreaterThan(0);
-    expect(
-      view.getAllByText(/historical evidence.*maintained in Asym/i).length,
-    ).toBeGreaterThan(0);
-
-    expect(
-      view.queryByRole("button", { name: /retry parent record/i }),
-    ).toBeNull();
-    expect(view.queryByRole("button", { name: /^retry posting$/i })).toBeNull();
-    expect(onRetryCrmPost).not.toHaveBeenCalled();
-  });
-
-  it("hides posted parent retry even when availability is stale", () => {
-    const onRetryCrmPost = vi.fn();
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn()}
-        actionAvailability={retryAvailableAvailability}
-        onRetryCrmPost={onRetryCrmPost}
-        onRetryStagedGift={vi.fn()}
-        crmPostState={{
-          parent: {
-            status: "failed",
-            twentyRecordId: null,
-            lastError: "Twenty timed out while creating the gift record.",
-          },
-          designationRecords: [],
-          failedScopes: [{ scope: "parent" }],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(
-      view.queryByRole("button", { name: /retry parent record/i }),
-    ).toBeNull();
-    expect(view.queryByRole("button", { name: /^retry posting$/i })).toBeNull();
-    expect(onRetryCrmPost).not.toHaveBeenCalled();
-  });
-
-  it("hides scoped retry buttons when the retry action is not available", () => {
-    const onRetryCrmPost = vi.fn();
-
-    const view = render(
-      <ContributionDetailSheet
-        contribution={contributionWithStagedGift()}
-        onClose={vi.fn()}
-        actionAvailability={[
-          {
-            actionType: "retry_staged_gift" as const,
-            available: false,
-            blockedReason: "You do not have permission to retry CRM posting.",
-            nextStep: null,
-            riskLevel: "low" as const,
-          },
-        ]}
-        onRetryCrmPost={onRetryCrmPost}
-        crmPostState={{
-          parent: {
-            status: "failed",
-            twentyRecordId: null,
-            lastError: "Twenty timed out while creating the gift record.",
-          },
-          designationRecords: [
-            {
-              allocationId: "alloc-2",
-              status: "failed",
-              twentyRecordId: null,
-              lastError: "Twenty rejected the designation record.",
-            },
-          ],
-          failedScopes: [
-            { scope: "parent" },
-            { scope: "designation", allocationId: "alloc-2" },
-          ],
-          adapterLimitation: null,
-        }}
-      />,
-    );
-
-    expect(
-      view.queryByRole("button", { name: /retry parent record/i }),
-    ).toBeNull();
-    expect(view.queryByRole("button", { name: /retry this line/i })).toBeNull();
-    expect(view.getByText(/timed out while creating/i)).toBeTruthy();
   });
 
   it("keeps the scalar CRM post-status field when no CRM post state is provided", () => {

@@ -40,17 +40,6 @@
       "follow_up": "#2263"
     },
     {
-      "file": "packages/api/src/admin/contributions/replay.ts",
-      "kind": "operation_admin_context",
-      "count": 1,
-      "lines": [
-        27
-      ],
-      "path_ref": "U staff",
-      "reason": "withPlatformOperation handler uses the supabaseAdmin client it is handed. Frozen by Q4; follow-up #2263.",
-      "follow_up": "#2263"
-    },
-    {
       "file": "packages/api/src/admin/contributions/summary.ts",
       "kind": "admin_client",
       "count": 1,

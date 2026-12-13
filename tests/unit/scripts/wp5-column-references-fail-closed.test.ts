@@ -1237,6 +1237,33 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     }
   });
 
+  it.each(["IS DISTINCT FROM", "IS NOT DISTINCT /* gap */ FROM"])(
+    "keeps UPDATE targets after %s separate from the real FROM clause",
+    (comparison) => {
+      const kept = `UPDATE public.parties AS t
+        SET display_name = CASE WHEN t.display_name ${comparison} s.email
+              THEN s.email ELSE t.display_name END,
+            tenant_id = t.tenant_id
+        FROM public.profiles AS s WHERE s.id = t.id;`;
+      const retired = `UPDATE public.profiles AS u
+        SET email = CASE WHEN u.email ${comparison} q.display_name
+              THEN q.display_name ELSE u.email END,
+            role = DEFAULT
+        FROM (SELECT a.id, a.display_name, a.tenant_id FROM public.parties AS a) AS q
+        WHERE u.id = q.id;`;
+      for (const columns of [CATALOG, null]) {
+        expect(scanText("update.sql", kept, { columns })).toEqual([]);
+        expect(scanText("update.sql", retired, { columns })).toMatchObject([
+          { kind: "sql-write", table: "profiles", uses: ["role"] },
+        ]);
+        const read = kept.replace("THEN s.email", "THEN s.role::text");
+        expect(scanText("update.sql", read, { columns })).toMatchObject([
+          { kind: "sql-column", table: "profiles", line: 3 },
+        ]);
+      }
+    },
+  );
+
   it("keeps EXCLUDED reads after IS DISTINCT FROM in the same upsert", () => {
     for (const comparison of [
       "IS DISTINCT FROM",

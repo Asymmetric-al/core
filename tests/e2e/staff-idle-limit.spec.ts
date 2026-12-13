@@ -78,17 +78,24 @@ async function passTimeInTheBrowserOnly(page: Page, ms: number) {
   await page.clock.fastForward(ms);
 }
 
-async function endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page: Page) {
+async function endTheSessionAtTheServerWhenTheDocumentLoadsAgain(
+  page: Page,
+  whileReloadIsHeld?: () => Promise<void>,
+) {
   const origin = new URL(page.url()).origin;
   let ended = false;
   await page.route(
     (url) => url.origin === origin && !url.pathname.startsWith("/_next/"),
     async (route) => {
-      if (!ended && route.request().isNavigationRequest()) {
-        ended = true;
-        await stub("clock", { advanceMs: 61 * MINUTE });
+      try {
+        if (!ended && route.request().isNavigationRequest()) {
+          ended = true;
+          await stub("clock", { advanceMs: 61 * MINUTE });
+          await whileReloadIsHeld?.();
+        }
+      } finally {
+        await route.fallback();
       }
-      await route.fallback();
     },
   );
 }
@@ -345,10 +352,12 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
     .analyze();
   expect(axe.violations).toEqual([]);
 
+  await expect(signIn).toBeFocused();
   for (let press = 0; press < 3; press += 1) {
     if (await show.evaluate((element) => element === document.activeElement))
       break;
     await page.keyboard.press("Tab");
+    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
   }
   await expect(show).toBeFocused();
   const requests: string[] = [];
@@ -397,13 +406,27 @@ test("no frame paints the page between the session's end and sign-in", async ({
     .filter({ hasText: "Mission Control" });
   const check = await holdTheDeadlineCheck(page, passTimeInTheBrowserOnly);
   await expect(heading).toBeHidden();
+  let postEndSamples = 0;
+  let postEndFrame = -1;
+  let notifyPostEndFrame: (() => void) | null = null;
+  await page.exposeFunction(
+    "recordStaffFrame",
+    (sample: { afterEnd: number; frame: number }) => {
+      if (sample.afterEnd > postEndSamples) {
+        postEndSamples = sample.afterEnd;
+        if (Number.isFinite(sample.frame) && sample.frame > postEndFrame)
+          postEndFrame = sample.frame;
+        notifyPostEndFrame?.();
+      }
+    },
+  );
   await page.evaluate(() => {
     const shell = document.querySelector("main h1")!;
-    const note = (key: string) =>
-      sessionStorage.setItem(
-        key,
-        String(Number(sessionStorage.getItem(key) ?? 0) + 1),
-      );
+    const note = (key: string) => {
+      const next = Number(sessionStorage.getItem(key) ?? 0) + 1;
+      sessionStorage.setItem(key, String(next));
+      return next;
+    };
     new ResizeObserver((entries) => {
       for (const entry of entries)
         if (entry.contentRect.width > 0 || entry.contentRect.height > 0)
@@ -411,9 +434,24 @@ test("no frame paints the page between the session's end and sign-in", async ({
     }).observe(shell);
     const frame = () => {
       note("staff-frames");
-      if (sessionStorage.getItem("asym:document-reload-refused"))
-        note("staff-frames-after-end");
+      const afterEnd = sessionStorage.getItem("asym:document-reload-refused")
+        ? note("staff-frames-after-end")
+        : 0;
       if (shell.checkVisibility()) note("staff-shell-painted");
+      if (afterEnd > 0)
+        void (
+          window as unknown as {
+            recordStaffFrame?: (sample: {
+              afterEnd: number;
+              frame: number;
+            }) => Promise<void>;
+          }
+        )
+          .recordStaffFrame?.({
+            afterEnd,
+            frame: Number(document.timeline.currentTime),
+          })
+          .catch(() => undefined);
       requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
@@ -434,11 +472,36 @@ test("no frame paints the page between the session's end and sign-in", async ({
     .toBeGreaterThan(2);
   const beforeTheEnd = await recorded();
   expect(beforeTheEnd, "frames while the session is checked").toMatchObject({
+    "staff-frames-after-end": 0,
     "staff-shell-painted": 0,
     "staff-shell-laid-out": 0,
   });
 
-  await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page);
+  const frameBeforeEnd = await page.evaluate(() =>
+    Number(document.timeline.currentTime),
+  );
+  await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page, async () => {
+    const heldFrame = Math.max(frameBeforeEnd, postEndFrame);
+    const heldSamples = postEndSamples;
+    const sampled = Promise.withResolvers<void>();
+    const limit = AbortSignal.timeout(3_000);
+    const onAbort = () =>
+      sampled.reject(
+        new Error("No animation frame ran while the reload was held"),
+      );
+    limit.addEventListener("abort", onAbort, { once: true });
+    notifyPostEndFrame = () => {
+      if (postEndSamples > heldSamples && postEndFrame > heldFrame)
+        sampled.resolve();
+    };
+    try {
+      notifyPostEndFrame();
+      await sampled.promise;
+    } finally {
+      notifyPostEndFrame = null;
+      limit.removeEventListener("abort", onAbort);
+    }
+  });
   await check.fulfill(SESSION_EXPIRED);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(

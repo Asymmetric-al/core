@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { transactionTracker } from "../lib/migration-lock-state.mjs";
 import {
   LOCK_KINDS,
   LOCK_REVIEWED_HEADER,
@@ -35,6 +36,13 @@ const FORWARD_MIGRATION_PATH_RE = /^supabase\/migrations\/\d{14}_.+\.sql$/;
 const CONTRACT_ANNOTATION_RE = /^--\s*CONTRACT-MIGRATION:\s*(.+)$/;
 const EXPAND_EXCEPTION_RE = /^--\s*EXPAND-EXCEPTION:\s*(.+)$/;
 const PROTECTED_ROLES = new Set(["authenticated", "service_role"]);
+const OBJECT_ROLES = new Set([
+  ...PROTECTED_ROLES,
+  "anon",
+  "tenant_guard",
+  "cms_runtime",
+  "postgres",
+]);
 
 function extractCreateFunctionSignature(
   trimmed,
@@ -190,10 +198,571 @@ function mayNameSameType(left, right) {
   );
 }
 
-export function findDestructiveStatements(sql, { existingFunctions } = {}) {
+const OBJECT_TOKENS = new RegExp(`${IDENTIFIER_SOURCE}|\\S`, "g");
+const OBJECT_KINDS = new Set([
+  "trigger",
+  "policy",
+  "index",
+  "view",
+  "materialized_view",
+  "type",
+  "sequence",
+  "schema",
+  "table",
+]);
+
+function objectTokens(text) {
+  return (text.match(OBJECT_TOKENS) ?? []).map((token) =>
+    token.startsWith('"')
+      ? token
+      : token.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
+  );
+}
+
+function readObjectName(tokens, state, schema = false) {
+  const first = normalizeQualifiedName(tokens.shift() ?? "");
+  if (schema) return first;
+  if (tokens[0] === ".") {
+    tokens.shift();
+    return first + "." + normalizeQualifiedName(tokens.shift() ?? "");
+  }
+  return state.changedPath ? null : "public." + first;
+}
+
+function take(tokens, ...words) {
+  if (!words.every((word, i) => tokens[i] === word)) return false;
+  tokens.splice(0, words.length);
+  return true;
+}
+
+const PATH_CHANGE =
+  /^(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?(?:search_path|SCHEMA)|RESET\s+(?:search_path|ALL)|CREATE\s+(?:GLOBAL\s+|LOCAL\s+)?TEMP(?:ORARY)?)\b/i;
+
+function doCommands(text, bodies) {
+  const body = /^DO\b[^$]*\$(\d+)\$/i.exec(text);
+  if (!body) return null;
+  const block = bodies[Number(body[1])];
+  const cleaned = stripCommentsAndLiteralsFromSql(block.text, []);
+  const possible =
+    !/^\s*BEGIN\b/i.test(cleaned) ||
+    /\b(?:THEN|CASE|LOOP|RETURN|EXIT|CONTINUE|EXCEPTION|EXECUTE(?!\s+(?:FUNCTION|PROCEDURE)\b))\b/i.test(
+      cleaned,
+    );
+  const commands = [];
+  for (const part of splitStatementsWithLines(cleaned)) {
+    const outsideNames = part.text.replace(/"(?:[^"]|"")*"/g, (name) =>
+      "_".repeat(name.length),
+    );
+    const prefix =
+      /(?:^|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*(?=(?:DROP|REVOKE|GRANT|CREATE|ALTER|SET|RESET|COMMIT|ROLLBACK)\b)/i.exec(
+        outsideNames,
+      );
+    if (!prefix) continue;
+    const start = prefix.index + prefix[0].length;
+    const offset = part.text.slice(0, start).trimStart().split("\n").length - 1;
+    commands.push({
+      text: part.text.slice(start).trimEnd(),
+      line: block.line + part.line - 1 + offset,
+      possible,
+    });
+  }
+  return commands;
+}
+
+function* priorCommands(sql) {
+  const bodies = [];
+  const cleaned = stripCommentsAndLiteralsFromSql(sql, bodies);
+  for (const part of splitStatementsWithLines(cleaned)) {
+    const text = part.text.trim();
+    yield* doCommands(text, bodies) ?? [{ text }];
+  }
+}
+
+function indexBuild(text, state) {
+  if (!/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(text)) return null;
+  const tokens = objectTokens(text);
+  take(tokens, "create");
+  const unique = take(tokens, "unique");
+  take(tokens, "index");
+  const concurrent = take(tokens, "concurrently");
+  const guarded = take(tokens, "if", "not", "exists");
+  const name = normalizeQualifiedName(tokens.shift() ?? "");
+  if (!take(tokens, "on")) return null;
+  const only = take(tokens, "only");
+  const schema =
+    tokens[1] === "." ? normalizeQualifiedName(tokens[0]) : "public";
+  const table = readObjectName(tokens, state);
+  return {
+    name,
+    target: table && `${schema}.${name}`,
+    table,
+    unique,
+    only,
+    guarded,
+    concurrent,
+    definition: tokens,
+  };
+}
+
+function matchesPriorIndex(build, earlierSql) {
+  for (const sql of earlierSql ?? []) {
+    if (!sql.toLowerCase().includes(build.name.toLowerCase())) continue;
+    const state = { changedPath: false };
+    for (const { text } of priorCommands(sql)) {
+      if (PATH_CHANGE.test(text)) state.changedPath = true;
+      const prior = indexBuild(text, state);
+      if (prior?.name !== build.name) continue;
+      if (!prior.table) return false;
+      if (
+        prior.target === build.target &&
+        (prior.table !== build.table ||
+          prior.unique !== build.unique ||
+          prior.only !== build.only ||
+          prior.definition.some((token) => token === "'" || token === "$") ||
+          JSON.stringify(prior.definition) !== JSON.stringify(build.definition))
+      )
+        return false;
+    }
+  }
+  return true;
+}
+
+function isNewConcurrentIndexPair(statements, earlierSql) {
+  if (!earlierSql || statements.length !== 2) return false;
+  const dropFirst = /^\s*DROP\s+INDEX\b/i.test(statements[0].text);
+  const drop = statements[dropFirst ? 0 : 1];
+  if (!/^\s*DROP\s+INDEX\b/i.test(drop.text)) return false;
+  const tokens = objectTokens(drop.text);
+  if (!take(tokens, "drop", "index", "concurrently", "if", "exists"))
+    return false;
+  const state = { changedPath: false };
+  const target = readObjectName(tokens, state);
+  if (tokens.length) return false;
+  const build = indexBuild(statements[dropFirst ? 1 : 0].text.trim(), state);
+  return (
+    build?.concurrent &&
+    !build.guarded &&
+    target === build.target &&
+    !earlierSql.some((sql) =>
+      sql.toLowerCase().includes(build.name.toLowerCase()),
+    )
+  );
+}
+
+function readPrivileges(tokens) {
+  const privileges = [];
+  do {
+    const name = tokens.shift();
+    if (name === "all") take(tokens, "privileges");
+    if (take(tokens, "(")) {
+      do {
+        privileges.push({
+          name,
+          column: normalizeQualifiedName(tokens.shift() ?? ""),
+        });
+      } while (take(tokens, ","));
+      if (!take(tokens, ")")) return [];
+    } else {
+      privileges.push({ name, column: null });
+    }
+  } while (take(tokens, ","));
+  return privileges;
+}
+
+function readAccess(tokens, state, revoke) {
+  const optionOnly = revoke && take(tokens, "grant", "option", "for");
+  const privileges = readPrivileges(tokens);
+  if (!take(tokens, "on")) return;
+  const bulk = take(tokens, "all", "tables", "in", "schema")
+    ? "table"
+    : take(tokens, "all", "sequences", "in", "schema")
+      ? "sequence"
+      : null;
+  const kind =
+    bulk ??
+    (["schema", "sequence", "table"].includes(tokens[0])
+      ? tokens.shift()
+      : "table");
+  const objects = [];
+  do {
+    const raw = tokens[0];
+    const name = readObjectName(
+      tokens,
+      state,
+      Boolean(bulk) || kind === "schema",
+    );
+    const target = bulk
+      ? "ALL " + kind.toUpperCase() + "S IN SCHEMA " + name
+      : (name ?? raw);
+    objects.push({ target, certain: Boolean(name) });
+  } while (take(tokens, ","));
+  if (!take(tokens, revoke ? "from" : "to")) return;
+  const roles = [];
+  do {
+    take(tokens, "group");
+    const role = normalizeQualifiedName(tokens.shift() ?? "");
+    if (OBJECT_ROLES.has(role)) roles.push(role);
+  } while (take(tokens, ","));
+  const withOption = take(tokens, "with", "grant", "option");
+  const cascade = revoke && tokens.at(-1) === "cascade";
+  return {
+    bulk,
+    kind,
+    privileges,
+    objects,
+    roles,
+    withOption,
+    optionOnly,
+    cascade,
+  };
+}
+
+function coversPrivilege(access, needed) {
+  return (
+    (!needed.optionOnly || access.withOption) &&
+    access.privileges.some(
+      ({ name, column }) =>
+        (name === "all" || name === needed.name) &&
+        (!column || column === needed.column),
+    )
+  );
+}
+
+function isFresh(state, kind, target) {
+  return (
+    state.fresh.has(`${kind} ${target}`) ||
+    (kind === "table" &&
+      (state.fresh.has("view " + target) ||
+        state.fresh.has("materialized_view " + target)))
+  );
+}
+
+function trackPrivileges(tokens, state, line, revoke, possible) {
+  if (!revoke && possible) return;
+  const access = readAccess(tokens, state, revoke);
+  if (!access) return;
+  const { bulk, kind, objects, roles, privileges, optionOnly, cascade } =
+    access;
+  for (const { target, certain } of objects) {
+    if (!certain && !revoke) continue;
+    if (!bulk && !cascade && isFresh(state, kind, target)) continue;
+    if (!revoke && kind === "table" && !bulk) {
+      const view = state.rebuiltViews.get(target);
+      if (view) {
+        view.needed = view.needed.filter(
+          (p) => !roles.includes(p.role) || !coversPrivilege(access, p),
+        );
+      }
+    }
+    for (const role of roles) {
+      const key = JSON.stringify([kind, target, role]);
+      const pending = state.revokes.get(key) ?? [];
+      if (revoke) {
+        for (const { name, column } of privileges) {
+          if (
+            !cascade &&
+            pending.some(
+              (p) =>
+                p.name === name &&
+                p.column === column &&
+                p.optionOnly === optionOnly,
+            )
+          )
+            continue;
+          const privilege = name.toUpperCase() + (column ? ` (${column})` : "");
+          pending.push({
+            name,
+            column,
+            optionOnly,
+            certain: certain && !cascade,
+            finding: {
+              kind: "REVOKE_" + kind.toUpperCase(),
+              line,
+              detail: `REVOKE ${optionOnly ? "GRANT OPTION FOR " : ""}${privilege} ON ${target} FROM ${role}${cascade ? " CASCADE" : ""}`,
+            },
+          });
+        }
+        state.revokes.set(key, pending);
+      } else {
+        state.revokes.set(
+          key,
+          pending.filter((p) => !p.certain || !coversPrivilege(access, p)),
+        );
+      }
+    }
+  }
+}
+
+const ROLE_CHANGE =
+  /^(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?(?:ROLE|SESSION\s+AUTHORIZATION)|RESET\s+(?:ROLE|SESSION\s+AUTHORIZATION|ALL))\b/i;
+const VIEW_OWNER =
+  /^ALTER\s+(?:(?:MATERIALIZED\s+)?VIEW|TABLE)\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?=[\s\S]*\bOWNER\s+TO\b)/i;
+const VIEW_CREATE =
+  /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:RECURSIVE|MATERIALIZED)\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?/i;
+
+function priorViewAccess(target, earlierSql) {
+  const [schema, , name] = objectTokens(target);
+  const needed = [];
+  let known = false;
+  let uncertain = false;
+  for (const sql of earlierSql ?? []) {
+    if (!/\b(?:VIEW|GRANT|OWNER)\b/i.test(sql)) continue;
+    const state = { changedPath: false };
+    let roleChanged = false;
+    for (const { text } of priorCommands(sql)) {
+      if (PATH_CHANGE.test(text)) state.changedPath = true;
+      if (ROLE_CHANGE.test(text)) roleChanged = true;
+      const head = VIEW_CREATE.exec(text) ?? VIEW_OWNER.exec(text);
+      if (head) {
+        const tokens = objectTokens(text.slice(head[0].length));
+        const local = normalizeQualifiedName(tokens[0] ?? "");
+        const view = readObjectName(tokens, state);
+        if (view === target || (!view && local === name)) {
+          known = true;
+          if (!view || roleChanged || VIEW_OWNER.test(text)) uncertain = true;
+        }
+        continue;
+      }
+      if (
+        /^ALTER\s+DEFAULT\s+PRIVILEGES\b[\s\S]*\bGRANT\b[\s\S]*\bON\s+TABLES\b/i.test(
+          text,
+        )
+      ) {
+        const scope = /\bIN\s+SCHEMA\s+([\s\S]*?)\s+GRANT\b/i.exec(text);
+        if (
+          !scope ||
+          splitTopLevelCommas(scope[1])
+            .map(normalizeQualifiedName)
+            .includes(schema)
+        )
+          uncertain = true;
+        continue;
+      }
+      if (!/^GRANT\b/i.test(text)) continue;
+      const access = readAccess(objectTokens(text).slice(1), state, false);
+      if (access?.kind !== "table") continue;
+      for (const object of access.objects) {
+        if (access.bulk) {
+          if (object.target !== "ALL TABLES IN SCHEMA " + schema) continue;
+        } else if (
+          !object.certain &&
+          normalizeQualifiedName(object.target) === name
+        ) {
+          known = true;
+          uncertain = true;
+        } else if (object.target === target) {
+          known = true;
+        } else continue;
+        for (const role of access.roles) {
+          for (const privilege of access.privileges) {
+            needed.push({ ...privilege, role, optionOnly: access.withOption });
+          }
+        }
+      }
+    }
+  }
+  if (!known && !needed.length) return null;
+  return { needed, uncertain: uncertain || !needed.length };
+}
+
+function findObjectChanges(statements, bodies, earlierSql) {
+  if (isNewConcurrentIndexPair(statements, earlierSql)) return [];
+  const findings = [];
+  const state = {
+    fresh: new Set(),
+    drops: new Map(),
+    unresolved: [],
+    rebuiltViews: new Map(),
+    revokes: new Map(),
+    changedPath: false,
+    changedRole: false,
+  };
+  let transaction = transactionTracker(state);
+  const finish = () => {
+    findings.push(...state.drops.values(), ...state.unresolved);
+    for (const { finding, needed, uncertain } of state.rebuiltViews.values()) {
+      if (!uncertain && !needed.length) continue;
+      const access = uncertain
+        ? "review prior owner and grants"
+        : "restore " +
+          needed
+            .map(
+              (p) =>
+                `${p.name.toUpperCase()}${p.column ? " (" + p.column + ")" : ""} TO ${p.role}${p.optionOnly ? " WITH GRANT OPTION" : ""}`,
+            )
+            .join(", ");
+      findings.push({ ...finding, detail: finding.detail + " — " + access });
+    }
+    for (const group of state.revokes.values()) {
+      for (const { finding } of group) findings.push(finding);
+    }
+    state.drops.clear();
+    state.unresolved.length = 0;
+    state.rebuiltViews.clear();
+    state.revokes.clear();
+    state.fresh.clear();
+  };
+
+  const command = (text, line, possible = false) => {
+    if (ROLE_CHANGE.test(text)) state.changedRole = true;
+    const owner = VIEW_OWNER.exec(text);
+    if (owner && state.rebuiltViews.size) {
+      const target = readObjectName(
+        objectTokens(text.slice(owner[0].length)),
+        state,
+      );
+      for (const [name, view] of state.rebuiltViews) {
+        if (!target || name === target) view.uncertain = true;
+      }
+    }
+    if (/^ALTER\b[\s\S]*\b(?:RENAME|SET\s+SCHEMA)\b/i.test(text)) {
+      state.fresh.clear();
+      return;
+    }
+    if (PATH_CHANGE.test(text)) {
+      state.changedPath = true;
+      return;
+    }
+    if (!/^(?:DROP|CREATE|REVOKE|GRANT)\b/i.test(text)) return;
+    if (/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i.test(text))
+      return;
+    const tokens = objectTokens(text);
+    const verb = tokens.shift();
+    if (verb === "revoke" || verb === "grant") {
+      trackPrivileges(tokens, state, line, verb === "revoke", possible);
+      return;
+    }
+    const create = verb === "create";
+    if (create && possible) return;
+    const replace = create && take(tokens, "or", "replace");
+    if (
+      create &&
+      ["constraint", "unique", "unlogged", "recursive"].includes(tokens[0])
+    )
+      tokens.shift();
+    const kind = take(tokens, "materialized", "view")
+      ? "materialized_view"
+      : tokens.shift();
+    if (!OBJECT_KINDS.has(kind) || (!create && kind === "table")) return;
+    const concurrent = kind === "index" && take(tokens, "concurrently");
+    if (create && take(tokens, "if", "not", "exists")) return;
+    if (create && kind === "schema" && take(tokens, "authorization")) return;
+    if (!create) take(tokens, "if", "exists");
+    const cascade =
+      !create &&
+      tokens.at(-1) === "cascade" &&
+      tokens.length > 1 &&
+      ![".", ",", "on"].includes(tokens.at(-2));
+    const view = kind === "view" || kind === "materialized_view";
+    do {
+      let target;
+      if (kind === "trigger" || kind === "policy") {
+        const name = normalizeQualifiedName(tokens.shift() ?? "");
+        const on = tokens.indexOf("on");
+        if (on === -1) return;
+        tokens.splice(0, on + 1);
+        const table = readObjectName(tokens, state);
+        target = table && name + " ON " + table;
+      } else if (create && kind === "index") {
+        const build = indexBuild(text, state);
+        if (!build?.target) return;
+        const drop = state.drops.get("index " + build.target);
+        if (drop && !matchesPriorIndex(build, earlierSql)) {
+          drop.detail +=
+            " — cannot verify the earlier table, uniqueness, keys or predicate";
+          return;
+        }
+        target = build.target;
+      } else {
+        target = readObjectName(tokens, state, kind === "schema");
+      }
+      const key = kind + " " + target;
+      if (create) {
+        if (!target || concurrent) return;
+        const finding = state.drops.get(key);
+        if (finding && view) {
+          const prior = priorViewAccess(target, earlierSql);
+          if (prior) {
+            if (state.changedRole) prior.uncertain = true;
+            state.rebuiltViews.set(target, { finding, ...prior });
+          }
+        }
+        if (!state.drops.delete(key) && !replace) state.fresh.add(key);
+        return;
+      }
+      if (view) state.rebuiltViews.delete(target);
+      if (target && state.fresh.delete(key) && !cascade) continue;
+      const finding = {
+        kind: "DROP_" + kind.toUpperCase(),
+        line,
+        detail: target
+          ? "DROP " +
+            kind.replace("_", " ").toUpperCase() +
+            " " +
+            target +
+            (cascade ? " CASCADE" : "")
+          : text,
+      };
+      if (!target || concurrent || cascade) state.unresolved.push(finding);
+      else if (!state.drops.has(key)) state.drops.set(key, finding);
+    } while (take(tokens, ","));
+  };
+
+  for (const piece of statements) {
+    const text = piece.text.trim();
+    if (!transaction.active && /^(?:BEGIN|START\s+TRANSACTION)\b/i.test(text))
+      finish();
+    if (transaction.consume(text)) {
+      if (/^(?:COMMIT|END)\b/i.test(text)) {
+        finish();
+        if (transaction.active) {
+          transaction = transactionTracker(state);
+          transaction.consume("BEGIN");
+        }
+      }
+      continue;
+    }
+    if (
+      /^(?:(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY|REINDEX\b.*\bCONCURRENTLY)\b/i.test(
+        text,
+      )
+    )
+      finish();
+    const commands = doCommands(text, bodies);
+    if (!commands) {
+      command(text, piece.line);
+      continue;
+    }
+    const rollback = commands.some((part) => /^ROLLBACK\b/i.test(part.text));
+    let start = rollback && structuredClone(state);
+    for (const part of commands) {
+      if (/^(?:COMMIT|ROLLBACK)\b/i.test(part.text)) {
+        if (!part.possible && /^ROLLBACK\b/i.test(part.text)) {
+          Object.assign(state, start);
+        } else {
+          finish();
+        }
+        if (rollback) start = structuredClone(state);
+      } else {
+        command(part.text, part.line, part.possible);
+      }
+    }
+  }
+  finish();
+  return findings;
+}
+
+export function findDestructiveStatements(
+  sql,
+  { existingFunctions, earlierSql } = {},
+) {
   const cleaned = stripCommentsAndLiteralsFromSql(sql);
   const statements = splitStatementsWithLines(cleaned);
-  const findings = [];
+  const bodies = [];
+  const objectStatements = statements.some(({ text }) => /^\s*DO\b/i.test(text))
+    ? splitStatementsWithLines(stripCommentsAndLiteralsFromSql(sql, bodies))
+    : statements;
+  const findings = findObjectChanges(objectStatements, bodies, earlierSql);
   const freshlyCreatedFunctions = new Set();
   const pendingRevokes = new Map();
 
@@ -615,6 +1184,7 @@ export function verifyMigrationExpandOnly({
 
   const migrationsDir = path.join(repoRoot, "supabase", "migrations");
   const priorFunctions = new Set();
+  const earlierSql = [];
   const lockState = createLockState();
   const history = [];
   const targetBasenames = new Set(
@@ -648,13 +1218,16 @@ export function verifyMigrationExpandOnly({
       nextHistory < history.length &&
       history[nextHistory].name < path.basename(file)
     ) {
-      findLockHazards(history[nextHistory++].sql, { state: lockState });
+      const prior = history[nextHistory++].sql;
+      findLockHazards(prior, { state: lockState });
+      earlierSql.push(prior);
     }
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
     const sql = readFileSync(fullPath, "utf8");
     if (!hasExpandOnlyAnnotation(sql)) {
       const findings = findDestructiveStatements(sql, {
         existingFunctions: priorFunctions,
+        earlierSql,
       });
       for (const finding of findings) {
         violations.push({
@@ -665,6 +1238,7 @@ export function verifyMigrationExpandOnly({
         });
       }
     }
+    earlierSql.push(sql);
     for (const fnName of extractDefinedFunctionNames(sql)) {
       priorFunctions.add(fnName);
     }

@@ -3,14 +3,10 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { isContributionCrmPostingSupported } from "../../../../../packages/api/src/admin/contribution-operations/crm-retry-support";
 import { boneyardContributionsFixture } from "../../../../../apps/admin/app/(app)/contributions/data";
 import { ContributionDetailSheet } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
-import {
-  pinnableGiftRowActionEntries,
-  resolveGiftRowAction,
-} from "../../../../../apps/admin/app/(app)/crm/gift-inline-action-controls";
+import { resolveGiftRowAction } from "../../../../../apps/admin/app/(app)/crm/gift-inline-action-controls";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -124,13 +120,6 @@ function makeApproveDetail() {
         nextStep: null,
         riskLevel: "low",
       },
-      {
-        actionType: "retry_staged_gift",
-        available: false,
-        blockedReason: "CRM posting is retired.",
-        nextStep: "Historical only.",
-        riskLevel: "low",
-      },
     ],
     auditEvents: [],
     corrections: [],
@@ -159,7 +148,6 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
   });
 
   it("renders the Approve button in ContributionDetailSheet when approve_staged_gift is available", () => {
-    expect(isContributionCrmPostingSupported()).toBe(false);
     const onApprove = vi.fn();
     const contribution = {
       ...boneyardContributionsFixture[0]!,
@@ -182,13 +170,6 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
               nextStep: null,
               riskLevel: "low",
             },
-            {
-              actionType: "retry_staged_gift",
-              available: true,
-              blockedReason: null,
-              nextStep: null,
-              riskLevel: "low",
-            },
           ]}
         />
       </QueryProvider>,
@@ -196,7 +177,6 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
 
     const approveButton = view.getByRole("button", { name: /approve/i });
     expect(approveButton).toBeTruthy();
-    expect(view.queryByRole("button", { name: /retry posting/i })).toBeNull();
     fireEvent.click(approveButton);
     expect(onApprove).toHaveBeenCalledOnce();
   });
@@ -255,17 +235,10 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
     });
   });
 
-  it("keeps approve_staged_gift pinnable and selectable in GiftInlineActionControls while keeping retry_staged_gift retired", () => {
+  it("keeps approve_staged_gift selectable in GiftInlineActionControls", () => {
     const entries: CrmGiftInlineActionEntry[] = [
       {
         actionType: "approve_staged_gift",
-        available: true,
-        blockedReason: null,
-        nextStep: null,
-        riskLevel: "low",
-      },
-      {
-        actionType: "retry_staged_gift",
         available: true,
         blockedReason: null,
         nextStep: null,
@@ -279,12 +252,6 @@ describe("WP8b PR 2b Contradiction 3: approve_staged_gift is active in admin UI 
         riskLevel: "low",
       },
     ];
-
-    expect(
-      pinnableGiftRowActionEntries(entries, false).map(
-        (entry) => entry.actionType,
-      ),
-    ).toEqual(["approve_staged_gift", "resend_receipt"]);
 
     const { resolved } = resolveGiftRowAction(
       { nextBestActionType: "approve_staged_gift", entries },

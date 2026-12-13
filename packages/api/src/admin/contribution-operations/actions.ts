@@ -10,9 +10,7 @@
 import {
   executeApproveStagedGift,
   executeCorrection,
-  executeCrmRetry,
   executeDonorRelink,
-  executeMetadataUpdate,
   executeRefund,
   executeResendReceipt,
 } from "./action-handlers";
@@ -26,7 +24,6 @@ import {
   requiresCorrectionApproval,
 } from "./action-runtime";
 import { getContributionActionPolicy } from "./policy";
-import { STRIPE_REPLAY_RETIRED_REASON } from "./viewer-action-availability";
 import { ApiHttpError } from "../../shared/http-errors";
 
 import type {
@@ -37,8 +34,6 @@ import type {
 export async function executeContributionAction<TContribution = unknown>(
   rawInput: ExecuteContributionActionInput<TContribution>,
 ): Promise<ContributionActionResult<TContribution>> {
-  if (commandActionType(rawInput) === "stripe_replay")
-    throw new ApiHttpError(410, STRIPE_REPLAY_RETIRED_REASON);
   const policy = getContributionActionPolicy({
     actionType: commandActionType(rawInput),
     organizationSettings: rawInput.organizationSettings,
@@ -61,17 +56,10 @@ export async function executeContributionAction<TContribution = unknown>(
       return executeResendReceipt(input);
     case "approve_staged_gift":
       return executeApproveStagedGift(input);
-    case "retry_staged_gift":
-    case "crm_repost":
-      return executeCrmRetry(input);
-    case "metadata_update":
-      return executeMetadataUpdate(input);
     case "donor_relink":
       return executeDonorRelink(input);
     case "refund":
       return executeRefund(input);
-    case "stripe_replay":
-      throw new ApiHttpError(410, STRIPE_REPLAY_RETIRED_REASON);
     case "amount_correction":
     case "designation_correction":
     case "fund_correction":
