@@ -28,7 +28,7 @@ option set; the `*.diff.txt` files show what each alternative would change).
 1. **Proposed root config** (the coordinator commits it; you may create it unstaged in your worktree to run your
    tests): `SCRATCH\council\a1\proposed\oxfmt.config.mts`, exactly D8's base options
    (`{ ...ultraciteOxfmt, trailingComma: "all", proseWrap: "preserve", sortPackageJson: true, sortImports: false,
-sortTailwindcss: false }`), the shared ignores kept except that
+   sortTailwindcss: false }`), the shared ignores kept except that
    `packages/database/types/currency-foundation.generated.ts` is un-ignored, and the managed-path overrides D8
    describes (no sorting on format-owned managed skill paths).
 2. **Proposed `.prettierignore` additions:** `SCRATCH\council\a1\proposed\prettierignore-additions.txt`, the exact

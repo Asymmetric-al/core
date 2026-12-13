@@ -15,6 +15,7 @@ import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const requireFromRoot = createRequire(path.join(root, "package.json"));
 const linters = new Map<string, ESLint>();
 
@@ -29,7 +30,7 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
     const cwd = ${JSON.stringify(fixture ?? root)};
     const eslint = new ESLint({
       cwd,
-      ${fixture ? `overrideConfigFile: true,` : ""}
+      overrideConfigFile: ${fixture ? "true" : JSON.stringify(uiConfig)},
       overrideConfig: [
         ${fixture ? `{ files: ["**/*.tsx"], languageOptions: { parser } }, ...designSystemConfig({ rootDir: cwd }),` : ""}
         { languageOptions: { parserOptions: { projectService: false } }, rules: {
@@ -68,7 +69,8 @@ async function lint(
   let eslint = linters.get(workspace);
   if (!eslint) {
     eslint = new ESLint({
-      cwd: path.join(root, workspace),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },

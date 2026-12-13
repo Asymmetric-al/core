@@ -16,7 +16,7 @@ import { asString, isRecord } from "../shared/json-coerce";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
 
-export { withoutAddress };
+export { withoutAddress } from "./address";
 
 export const MAIL_RECORD_MARK = { name: "asym_record", value: "1" } as const;
 
@@ -128,7 +128,8 @@ export interface MailSubmission {
     | { superseded: true }
     | {
         refusal:
-          "corrected_receipt_file_unavailable" | "receipt_file_not_ready";
+          | "corrected_receipt_file_unavailable"
+          | "receipt_file_not_ready";
       }
     | {
         attachment: MailAttachment;

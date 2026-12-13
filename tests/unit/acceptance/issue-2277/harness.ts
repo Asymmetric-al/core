@@ -58,7 +58,8 @@ export const read = (relativePath: string) => {
 
 export type Blocker = { number: number; title: string; url: string };
 export type QueryResult =
-  { ok: true; blockers: Blocker[] } | { ok: false; reason: string };
+  | { ok: true; blockers: Blocker[] }
+  | { ok: false; reason: string };
 type Opts = { run: unknown; log?: (line: string) => void; stage?: string };
 export interface ReleaseBlockersModule {
   RELEASE_BLOCKER_LABEL: unknown;

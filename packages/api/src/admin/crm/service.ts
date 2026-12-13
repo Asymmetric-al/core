@@ -77,53 +77,42 @@ function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
   return query;
 }
 
-function applyCursor<TQuery extends DonorQueryBuilder<TQuery>>(
+function cursorLiteral(value: string | number) {
+  if (typeof value === "number") return String(value);
+  return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+}
+
+function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
   query: TQuery,
   params: AdminCrmParams,
 ): TQuery {
   const { cursor, sort } = params;
-  if (!cursor) {
-    return query;
-  }
-
   const column = SORT_COLUMN_BY_FIELD[sort.field];
-  const tieComparator = sort.direction === "desc" ? "lt" : "gt";
+  const ascending = sort.direction === "asc";
+  const nullsFirst = column === "last_gift_date" && ascending;
+  query = query
+    .order(column, { ascending, nullsFirst })
+    .order("id", { ascending });
+  if (!cursor) return query;
 
-  if (cursor.value == null) {
-    return query[tieComparator]("id", cursor.id);
+  const after = ascending ? "gt" : "lt";
+  const afterId = `id.${after}.${cursorLiteral(cursor.id)}`;
+  if (cursor.value === null) {
+    return nullsFirst
+      ? query.or(`${column}.not.is.null,and(${column}.is.null,${afterId})`)
+      : query.is(column, null)[after]("id", cursor.id);
   }
 
-  const cursorValue =
-    typeof cursor.value === "number"
-      ? String(cursor.value)
-      : String(cursor.value).replace(/,/g, " ");
-  const valueComparator = sort.direction === "desc" ? "lt" : "gt";
-
-  return query.or(
-    `${column}.${valueComparator}.${cursorValue},and(${column}.eq.${cursorValue},id.${tieComparator}.${cursor.id})`,
-  );
+  const value = cursorLiteral(cursor.value);
+  const later = `${column}.${after}.${value},and(${column}.eq.${value},${afterId})`;
+  return query.or(nullsFirst ? later : `${later},${column}.is.null`);
 }
 
 function getCursorValue(donor: DonorRow, field: CrmSortField) {
-  switch (field) {
-    case "lifetimeGiving":
-      return typeof donor.total_given === "number"
-        ? donor.total_given
-        : Number(donor.total_given) || 0;
-    case "createdAt":
-      return donor.created_at;
-    case "name":
-      return donor.name;
-    case "recordType":
-      return donor.type;
-    case "lifecycleStatus":
-      return donor.status;
-    case "lastGiftAt":
-      return donor.last_gift_date;
-    case "updatedAt":
-    default:
-      return donor.updated_at;
-  }
+  const value = donor[SORT_COLUMN_BY_FIELD[field]];
+  return field === "lifetimeGiving" && typeof value === "string"
+    ? Number(value) || 0
+    : value;
 }
 
 function toWholeCents(value: number | string | null | undefined): number {
@@ -279,20 +268,7 @@ async function fetchFilteredDonorRows(
     .eq("tenant_id", tenantId);
 
   query = applyBaseFilters(query, params);
-
-  const nullsFirst =
-    params.sort.field === "lastGiftAt"
-      ? params.sort.direction === "asc"
-      : false;
-
-  query = query.order(sortColumn, {
-    ascending: params.sort.direction === "asc",
-    nullsFirst,
-  });
-  query = query.order("id", {
-    ascending: params.sort.direction === "asc",
-  });
-  query = applyCursor(query, params);
+  query = applyOrderAndCursor(query, params);
 
   const { data, error } = await query.limit(limit);
   if (error) {

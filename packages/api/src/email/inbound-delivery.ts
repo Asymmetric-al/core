@@ -13,7 +13,7 @@ import {
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-export { isInboundTenantActive };
+export { isInboundTenantActive } from "./inbound-tenant";
 
 export function storeInboundMessage(
   client: AdminSupabaseClient,
@@ -79,7 +79,8 @@ export async function findInboundMessagesWithoutDispatch(
 }
 
 export type InboundDispatchResult =
-  { outcome: "held" } | RequestWorkflowDispatchResult;
+  | { outcome: "held" }
+  | RequestWorkflowDispatchResult;
 
 type Dispatcher = RequestWorkflowDispatchDeps["dispatcher"];
 

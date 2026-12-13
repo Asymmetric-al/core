@@ -5,7 +5,10 @@ import {
   type CheckoutTarget,
 } from "@asym/lib/payments/checkout-designations";
 
-export type { CheckoutSearchParams, CheckoutTarget };
+export type {
+  CheckoutSearchParams,
+  CheckoutTarget,
+} from "@asym/lib/payments/checkout-designations";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

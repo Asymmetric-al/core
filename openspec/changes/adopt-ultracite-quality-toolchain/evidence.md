@@ -1553,7 +1553,7 @@ After TK-1, at `74f7c5b5e`:
   12,407 in scripts and tooling (146,691 at E83).
 - **Pending list.** The list falls from 833 entries to 806. 19 entries go because decisions 6.1 and 6.8 turned
   their rules off, and 8 because their rules were already clean. `node scripts/verify/lint-pending.mts --base
-origin/develop` verifies all 806 scopes.
+  origin/develop` verifies all 806 scopes.
 - **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
   `lint-counts.json` pass their `--check` modes.
 - **Reasons as data.** The resolved config is byte-identical before and after the reasons became data, both with the
@@ -1663,7 +1663,7 @@ repair, with every rule on:
   `no-unknown-parameters` and `no-runtime-typeof`: in `packages/api/src/shared/json-coerce.ts`, `isRecord` is
   reported by neither, and the functions around it are. A type guard is the parser those rules ask for.
 - **The repairs that followed:** the media helper became `isAnotherOrganizationRefusal(error): error is
-AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
+  AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
   Each proxy reads Next's request meta through `carriesInitUrl(meta): meta is { initURL: string }`, with the same
   checks as before. The harness imports `types` by name. The test with the empty message uses half the phrase, and
   the assertion is gone.
@@ -2753,3 +2753,256 @@ both generated records passed `--check`. The inventory covers 5,756 TypeScript f
 With every rule enabled, the 57 changed source paths had 2,421 findings, unchanged by file and rule
 from E106 with zero in the new fixture. The repository total after integrating #3214 was 198,157
 findings in 1,382 rows. The remaining repairs are still open.
+
+## E108. Formatter wiring on Linux (FC-1 and the formatter half of WF-2) [X]
+
+At `71fe246146` on base `3c51e1e908`, `bun install --frozen-lockfile` checked 2,008 installs across 2,304 packages.
+With the two stale root links from the previous install removed, a repeat frozen install left no root Prettier
+resolution. `bun why prettier` lists three consumers (`@react-email/render`, `@tanstack/create` and
+`json-schema-to-typescript`) and Ultracite's optional peer. The only direct call left in tracked source is
+historical evidence in `docs/qa/admin-workspaces-hillclimb`. No caller loads it in the active toolchain.
+
+The following command passed 305 tests in 15 files, including 74 edit-hook tests and six real Git hook tests.
+
+```bash
+bunx vitest run \
+  tests/unit/format-gate.contract.test.ts \
+  tests/unit/scripts/{pre-commit,ci-preflight.contract,agent-hooks,delete-comments}.test.ts \
+  tests/unit/scripts/{format-source,formatter-generators,formatter-policy,managed-skill-compatibility}.test.ts \
+  tests/unit/scripts/{skill-refresh-transaction,taste-charts-adapter,openspec-contracts}.test.ts \
+  tests/unit/cms/payload-import-map.test.ts \
+  tests/unit/scripts/{shadcn-diff-inputs,verify-skills-sync-drift}.test.ts
+```
+
+The old hook accepted a partially staged addition whose working copy was formatted and a save during lint.
+The new hook refused both by name and preserved the index and working bytes. A rename ran tasks, empty and
+deletion-only stages ran none, and formatting and lint failures stopped the commit. Oxfmt 0.81.0 rejects
+`--write --list-different` together (exit 1). The edit hook compares bytes around one write and keeps the
+ESLint report. Codex users review and trust the updated project hook in `/hooks`.
+
+Before the record update, `bunx --no-install oxfmt --no-error-on-unmatched-pattern --disable-nested-config --list-different`
+listed 295 paths (exit 1). FC-2 must be produced again on the integrated parent. Its replay, the final checks
+on that revision and Windows qualification are separate from these results.
+
+## E109. Integrated formatter checks before the mechanical pass [X]
+
+The formatter branch integrated develop `cdd69030b1` after #3218. At `65bef3f3d6` on Ubuntu and
+Windows, Node 24.22.3 and Bun 1.4.3 used the frozen lockfile, Oxfmt 0.81.0 and classic TypeScript
+6.0.3. The root no longer resolved Prettier. The fifteen-file command in E108 passed 312 tests
+on Ubuntu. Windows passed 138 tests in the format gate, pre-commit, fast preflight and agent hook
+suites plus 22 in the comment removal, formatter policy, source and generator suites.
+
+The staged hook checks the full cached diff, including files taken unchanged from the other parent
+of a merge. A temporary repository with an unrelated `package.json` on the module search path
+accepted an unformatted file with `--config package.json`. Passing the absolute repository path
+made the case fail as required and kept the original index and working copy. The suite also covers
+an untracked nested configuration, a partial addition, a rename, a deletion, an empty index,
+a tool failure and a save during lint. The normal commit printed the factory's task receipt.
+When a file disappears before or after Oxfmt, the edit hook still reports the other changes and
+lints the surviving files. A change to the formatter adapter now selects the dependent render checks.
+
+On Ubuntu, `node tooling/quality/lint.mts --typed --format json` reported no findings across
+5,933 files with the pending list applied. `node scripts/verify/lint-pending.mts --base cdd69030b1`
+accepted 771 scopes. With every rule enabled, findings on the nine changed scripts and tests
+fell from 568 to 520, with no increase per file and rule. The repository count was 198,144
+across 1,382 rows. The inventory classified 5,759 TypeScript files in 29 programs.
+
+A separate Windows editor probe at `e52b0de99b` confirmed the workspace settings but opened in
+Restricted Mode. That run cannot establish active Oxc feedback, format on command or the selected
+TypeScript server. Live editor and harness verification remains with WF-7.
+
+## E110. Mechanical formatting pass, independent replay and final verification (FC-2) [X]
+
+Before running the mechanical pass, the live shadcn upstream review passed on parent `ff88642247`
+(tree `7a55e5a392`, base `cdd69030b1`): 53 installed components, 54 explicit file diffs, 34 local
+adapters reviewed and 4 owned toolkit directories outside the stock registry (exit 0). Both Linux
+checkouts and the Windows standalone checkout independently selected the same 292 files for
+formatting, with no root Prettier resolution on clean frozen installs.
+
+Within the coordinated develop window, `7f1439f1e9` applied the repository Oxfmt pass and derived
+record refreshes (337 files: 292 formatted directly, 42 skill mirror copies via `bun run skills:sync`,
+13 skill audit `treeHash` updates, one local shadcn hash refresh for
+`packages/ui/components/primitives/map.tsx` and the line 26 to 27 update for
+`scripts/verify-money-units.ts` in `docs/security/service-role-client-allowlist.json`), followed by
+`.git-blame-ignore-revs` at `d460beec18`.
+
+An independent different-family review (`claude-opus-5-5`) replayed the commit commands on a clean
+detached checkout of `ff88642247` and reproduced `7f1439f1e9`'s tree byte for byte
+(`4080635af2cae017d92d460a4de4a3f7ae07b401`), with an empty second write and no blocking concerns.
+All 196 changed TypeScript and JavaScript files matched parent AST leaf tokens except for leading
+`|` tokens on multiline unions, package `exports` order held, protected paths and verbatim skill
+assets stayed untouched, and all 13 canonical skill hashes matched their mirrors.
+
+At `d460beec18`:
+
+- Linux and Windows `bun run format:check` and a second `bun run format` pass exited 0 on 9,420
+  files with zero edits.
+- All-rules typed diagnostics on the 205 changed source files matched the parent exactly (14,069
+  before and after, zero increases and zero drops); Vitest, Playwright and N2 test listings were
+  identical before and after (633, 473 and 6).
+- Repository verifiers exited 0: `verify:comments -- --base cdd69030b14f3e2242d4b858612f74015eb5e5ff`
+  (2,330 files, 18,650 comments, none new), applied typed lint (`0` diagnostics across 724 rules),
+  uncached `turbo run typecheck --force` (15/15 tasks), `eslint-parity.mts --check`,
+  `lint-pending.mts --base cdd69030b14f3e2242d4b858612f74015eb5e5ff` (771 scopes),
+  `lint-pending.mts --check` (1,382 rows), `typescript-programs.mts --check`,
+  `verify:program-roadmap`, `openspec:validate` (110/110), `verify:openspec-deltas`,
+  `skills:verify`, `verify:workspace-contract`, `verify:bun-lock-drift` and `verify:bun-version`.
+- Focused suites exited 0 on Linux: the 15 E108 wiring, hook, consumer and contract files (312
+  tests), `tests/unit/docs` plus manifest, compiler-program and allowlist-pin guards including
+  `tests/unit/acceptance/issue-2419/static.acceptance.test.ts` (32 files, 606 tests), the 27
+  non-realstack directly formatted test files (23 Vitest `*.test.ts(x)` files, 3 `*.oracle.ts` files and 1 Playwright spec in `7f1439f1e9`; 838 Vitest tests run), and the two named oracle workspaces
+  (`packages/api`: 5 files, 1,327 tests; `packages/auth`: 1 file, 295 tests). Whole unit,
+  acceptance, migration and E2E suites run in required CI on GitHub.
+
+## E111. Lint cutover qualification, parity extraction and residual bridge (C4) [X]
+
+Before changing any public script or ESLint configuration, `node scripts/verify/eslint-parity.mts --check`
+exited 0 on `b54be35a31` (post-#3220 `develop`, confirming `tooling/quality/eslint-parity.json` was current).
+Prior C4 qualification commits (`c287c1fa39..c13aec64ac`) extracted the 60 native Oxlint parity mappings and paths
+into `tooling/quality/parity-rules.json`, moved Core's four custom rules into Oxlint JS plugins, added
+`tooling/quality/eslint-residual.config.mjs`, extended `scripts/lib/oxlint-directives.mjs` to require a named
+rule, invariant and `AL-###` issue after `--`, and added the deadline assertion rejecting any of the 33 scoped
+React/Next parity rules in `pending.json`.
+
+- **Core rules in Oxlint.** All 84 tests in `quality-core-rules.test.ts` passed through the pinned JS plugin
+  loader, covering all three API prefixes, both organization-ID forms, named exceptions, tenant-keyed API reads,
+  one-comment allowances and import boundaries.
+- **Residual ESLint bridge.** Oxlint's JS plugin loader lacks `sourceCode.getInlineConfigNodes`, so
+  `oracle/no-oracle-disable` cannot run natively in Oxlint. `tooling/quality/eslint-residual.config.mjs` retains
+  all six `oracle/*` rules on `**/tests/oracles/**/*.oracle.ts` with `--no-inline-config`, retains
+  `@typescript-eslint/{ban-ts-comment,no-this-alias,triple-slash-reference}` across all authored `.{js,jsx,mjs,cjs}`
+  files (closing the pinned Oxlint JavaScript gap from E96), and retains `react-hooks/{config,gating}` plus
+  `react/no-deprecated` in app scopes (`quality-residual.test.ts`, 27 tests).
+- **Landmines 0.1.1 evaluation (decision 6.13).** An isolated trial over 5,925 files (excluding L2's vendored
+  grid) measured 50 `colocated-tests`, 3,214 `test-file-names`, 15,862 `no-comments`, 86 `no-fixed-sleep`,
+  337 `no-flake-masking`, 10,741 `no-test-doubles`, 57 `no-unsignaled-poll` and 7,685
+  `no-explicit-return-types`; the two zero-finding rules passed seeded positive/negative controls without adding a
+  dependency, and `reasons.landmines` in `oxlint.config.mts` records each of the ten decisions.
+
+## E112. Offline TSRS vs oxlint-tsgolint comparison at LC-1 cutover (BC-1) [X]
+
+Run offline on Ubuntu 24.04 (Node `v24.22.3`, `oxlint@1.96.0`, `tsrs@7.1.0-beta.tsrs7` built on
+`microsoft/TypeScript@3e9236361fa9`, `oxlint-tsgolint@7.0.2008`) inside a private `bwrap --unshare-net`
+disposable export of integrated cutover revision `1df037f24421a10ad36bc10b18213bdeb8f0dbf1` with frozen
+`bun ci --backend=copyfile` dependencies, Next route typegen across all four apps, and
+`CORE_LINT_AUDIT_PENDING=1` (all 728 rules across all 5,924 files). All 15 matrix cells completed with zero
+crashes, zero stderr output, zero `tsconfig-error` diagnostics and verified `/proc/<pid>/exe` backend witnesses.
+
+| Cell                          | Elapsed (s) | Peak RSS (MiB) | Backend RSS (MiB) | Findings | TS frames | Lint frames | Keys SHA (8) | Full SHA (8) |
+| ----------------------------- | ----------: | -------------: | ----------------: | -------: | --------: | ----------: | ------------ | ------------ |
+| `ref-2-forward-check0-fix0`   |       40.27 |        1,668.7 |           1,668.7 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `stock-2-forward-check0-fix0` |       94.41 |        6,197.7 |           6,197.7 |  197,957 |         0 |      26,395 | `c47ceccf`   | `0606ce63`   |
+| `fast-2-forward-check0-fix0`  |       34.82 |        1,701.0 |           1,436.1 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `ref-2-reverse-check0-fix0`   |       34.65 |        1,714.3 |           1,671.0 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `stock-2-reverse-check0-fix0` |       89.19 |        8,540.0 |           8,540.0 |  197,957 |         0 |      26,395 | `c47ceccf`   | `f8f77747`   |
+| `fast-2-reverse-check0-fix0`  |       43.48 |        1,634.0 |           1,434.1 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `ref-1-forward-check0-fix0`   |      113.47 |        1,564.9 |           1,564.9 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `stock-1-forward-check0-fix0` |      243.38 |        8,810.6 |           8,810.6 |  197,957 |         0 |      26,395 | `c47ceccf`   | `71384478`   |
+| `fast-1-forward-check0-fix0`  |       71.56 |        1,527.9 |           1,359.2 |  197,957 |         0 |      26,395 | `c47ceccf`   | `be85f591`   |
+| `ref-2-forward-check1-fix0`   |       42.26 |        1,961.9 |           1,699.8 |  201,816 |     3,856 |      26,398 | `a3e13e31`   | `c5367bf7`   |
+| `stock-2-forward-check1-fix0` |      168.40 |        9,945.6 |           9,945.6 |  201,878 |     3,918 |      26,398 | `e2039007`   | `a1522548`   |
+| `fast-2-forward-check1-fix0`  |       80.24 |        1,853.8 |           1,464.6 |  201,816 |     3,856 |      26,398 | `a3e13e31`   | `c5367bf7`   |
+| `ref-2-forward-check0-fix1`   |       58.83 |        1,684.1 |           1,684.1 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `89712e9f`   |
+| `stock-2-forward-check0-fix1` |      150.97 |        8,661.5 |           8,661.5 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `49200683`   |
+| `fast-2-forward-check0-fix1`  |       43.85 |        1,590.8 |           1,444.2 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `89712e9f`   |
+
+**Comparison findings** (`meta.json` records `full: false` for the 15-cell matrix; `complete.json`, `meta.json`
+and `runs.jsonl` are retained in the coordinator's `out/bc1-1df037f244/` record, while field-level diff
+breakdowns, zero-stderr/witness checks, `bwrap --unshare-net` execution and Next typegen prep come from the
+`bc1.py` run log before the scratch export was deleted):
+
+- **Exact finding-set and safe-fix parity:** Across all 9 non-`--type-check`, non-`--fix` runs, `ref`
+  (`TSRS_FAST=0`), `fast` (`TSRS_FAST=1`) and `stock` (`oxlint-tsgolint@7.0.2008`) matched on every finding key
+  (197,957 findings, `0` differences in either direction; 26,395 lint frames). Across all 3 `--fix` runs,
+  all three engines produced byte-identical `safe.patch` diffs across all 4,821 edited files and matched on all
+  74,640 remaining finding keys (29,555 lint frames).
+- **Determinism and resource savings:** TSRS `ref` and `fast` were byte-identical (`full=be85f591`) across
+  forward/reverse file ordering and 1/2 threads. On the non-`--type-check` runs, TSRS ran 2.05x–3.44x faster
+  (up to 3.98x on `--type-check`: 42.26 s vs 168.40 s) and used 3.64x–5.77x less peak RSS than `stock`
+  (1.49–1.67 GiB vs 6.05–8.60 GiB, converting KiB by 1,048,576).
+- **Expected `complete.json` difference entries (7 cells):** Four `stock` non-`--type-check` cells differed on
+  `full` only (391 keys in run-log inspection: long-type ellipsis formatting `...` vs `{ ...; }` between TS
+  7.1-beta and TS 7.0 plus Go map-iteration order across runs `0606ce63`, `f8f77747`, `71384478`, with identical
+  `keys` and `safe.patch`). All three `--type-check` (`check1`) cells differed on `lint-vs-check0` (+3 lint
+  frames, 26,398 vs 26,395, in uncompiled central test `tests/unit/scripts/archon-storage.test.ts:78-80`), while
+  TSRS `ref` and `fast` matched each other byte for byte (`3,856` compiler frames). `stock-2-forward-check1-fix0`
+  additionally differed on `keys`, `full` and `compilerFrames` (+62 `typescript(TS2353)` errors on untyped JS
+  option literals such as `oxlint.config.mts:915` because `oxlint-tsgolint@7.0.2008` bundles TypeScript 7.0
+  rather than Core's `@typescript/native@7.1.0-beta`). Core does not pass `--type-check` and keeps independent
+  whole-project `tsc --noEmit` as the compiler gate. TSRS remains qualified as the pinned backend.
+
+## E113. Linter cutover, standalone UI bridge, edit hook lint half and test port (LC-1 / WF-2) [X]
+
+Integrated on `chore/AL-2728-lint-cutover` (rebased on post-#3220 `develop` `b54be35a31` and merged with
+`origin/develop` `843cb09e30` / #3219):
+
+- **Standalone shadcn UI bridge (`b785706618`):** Reduced `tooling/quality/eslint-ui.config.mjs` to
+  `@typescript-eslint/parser`, `designSystemConfig()`, an inline stub for the nine vendored ReUI grid files and
+  `reportUnusedDisableDirectives: "error"`. Verified exact raw parity before and after: 1,098 `shadcn/*`
+  findings across 84 files (870 `no-restyle`, 142 `no-raw-colors`, 64 `no-arbitrary-values`, 17
+  `require-static-classes`, 3 `no-unknown-classes`, 2 `no-inline-styles`, 0 non-shadcn diagnostics, 0 gated
+  findings).
+- **Directives (`59de1b608e` and review cleanup):** Converted 8 active authored non-bridge `eslint-disable`
+  lines across 6 files to validated `oxlint-disable` directives (0 invalid under `invalidOxlintDirectives`) and
+  pruned 255 dead test directives (252 `no-restricted-imports` across 131 files plus 3 dead
+  `nextjs/no-img-element` lines in root `tests/unit/` files outside the `apps/*` Next preset) while preserving
+  the two `shadcn/no-inline-styles` directives and nine vendored ReUI files.
+- **Edit hook lint half (`972fcd886c`, WF-2):** Switched `scripts/agent-hooks/after-edit.mjs` (0 comments, down
+  from 48) and `.codex/hooks.json` to the untyped Oxlint launcher (`tooling/quality/lint.mts --format json`);
+  `tests/unit/scripts/agent-hooks.test.ts` passed 78/78 tests including live scratch-checkout verification without
+  any `eslint.config.mjs`.
+- **Public switchover (`7dd74de8a1`):** Updated root `package.json` (`lint`, `lint:fast`, `lint:residual`,
+  `fix`, `verify:lint-pending`, `lint-staged`), all 14 workspace `lint` scripts, `turbo.json` (`lint.cache: false`),
+  `tooling/eslint-config/turbo.json`, `.github/workflows/ci.yml` (`LINT_PENDING_BASE` + `bun run lint` +
+  `bun run verify:lint-pending`), `scripts/verify/ci-preflight.mjs`, `.husky/pre-commit`, and
+  `scripts/verify-eslint-config.mjs` (evaluating `oxlint.config.mts` directly). Retired root and all 14 workspace
+  `eslint.config.mjs` files, `tooling/eslint-config/{base,nextjs,library,restricted-imports,workspace}.mjs`,
+  `scripts/verify/eslint-parity.mts`, `tooling/quality/eslint-parity.json`, `eslint-plugin-import-x`, and
+  `eslint-plugin-unused-imports`. Deleting `eslint-parity.mts` retired two clean `scripts` pending entries
+  (`typescript/no-unsafe-argument`, `typescript/no-unsafe-assignment`; 771 -> 769 verified scopes).
+- **Ported tests & verification (`1df037f244`):** Ported all ESLint-bound suites (38 files, plus new
+  `tests/unit/scripts/quality-fix.test.ts` and unsupported-file staging test in `pre-commit.test.ts`) and
+  `packages/api/tests/verify-cms-public-boundary.mjs`. Verified on Ubuntu:
+  - `CORE_LINT_PARALLEL=1 bun run lint`: 0 warnings, 0 errors (typed Oxlint 5,924 files / 728 rules in 20.2s +
+    `lint:residual` + 6/6 `lint:query` + `lint:ui`).
+  - `bun run verify:eslint`: passed.
+  - `CORE_LINT_PARALLEL=1 bun run verify:lint-pending -- --base origin/develop`: 769 pending scopes verified.
+  - `bun run format:check`: 9,412 files clean in 1.4s.
+  - `bun run verify:comments -- --base origin/develop`: 2,309 files, 18,467 comments, none new.
+  - Uncached `bunx turbo run typecheck --force`: 15/15 tasks passed in 20.0s.
+  - Focused suites passed 100%: 10 Sub-batch 5A suites (537 tests), 12 `design-system-*.test.ts` suites (170
+    tests), 10 Sub-batch 5C Oxlint/residual suites (627 tests), `packages/api/tests/verify-cms-public-boundary.mjs`,
+    and all 18 `quality-*` / `typescript-*` / `agent-hooks` / `motion-contract` / `ci-build-policy` suites (945
+    tests).
+
+## E114. Direct exports and class instance assignments (task 7.3, RS-up1-rules) [X]
+
+Integrated on `chore/AL-2728-up1-rules` from post-#3225 `develop` (`c3c0126123`, code tip `2a2926175e`):
+
+- **Adaptation removed (`753e21fe55`):** Removed the temporary decision 6.15 adaptation block in
+  `oxlint.config.mts` so `unicorn/prefer-export-from` and `typescript/no-unsafe-class-instance-assignment`
+  are enforced repository-wide. Preserved all 34 import-boundary fixtures and added failing seeds + clean twins
+  for both rules in `tests/unit/scripts/quality-lint-scopes.test.ts` (47/47 passing, including the typed
+  plain-object vs class-instance check).
+- **Direct re-exports (`526d4ffa8f`–`1faea07a8a`):** Converted re-exported bindings across shared UI/icons
+  (retaining all 347 runtime icon exports and both types, with `packages/ui/components/shadcn/icons/index.tsx`
+  matching its refreshed `proofSources` SHA-256 in `tooling/shadcn/upstream-review-baseline.json`), auth,
+  database, motion, API contracts, app contracts/donor fallback routes, scripts, and test helpers while
+  keeping local imports and original module evaluation order.
+- **Native class instances in tests (`07236e8bf6`, `85be9d6e42`–`bdcc245b08`, `2a2926175e`):** Replaced plain-object
+  stand-ins with real `NextRequest`, HTTP/stream, child-process, extension, and Supabase client/transport
+  instances across the affected route, transport, permission, and query tests (including transport-level
+  assertions for all three post-reaction query paths in `tests/unit/packages/api/posts/queries.test.ts`).
+- **Verification on Ubuntu at `2a2926175e`:**
+  - `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --typed`: 0 warnings, 0 errors across 5,924 files
+    and 728 rules.
+  - `CORE_LINT_PARALLEL=1 CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json`:
+    **0 findings** for either `unicorn/prefer-export-from` or `typescript/no-unsafe-class-instance-assignment`
+    across the entire repository.
+  - `CORE_LINT_PARALLEL=1 bun run verify:lint-pending -- --base origin/develop`: 769 pending scopes verified
+    (unchanged, none added or widened).
+  - `bun run lint:ui`, `bun run verify:eslint`, `bun run verify:comments -- --base origin/develop`
+    (2,306 files, 18,435 comments, none new), and `bun run format:check` (9,413 files): all passed.
+  - Uncached `bunx turbo run typecheck`: 15/15 tasks passed in 17.8s.
+  - Focused suites: all 31 changed non-realstack unit test files (509 tests) plus quality/policy/scope/contract
+    suites (8 files, 485 tests) passed.

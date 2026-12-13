@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
@@ -12,7 +13,6 @@ import {
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import type * as AuthContext from "@asym/auth/context";
-import type { NextRequest } from "next/server";
 
 const command = vi.hoisted(() => ({
   session: vi.fn(),
@@ -338,9 +338,9 @@ function amountRequest(id: string, requestedByProfileId: string) {
 async function contributionOf(input: Parameters<typeof detail>[0]) {
   loadContributionDetailMock.mockResolvedValue(detail(input));
   const response = await GET(
-    new Request(
+    new NextRequest(
       `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION_ID}`,
-    ) as NextRequest,
+    ),
     { params: Promise.resolve({ contributionId: CONTRIBUTION_ID }) },
   );
   expect(response.status).toBe(200);
@@ -509,7 +509,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         return { status: "sent" };
       });
       const response = await POST(
-        new Request(
+        new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
           {
             method: "POST",
@@ -527,7 +527,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
               },
             }),
           },
-        ) as NextRequest,
+        ),
       );
       const body = await response.text();
       expect(response.status, body).toBe(status);
@@ -569,7 +569,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       });
       const id = "80000000-0000-4000-8000-000000000004";
       const response = await POST(
-        new Request(
+        new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
           {
             method: "POST",
@@ -587,7 +587,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
               },
             }),
           },
-        ) as NextRequest,
+        ),
       );
       expect(response.status, await response.text()).toBe(
         which === "other_role" ? 403 : 404,
@@ -617,7 +617,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
     const send = (key: string) =>
       POST(
-        new Request(
+        new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
           {
             method: "POST",
@@ -636,7 +636,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
               },
             }),
           },
-        ) as NextRequest,
+        ),
       );
     expect((await send(replayFixture.parent)).status).toBe(409);
     expect(command.send).not.toHaveBeenCalled();
@@ -694,7 +694,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
 
     const response = await POST(
-      new Request(
+      new NextRequest(
         "http://localhost/api/admin/contribution-operations/actions",
         {
           method: "POST",
@@ -713,7 +713,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
             },
           }),
         },
-      ) as NextRequest,
+      ),
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
@@ -958,6 +958,46 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     expect(
       (await contributionOf({ receiptStatus: "not_required" }))
         .receiptFileVisible,
+    ).toBe(false);
+  });
+
+  it("(AL-2681) GET answers canResolveHolds true for finance staff who hold contributions.apply_corrections, and the answer schema keeps it", async () => {
+    const contribution = await contributionOf({
+      receiptStatus: "pending",
+      stagedStatus: "needs_review",
+    });
+    expect(
+      contributionDetailAnswerSchema.parse({
+        contribution,
+        requestId: "detail",
+      }).contribution.canResolveHolds,
+    ).toBe(true);
+  });
+
+  it("(AL-2681) GET answers canResolveHolds false for staff without contributions.apply_corrections", async () => {
+    getAuthContextMock.mockResolvedValue({
+      userId: "user-2",
+      email: "care@example.test",
+      tenantId: "tenant-1",
+      role: "staff",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          staffRole: "development",
+          isActive: true,
+        },
+      ],
+      profileId: "profile-2",
+      isAuthenticated: true,
+    });
+    expect(
+      (
+        (await contributionOf({
+          receiptStatus: "pending",
+          stagedStatus: "needs_review",
+        })) as { canResolveHolds?: boolean }
+      ).canResolveHolds,
     ).toBe(false);
   });
 });

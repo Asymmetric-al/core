@@ -145,7 +145,8 @@ describe.skipIf(!READY)(
         [email],
       );
       const row = rows[0] as
-        { id: string; confirmed: boolean; hash: string } | undefined;
+        | { id: string; confirmed: boolean; hash: string }
+        | undefined;
       if (row && !f.users.includes(row.id)) f.users.push(row.id);
       return row ?? null;
     }

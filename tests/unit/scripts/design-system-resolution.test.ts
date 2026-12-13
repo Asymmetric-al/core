@@ -20,6 +20,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { designSystemConfig } from "../../../tooling/eslint-config/design-system.mjs";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 const workspaces = [
   "apps/admin",
   "apps/donor",
@@ -38,6 +39,7 @@ function actualLinter(workspace?: string) {
   if (!eslint) {
     eslint = new ESLint({
       cwd,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },

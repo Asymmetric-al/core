@@ -5,6 +5,6 @@ export { fulfilSitePublish as run } from "@asym/api/cms/publish/fulfil";
 
 export type Result = FulfilResult;
 
-export const fulfil = fulfilSitePublish;
+export const fulfil = () => fulfilSitePublish;
 
 export const loadFulfil = () => import("@asym/api/src/cms/publish/fulfil");

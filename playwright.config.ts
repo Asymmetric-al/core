@@ -13,7 +13,7 @@ import {
   shouldReuseExistingServer,
 } from "./tests/e2e/playwright-shared";
 
-export { shouldReuseExistingServer };
+export { shouldReuseExistingServer } from "./tests/e2e/playwright-shared";
 
 // Load root .env.local (and .env*) into process.env before the webServer env
 // blocks below are computed. Without this, keys like DEMO_ADMIN_EMAIL are set

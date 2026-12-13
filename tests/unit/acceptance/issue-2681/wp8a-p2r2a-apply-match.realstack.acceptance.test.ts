@@ -20,7 +20,6 @@ import {
   enqueue,
   eventRow,
   expireLease,
-  failEvent,
   inTx,
   lineIntake,
   moneyRows,
@@ -182,7 +181,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.observations).toHaveLength(2);
       }));
 
-    it("C6: unmatched (no asym_operation, an unknown one, one of another account): nothing is written and the event stays processing; record_provider_event_failure then releases the account's sync lease; once the reference is recorded the next attempt applies", () =>
+    it("C6: unmatched (no asym_operation, an unknown one, one of another account): nothing is written, apply_payment_outcome transitions the event to failed with a cleared lease and releases the account's sync lease (AL-2681 E2-2); once the reference is recorded and backoff elapses, the next attempt applies", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, operationId } = await requested(fx.A);
@@ -216,14 +215,20 @@ describe.skipIf(!ADMIN_URL)(
             reason,
           ]);
           expect(JSON.stringify(await moneyRows(db, fx.A.tenant))).toBe(before);
-          expect((await eventRow(db, e.id)).processing_status).toBe(
-            "processing",
-          );
-          expect(await syncLease(db, fx.A)).toBe(e.id);
-          expect(await failEvent(db, e.id, 1)).toMatchObject({
-            outcome: "failed",
+          expect(await eventRow(db, e.id)).toMatchObject({
+            processing_status: "failed",
+            lease_expires_at: null,
+            processing_outcome: expect.objectContaining({
+              outcome: "unmatched",
+              reason,
+              attempt: 1,
+            }),
           });
           expect(await syncLease(db, fx.A)).toBeNull();
+          expect(await claimEvent(db, e.id)).toMatchObject({
+            claimed: false,
+            outcome: "not_due",
+          });
         }
         const late = await storeEvent(db, fx.A, {
           pi,
@@ -231,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
           metadata: {},
         });
         expect((await work(db, late.id)).outcome).toBe("unmatched");
-        await failEvent(db, late.id, 1);
+        expect(await syncLease(db, fx.A)).toBeNull();
         await recordReference(db, intake.donationId, pi);
         await role(db, null);
         await db.query(

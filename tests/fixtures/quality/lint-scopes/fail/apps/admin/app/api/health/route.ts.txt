@@ -7,6 +7,6 @@ export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
 
 export type Client = CrmClient;
 
-export const useTable = useReactTable;
+export const useTable = () => useReactTable;
 
 export const loadDonor = () => import("../../../../../apps/donor/app/api/health/route");

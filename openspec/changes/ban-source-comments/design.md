@@ -95,7 +95,8 @@ a type tag, because there the JSDoc is the type annotation.
 ### D5. Removal proves the code is unchanged
 
 `scripts/delete-comments.mjs strip` removes the banned comments, formats the
-file with Prettier, and compares the syntax tree before and after, ignoring
+file with the repository formatter when the original path is eligible,
+and compares the syntax tree before and after, ignoring
 positions, layout and JSX comment containers. It writes the file only when
 the trees are equal. A JSX comment between two pieces of text changes how the
 text is split, so those files are left for a hand edit.

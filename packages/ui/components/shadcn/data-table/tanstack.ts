@@ -150,7 +150,7 @@ export {
   rowSelectionFeature,
   rowSortingFeature,
   sortFns,
-};
+} from "@tanstack/react-table";
 
 /**
  * v8-name-compatible type aliases, pre-bound to `SharedTableFeatures`.

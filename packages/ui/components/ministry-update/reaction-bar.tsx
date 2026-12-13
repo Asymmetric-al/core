@@ -47,7 +47,10 @@ import type {
 
 /** How the comment affordance behaves. */
 type CommentsMode =
-  "dialog" | "read" | "hidden" | { onOpen: (updateId: string) => void };
+  | "dialog"
+  | "read"
+  | "hidden"
+  | { onOpen: (updateId: string) => void };
 
 /** Props for {@link ReactionBar}. */
 export interface ReactionBarProps {

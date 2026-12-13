@@ -17,9 +17,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMock }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual app actions cell and its Base UI menu ancestry.
 import { getContributionColumns } from "../../../../../apps/admin/app/(app)/contributions/columns";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual app actions cell and its Base UI menu ancestry.
 import { getCrmColumns } from "../../../../../apps/admin/app/(app)/crm/columns";
 
 import type { ContributionGridRow } from "@asym/api/admin/contributions/types";

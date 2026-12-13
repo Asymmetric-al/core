@@ -817,7 +817,7 @@ evidence, effect on the answer, permanent prevention, and exact spec language.
 **Material concern: Yes.**
 
 - **What/why:** Happy-path tests can pass while `small`, `reviewer`, and `any
-one` contradict glossary/PRD/OpenSpec/manifest/RLS/UI/runtime.
+  one` contradict glossary/PRD/OpenSpec/manifest/RLS/UI/runtime.
 - **Severity/likelihood:** Critical / High.
 - **Evidence:** Phase 17 requires generated contracts/proof; D20 keys unminted.
 - **Effect:** Adds exact acceptance matrix/trace chain/release gates.

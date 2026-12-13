@@ -263,7 +263,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
 
     const rpc = vi.fn(async (fn: string) => {
-      if (fn === "tenant_membership_invitations") {
+      if (fn === "tenant_membership_invitations_list") {
         return {
           data: [
             {
@@ -278,6 +278,8 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
               status: "issued",
               expires_at: "2026-11-30T00:00:00.000Z",
               created_at: "2026-11-23T00:00:00.000Z",
+              revoked_at: null,
+              revocation_reason: null,
             },
           ],
           error: null,
@@ -715,6 +717,164 @@ describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
         mail_delivery: "not_sent",
       }).success,
     ).toBe(true);
+  });
+
+  it("preserves optional nullable revocation_reason and revoked_at on revoked invitations", () => {
+    const revokedParsed = membershipInvitationSummarySchema.safeParse({
+      ...base,
+      status: "revoked",
+      revoked_at: "2026-12-02T12:00:00.000Z",
+      revocation_reason:
+        "Issuer is no longer an active organization administrator",
+    });
+    expect(revokedParsed.success).toBe(true);
+    expect(revokedParsed.success ? revokedParsed.data : null).toMatchObject({
+      status: "revoked",
+      revoked_at: "2026-12-02T12:00:00.000Z",
+      revocation_reason:
+        "Issuer is no longer an active organization administrator",
+    });
+
+    const nullableParsed = membershipInvitationSummarySchema.safeParse({
+      ...base,
+      revoked_at: null,
+      revocation_reason: null,
+    });
+    expect(nullableParsed.success).toBe(true);
+    expect(nullableParsed.success ? nullableParsed.data : null).toMatchObject({
+      revoked_at: null,
+      revocation_reason: null,
+    });
+  });
+});
+
+describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rolling-deploy fallback", () => {
+  beforeEach(() => {
+    h.auth.mockReset();
+    h.session.mockReset();
+    h.serviceKeyUsed.mockReset();
+    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+  });
+
+  it("reads revoked invitations with revocation_reason from tenant_membership_invitations_list", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: INV_ID,
+          tenant_id: TENANT,
+          email: "revoked@example.org",
+          role: "staff",
+          staff_role: "finance",
+          is_tenant_admin: true,
+          purpose: "member_invite",
+          delivery_mode: "email",
+          status: "revoked",
+          expires_at: "2026-12-07T00:00:00Z",
+          created_at: "2026-12-01T00:00:00Z",
+          mail_delivery: null,
+          revoked_at: "2026-12-02T00:00:00Z",
+          revocation_reason:
+            "Issuer is no longer an active organization administrator",
+        },
+      ],
+      error: null,
+    });
+    h.session.mockResolvedValue({ rpc });
+
+    const res = await invitationsGET(
+      new NextRequest(
+        "https://admin.example.test/api/admin/members/invitations",
+        { headers: { authorization: "Bearer member-command-fixture" } },
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
+      p_tenant_id: TENANT,
+    });
+    expect(await res.json()).toEqual({
+      invitations: [
+        expect.objectContaining({
+          id: INV_ID,
+          status: "revoked",
+          revoked_at: "2026-12-02T00:00:00Z",
+          revocation_reason:
+            "Issuer is no longer an active organization administrator",
+        }),
+      ],
+    });
+  });
+
+  it.each(["PGRST202", "42883"])(
+    "falls back to tenant_membership_invitations when tenant_membership_invitations_list is absent (%s)",
+    async (missingCode) => {
+      const rpc = vi
+        .fn()
+        .mockResolvedValueOnce({
+          data: null,
+          error: {
+            code: missingCode,
+            message: "Could not find the function in the schema cache",
+          },
+        })
+        .mockResolvedValueOnce({
+          data: [
+            {
+              id: INV_ID,
+              tenant_id: TENANT,
+              email: "pending@example.org",
+              role: "missionary",
+              staff_role: null,
+              is_tenant_admin: false,
+              purpose: "member_invite",
+              delivery_mode: "email",
+              status: "issued",
+              expires_at: "2026-12-07T00:00:00Z",
+              created_at: "2026-12-01T00:00:00Z",
+              mail_delivery: "waiting",
+            },
+          ],
+          error: null,
+        });
+      h.session.mockResolvedValue({ rpc });
+
+      const res = await invitationsGET(
+        new NextRequest(
+          "https://admin.example.test/api/admin/members/invitations",
+          { headers: { authorization: "Bearer member-command-fixture" } },
+        ),
+      );
+      expect(res.status).toBe(200);
+      expect(rpc).toHaveBeenNthCalledWith(
+        1,
+        "tenant_membership_invitations_list",
+        { p_tenant_id: TENANT },
+      );
+      expect(rpc).toHaveBeenNthCalledWith(2, "tenant_membership_invitations", {
+        p_tenant_id: TENANT,
+      });
+      expect((await res.json()).invitations).toHaveLength(1);
+    },
+  );
+
+  it("never falls back to tenant_membership_invitations on 42501 authorization refusal", async () => {
+    const rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "42501", message: "Forbidden" },
+    });
+    h.session.mockResolvedValue({ rpc });
+
+    const res = await invitationsGET(
+      new NextRequest(
+        "https://admin.example.test/api/admin/members/invitations",
+        { headers: { authorization: "Bearer member-command-fixture" } },
+      ),
+    );
+    expect(res.status).toBe(403);
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
+      p_tenant_id: TENANT,
+    });
   });
 });
 

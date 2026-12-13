@@ -9,7 +9,7 @@ import {
 import { ApiHttpError } from "../../shared/api-http-error";
 
 import type { ContributionCapability } from "./action-capabilities";
-import type { ContributionActionType, ContributionPermission } from "./types";
+import type { ContributionPermission, StoredBatchOperation } from "./types";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 /**
@@ -58,7 +58,7 @@ export function assertContributionPermission(
 
 export function assertContributionActionPermission(
   auth: AuthenticatedContext,
-  actionType: ContributionActionType,
+  actionType: StoredBatchOperation,
   options: { mode?: "direct" | "request" } = {},
 ): void {
   const requiredCapabilities = requiredCapabilitiesForContributionAction(

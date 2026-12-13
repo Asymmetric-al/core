@@ -7,9 +7,7 @@ import {
 import React, { useEffect, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture mounts the bridge with Web Studio's actual agent grant.
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "../../../apps/admin/src/cms-ui/web-studio/agent-permissions";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Browser fixture exercises the actual Web Studio View menu with its sortable column order.
 import {
   GridViewMenu,
   type GridViewColumn,

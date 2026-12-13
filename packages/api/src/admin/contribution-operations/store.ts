@@ -2,7 +2,7 @@ import {
   POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
   type LineBasedRefundApprovalBlock,
 } from "./action-availability";
-import { loadContributionDetailFromSupabase } from "./operations";
+import "./operations";
 import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -188,7 +188,7 @@ function assertRefundAttemptMatches(
   }
 }
 
-export { loadContributionDetailFromSupabase };
+export { loadContributionDetailFromSupabase } from "./operations";
 
 export async function loadContributionRefundAttempt(input: {
   supabaseAdmin: SupabaseAdmin;
@@ -328,7 +328,9 @@ export async function claimContributionRefundAttempt(input: {
   }
 
   const row = (Array.isArray(data) ? data[0] : data) as
-    ClaimRefundAttemptLockedRow | null | undefined;
+    | ClaimRefundAttemptLockedRow
+    | null
+    | undefined;
   if (!row || !isRecord(row)) {
     throw new Error(
       "contribution_refund_attempt_claim_failed: claimed row was not returned",
@@ -498,7 +500,8 @@ export async function advanceContributionRefundAttempt(input: {
   });
   if (error) throw new Error(error.message ?? "Refund ownership check failed.");
   const row = (Array.isArray(data) ? data[0] : data) as
-    ContributionRefundAttemptRow | undefined;
+    | ContributionRefundAttemptRow
+    | undefined;
   return row ? mapContributionRefundAttempt(row) : null;
 }
 
@@ -533,7 +536,9 @@ export async function finalizeContributionRefundAttempt(input: {
   }
 
   const row = (Array.isArray(data) ? data[0] : data) as
-    FinalizeRefundAttemptLockedRow | null | undefined;
+    | FinalizeRefundAttemptLockedRow
+    | null
+    | undefined;
   if (!row || !isRecord(row)) {
     throw new Error("contribution_refund_attempt_finalize_failed: missing row");
   }

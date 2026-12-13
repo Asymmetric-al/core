@@ -2612,12 +2612,6 @@
   },
   {
     "rule": "typescript/no-unsafe-argument",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 313
@@ -2681,12 +2675,6 @@
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 8
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 1
   },
   {
     "rule": "typescript/no-unsafe-assignment",

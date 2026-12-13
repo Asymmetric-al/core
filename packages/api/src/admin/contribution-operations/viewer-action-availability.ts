@@ -3,7 +3,6 @@ import {
   POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
   UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
   UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-  type ContributionActionAvailability,
 } from "./action-availability";
 import {
   REQUEST_CORRECTION_CAPABILITY,
@@ -32,9 +31,7 @@ export const CRM_INLINE_CONTRIBUTION_ACTION_TYPES = [
   "fund_correction",
   "resend_receipt",
   "approve_staged_gift",
-  "retry_staged_gift",
   "refund",
-  "stripe_replay",
 ] as const satisfies readonly CrmGiftInlineActionType[];
 
 /** Direct capability required when the operation does not create a request. */
@@ -67,19 +64,6 @@ export function isContributionOperationActionType(
   return (CRM_INLINE_CONTRIBUTION_ACTION_TYPES as readonly string[]).includes(
     actionType,
   );
-}
-
-export const STRIPE_REPLAY_RETIRED_REASON =
-  "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
-
-export function stripeReplayAvailability(): ContributionActionAvailability {
-  return {
-    actionType: "stripe_replay",
-    available: false,
-    blockedReason: STRIPE_REPLAY_RETIRED_REASON,
-    nextStep: null,
-    riskLevel: "high",
-  };
 }
 
 function correctionAvailabilityEntry(

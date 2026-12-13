@@ -315,7 +315,8 @@ const AGENTS = [
 ];
 
 type MacroAction =
-  { kind: "add_label"; labelId: string } | { kind: "snooze"; hours: number };
+  | { kind: "add_label"; labelId: string }
+  | { kind: "snooze"; hours: number };
 
 const URGENT: MacroAction = { kind: "add_label", labelId: "label-urgent" };
 const BILLING: MacroAction = { kind: "add_label", labelId: "label-billing" };

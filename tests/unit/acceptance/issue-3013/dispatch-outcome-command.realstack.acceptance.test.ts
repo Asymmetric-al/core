@@ -53,7 +53,11 @@ const NOT_FOUND = {
 const MIGRATIONS = join(process.cwd(), "supabase", "migrations");
 
 type Status =
-  "pending" | "failed" | "dead_letter" | "dispatched" | "processing";
+  | "pending"
+  | "failed"
+  | "dead_letter"
+  | "dispatched"
+  | "processing";
 type Outcome = {
   dispatched: boolean | null;
   eventIds?: (string | null)[] | string[][] | null;

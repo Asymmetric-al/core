@@ -37,7 +37,11 @@ export function workflowDispatchEventId(
 }
 
 export type WorkflowDispatchRequestStatus =
-  "pending" | "processing" | "dispatched" | "failed" | "dead_letter";
+  | "pending"
+  | "processing"
+  | "dispatched"
+  | "failed"
+  | "dead_letter";
 
 /** Snake_case row shape stored in public.workflow_dispatch_requests. */
 export interface WorkflowDispatchRequestRow {
@@ -250,7 +254,10 @@ async function recordDispatchOutcome(
 }
 
 export type WorkflowDispatchOutcome =
-  "dispatched" | "failed" | "already_dispatched" | "pending";
+  | "dispatched"
+  | "failed"
+  | "already_dispatched"
+  | "pending";
 
 export type ClaimReleaseFailure = "refused" | "not-held";
 

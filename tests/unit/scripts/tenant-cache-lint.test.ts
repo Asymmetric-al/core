@@ -1,34 +1,15 @@
-import path from "node:path";
+import { tmpdir } from "node:os";
 
-import { ESLint } from "eslint";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-/**
- * Council round 1, A21: the tenant reaches a cached read only as an
- * argument. Under the rewrite a page's params hold the route's parameters and
- * no tenant, so a cache in page code would be shared by every tenant. Page
- * code in both apps and the shared UI caches nothing itself; a cached read in
- * packages/api takes the tenant, which then keys its cache. The rule replaces
- * the regular-expression check of tests/unit/apps/tenant-navigation-boundary.test.ts,
- * and runs through each workspace's real ESLint configuration.
- */
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
-const root = process.cwd();
-const RULE = "tenant-navigation/no-tenantless-cache";
-
-async function cacheMessages(workspace: string, file: string, code: string) {
-  const eslint = new ESLint({
-    cwd: path.join(root, workspace),
-    overrideConfigFile: path.join(root, workspace, "eslint.config.mjs"),
-    overrideConfig: {
-      languageOptions: { parserOptions: { projectService: false } },
-    },
-  });
-  const [result] = await eslint.lintText(code, {
-    filePath: path.join(root, workspace, file),
-  });
-  return result!.messages.filter((message) => message.ruleId === RULE);
-}
+const RULE = "tenant-navigation(no-tenantless-cache)";
 
 const NO_TENANT = [
   "export async function read(id: string) {",
@@ -49,69 +30,108 @@ const TENANT_ARGUMENT = [
   "}",
 ].join("\n");
 
+const PAGE_TARGETS = [
+  ["apps/admin", "app/(app)/probe"],
+  ["apps/admin", "features/probe"],
+  ["apps/missionary", "app/probe"],
+  ["packages/missionary", "components/probe"],
+  ["packages/ui", "components/probe"],
+  ["packages/lib", "probe"],
+] as const;
+
+const API_ALLOWED = [
+  TENANT_ARGUMENT,
+  [
+    "export async function read(id: string, tenantId: string) {",
+    '  "use cache";',
+    "  return id + tenantId;",
+    "}",
+  ].join("\n"),
+  [
+    "async function read({ tenantId, limit }: { tenantId: string; limit: number }) {",
+    '  "use cache";',
+    "  return tenantId + limit;",
+    "}",
+    "export { read };",
+  ].join("\n"),
+  [
+    "export const read = async (tenantId: string) => {",
+    '  "use cache";',
+    "  return tenantId;",
+    "};",
+  ].join("\n"),
+];
+
+const API_REFUSED = [
+  NO_TENANT,
+  FILE_LEVEL,
+  [
+    "export async function read({ limit }: { limit: number }) {",
+    '  "use cache: remote";',
+    "  return limit;",
+    "}",
+  ].join("\n"),
+];
+
 describe("the tenant cache rule", () => {
-  it.each([
-    ["apps/admin", "app/(app)/probe/page.tsx"],
-    ["apps/admin", "features/probe/read.ts"],
-    ["apps/missionary", "app/probe/page.tsx"],
-    ["packages/missionary", "components/probe.tsx"],
-    ["packages/ui", "components/probe.tsx"],
-    ["packages/lib", "probe.ts"],
-  ])("refuses any cache in page code: %s/%s", async (workspace, file) => {
-    for (const code of [NO_TENANT, FILE_LEVEL, TENANT_ARGUMENT]) {
-      expect(await cacheMessages(workspace, file, code), code).toHaveLength(1);
-    }
-  });
+  let directory: string;
+  let findings: ReturnType<typeof lintSamples>;
 
-  it("lets a read in packages/api cache only when it takes the tenant", async () => {
-    const file = "src/reads/probe.ts";
-    for (const allowed of [
-      TENANT_ARGUMENT,
-      [
-        "export async function read(id: string, tenantId: string) {",
-        '  "use cache";',
-        "  return id + tenantId;",
-        "}",
-      ].join("\n"),
-      [
-        "async function read({ tenantId, limit }: { tenantId: string; limit: number }) {",
-        '  "use cache";',
-        "  return tenantId + limit;",
-        "}",
-        "export { read };",
-      ].join("\n"),
-      [
-        "export const read = async (tenantId: string) => {",
-        '  "use cache";',
-        "  return tenantId;",
-        "};",
-      ].join("\n"),
-    ]) {
+  beforeAll(() => {
+    directory = policyFixture();
+    const samples = new Map<string, string>();
+    for (const [workspace, dir] of PAGE_TARGETS) {
+      samples.set(`${workspace}/${dir}/no-tenant.tsx`, NO_TENANT);
+      samples.set(`${workspace}/${dir}/file-level.tsx`, FILE_LEVEL);
+      samples.set(`${workspace}/${dir}/tenant-arg.tsx`, TENANT_ARGUMENT);
+    }
+    API_ALLOWED.forEach((code, index) => {
+      samples.set(`packages/api/src/reads/allowed-${index}.ts`, code);
+    });
+    API_REFUSED.forEach((code, index) => {
+      samples.set(`packages/api/src/reads/refused-${index}.ts`, code);
+    });
+    samples.set("packages/auth/probe.ts", NO_TENANT);
+    findings = lintSamples(directory, samples, 1);
+  }, timeout);
+
+  afterAll(() => removeFixture(tmpdir(), directory));
+
+  const messagesFor = (file: string) =>
+    findings.filter((row) => row.filename === file && row.code === RULE);
+
+  it.each(PAGE_TARGETS)(
+    "refuses any cache in page code: %s/%s",
+    (workspace, dir) => {
+      for (const variant of [
+        "no-tenant.tsx",
+        "file-level.tsx",
+        "tenant-arg.tsx",
+      ]) {
+        expect(
+          messagesFor(`${workspace}/${dir}/${variant}`),
+          variant,
+        ).toHaveLength(1);
+      }
+    },
+  );
+
+  it("lets a read in packages/api cache only when it takes the tenant", () => {
+    API_ALLOWED.forEach((code, index) => {
       expect(
-        await cacheMessages("packages/api", file, allowed),
-        allowed,
+        messagesFor(`packages/api/src/reads/allowed-${index}.ts`),
+        code,
       ).toEqual([]);
-    }
-    for (const refused of [
-      NO_TENANT,
-      FILE_LEVEL,
-      [
-        "export async function read({ limit }: { limit: number }) {",
-        '  "use cache: remote";',
-        "  return limit;",
-        "}",
-      ].join("\n"),
-    ]) {
+    });
+    API_REFUSED.forEach((code, index) => {
       expect(
-        await cacheMessages("packages/api", file, refused),
-        refused,
+        messagesFor(`packages/api/src/reads/refused-${index}.ts`),
+        code,
       ).toHaveLength(1);
-    }
+    });
   });
 
-  it("leaves packages/auth and packages/database, which hold no reads, alone", async () => {
-    expect(await cacheMessages("packages/auth", "probe.ts", NO_TENANT)).toEqual(
-      [],
-    );
+  it("leaves packages/auth, which holds no reads, alone", () => {
+    expect(messagesFor("packages/auth/probe.ts")).toEqual([]);
   });
 });

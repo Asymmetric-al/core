@@ -211,7 +211,7 @@ writes a line-based intake, a provider request or a connected payment event.
     `donation_intake_contacts` (2b's intake brings it); R2a's `lineIntake`
     writes one contact row with an address of its own, because a paid intake
     with no account to resolve and no email now refuses (`22023
-giver_email_missing`); `removeTwoTenants` also removes holds, event
+    giver_email_missing`); `removeTwoTenants` also removes holds, event
     cases, contacts, threshold rows, links, memberships, donors, workers and
     Parties of the two tenants.
 23. **"Same" for names is JavaScript's `trim()` then `lower()`**, the trim set
@@ -245,7 +245,7 @@ giver_email_missing`); `removeTwoTenants` also removes holds, event
     schema-qualification check (`issue-2250` criterion 14) reads a CTE's
     name as an unqualified relation, so the sweep, the disconnect and the
     core collect ids with `ARRAY(SELECT ...)` or lock with `PERFORM ... FOR
-NO KEY UPDATE` first.
+    NO KEY UPDATE` first.
 30. **Who gave sits on the intake's contact row (fix round F1).** The login,
     its address at intake and whether Auth had confirmed it are columns of
     `donation_intake_contacts`, not of `donations`: `authenticated` selects
@@ -394,13 +394,13 @@ NO KEY UPDATE` first.
     refuses a fee cover above five percent of the donor's lines plus 100
     cents (`22023 fee_cover_out_of_range`) and a US-dollar total outside 50
     to 99,999,999 cents, the range Stripe takes (`22023
-amount_out_of_range`), before any write; keeps the client key and the
+    amount_out_of_range`), before any write; keeps the client key and the
     request as SHA-256 digests only; answers a replay with its first
     intake and refuses the key with another request (`23505`); and names
     the gift's state (`gift_state`): `paid` on any recorded evidence that
     money was taken, the intake completed, a success observation or a
     `paid_after_abandon` or `paid_while_parked` case (answered `409
-gift_already_completed`, never `gift_closed`), `closed` once it is
+    gift_already_completed`, never `gift_closed`), `closed` once it is
     abandoned, its create request is `refused`, `dead_letter` or
     `abandoned`, or its PaymentIntent was reported cancelled (answered
     `409 gift_closed`),
@@ -421,16 +421,61 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     anything fails. It reads through a sessionless public-key client
     (`createAnonymousClient`): no cookie is read or written, so a
     visitor's expired session changes nothing (fix round F4).
-52. **The payment-event destination (W8-R39)** checks the signature, test
-    mode and integer amounts in the raw text (decision 17's refusal of
-    `1e2`) before any database call, takes the organization from the event's
-    account in test mode only, stores the event, claims it and applies or
-    defers it in its own request. It is mounted and answers `503` while
+52. **The payment-event destination (W8-R39)** checks the signature and
+    integer amounts in the raw text (decision 17's refusal of `1e2`) before
+    any database call. Bindings are test-only. A verified live event retains
+    its mode, account, payload and digest without a tenant, is stored as
+    `ignored` with reason `mode_mismatch`, and receives 200 without a claim
+    or task. The account in test mode supplies the organization for a matching
+    event, which the handler stores, claims and applies or defers in its own
+    request. It is mounted and answers `503` while
     `STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET` is unset.
 53. **Connected refund and dispute evidence (W8-R39).** The webhook defers
     the signed event under its event and account lease. The money schedule
     claims deferred refunds and disputes and checks the winning attempt again
-    before writing. A confirmed refund debits the gift’s lines and fee. A
+    before writing. The default eight attempts include the first claim.
+    With no failed leases the first deferred claim can run immediately, then
+    six waits of 30 minutes give three hours between overall attempts two
+    and eight. Scheduling and contention can lengthen that interval. Delivery
+    order has no guaranteed upper bound.
+
+    At the limit, an unresolved wait enters `needs_review`, except that
+    a linked individual refund with a terminal provider status that only
+    needs its payment stage records `awaiting_stage`.
+    It still blocks posting. Its face value does not become a financial
+    review reservation just because the payment was late. Unidentified
+    amounts, aggregate events, pending refunds and posted money retain
+    their own checks. A lost last lease or an already exhausted row stops
+    on its next due pass without another ordinary claim. The last ordinary
+    claim records whether the stage was missing, so a payment staged during
+    that lease can still trigger recovery. A claim reads the stage after
+    acquiring the intake lock. For an earlier unflagged claim, compare the
+    start of its 120-second lease with the stage transaction start and the
+    creating payment event's processing time. Both precede commit. A later
+    timestamp proves the stage was unavailable. At the exact attempt limit,
+    a matching unflagged generation also gets one recovery if the exact
+    creator recorded success after the initial deferral. The two writes
+    serialized on the account, but that success may have committed on either
+    side of the old claim. This rule can spend one extra attempt on an
+    already visible stage. A duplicate success cannot qualify. An explicit
+    stage flag always wins. A reducer that waited for the intake lock checks
+    current stage presence before deciding whether a partial charge can retry.
+    A payment with no local intake has one
+    `unmatched_payment` event case and one open task across refunds and
+    disputes for its organization, account, mode and PaymentIntent. Each
+    payload stays stored. A known intake still awaiting success keeps its
+    own review task. Neither wait consumes a scheduled slot again until a
+    matching staged gift exists. The claim verifies the match, closes the
+    unmatched case and task, and attaches the evidence to the gift for
+    one new attempt with a higher generation. A lost recovery lease goes
+    to review. The match records the donation and staged gift, with no
+    invented staff actor. The usual posting barriers still apply until
+    the evidence settles. A recovered first failure with no prior debit,
+    listed refund or staff attempt can finish its part of the task. On a
+    10,000-cent gift, a 7,000-cent success and a distinct 7,000-cent failure
+    leave one reversal and 3,000 deductible cents in either recovery order.
+    Refund tasks report confirmation and reinstatement
+    in minor units. A confirmed refund debits the gift’s lines and fee. A
     subsequent failure credits the same allocations. Both use the stored
     account, mode and refund ID, including for a suspended organization.
     An inquiry opens a finance task. An open dispute reserves the contested
@@ -438,11 +483,14 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     and a subsequent win restores them once. Before posting, a loss puts
     the gift in finance review. A later win leaves that review in place.
     Reviewed posting books a loss once if the dispute is still lost.
-    Mission Control reuses an open or in-progress
-    task for the same dispute on that gift and opens another after closure.
+    Even if the intake arrives before parking, Mission Control keeps the
+    shared task's original evidence links as history and groups open work
+    by gift and dispute ID. It reuses an open or in-progress task for the
+    same dispute on that gift and opens another after closure.
     Each potentially delivered receipt links to the corresponding facts
     revision. A pending provider response can still confirm the original
     delivery after the financial change commits.
+
 54. **One scheduled function (W8-R40).** `money-schedule` runs every thirty
     minutes with no step, no retry and one at a time: worker, sweep, events
     and reconciliation, each leaving at once with nothing due and failing
@@ -509,7 +557,7 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     build and goes with WP8b's contract.
 61. **The limit is two buckets over a rolling ten minutes (decided thing 2;
     replaces decision 50).** `public.take_intake_attempt(host, surface,
-address, key, user)` keeps one row per admitted attempt in
+    address, key, user)` keeps one row per admitted attempt in
     `private.intake_rate_attempts` (SHA-256 digests of the bucket and the
     client key, the organization by `ON DELETE RESTRICT`, no grant to any API
     role). The address bucket (the Site the gift is recorded on, or the
@@ -526,7 +574,7 @@ address, key, user)` keeps one row per admitted attempt in
     `GUEST_GIVING_ENABLED` is never on in a build older than this file.
 62. **The config read knows which surface asks (item zero 5; amends
     decision 51).** `public.checkout_giving_config(host, targets, surface,
-source_site)` admits a website ask only on an active Site's website name
+    source_site)` admits a website ask only on an active Site's website name
     and an account ask only on the organization's home, so an inactive
     non-default Site on a shared home gets no account; given a source Site,
     it answers that Site's primary domain when it is a current Site of the
@@ -563,7 +611,7 @@ source_site)` admits a website ask only on an active Site's website name
     `429` or `503`. The thank-you reads the payment's state with Stripe.js
     (no new server read) and the route sends no referrer.
 66. **What retires with the legacy route.** The legacy `POST` and `GET
-/api/donate` (`packages/api/src/donate/index.ts`) go with their suites
+    /api/donate` (`packages/api/src/donate/index.ts`) go with their suites
     and their checkout fixture and mocks, so decision 15's F1 and the forms
     it used retire with the route (record line 1064); the legacy checkout
     modules go with the pins that read their source. Level 1's journeys run
@@ -645,8 +693,9 @@ source_site)` admits a website ask only on an active Site's website name
       later.
     - `defer_payment_event` locks the event row and takes only the attempt
       that holds a live claim; it replays nothing. A late commit leaves the
-      event `deferred`, which `money_due_work` no longer lists, so nothing
-      repeats it; one that never commits lets the claim lapse, and the
+      event `deferred`, which `money_due_work` lists only for the separate
+      refund or dispute reducer under decision 53. A call that never
+      commits lets the claim lapse, and the
       event is claimed again with the next attempt. A repeat of an attempt
       that did commit raises `55000 event_not_claimed`, which the schedule
       counts as a failure and records no failure for.

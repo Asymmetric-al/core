@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -10,12 +12,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import config, {
+  parityOptions,
   parityPaths,
   parityRules,
   policyRules,
@@ -29,6 +33,7 @@ import {
   readPending,
 } from "../../../scripts/verify/lint-pending.mts";
 import {
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -89,7 +94,11 @@ const pendingReason =
   "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.";
 const preset = Object.entries({ ...core.rules, ...antiSlop.rules });
 
-function resolve(file: string, { pending }: { pending: boolean }) {
+function resolve(
+  file: string,
+  { pending }: { pending: boolean },
+  blocks = overrides,
+) {
   const state = new Map<string, unknown>(
     preset.map(([name, value]) => [full(name), value]),
   );
@@ -97,7 +106,7 @@ function resolve(file: string, { pending }: { pending: boolean }) {
     if (matches(file, inherited.files))
       for (const [name, value] of Object.entries(inherited.rules))
         state.set(full(name), value);
-  overrides.forEach((override, index) => {
+  blocks.forEach((override, index) => {
     if (!pending && reasons.overrides[index]?.reason === pendingReason) return;
     if (!matches(file, override.files) || matches(file, override.excludeFiles))
       return;
@@ -302,6 +311,68 @@ describe("rules that are both parity and preset rules", () => {
   });
 });
 
+test(
+  "keeps the full rule set and every parity path identical without the incumbent record",
+  { timeout },
+  () => {
+    expect(
+      existsSync(path.join(root, "tooling/quality/eslint-parity.json")),
+    ).toBe(false);
+    const groups = JSON.parse(
+      readFileSync(
+        path.join(root, "tooling/quality/parity-rules.json"),
+        "utf-8",
+      ),
+    ) as Array<{ files: string[]; rules: string[] }>;
+    const expected = new Map<string, string[]>();
+    for (const group of groups) {
+      for (const name of group.rules) expected.set(name, group.files);
+    }
+    const canonical = JSON.stringify(
+      [...expected.entries()]
+        .map(([name, files]) => [name, [...files].sort()] as const)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    expect(expected.size).toBe(60);
+    expect(createHash("sha256").update(canonical).digest("hex")).toBe(
+      "ead6ab99e5fd0b9485389889f827d861597270e25dea235c91580e8a313224d6",
+    );
+    expect(parityPaths).toEqual(expected);
+    expect(parityRules).toEqual(new Set(expected.keys()));
+    const legacy = groups.map(({ files, rules }) => ({
+      files,
+      excludeFiles: ["**/*.config.mjs"],
+      rules: Object.fromEntries(
+        rules
+          .filter((name) => name !== unrestricted)
+          .map((name) => {
+            const id = name.replace(/^eslint\//u, "");
+            return [id, parityOptions[id] ?? "error"];
+          }),
+      ),
+    }));
+    const indices = reasons.overrides.flatMap(({ reason }, index) =>
+      reason.startsWith("PL-0:") ? [index] : [],
+    );
+    expect(indices).toHaveLength(legacy.length);
+    const before = [...overrides];
+    before.splice(indices[0] ?? -1, legacy.length, ...legacy);
+    expect(overrides).toEqual(before);
+    const samples = new Set(
+      groups.flatMap((group) => group.files.flatMap(samplesOf)),
+    );
+    expect(
+      [...samples].filter(
+        (file) =>
+          !isDeepStrictEqual(
+            resolve(file, { pending: true }, before),
+            resolve(file, { pending: true }),
+          ),
+      ),
+    ).toEqual([]);
+  },
+);
+
 describe("parity rules with the pending list applied (C1)", () => {
   it.each([...parityRules].sort())(
     "%s is an error on a sample from each of its parity paths",
@@ -452,13 +523,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
 
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-"));
-    for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
-      "tooling/quality/lint.mts",
-      "tooling/quality/eslint-parity.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
-    ]) {
+    for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
       copyFileSync(path.join(root, file), path.join(directory, file));
     }
@@ -620,6 +685,13 @@ const onParityPaths = (rule: string, file: string) =>
   matches(file, parityPaths.get(rule)) && !matches(file, ["**/*.config.mjs"]);
 
 describe("parity rules the scoped React and Next presets turn on (second ruling, C9, C15)", () => {
+  it("has no pending entry for any of the 33 scoped rules at lint cutover", () => {
+    expect(scopedShared).toHaveLength(33);
+    expect(
+      readPending().filter(({ rule }) => scopedShared.includes(rule)),
+    ).toEqual([]);
+  });
+
   it("are exactly the 33 the second ruling names, beside the 25", () => {
     expect([...scopedPresetParityRules].sort()).toEqual(scopedShared);
     expect(scopedShared.filter((rule) => !parityRules.has(rule))).toEqual([]);
@@ -642,14 +714,8 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
     ).toEqual(["react/require-render-return", "typescript/no-require-imports"]);
   });
 
-  it("are checked in the five app config files that ESLint's parity paths leave out", () => {
-    expect(appConfigs).toEqual([
-      "apps/admin/eslint.config.mjs",
-      "apps/donor/eslint.config.mjs",
-      "apps/factory-console/eslint.config.mjs",
-      "apps/factory-console/postcss.config.mjs",
-      "apps/missionary/eslint.config.mjs",
-    ]);
+  it("are checked in the remaining app config file that parity paths leave out", () => {
+    expect(appConfigs).toEqual(["apps/factory-console/postcss.config.mjs"]);
   });
 
   it.each(reactShared)(
@@ -815,12 +881,9 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-2-"));
     for (const file of [
-      "oxlint.config.mts",
-      "scripts/verify/lint-pending.mts",
+      ...policyFiles,
       "tooling/quality/lint.mts",
-      "tooling/quality/eslint-parity.json",
       "tooling/quality/pending.json",
-      "tests/fixtures/base-ui-compliance/tsconfig.json",
     ]) {
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
       copyFileSync(path.join(root, file), path.join(directory, file));

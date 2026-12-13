@@ -155,8 +155,8 @@ not by itself a reason to move. The backend fallback of L4 is a recorded remedy 
 `oxlint.config.mts` at the repository root is the only lint policy, and the only path passed to `-c`.
 
 - It starts from the Ultracite `core` preset and spreads `env` and `ignorePatterns` in explicitly (E47).
-- It sets `options.respectEslintDisableDirectives: false`, so Oxlint reads only `oxlint-*` directives and the two
-  ESLint bridges keep theirs.
+- It sets `options.respectEslintDisableDirectives: false`, so Oxlint reads only `oxlint-*` directives and the ESLint
+  bridges handle their own directive policies.
 - Core's adaptations (section 4.2) sit in one final override block, after every preset block (E26). Narrow scoped
   overrides come last.
 - **Reasons are data.** Every ignore, adaptation and scoped override carries its reason in the config as a value the
@@ -181,7 +181,7 @@ not by itself a reason to move. The backend fallback of L4 is a recorded remedy 
   an `oxlint-suppressions.json` exists (E72). **Exit codes:** findings exit 1; a plugin crash, a config failure or a
   backend failure exits 2 with the original message, read from Oxlint's output (E5). A crash never reads as findings
   or as a pass. `CORE_LINT_PARALLEL=1` makes a run use a quarter of the cores, for agents working in parallel.
-- **Commands.** `bun run lint` is the typed Oxlint run over the repository, then `lint:query`, then `lint:ui`.
+- **Commands.** `bun run lint` is the typed Oxlint run over the repository, then `lint:residual`, then `lint:query`, then `lint:ui`.
   `bun run lint:fast -- <paths>` is the untyped run on named paths. `bun run format` and `format:check` are Oxfmt
   from the root. Workspace `lint` scripts call the launcher on their own directory so `turbo run lint --filter=…`
   keeps working.
@@ -229,13 +229,17 @@ in the final handoff. The compiler is not involved.
 
 ### L5. Existing violations: staged enablement, no ledger
 
-At the linter cutover the root config enforces every rule the incumbent ESLint configs enforce at `error`, in the
-same scope, so the general ESLint configs and plugins can be retired that day. PL-0 lists each such rule with its
-Oxlint equivalent. Every rule name maps except `react-hooks/config` and `react-hooks/gating`, which validate a
-React Compiler setup Core does not use, and two rules that report nothing. Oxlint's React Compiler rules are
-reimplementations, so before ESLint is retired one seeded violation per incumbent rule must fail through Oxlint, and
-anything more that Oxlint finds for those rules is repaired in the cutover. **A rule the repository enforces today
-is never pending.**
+At the linter cutover the root policy and the bridges in L10 preserve the incumbent error rules in their scopes.
+PL-0 records the mappings and remaining native gaps. Admin, Donor and Missionary enable React Compiler in
+annotation mode. Its two configuration checks stay on the residual bridge. The two JSX usage markers report
+nothing directly. Before retiring general ESLint configurations, a seeded violation for every mapped reporting
+rule must fail through Oxlint. Each rule that remains on a bridge must reject its seeded violation there.
+Repair additional findings at cutover. **A rule the repository enforces today is never pending
+on the paths where it is enforced.**
+
+The root config builds its parity blocks and pending refusal from `tooling/quality/parity-rules.json` (E111).
+The transition tests verify all 60 mapped names and paths and reconstruct the former overrides.
+The pending verifier reads that data at the merge base, falling back to the legacy PL-0 record for earlier revisions.
 
 Every other rule of the policy that still has findings is listed in **one pending list**,
 `tooling/quality/pending.json`, which the root config reads to turn it off in its last override block: one entry per
@@ -374,6 +378,9 @@ reason. A mock of Core's own code is repaired (section 4.5). "Hard to migrate" i
   `docs/prds/workflow-studio/tools/render.py`) call `bunx --no-install oxfmt --stdin-filepath <path>` from the root
   with the flags above. A formatter failure stops publication. FM-3 finds every consumer by reference search before
   it ports any.
+- The comment-removal command follows `ban-source-comments` D5. It matches the original path against the root
+  ignores and the preset before calling the repository formatter with the trusted profile. It compares syntax
+  before every write, including when the original path skips formatting (decision 6.12).
 - Each port keeps its consumer's behavior and tests it where it applies. The upstream refresher fails on a symlink
   or an inventory mismatch and leaves the published tree byte-identical. The managed-skill normalizer repairs
   nested fences before formatting. Each Taste adapter replacement matches exactly once, and mixed or drifted input
@@ -412,7 +419,7 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   exceptions (E102). For files outside the include roots it checks native compiler membership, so declarations
   reached only through imports still count. The test does not compare the historical inventory counts.
 
-### L10. Query and shadcn stay on ESLint bridges
+### L10. Native plugins and ESLint bridges
 
 - **Query.** Five Query rules run in Oxlint through the JS plugin (`exhaustive-deps`, `no-unstable-deps`,
   `stable-query-client`, `infinite-query-property-order`, `mutation-property-order`). Two stay on ESLint because
@@ -429,26 +436,31 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   change introduces is fixed here. The legacy findings (the ledger allows 1,098 in 84 files on #3141, E92) and the
   ledger's retirement stay with `integrate-design-system-lint` (tasks 5.4 to 5.10). The final handoff reports the actual raw count, the owner and
   the open tasks: enforcement preserved, legacy cleanup not done here.
-- **Core's own rules** (E82, E85). Four rules of Core's own are enforced at `error` and stay enforced, in their
-  scopes, through the linter cutover: `own-api/no-direct-call`, `tenant-navigation/no-prefixless-navigation` and
-  `tenant-navigation/no-tenantless-cache`, which guard tenant correctness, and `core/no-comments` (AL-2751), the
-  comment ban. LC-1 first tries them through Oxlint's JS plugin loader, as the five Query rules run: all four are
-  untyped, and Oxlint 1.94 has the comment API. It keeps that only if, in every scope, a seeded violation of each
-  fires and a valid twin passes, including the organization-ID behaviour of AL-2671 and the comment ban's
-  allowances; otherwise the four stay on ESLint as one more bridge with one config, like the Query bridge. Either
-  way `verify:comments` stays the comment gate, and LC-1 keeps `no-comments.mjs`, `comment-baseline.json` and
-  `@typescript-eslint/parser` or moves them with their importers. Any rule of Core's own added later is handled the
-  same way.
-- **The oracles plugin** (E85). Develop added `@tanstack/eslint-plugin-oracles` on `**/tests/oracles/**/*.oracle.ts`,
-  where a disable directive has no effect (`docs/ai/rules/oracles.md`): its recommended config sets six rules at
-  `error` (`oracle/no-disabled`, `oracle/no-oracle-disable`, `oracle/no-unit-test`, `oracle/oracle-property-only`,
-  `oracle/pure-model`, `oracle/replayable-seed`) and turns inline configuration off. Before the WP-B fixes (#3139,
-  `3ac39ed7c`), the parity list could not see them, because its probes never named an oracle file. It now records
-  them as unexpected gaps, with their glob. LC-1 carries all six by name. For each rule, a failing
-  control and a clean twin on a real oracle path run through public `bun run lint`, and a further control shows
-  that a disable directive cannot silence it. The incumbent ESLint oracle config stays until the replacement passes
-  these controls. Develop's `fulfilPublish` import group is an import-tier ban; TK-1 moved it with the
-  tiers (4.3, E88).
+- **Core's rules** (E82, E85, E111). Oxlint loads the existing plugins for `own-api/no-direct-call`,
+  `tenant-navigation/no-prefixless-navigation`, `tenant-navigation/no-tenantless-cache` and `core/no-comments`.
+  Preserve the workspace selectors, helper exclusions, adapter links and per-file comment allowances.
+  Keep the rule sources, `comment-baseline.json`, `@typescript-eslint/parser` and the independent
+  `verify:comments` ratchet. The cutover repeats the failing and passing controls through public lint,
+  including the organization-ID and API-prefix cases and the public-content and publish boundaries.
+  Keep the `fulfilPublish` restriction in the import tiers (4.3, E88). Apply the same scope and control
+  requirements to any new Core rule.
+- **Residual bridge** (E111, E113). `bun run lint:residual` runs ESLint from the root with
+  `--no-config-lookup --config tooling/quality/eslint-residual.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 .`.
+  Using `.` covers `apps`, `packages`, `tooling`, `scripts`, `tests` and root JavaScript files while sharing
+  `oxlint.ignorePatterns` and `ORACLE_GAP_WORKING_COPIES`. Using `--no-inline-config` matches `lint:query` so
+  directives owned by other bridges cannot affect this run. Keep the parser, TypeScript plugin, React Hooks
+  plugin and the React plugin supplied by `eslint-config-next` until the corresponding controls pass with a
+  replacement.
+  - Keep `@typescript-eslint/ban-ts-comment`, `@typescript-eslint/no-this-alias` and
+    `@typescript-eslint/triple-slash-reference` on authored JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`). The
+    native mappings cover TypeScript.
+  - Keep `react-hooks/config`, `react-hooks/gating` and `react/no-deprecated` in their app scopes. The typed
+    successor still has pending app scopes under decision 6.7. Native lifecycle checks alone miss legacy APIs.
+  - Keep the recommended oracles configuration on `**/tests/oracles/**/*.oracle.ts` with inline configuration
+    off. It enforces `oracle/no-disabled`, `oracle/no-oracle-disable`, `oracle/no-unit-test`,
+    `oracle/oracle-property-only`, `oracle/pure-model` and `oracle/replayable-seed`.
+- **Landmines** (decision 6.13). The ten individual decisions are in `reasons.landmines` in the root config.
+  None is enabled or pending. E111 records the measurements and both zero-finding controls.
 
 ### L11. Staging, hooks and editors
 
@@ -456,6 +468,10 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   changes. Run `lint-staged --concurrent false --no-stash --fail-on-changes --no-hide-partially-staged` with
   `oxfmt --check` for supported staged files and the untyped launcher for staged JS and TS in scope. Recheck for
   unstaged changes to those files before accepting the commit. Do not hide or restore edits or write to the index.
+  FC-1 removes ESLint's staged `--fix` immediately. lint-staged 17.6.0 detects a task write only after it
+  happens, so keeping automatic fixes would still change the author's files on failure. Until LC-1 provides
+  `bun run fix`, the hook points to `bun run lint:ui --fix <paths>`. The formatter's `*` task takes every staged
+  file and leaves format support and ignore decisions to Oxfmt. Both checks compare Git's index spellings.
   A format or lint finding names `bun run format` or `bun run fix`; the author stages again. VR-9 checks that a
   partially staged eligible file is refused by name and that an editor save between patch capture and checking is
   neither lost nor staged. It also exercises a rename, a deletion, an empty stage and a failing tool.

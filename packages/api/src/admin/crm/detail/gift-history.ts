@@ -26,7 +26,7 @@ export interface BuildCrmGiftHistoryRowInput {
     | null;
   corrections?: SharedContributionCorrectionInput[];
   designationSet?: ContributionDesignationSet;
-  /** Provider linkage drives refund/replay availability (never exposed raw). */
+  /** Provider linkage drives refund availability (never exposed raw). */
   provider?: {
     stripePaymentIntentId: string | null;
     stripeChargeId: string | null;
@@ -85,6 +85,7 @@ export function buildCrmGiftHistoryRow(
     corrections: input.corrections,
     designationSet: input.designationSet,
     refundBasis: input.refundBasis,
+    amountNetOfRefunds: input.isPostedLineBasedGift,
   });
 
   // Inline operations reuse the exact availability derivation contribution
@@ -95,7 +96,6 @@ export function buildCrmGiftHistoryRow(
           id: stagedGift.id,
           status: stagedGift.status,
           receiptStatus: stagedGift.receipt_status,
-          crmPostStatus: stagedGift.crm_post_status,
         }
       : null,
     paymentStatus: donation.status,

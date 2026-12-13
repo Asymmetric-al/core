@@ -85,8 +85,8 @@ tables must resolve against both the pre-migration and post-migration catalogs.
      tables altered by `20261120130004`.
 5. **Tolerate working-tree deletions when reading `git ls-files` paths.**
    `repoEvaluation` reads each path returned by `sourceFiles()` (`git ls-files
---cached --others --exclude-standard -- apps packages`) inside `try {
-sources.set(file, readFileSync(file, "utf8")); } catch {}` so a file listed
+   --cached --others --exclude-standard -- apps packages`) inside `try {
+   sources.set(file, readFileSync(file, "utf8")); } catch {}` so a file listed
    in Git's index but deleted in the working tree does not crash the scan. As
    written, that bare `catch {}` swallows any error thrown by `readFileSync`
    (not only `ENOENT`) and skips the file.

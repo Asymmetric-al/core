@@ -25,9 +25,6 @@ import {
 } from "./mutation-admission";
 import { isOperationsAddress } from "./operations-address";
 import {
-  EVE_API_ROOT,
-  EVE_PAGE_ROOT,
-  OPERATOR_API_ROOT,
   OPERATOR_AREA_ROOT,
   operatorPathFacts,
   operatorPathReach,
@@ -40,9 +37,14 @@ import {
   subRoleStartsAnotherAuthority,
 } from "./tenant-address";
 
-export { isOperationsAddress };
+export { isOperationsAddress } from "./operations-address";
 
-export { EVE_API_ROOT, EVE_PAGE_ROOT, OPERATOR_API_ROOT, OPERATOR_AREA_ROOT };
+export {
+  EVE_API_ROOT,
+  EVE_PAGE_ROOT,
+  OPERATOR_API_ROOT,
+  OPERATOR_AREA_ROOT,
+} from "./operator-path";
 
 const SIGN_IN_PATH = "/login";
 const CALLBACK_PATH = "/auth/callback";

@@ -124,7 +124,8 @@ export function useRelationshipFilterOptions(
       apiURL: url,
       titleFieldOf: (collectionSlug) => {
         const entity = getEntityConfig?.({ collectionSlug }) as
-          { admin?: { useAsTitle?: string } } | undefined;
+          | { admin?: { useAsTitle?: string } }
+          | undefined;
         return entity?.admin?.useAsTitle ?? "id";
       },
       signal,

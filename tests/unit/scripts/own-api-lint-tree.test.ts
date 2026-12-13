@@ -1,10 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import tsParser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+} from "../../fixtures/quality/launcher.ts";
 
 import {
   ownApiConfig,
@@ -103,22 +110,26 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     );
   });
 
-  it.each(PRODUCT_WORKSPACES)(
-    "refuses a direct call to an own-API path in $workspace",
-    async ({ workspace, file }) => {
-      const eslint = new ESLint({ cwd: path.join(root, workspace) });
-      const [result] = await eslint.lintText(OFFENDING_CALL, {
-        filePath: path.join(root, file),
-      });
-      expect(
-        result!.messages.filter((message) => message.ruleId === RULE),
-      ).toHaveLength(1);
-      expect(
-        result!.messages.find((message) => message.ruleId === RULE)?.severity,
-      ).toBe(2);
-    },
-    120_000,
-  );
+  it("refuses a direct call to an own-API path in every linted workspace through Oxlint", () => {
+    const directory = policyFixture();
+    try {
+      const samples = new Map(
+        PRODUCT_WORKSPACES.map(({ file }) => [file, OFFENDING_CALL]),
+      );
+      const findings = lintSamples(directory, samples, 1);
+      for (const { workspace, file } of PRODUCT_WORKSPACES) {
+        expect(
+          findings.filter(
+            (row) =>
+              row.filename === file && row.code === "own-api(no-direct-call)",
+          ),
+          workspace,
+        ).toHaveLength(1);
+      }
+    } finally {
+      removeFixture(tmpdir(), directory);
+    }
+  }, 120_000);
 
   it("passes on the tree: no product source calls an own-API path directly", async () => {
     // A file can fail the rule in two ways: by reaching an address that

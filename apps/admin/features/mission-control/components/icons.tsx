@@ -1,14 +1,7 @@
 "use client";
 
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import {
-  type LucideIcon,
-  type LucideProps,
-  Settings,
-  Globe,
-  ChevronRight,
-  ArrowRight,
-} from "lucide-react";
+import { type LucideIcon, type LucideProps, Settings } from "lucide-react";
 import dynamicIconImports from "lucide-react/dynamicIconImports";
 import React, { lazy, Suspense, useMemo } from "react";
 
@@ -64,4 +57,4 @@ export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
   );
 }
 
-export { ChevronRight, ArrowRight, Globe, Settings };
+export { ChevronRight, ArrowRight, Globe, Settings } from "lucide-react";

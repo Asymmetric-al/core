@@ -41,7 +41,6 @@ vi.mock("@asym/ui/components/primitives/image-upload", () => ({
   ImageUpload: () => null,
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor settings page at its app boundary.
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
 afterEach(cleanup);

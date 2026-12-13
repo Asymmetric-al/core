@@ -16,7 +16,6 @@ import {
   actionResult,
   decisionAnswer,
 } from "./contribution-action-answer-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
 import type {
@@ -24,7 +23,6 @@ import type {
   ContributionReceiptDeliveryView,
 } from "@asym/api/admin/contribution-operations";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
 // WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
@@ -579,6 +577,16 @@ describe("CorrectionApprovalPanel", () => {
     expect(change.textContent).toContain("$1,000.00");
     expect(change.textContent).toContain("$1,500.00");
     expect(card.textContent).toContain("Joel Ramirez");
+  });
+
+  it("keeps the title of a historical provider replay request", () => {
+    const view = renderPanel({
+      correctionRequests: [
+        makeRequest({ id: "req-replay", actionType: "stripe_replay" }),
+      ],
+    });
+    const card = view.getByTestId("correction-request-req-replay");
+    expect(within(card).getByText("Replay provider webhook")).toBeTruthy();
   });
 
   it("titles fund corrections from the catalog and unknown keys generically", () => {

@@ -1,14 +1,17 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { ESLint, type Linter } from "eslint";
+import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
 
 import { oracleWorkspaces } from "../../../scripts/oracles/lib/oracle-source.mjs";
-import { baseConfig } from "../../../tooling/eslint-config/base.mjs";
 import { validateSuppressions } from "../../../tooling/eslint-config/lint.mjs";
 
 const root = process.cwd();
+const residualConfig = path.join(
+  root,
+  "tooling/quality/eslint-residual.config.mjs",
+);
 
 const RAW_CAMPAIGN = [
   'import fc from "fast-check";',
@@ -35,8 +38,8 @@ const NAMED_ORACLE_ELSEWHERE = [
 function linter(cwd: string) {
   return new ESLint({
     cwd,
-    overrideConfigFile: true,
-    overrideConfig: baseConfig as Linter.Config[],
+    overrideConfigFile: residualConfig,
+    allowInlineConfig: false,
   });
 }
 
@@ -61,7 +64,7 @@ describe("the oracle lint preset", () => {
     ).resolves.toEqual(["oracle/no-unit-test", "oracle/oracle-property-only"]);
   });
 
-  it("rejects it when lint runs from the workspace, as the package script does", async () => {
+  it("rejects it when lint runs from the workspace cwd", async () => {
     await expect(
       oracleRules(
         "packages/auth/tests/oracles/planted.oracle.ts",

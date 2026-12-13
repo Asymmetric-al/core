@@ -47,7 +47,7 @@ Phases 1–6 are stacked. Phase 7 makes the donor care Support Hub production-sh
 > exposure on the route handlers) was fixed on this PR by cherry-picking
 > commit `585cddbb` from `cursor/critical-correctness-issues-b783@4357b908`.
 > Every route handler now wraps its body in `withSupportHubAccess(async
-() => { ... })`, which binds the authenticated `tenantId` for the
+> () => { ... })`, which binds the authenticated `tenantId` for the
 > request via an `AsyncLocalStorage` scope; the in-memory adapter
 > filters every read by `tenantScopeForReads()` and rejects non-demo
 > writes with `SUPPORT_HUB_TENANT_MISMATCH` (403). New regression

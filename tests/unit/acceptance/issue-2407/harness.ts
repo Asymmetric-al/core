@@ -260,8 +260,7 @@ export class Stack {
     );
   }
   policies() {
-    return this
-      .rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
+    return this.rows(`select policyname, permissive, roles::text[] as roles, cmd, qual, with_check
       from pg_policies where schemaname='storage' and tablename='objects' order by policyname`);
   }
   buckets() {

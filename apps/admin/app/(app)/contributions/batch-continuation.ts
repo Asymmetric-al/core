@@ -13,7 +13,7 @@ import {
 export type {
   ContributionBatchApiResponse as ContributionBatchResponse,
   ContributionBatchNextAction,
-};
+} from "@asym/api/admin/contribution-batches";
 
 export const MAX_CONTRIBUTION_BATCH_PROCESS_REQUESTS = 50;
 

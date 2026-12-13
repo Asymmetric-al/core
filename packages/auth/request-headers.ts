@@ -5,7 +5,6 @@ import {
 import {
   ASSIGNMENT_HEADER,
   SCOPE_GENERATION_HEADER,
-  SCOPE_REFUSED_HEADER,
   TENANT_HEADER,
 } from "@asym/database/request-scope-headers";
 
@@ -105,7 +104,7 @@ export {
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
   TENANT_HEADER,
-};
+} from "@asym/database/request-scope-headers";
 
 export const ADDRESS_PREFIX_HEADER = "x-asym-address-prefix";
 

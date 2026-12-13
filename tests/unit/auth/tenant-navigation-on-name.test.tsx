@@ -326,7 +326,8 @@ describe("on: the helpers build addresses with the sub-role, never the ID", () =
     loadDocumentAt(nav.pathname);
     const mod = (await load()) as Record<string, unknown>;
     const useCopiedLinkHref = mod.useCopiedLinkHref as
-      (() => (href: string) => string) | undefined;
+      | (() => (href: string) => string)
+      | undefined;
     expect(typeof useCopiedLinkHref).toBe("function");
     const TenantDocument = mod.TenantDocument as (props: {
       scope: typeof finance;

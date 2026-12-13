@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -92,21 +92,21 @@ import {
 } from "./resend-validation-fixtures";
 
 function createPostRequest(body: unknown): NextRequest {
-  return new Request("https://example.com/api/email/connect", {
+  return new NextRequest("https://example.com/api/email/connect", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       authorization: "Bearer fixture",
     },
     body: JSON.stringify(body),
-  }) as NextRequest;
+  });
 }
 
 function sessionRequest(method = "GET"): NextRequest {
-  return new Request("https://example.com/api/email/connect", {
+  return new NextRequest("https://example.com/api/email/connect", {
     method,
     headers: { authorization: "Bearer fixture" },
-  }) as NextRequest;
+  });
 }
 
 describe("api/email/connect", () => {

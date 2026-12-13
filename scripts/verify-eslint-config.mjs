@@ -1,10 +1,12 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 import { uiWorkspaces } from "../tooling/eslint-config/design-system.mjs";
 import { verifyDesignSystemHealth } from "../tooling/eslint-config/health.mjs";
 import { validateSuppressions } from "../tooling/eslint-config/lint.mjs";
+import { invalidOxlintDirectives } from "./lib/oxlint-directives.mjs";
 
 const ROOT = process.cwd();
 const SOURCE_EXTENSIONS = new Set([
@@ -18,25 +20,26 @@ const SOURCE_EXTENSIONS = new Set([
   ".mts",
 ]);
 const IGNORE_DIRECTORIES = new Set([
-  ".agents",
-  ".claude",
-  ".codex",
-  ".cursor",
   ".eve",
   ".git",
-  ".claude",
-  ".nia-sync",
-  ".nia_sync_local",
   ".next",
-  ".nitro",
   ".output",
-  ".tmp",
   ".turbo",
+  ".vercel",
   "build",
   "coverage",
   "dist",
   "node_modules",
   "out",
+]);
+const ROOT_ONLY = new Set([
+  ".agents",
+  ".claude",
+  ".codex",
+  ".cursor",
+  ".nia-sync",
+  ".nia_sync_local",
+  ".tmp",
   "tmp",
   "tmp-bun",
   "tmp-npm-cache",
@@ -81,99 +84,85 @@ async function walkFiles(dirPath, fileList = []) {
   }
 
   for (const entry of entries) {
+    const fullPath = path.join(dirPath, entry.name);
     if (entry.isDirectory()) {
-      if (IGNORE_DIRECTORIES.has(entry.name)) {
+      if (
+        IGNORE_DIRECTORIES.has(entry.name) ||
+        (entry.name === ".nitro" &&
+          toRelative(dirPath) === "packages/eve-runtime") ||
+        (dirPath === ROOT && ROOT_ONLY.has(entry.name))
+      ) {
         continue;
       }
-
-      await walkFiles(path.join(dirPath, entry.name), fileList);
-      continue;
+      await walkFiles(fullPath, fileList);
+    } else if (entry.isFile()) {
+      fileList.push(fullPath);
     }
-
-    fileList.push(path.join(dirPath, entry.name));
   }
-
   return fileList;
 }
 
-async function verifyAppConfigs() {
-  const appsPath = path.join(ROOT, "apps");
-  const apps = await fs.readdir(appsPath, { withFileTypes: true });
-
-  for (const app of apps) {
-    if (!app.isDirectory()) {
-      continue;
-    }
-
-    const appPath = path.join(appsPath, app.name);
-    const packageJsonPath = path.join(appPath, "package.json");
-    if (!(await pathExists(packageJsonPath))) {
-      continue;
-    }
-
-    const configPath = path.join(appPath, "eslint.config.mjs");
-    if (!(await pathExists(configPath))) {
-      errors.push(`Missing app ESLint config: ${toRelative(configPath)}`);
+async function verifyWorkspaceLintConfigs() {
+  for (const required of [
+    "oxlint.config.mts",
+    "tooling/quality/lint.mts",
+    "tooling/quality/eslint-ui.config.mjs",
+    "tooling/quality/eslint-query.config.mjs",
+    "tooling/quality/eslint-residual.config.mjs",
+  ]) {
+    if (!(await pathExists(path.join(ROOT, required)))) {
+      errors.push(`Missing required lint config: ${required}`);
     }
   }
-}
 
-async function verifyPackageConfigs() {
-  const packagesPath = path.join(ROOT, "packages");
-  const packages = await fs.readdir(packagesPath, { withFileTypes: true });
+  if (await pathExists(path.join(ROOT, "eslint.config.mjs"))) {
+    errors.push("Retired root eslint.config.mjs must not exist");
+  }
 
-  for (const pkg of packages) {
-    if (!pkg.isDirectory()) {
+  for (const group of ["apps", "packages"]) {
+    const groupPath = path.join(ROOT, group);
+    if (!(await pathExists(groupPath))) {
       continue;
     }
+    const entries = await fs.readdir(groupPath, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) {
+        continue;
+      }
+      const wsPath = path.join(groupPath, entry.name);
+      const packageJsonPath = path.join(wsPath, "package.json");
+      if (!(await pathExists(packageJsonPath))) {
+        continue;
+      }
 
-    const packagePath = path.join(packagesPath, pkg.name);
-    const packageJsonPath = path.join(packagePath, "package.json");
-    if (!(await pathExists(packageJsonPath))) {
-      continue;
-    }
-
-    const configPath = path.join(packagePath, "eslint.config.mjs");
-    if (!(await pathExists(configPath))) {
-      errors.push(`Missing package ESLint config: ${toRelative(configPath)}`);
-    }
-
-    if (await pathExists(configPath)) {
-      const configContent = await fs.readFile(configPath, "utf8");
-      if (!configContent.includes("@asym/eslint-config/library.mjs")) {
+      const retiredConfig = path.join(wsPath, "eslint.config.mjs");
+      if (await pathExists(retiredConfig)) {
         errors.push(
-          `Package ESLint config must import @asym/eslint-config/library.mjs: ${toRelative(configPath)}`,
+          `Retired workspace ESLint config must not exist: ${toRelative(retiredConfig)}`,
         );
       }
 
-      if (!configContent.includes("libraryConfig")) {
-        errors.push(
-          `Package ESLint config must reference libraryConfig: ${toRelative(configPath)}`,
-        );
+      if (group === "packages") {
+        const tsconfigPath = path.join(wsPath, "tsconfig.json");
+        if (!(await pathExists(tsconfigPath))) {
+          errors.push(
+            `Missing package tsconfig required for type-aware linting: ${toRelative(tsconfigPath)}`,
+          );
+        }
       }
 
-      const disablesRules = /:\s*["']off["']/.test(configContent);
-      if (disablesRules && !/TODO\([^)]+\)/.test(configContent)) {
-        errors.push(
-          `Package ESLint overrides that disable rules must include a tracking TODO(...): ${toRelative(configPath)}`,
-        );
-      }
-    }
-
-    const tsconfigPath = path.join(packagePath, "tsconfig.json");
-    if (!(await pathExists(tsconfigPath))) {
-      errors.push(
-        `Missing package tsconfig required for type-aware linting: ${toRelative(tsconfigPath)}`,
+      const packageJson = JSON.parse(
+        await fs.readFile(packageJsonPath, "utf8"),
       );
-    }
-
-    const packageJsonRaw = await fs.readFile(packageJsonPath, "utf8");
-    const packageJson = JSON.parse(packageJsonRaw);
-    const lintScript = packageJson?.scripts?.lint;
-    if (typeof lintScript !== "string" || !lintScript.includes("eslint")) {
-      errors.push(
-        `Missing package lint script using ESLint: ${toRelative(packageJsonPath)}`,
-      );
+      const lintScript = packageJson?.scripts?.lint;
+      if (
+        typeof lintScript !== "string" ||
+        !lintScript.includes("tooling/quality/lint.mts")
+      ) {
+        errors.push(
+          `Workspace lint script must call tooling/quality/lint.mts: ${toRelative(packageJsonPath)}`,
+        );
+      }
     }
   }
 }
@@ -203,10 +192,6 @@ async function verifyDisableCommentFormat() {
       continue;
     }
 
-    if (isPayloadGeneratedTypesFile(filePath)) {
-      continue;
-    }
-
     let content;
     try {
       content = await fs.readFile(filePath, "utf8");
@@ -221,6 +206,12 @@ async function verifyDisableCommentFormat() {
       }
       throw error;
     }
+    for (const line of invalidOxlintDirectives(content, toRelative(filePath))) {
+      errors.push(
+        `Invalid oxlint-disable at ${toRelative(filePath)}:${line}. Name the rule and state the invariant and AL issue after --. Oracle suppressions are restricted to the reviewed boxed-string law.`,
+      );
+    }
+    if (isPayloadGeneratedTypesFile(filePath)) continue;
     const isPayloadGeneratedFile = content.includes(PAYLOAD_GENERATED_MARKER);
     const lines = content.split(/\r?\n/);
 
@@ -245,57 +236,76 @@ async function verifyDisableCommentFormat() {
 }
 
 async function verifyArchitectureRules() {
-  const restrictionsPath = path.join(
-    ROOT,
-    "tooling",
-    "eslint-config",
-    "restricted-imports.mjs",
-  );
-  const restrictionsContent = await fs.readFile(restrictionsPath, "utf8");
+  const configPath = path.join(ROOT, "oxlint.config.mts");
+  if (!(await pathExists(configPath))) {
+    return;
+  }
 
-  const requiredPatternMarkers = [
+  let loaded;
+  try {
+    loaded = await import(pathToFileURL(configPath).href);
+  } catch (error) {
+    errors.push(
+      `Failed to load ${toRelative(configPath)}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
+
+  const config = loaded?.default;
+  const groups = new Set();
+  let activeRuleCount = 0;
+
+  const collect = (rules) => {
+    const rule = rules?.["no-restricted-imports"];
+    if (!Array.isArray(rule) || rule[0] === "off" || rule[0] === 0) {
+      return;
+    }
+    activeRuleCount += 1;
+    const options = rule[1];
+    if (!options || typeof options !== "object") {
+      return;
+    }
+    for (const pattern of options.patterns ?? []) {
+      if (Array.isArray(pattern?.group)) {
+        for (const item of pattern.group) {
+          groups.add(item);
+        }
+      }
+    }
+  };
+
+  collect(config?.rules);
+  for (const override of config?.overrides ?? []) {
+    collect(override?.rules);
+  }
+
+  if (activeRuleCount === 0) {
+    errors.push(
+      `Missing active no-restricted-imports rule in ${toRelative(configPath)}`,
+    );
+  }
+
+  for (const marker of [
     "../../apps/*",
     "**/apps/admin/**",
     "**/apps/donor/**",
     "**/apps/missionary/**",
-  ];
-
-  for (const marker of requiredPatternMarkers) {
-    if (!restrictionsContent.includes(marker)) {
+    "**/apps/factory-console/**",
+  ]) {
+    if (!groups.has(marker)) {
       errors.push(
-        `Missing architecture boundary marker "${marker}" in ${toRelative(restrictionsPath)}`,
-      );
-    }
-  }
-
-  const baseConfigPath = path.join(
-    ROOT,
-    "tooling",
-    "eslint-config",
-    "base.mjs",
-  );
-  const baseConfigContent = await fs.readFile(baseConfigPath, "utf8");
-
-  const requiredWiringMarkers = ["no-restricted-imports", "restrictedImports("];
-
-  for (const marker of requiredWiringMarkers) {
-    if (!baseConfigContent.includes(marker)) {
-      errors.push(
-        `Missing architecture boundary wiring "${marker}" in ${toRelative(baseConfigPath)}`,
+        `Missing architecture boundary marker "${marker}" in ${toRelative(configPath)}`,
       );
     }
   }
 }
 
 async function main() {
-  await verifyAppConfigs();
-  await verifyPackageConfigs();
+  await verifyWorkspaceLintConfigs();
   await verifyLegacyEslintrcFiles();
   await verifyDisableCommentFormat();
   await verifyArchitectureRules();
 
-  // Acceptance must exercise actual component/theme/Tailwind discovery, not
-  // just the presence of rule names or a successful plugin import.
   try {
     validateSuppressions(
       JSON.parse(

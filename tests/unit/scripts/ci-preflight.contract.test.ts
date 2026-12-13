@@ -1,4 +1,4 @@
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
@@ -45,6 +45,7 @@ const EXPECTED_STAGES: Array<{ id: string; script: string }> = [
     script: "verify:migration-expand-only",
   },
   { id: "lint", script: "lint" },
+  { id: "verify-lint-pending", script: "verify:lint-pending" },
   { id: "verify-comments", script: "verify:comments" },
   { id: "verify-service-role-clients", script: "verify:service-role-clients" },
   { id: "verify-data-boundary", script: "verify:data-boundary" },
@@ -84,6 +85,7 @@ const FAST_STAGE_IDS = [
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
   "lint",
+  "verify-lint-pending",
   "verify-comments",
   "verify-service-role-clients",
   "verify-data-boundary",
@@ -107,6 +109,7 @@ const SCOPED_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
+  "verify-lint-pending",
   "verify-comments",
   "verify-service-role-clients",
   "verify-data-boundary",
@@ -175,6 +178,11 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
     "scripts/lib/migration-lock-state.mjs",
     "scripts/lib/migration-locks.mjs",
   ],
+  "verify-lint-pending": [
+    "oxlint.config.mts",
+    "tooling/quality/pending.json",
+    "scripts/verify/lint-pending.mts",
+  ],
   "verify-comments": [
     "apps/donor/app/page.tsx",
     "packages/auth/middleware.ts",
@@ -222,7 +230,12 @@ const SHARED_INPUT_SAMPLES = [
   "apps/admin/package.json",
   "bun.lock",
   ".node-version",
-  "docs/.prettierrc.json",
+  "oxfmt.config.mts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  ".prettierignore",
+  ".gitignore",
+  "docs/.editorconfig",
   "scripts/verify/ci-preflight.mjs",
 ];
 
@@ -478,7 +491,13 @@ describe("fast pre-push profile", () => {
   it("checks formatting of the changed files that still exist", () => {
     const format = stage(
       fastStages(
-        ["apps/donor/app/page.tsx", "docs/removed.md", "README.md"],
+        [
+          "apps/donor/app/page.tsx",
+          "docs/removed.md",
+          "README.md",
+          "--write",
+          "!notes.md",
+        ],
         (file) => file !== "docs/removed.md",
       ),
       "format",
@@ -488,11 +507,11 @@ describe("fast pre-push profile", () => {
       {
         args: [
           "run",
-          "prettier",
-          "--check",
-          "--ignore-unknown",
-          "apps/donor/app/page.tsx",
-          "README.md",
+          "format:check",
+          "./apps/donor/app/page.tsx",
+          "./README.md",
+          "./--write",
+          "./!notes.md",
         ],
       },
     ]);
@@ -519,15 +538,16 @@ describe("fast pre-push profile", () => {
     expect(chunks.length).toBeGreaterThan(1);
   });
 
-  it("lints and typechecks the affected workspaces exactly as pull-request CI does", () => {
+  it("runs repository lint from the root and affected typecheck as pull-request CI does", () => {
     const stages = fastStages(["packages/api/src/index.ts"]);
-    for (const task of ["lint", "typecheck"])
-      expect(stage(stages, task).runs).toEqual([
-        {
-          args: ["run", "turbo", "run", task, ...AFFECTED_FILTERS],
-          env: { TURBO_SCM_BASE: "origin/develop" },
-        },
-      ]);
+    expect(stage(stages, "lint").script).toBe("lint");
+    expect(stage(stages, "lint").runs).toBeUndefined();
+    expect(stage(stages, "typecheck").runs).toEqual([
+      {
+        args: ["run", "turbo", "run", "typecheck", ...AFFECTED_FILTERS],
+        env: { TURBO_SCM_BASE: "origin/develop" },
+      },
+    ]);
   });
 
   it("treats an empty change list as uncertain and runs every scoped stage", () => {
@@ -692,8 +712,9 @@ describe("preflight arguments and output", () => {
       "bun run ci:preflight -- --full --only build",
     );
     const fast = fastStages(["README.md"]);
-    expect(rerunCommand(stage(fast, "lint"), "fast")).toBe(
-      "bun run ci:preflight -- --fast --only lint",
+    expect(rerunCommand(stage(fast, "lint"), "fast")).toBe("bun run lint");
+    expect(rerunCommand(stage(fast, "typecheck"), "fast")).toBe(
+      "bun run ci:preflight -- --fast --only typecheck",
     );
     expect(rerunCommand(stage(fast, "runtime"), "fast")).toBe(
       "bun run verify:node-version",
@@ -787,7 +808,7 @@ describe("preflight arguments and output", () => {
 });
 
 function createFakeChild() {
-  const child = Object.assign(new EventEmitter(), {
+  const child = Object.assign(new ChildProcess(), {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
   });

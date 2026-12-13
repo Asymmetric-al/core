@@ -158,6 +158,48 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.changedFields).toEqual([]);
     expect(detail.effective.materiallyDiffers).toBe(false);
     expect(detail.designations.lines[0]?.memo).toBe("Original note");
+    expect(detail.shared.amountNetOfRefunds).toBe(true);
+    expect(detail.shared.correctionState).toBe("none");
+
+    const pendingDetail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedCorrectionState: "pending",
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 10000,
+        },
+      ],
+    });
+    expect(pendingDetail.shared.correctionState).toBe("pending");
+    expect(pendingDetail.shared.amountNetOfRefunds).toBe(true);
+
+    const appliedDetail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedCorrectionState: "applied",
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 8000,
+        },
+      ],
+    });
+    expect(appliedDetail.shared.correctionState).toBe("applied");
+    expect(appliedDetail.shared.amountNetOfRefunds).toBe(true);
   });
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({
@@ -360,14 +402,6 @@ describe("contribution operations detail read model", () => {
         nextStep: expect.stringMatching(/received or needs review/i),
       }),
       expect.objectContaining({
-        actionType: "retry_staged_gift",
-        available: false,
-        blockedReason: expect.stringMatching(
-          /no longer an active product workflow/i,
-        ),
-        nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-      }),
-      expect.objectContaining({
         actionType: "resend_receipt",
         available: true,
       }),
@@ -460,14 +494,6 @@ describe("contribution operations detail read model", () => {
       blockedReason: expect.stringMatching(/no staged gift/i),
       nextStep: expect.stringMatching(/valid/i),
     });
-    expect(availabilityFor(detail, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
-
     expect(availabilityFor(detail, "resend_receipt")).toMatchObject({
       available: false,
       blockedReason: expect.stringMatching(/no staged gift/i),
@@ -1242,7 +1268,7 @@ describe("contribution operations detail read model", () => {
     });
   });
 
-  it("keeps designation failure evidence while CRM posting stays unavailable", () => {
+  it("keeps designation failure evidence", () => {
     const detail = buildContributionDetail({
       donation: donationInput(),
       stagedGift: {
@@ -1275,13 +1301,6 @@ describe("contribution operations detail read model", () => {
         lastError: "Twenty rejected the designation record.",
       }),
     ]);
-    expect(availabilityFor(detail, "retry_staged_gift")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(
-        /no longer an active product workflow/i,
-      ),
-      nextStep: expect.stringMatching(/historical evidence.*Asym/i),
-    });
   });
 
   it("changes revision when adjustment state changes with the same donation timestamp and count", () => {

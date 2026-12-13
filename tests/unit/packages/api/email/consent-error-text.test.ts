@@ -7,7 +7,10 @@ const DONOR = "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d";
 const ADDRESS = "o'brien@example.com";
 
 type Read =
-  "normalize_email" | "login_ids_at_address" | "donors" | "email_suppressions";
+  | "normalize_email"
+  | "login_ids_at_address"
+  | "donors"
+  | "email_suppressions";
 
 function failingAt(failing: Read) {
   const echo = {

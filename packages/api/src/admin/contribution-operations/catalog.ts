@@ -2,8 +2,7 @@ import { normalizeSharedPaymentStatus } from "../contribution-shared/row-contrac
 
 import type { ContributionActionType } from "./types";
 
-export type OperationCategory =
-  "correction" | "receipt" | "refund" | "crm" | "provider";
+export type OperationCategory = "correction" | "receipt" | "refund";
 
 export interface OperationFieldValues {
   amountDollars?: string;
@@ -19,8 +18,6 @@ export type SupportedOperationActionType = Extract<
   | "resend_receipt"
   | "refund"
   | "approve_staged_gift"
-  | "retry_staged_gift"
-  | "stripe_replay"
 >;
 
 export interface OperationDefinition {
@@ -171,51 +168,17 @@ export const OPERATION_DEFINITIONS: Record<
     receiptFields: [],
     buildPayload: () => ({}),
   },
-  retry_staged_gift: {
-    actionType: "retry_staged_gift",
-    title: "CRM posting unavailable",
-    description:
-      "Recorded posting failures are historical while CRM data is maintained in Asym.",
-    category: "crm",
-    riskCopy: null,
-    downstreamEffects: [],
-    requiresReason: false,
-    requiresConfirmation: false,
-    fields: [],
-    receiptFields: [],
-    buildPayload: () => ({}),
-  },
-  stripe_replay: {
-    actionType: "stripe_replay",
-    title: "Replay provider webhook",
-    description:
-      "Retired: stored Stripe events can no longer be replayed here. Record any change with a contribution correction.",
-    category: "provider",
-    riskCopy:
-      "The old payment webhook that processed stored events was retired, so this action is never available.",
-    downstreamEffects: [],
-    requiresReason: true,
-    requiresConfirmation: true,
-    fields: [],
-    receiptFields: [],
-    buildPayload: () => ({}),
-  },
 };
 
 export const OPERATION_CATEGORY_LABELS: Record<OperationCategory, string> = {
   correction: "Correction",
   receipt: "Receipt",
   refund: "Refund",
-  crm: "Historical CRM",
-  provider: "Provider / Admin",
 };
 
 const CONTRIBUTION_ACTION_TITLES: Record<ContributionActionType, string> = {
   resend_receipt: OPERATION_DEFINITIONS.resend_receipt.title,
   approve_staged_gift: OPERATION_DEFINITIONS.approve_staged_gift.title,
-  retry_staged_gift: OPERATION_DEFINITIONS.retry_staged_gift.title,
-  crm_repost: "Repost to CRM",
-  metadata_update: "Update metadata",
   refund: OPERATION_DEFINITIONS.refund.title,
   donor_relink: "Relink donor",
   amount_correction: OPERATION_DEFINITIONS.amount_correction.title,
@@ -225,13 +188,11 @@ const CONTRIBUTION_ACTION_TITLES: Record<ContributionActionType, string> = {
   receipt_correction: "Correct receipt",
   statement_correction: "Correct statement",
   payment_state_correction: "Correct payment state",
-  stripe_replay: OPERATION_DEFINITIONS.stripe_replay.title,
 };
 
 const CONTRIBUTION_ACTION_NAMES: Record<ContributionActionType, string> = {
   ...CONTRIBUTION_ACTION_TITLES,
   approve_staged_gift: "Gift approval and posting",
-  retry_staged_gift: "CRM posting retry",
 };
 
 export function contributionActionTitle(

@@ -5,7 +5,10 @@ import {
 
 import type { JSONContent } from "@tiptap/react";
 
-export { isAllowedPostLinkHref, normalizePostLinkHref };
+export {
+  isAllowedPostLinkHref,
+  normalizePostLinkHref,
+} from "@asym/lib/posts/link-policy";
 
 /**
  * Normalise user input into a full URL.

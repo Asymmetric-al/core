@@ -99,6 +99,13 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       '} from "../lib/psql.mjs";',
     ],
   },
+  "scripts/db/generate-types.mjs": {
+    reason:
+      "strips ambient PSQL_BIN from the sanitized child environment before running migrations via scripts/verify/supabase-migrations.mjs; starts no database client of its own",
+    lines: [
+      "!/^(DOCKER_|PG|SUPABASE_(?!CLI_FORCE_PINNED$)|DATABASE_URL$|PSQL_BIN$)/i.test(",
+    ],
+  },
   "scripts/e2e/run-operator-mfa.mjs": {
     reason:
       "imports the loopback checks for the local stack; starts no database client",

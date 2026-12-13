@@ -1,8 +1,16 @@
+import tsParser from "@typescript-eslint/parser";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
-import tsParser from "@typescript-eslint/parser";
-import { ESLint, RuleTester } from "eslint";
-import { afterAll, describe, expect, it } from "vitest";
+import { RuleTester } from "eslint";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
 import {
   bannedComments,
@@ -18,6 +26,7 @@ RuleTester.it = it;
 RuleTester.itOnly = it.only;
 
 const root = process.cwd();
+
 const at = (file: string) => path.join(root, file);
 
 const ruleTester = new RuleTester({
@@ -42,6 +51,18 @@ const VITEST_ENVIRONMENT = ["@vitest", "environment"].join("-");
 
 ruleTester.run("core/no-comments", rule, {
   valid: [
+    {
+      name: "Oxlint scoped directives and Oxfmt ignores",
+      filename: at("packages/api/src/clean.ts"),
+      code: [
+        "// oxlint-disable-next-line foo -- The clock is fixed AL-2728",
+        "export const time = 1;",
+        "/* oxlint-disable foo -- The matrix order is significant AL-2728 */",
+        "// oxfmt-ignore",
+        "export const matrix = [1,0,0,1];",
+        "/* oxlint-enable foo */",
+      ].join("\n"),
+    },
     {
       name: "a file without comments",
       filename: at("packages/api/src/clean.ts"),
@@ -233,7 +254,7 @@ describe("comment ban scope", () => {
     "apps/admin/app/page.tsx",
     "packages/auth/middleware.ts",
     "scripts/verify/index.mjs",
-    "tooling/eslint-config/base.mjs",
+    "tooling/eslint-config/no-comments.mjs",
     "tests/unit/utils.test.ts",
     "playwright.config.ts",
   ])("covers %s", (file) => {
@@ -286,26 +307,37 @@ describe("the rule in the shared configuration", () => {
     expect(Object.keys(noCommentsPlugin.rules)).toEqual(["no-comments"]);
   });
 
-  it.each([
-    ["the root configuration", ".", "packages/auth/probe-comment.ts"],
-    ["a library workspace", "packages/auth", "probe-comment.ts"],
-    ["an app workspace", "apps/donor", "lib/probe-comment.ts"],
-  ])("is an error through %s", async (_name, workspace, file) => {
-    const cwd = path.join(root, workspace);
-    const eslint = new ESLint({
-      cwd,
-      overrideConfig: {
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    const [result] = await eslint.lintText(
-      "// a new comment\nexport const probe = 1;\n",
-      { filePath: path.join(cwd, file) },
+  let directory: string;
+  let findings: ReturnType<typeof lintSamples>;
+
+  beforeAll(() => {
+    directory = policyFixture();
+    findings = lintSamples(
+      directory,
+      new Map([
+        [
+          "packages/auth/probe-comment.ts",
+          "// a new comment\nexport const probe = 1;\n",
+        ],
+        [
+          "apps/donor/lib/probe-comment.ts",
+          "// a new comment\nexport const probe = 1;\n",
+        ],
+      ]),
+      1,
     );
+  }, timeout);
+
+  afterAll(() => removeFixture(tmpdir(), directory));
+
+  it.each([
+    ["a library workspace", "packages/auth/probe-comment.ts"],
+    ["an app workspace", "apps/donor/lib/probe-comment.ts"],
+  ])("is an error through Oxlint in %s", (_name, file) => {
     expect(
-      result?.messages
-        .filter((message) => message.ruleId === "core/no-comments")
-        .map((message) => message.severity),
-    ).toEqual([2]);
+      findings.filter(
+        (row) => row.filename === file && row.code === "core(no-comments)",
+      ),
+    ).toHaveLength(1);
   });
 });

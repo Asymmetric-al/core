@@ -73,9 +73,9 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   runs it, the Core factory's publish step runs it, and you may run it on a
   machine you do not share. It is not required before a pull request.
 - Push gate: `git push` runs the fast profile (`bun run ci:preflight -- --fast`):
-  formatting of the changed files, lint and typecheck of the affected
-  workspaces, and the verifiers whose inputs the push changed (it prints a
-  skip line for the others). It runs no unit, acceptance or build stage and
+  formatting of the changed files, repository lint (`bun run lint`),
+  typecheck of the affected workspaces, and the verifiers whose inputs the
+  push changed (it prints a skip line for the others). It runs no unit, acceptance or build stage and
   neither `skills:verify` nor `verify:eslint`; required CI runs the suites
   and those two verifiers on every pull request, and the build when the
   change calls for one. It needs the network only
@@ -91,17 +91,26 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
 - Run focused commands while iterating. Fix formatting with `bun run format`,
   then run the local checks above; required CI proves the whole suites.
 - Documentation-only changes iterate on structural checks:
-  `bunx prettier --check <files>`, plus `bunx vitest run tests/unit/docs` when
+  `bun run format:check <files>`, plus `bunx vitest run tests/unit/docs` when
   an instruction, rulebook or skill changes. The PR gate is unchanged.
 - Agent harnesses (Claude Code, Codex, Cursor) format and lint each edited file
-  through `scripts/agent-hooks/after-edit.mjs`. It applies no ESLint fixes
-  (pre-commit does, once the code is complete). In Claude Code and Codex, lint
-  errors, fixable problems, each file Prettier reformatted (re-read it before
-  the next edit) and any tool that did not run come back as hook context;
-  Cursor's edit hook has no channel to the agent, so there they surface at
-  commit. It lints with the root configuration, so a clean hook does not mean
-  `turbo run lint` is clean. `ASYM_EDIT_HOOK=format` skips its lint step and
-  `off` skips it.
+  through `scripts/agent-hooks/after-edit.mjs` (Oxfmt plus untyped Oxlint via
+  `tooling/quality/lint.mts --format json`). It applies no lint fixes and
+  pre-commit checks without writing. Use `bun run fix -- <paths>` when ready,
+  then run `bun run typecheck`, review, and stage again. In Claude Code and
+  Codex, lint errors, fixable problems, each file Oxfmt reformatted (re-read
+  it before the next edit) and any tool that did not run come back as hook
+  context; Cursor's edit hook has no channel to the agent, so there they
+  surface at commit. Because the edit hook runs untyped Oxlint only, a clean
+  hook does not mean typed `bun run lint` (or the ESLint bridges) is clean.
+  `ASYM_EDIT_HOOK=format` skips its lint step and `off` skips it. In Codex,
+  review and trust the updated project hook in `/hooks` after the description
+  changes.
+- In VS Code use the recommended Oxc extension and select the workspace
+  TypeScript version. Format on command. The six shadcn rules, two typed
+  Query rules, and residual oracle/JS/React-compiler checks still run through
+  ESLint bridges (`bun run lint:ui`, `bun run lint:query`, `bun run lint:residual`).
+  See `docs/ai/rules/code-quality.md` for the full command and directive policy.
 - If `next build` or `next dev` stops with a Next.js upgrade recommendation,
   rerun the same command once within five minutes, report the recommendation,
   and don't upgrade unasked.

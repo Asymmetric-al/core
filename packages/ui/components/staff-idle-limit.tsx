@@ -110,7 +110,11 @@ function minutesLeft(endsAt: number, now: number): number {
 }
 
 type SessionStatus =
-  "live" | "checking" | "unavailable" | "ended" | "unrestricted";
+  | "live"
+  | "checking"
+  | "unavailable"
+  | "ended"
+  | "unrestricted";
 
 function isVerified(status: SessionStatus) {
   return status === "live" || status === "unrestricted";
@@ -136,7 +140,8 @@ function sentNow(): Sent {
 function documentRequestSent(): Sent | null {
   try {
     const [entry] = performance.getEntriesByType("navigation") as
-      PerformanceNavigationTiming[] | [];
+      | PerformanceNavigationTiming[]
+      | [];
     const elapsed = entry?.requestStart ?? 0;
     const wall = Date.now() - (performance.now() - elapsed);
     return Number.isFinite(wall) ? { wall, elapsed } : null;

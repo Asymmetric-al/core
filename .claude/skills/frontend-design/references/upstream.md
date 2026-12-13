@@ -26,7 +26,7 @@ Canonical copy in this repo: `docs/ai/skills/frontend-design/`, mirrored to
    `npx skills add anthropics/skills --skill frontend-design -y`.
    Do **not** run `npx skills add emilkowalski/skills -y`.
 2. Run the matching `bun run skills:refresh-*` / `skills:refresh-upstream
---only=anthropics/skills` command so marked Core overlays and this provenance
+   --only=anthropics/skills` command so marked Core overlays and this provenance
    file are preserved.
 3. Review newly added or removed upstream files against Core's Base UI,
    `base-maia`, and routing constraints.

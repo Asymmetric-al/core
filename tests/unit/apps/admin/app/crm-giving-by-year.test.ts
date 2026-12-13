@@ -9,6 +9,7 @@ type Gift = {
   giftDate: string;
   paymentStatus?: string;
   refundedAmountCents?: number;
+  amountNetOfRefunds?: true;
   currencyCode?: string;
 };
 
@@ -26,6 +27,7 @@ function detail(
         giftDate: gift.giftDate,
         paymentStatus: gift.paymentStatus ?? "completed",
         refundedAmountCents: gift.refundedAmountCents ?? 0,
+        ...(gift.amountNetOfRefunds ? { amountNetOfRefunds: true } : {}),
       },
     })) as never,
   };
@@ -149,5 +151,29 @@ describe("crmGivingByYear", () => {
     expect(result.years).toHaveLength(10);
     expect(result.years[0]?.year).toBe(2017);
     expect(result.olderYearsLeftOut).toBe(true);
+  });
+
+  it("does not subtract refunds twice for posted rows whose amount is already net of refunds", () => {
+    const result = crmGivingByYear(
+      detail([
+        {
+          amountCents: 6_500,
+          giftDate: "2025-05-01",
+          refundedAmountCents: 1_500,
+          amountNetOfRefunds: true,
+        },
+      ]),
+      2026,
+    );
+    expect(result).toEqual({
+      kind: "chart",
+      currencyCode: "USD",
+      truncated: false,
+      olderYearsLeftOut: false,
+      years: [
+        { year: 2025, amountCents: 6_500, giftCount: 1, isCurrentYear: false },
+        { year: 2026, amountCents: 0, giftCount: 0, isCurrentYear: true },
+      ],
+    });
   });
 });

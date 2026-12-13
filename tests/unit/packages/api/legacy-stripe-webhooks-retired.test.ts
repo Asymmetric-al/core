@@ -5,7 +5,6 @@ import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 
 import { DONOR_EXEMPT_PATHS } from "../../../../apps/donor/lib/route-policy";
-import { stripeReplayAvailability } from "../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
 import {
   MISSIONARY_EXEMPT_PATHS,
   STAFF_EXEMPT_PATHS,
@@ -15,8 +14,6 @@ import { admitApiMutation } from "../../../../packages/auth/mutation-admission";
 const root = process.cwd();
 const read = (file: string) => readFileSync(join(root, file), "utf8");
 const LEGACY = "/api/webhooks/stripe";
-const RETIRED_REPLAY =
-  "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
 
 const signedPost = (path: string) =>
   new NextRequest(`https://admin.asymmetric.al${path}`, {
@@ -82,15 +79,5 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       expect(STAFF_EXEMPT_PATHS).toContain(kept);
       expect(await admitApiMutation(signedPost(kept), kept), kept).toBeNull();
     }
-  });
-
-  it("Replay Stripe event is never available, and says why in the same words", () => {
-    expect(stripeReplayAvailability()).toEqual({
-      actionType: "stripe_replay",
-      available: false,
-      blockedReason: RETIRED_REPLAY,
-      nextStep: null,
-      riskLevel: "high",
-    });
   });
 });

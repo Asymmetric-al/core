@@ -68,7 +68,9 @@ import {
 
 import type { Capability } from "./capabilities/registry";
 
-export type { Capability, RoleClass };
+export type { Capability } from "./capabilities/registry";
+
+export type { RoleClass } from "./principal/types";
 import type {
   ActiveAssignment,
   AssignmentDenyReason,
@@ -85,7 +87,10 @@ export interface AuthContext {
   memberships: AuthMembership[];
   assignment?: ActiveAssignment | null;
   assignmentDenial?:
-    AssignmentDenyReason | "no_role_class" | "generation_mismatch" | null;
+    | AssignmentDenyReason
+    | "no_role_class"
+    | "generation_mismatch"
+    | null;
   scopeRefused?: boolean;
   profileId: string | null;
   isAuthenticated: boolean;

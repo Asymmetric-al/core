@@ -1,7 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import { SUPPORT_HUB_DEMO_TENANT_ID } from "./adapter/fixtures";
-
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 export interface SupportHubRequestContext {
@@ -23,7 +21,8 @@ export function getSupportHubRequestTenantId(): string | undefined {
 }
 
 export function getSupportHubRequestSessionClient():
-  RequestSessionClient | undefined {
+  | RequestSessionClient
+  | undefined {
   return supportHubRequestStorage.getStore()?.sessionClient;
 }
 
@@ -54,4 +53,4 @@ export function runWithSupportHubTenant<T>(
 }
 
 /** Seed tenant of the in-memory test fixtures (`./adapter/fixtures.ts`). */
-export { SUPPORT_HUB_DEMO_TENANT_ID };
+export { SUPPORT_HUB_DEMO_TENANT_ID } from "./adapter/fixtures";

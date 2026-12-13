@@ -10,15 +10,12 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Test the inbox with its actual query observers.
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the inbox's React Query context.
 import {
   onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Use the adapter from the inbox's copy of nuqs.
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
 const ownApiFetch = vi.hoisted(() =>

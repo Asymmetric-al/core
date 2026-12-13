@@ -182,6 +182,7 @@ describe.skipIf(!ADMIN_URL)(
             connected_account_id: w.A.account,
             way_back_host: w.siteA.host,
             recipient_name: "R1a fund",
+            needs_legal_name: true,
           });
           const other = answer(
             await step(db, { fund: w.A.fund }, "config", {
@@ -194,6 +195,7 @@ describe.skipIf(!ADMIN_URL)(
             connected_account_id: w.A.account,
             way_back_host: null,
             recipient_name: "R1a fund",
+            needs_legal_name: true,
           });
           const worker = answer(
             await step(db, { missionary: w.workerB }, "config", {
@@ -205,6 +207,7 @@ describe.skipIf(!ADMIN_URL)(
             connected_account_id: w.B.account,
             way_back_host: null,
             recipient_name: "Field partner",
+            needs_legal_name: true,
           });
         }));
 

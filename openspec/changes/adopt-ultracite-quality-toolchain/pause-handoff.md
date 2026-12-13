@@ -35,9 +35,17 @@ inventory and lint counts were regenerated in `beeae13a73` and `f85ecdc4eb`. The
 findings with all rules enabled. These tools remain inactive in the default lint and formatting commands.
 
 #3211 merged into develop as `5dab24b101`. It restored clean candidate lint and added a check for TypeScript
-program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`. The React repairs on top
-of that merge remove sixteen temporary exceptions. Section 0.2 gives the integrated measurements. The public
-formatter and lint cutovers and the remaining repairs are still open.
+program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`.
+#3216 merged as `b0d4d03946` and removed sixteen temporary React exceptions. E107 records
+the measurements for that change. #3218 then merged at `cdd69030b1`, the base for formatter integration.
+
+Steps 1 to 6 are integrated on `develop`. PR #3220 merged FC-1, FC-2, and the WF-2 formatter half at
+`b54be35a31` (preserving `.git-blame-ignore-revs` target `7f1439f1e9` as an ancestor of `develop`; E108–E110),
+and PR #3225 merged LC-1, the WF-2 lint half, and BC-1 at `c3c0126123` (head `e7cd7687f7`, 8/8 required CI
+checks + `integration-gate` green; E111–E113): public lint commands, workspace scripts, pre-commit, CI,
+preflight, agent edit hooks, and all ESLint-bound tests run Oxlint + TSRS and the three narrow ESLint
+bridges, general ESLint configurations are retired, and `docs/ai/rules/code-quality.md` is in place.
+Decision 6.12 is implemented in `ban-source-comments` D5 and design L7.
 
 ### 0.1 Pull requests before integration
 
@@ -62,13 +70,13 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 
 ### 0.2 Current figures
 
-At `f5d2276745` (E107), after integrating #3214, typed lint with the pending list applied reported zero findings in 5,929 files.
-The verifier accepted 771 pending scopes against `2e9d512a57`. All sixteen temporary React entries and matching admission
+At `65bef3f3d6` (E109), before the mechanical pass, typed lint with the pending list applied reported zero findings in 5,933 files.
+The verifier accepted 771 pending scopes against `cdd69030b1`. All sixteen temporary React entries and matching admission
 rows have been removed. The three earlier, non-React admissions remain until their repairs.
 
-- With all rules on, 1,382 rows account for 198,157 findings. Readable spacing accounts for 94,821,
-  leaving 103,336 others, including 15,847 brace findings.
-- The inventory covers 5,756 files and 29 programs, including 14 product workspaces. On same-repository
+- With all rules on, 1,382 rows account for 198,144 findings. Readable spacing accounts for 94,814,
+  leaving 103,330 others, including 15,843 brace findings.
+- The inventory covers 5,759 files and 29 programs, including 14 product workspaces. On same-repository
   pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
   programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
   step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.
@@ -513,7 +521,7 @@ This section is current. **Status on 10 December 2026.**
   and then stays frozen; the compiler does not move (6.16).
 - **Reviewed:** 6.9. The independent compiler review and the record checks are in E103.
 - **Open:**
-  - 6.5, 6.10, 6.11 and 6.12.
+  - 6.5, 6.10 and 6.11. Section 0 records the resolution of 6.12.
   - 6.7, needed before LC-1.
 
 <!-- prettier-ignore -->

@@ -9,14 +9,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: App regression test at the settings form's public UI boundary.
 import { AssignmentRulesForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/assignment/AssignmentRulesForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1965: App regression test at the settings form's public UI boundary.
 import { InboxSettingsForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/inbox/InboxSettingsForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1965: App regression test at the settings form's public UI boundary.
 import { NotificationPreferencesForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/notifications/NotificationPreferencesForm";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1965: Fixtures use the app's public wire-format types.
 import type {
   SupportAssignee,
   SupportInboxSettings,

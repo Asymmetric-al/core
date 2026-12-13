@@ -5,6 +5,6 @@ export { createClient } from "@supabase/supabase-js";
 
 export type Client = AdminClient;
 
-export const connect = createBrowserClient;
+export const connect = () => createBrowserClient;
 
 export const loadServer = () => import("@asym/database/supabase/server");

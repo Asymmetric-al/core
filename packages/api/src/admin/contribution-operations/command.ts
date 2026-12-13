@@ -23,17 +23,6 @@ export interface ApproveStagedGiftCommand extends ContributionCommandBase {
   stagedGiftId?: string;
 }
 
-export interface CrmRetryCommand extends ContributionCommandBase {
-  type: "retry_staged_gift" | "crm_repost";
-  stagedGiftId?: string;
-  allocationId?: string;
-  scope?: "parent" | "designation";
-}
-
-export interface MetadataUpdateCommand extends ContributionCommandBase {
-  type: "metadata_update";
-}
-
 export interface RefundCommand extends ContributionCommandBase {
   type: "refund";
   amount?: number;
@@ -71,24 +60,16 @@ export interface PaymentStateCorrectionCommand extends ContributionCommandBase {
   status?: string;
 }
 
-export interface StripeReplayCommand extends ContributionCommandBase {
-  type: "stripe_replay";
-  stripeEventId?: string;
-}
-
 export type ContributionCommand =
   | ResendReceiptCommand
   | ApproveStagedGiftCommand
-  | CrmRetryCommand
-  | MetadataUpdateCommand
   | RefundCommand
   | DonorRelinkCommand
   | AmountCorrectionCommand
   | FundOrDesignationCorrectionCommand
   | AllocationCorrectionCommand
   | ReceiptOrStatementCorrectionCommand
-  | PaymentStateCorrectionCommand
-  | StripeReplayCommand;
+  | PaymentStateCorrectionCommand;
 
 const CONTRIBUTION_ACTION_TYPE_SET = new Set<string>(CONTRIBUTION_ACTION_TYPES);
 
@@ -117,13 +98,6 @@ function optionalRecordField(
 
 function optionalArrayField(value: unknown): unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
-}
-
-function crmRetryScope(value: unknown): "parent" | "designation" | undefined {
-  if (value === "parent" || value === "designation") {
-    return value;
-  }
-  return undefined;
 }
 
 function createNullPrototypeBag(): ContributionCommandExtras {
@@ -238,31 +212,6 @@ export function parseContributionCommand(
         ),
       };
     }
-    case "retry_staged_gift":
-    case "crm_repost": {
-      const stagedGiftId = optionalStringField(bag.stagedGiftId);
-      const allocationId = optionalStringField(bag.allocationId);
-      const scope = crmRetryScope(bag.scope);
-      return {
-        type: actionType,
-        stagedGiftId,
-        allocationId,
-        scope,
-        extras: extrasFromPayload(
-          bag,
-          representedKeys([
-            ["stagedGiftId", stagedGiftId],
-            ["allocationId", allocationId],
-            ["scope", scope],
-          ]),
-        ),
-      };
-    }
-    case "metadata_update":
-      return {
-        type: actionType,
-        extras: extrasFromPayload(bag, new Set()),
-      };
     case "refund": {
       const amount = optionalNumberField(bag.amount);
       return {
@@ -337,17 +286,6 @@ export function parseContributionCommand(
         extras: extrasFromPayload(bag, representedKeys([["status", status]])),
       };
     }
-    case "stripe_replay": {
-      const stripeEventId = optionalStringField(bag.stripeEventId);
-      return {
-        type: actionType,
-        stripeEventId,
-        extras: extrasFromPayload(
-          bag,
-          representedKeys([["stripeEventId", stripeEventId]]),
-        ),
-      };
-    }
     default: {
       const exhaustive: never = actionType;
       throw new ApiHttpError(
@@ -392,14 +330,6 @@ export function serializeContributionCommand(
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
       });
-    case "retry_staged_gift":
-    case "crm_repost":
-      return overlayDefined(command.extras, {
-        stagedGiftId: command.stagedGiftId,
-        allocationId: command.allocationId,
-        scope: command.scope,
-      });
-    case "metadata_update":
     case "receipt_correction":
     case "statement_correction":
       return overlayDefined(command.extras, {});
@@ -423,10 +353,6 @@ export function serializeContributionCommand(
       });
     case "payment_state_correction":
       return overlayDefined(command.extras, { status: command.status });
-    case "stripe_replay":
-      return overlayDefined(command.extras, {
-        stripeEventId: command.stripeEventId,
-      });
     default: {
       const exhaustive: never = command;
       return exhaustive;

@@ -60,7 +60,7 @@ const inviteMemberBodySchema = z
     }
   });
 
-export type { MembershipInvitationSummary };
+export type { MembershipInvitationSummary } from "./invitation-answer";
 
 const invitationFields = {
   invitation_id: z.guid(),
@@ -88,7 +88,7 @@ const preparedInvitation = z.discriminatedUnion("outcome", [
 
 interface InvitationsRpcClient {
   rpc(
-    fn: "tenant_membership_invitations",
+    fn: "tenant_membership_invitations_list" | "tenant_membership_invitations",
     args: { p_tenant_id: string },
   ): Promise<{
     data: MembershipInvitationSummary[] | null;
@@ -118,12 +118,27 @@ const INVITATION_RESPONSE_HEADERS = {
   "Referrer-Policy": "no-referrer",
 } as const;
 
+function isMissingInvitationListReader(error: {
+  code?: string;
+  message?: string;
+}): boolean {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
 export const GET = withOperation(
   async ({ auth: ctx, sessionClient }) => {
     const client = sessionClient as unknown as InvitationsRpcClient;
-    const { data, error } = await client.rpc("tenant_membership_invitations", {
-      p_tenant_id: ctx.tenantId,
-    });
+    let { data, error } = await client.rpc(
+      "tenant_membership_invitations_list",
+      {
+        p_tenant_id: ctx.tenantId,
+      },
+    );
+    if (error && isMissingInvitationListReader(error)) {
+      ({ data, error } = await client.rpc("tenant_membership_invitations", {
+        p_tenant_id: ctx.tenantId,
+      }));
+    }
     if (error) {
       const staffRefusal = databaseStaffRefusal(error);
       if (staffRefusal) return staffRefusal;

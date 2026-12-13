@@ -76,4 +76,4 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
   ],
 });
 
-export { expect };
+export { expect } from "@playwright/test";

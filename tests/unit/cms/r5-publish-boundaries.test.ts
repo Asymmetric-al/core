@@ -1,17 +1,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { ESLint } from "eslint";
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 
 import { canPublishWebStudio } from "../../../apps/admin/src/cms/access/tenant-context";
 import { canContainMediaAsset } from "../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditView";
 
-import { baseConfig } from "../../../tooling/eslint-config/base.mjs";
+import oxlintConfig from "../../../oxlint.config.mts";
 import {
-  appRestrictedImports,
-  restrictedImports,
-} from "../../../tooling/eslint-config/restricted-imports.mjs";
+  lintSamples,
+  policyFixture,
+  removeFixture,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
@@ -168,20 +170,14 @@ describe("AL-2680 R5d and R5e boundaries", () => {
       "packages/api/src/cms/rogue-sql.ts",
     ]);
 
-    const [, baseRule] = restrictedImports() as [
-      string,
-      { patterns: Array<{ group: string[] }> },
-    ];
-    const [, appRule] = appRestrictedImports() as [
-      string,
-      { patterns: Array<{ group: string[] }> },
-    ];
-    const hasBan = (patterns: Array<{ group: string[] }>) =>
-      patterns.some((p) => p.group.includes("@asym/api/cms/publish/fulfil"));
-    expect(hasBan(baseRule.patterns)).toBe(true);
-    expect(hasBan(appRule.patterns)).toBe(true);
-
-    const exceptionBlock = baseConfig.find(
+    const configText = readFileSync(
+      path.join(repoRoot, "oxlint.config.mts"),
+      "utf8",
+    );
+    expect(configText).toContain("@asym/api/cms/publish/fulfil");
+    expect(configText).toContain("apps/admin/src/cms/publish-endpoints.ts");
+    expect(configText).toContain("fulfilPublish");
+    const exceptionBlock = (oxlintConfig.overrides ?? []).find(
       (entry) =>
         Array.isArray(entry.files) &&
         entry.files.some((pattern: string) =>
@@ -189,13 +185,6 @@ describe("AL-2680 R5d and R5e boundaries", () => {
         ),
     );
     expect(exceptionBlock).toBeDefined();
-
-    const rootEslint = readFileSync(
-      path.join(repoRoot, "eslint.config.mjs"),
-      "utf8",
-    );
-    expect(rootEslint).toContain("apps/admin/src/cms/publish-endpoints.ts");
-    expect(rootEslint).toContain("fulfilPublish");
   });
 
   it("R4: apps/admin/src/cms delegates publish head, release, and default-reach reads to packages/api/src/cms/publish/reads.ts", () => {
@@ -210,58 +199,71 @@ describe("AL-2680 R5d and R5e boundaries", () => {
     }
   });
 
-  it("N7: root eslint.config.mjs preserves stricter UI-layer and cms-ui import boundaries on test files", async () => {
-    const eslint = new ESLint({
-      cwd: repoRoot,
-      overrideConfigFile: path.join(repoRoot, "eslint.config.mjs"),
-    });
+  it(
+    "N7: oxlint.config.mts preserves stricter UI-layer and cms-ui import boundaries on test files",
+    () => {
+      const directory = policyFixture();
+      try {
+        const findings = lintSamples(
+          directory,
+          new Map([
+            [
+              "packages/ui/components/sample.test.tsx",
+              'import { createClient } from "@supabase/supabase-js";\nexport const x = createClient;\n',
+            ],
+            [
+              "apps/admin/features/sample.test.tsx",
+              'import { createAdminClient } from "@asym/database/supabase/admin";\nexport const x = createAdminClient;\n',
+            ],
+            [
+              "apps/admin/src/cms-ui/sample.test.tsx",
+              'import { motion } from "motion/react";\nexport const x = motion;\n',
+            ],
+            [
+              "apps/admin/src/cms/publish-endpoints.ts",
+              'import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";\nexport const x = fulfilSitePublish;\n',
+            ],
+            [
+              "apps/admin/src/cms/other-caller.ts",
+              'import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";\nexport const x = fulfilSitePublish;\n',
+            ],
+          ]),
+          1,
+        );
+        const messagesFor = (file: string) =>
+          findings
+            .filter(
+              (row) =>
+                row.filename === file &&
+                row.code === "eslint(no-restricted-imports)",
+            )
+            .map((row) => `${row.message} ${row.help ?? ""}`);
 
-    const lintRestrictedMessages = async (
-      filePath: string,
-      code: string,
-    ): Promise<string[]> => {
-      const results = await eslint.lintText(code, {
-        filePath: path.join(repoRoot, filePath),
-      });
-      return results.flatMap((result) =>
-        result.messages
-          .filter((message) => message.ruleId === "no-restricted-imports")
-          .map((message) => message.message),
-      );
-    };
-
-    const uiSupabase = await lintRestrictedMessages(
-      "packages/ui/components/sample.test.tsx",
-      'import { createClient } from "@supabase/supabase-js";\nexport const x = createClient;\n',
-    );
-    expect(uiSupabase.some((m) => m.includes("@supabase/*"))).toBe(true);
-
-    const uiAdminDb = await lintRestrictedMessages(
-      "apps/admin/features/sample.test.tsx",
-      'import { createAdminClient } from "@asym/database/supabase/admin";\nexport const x = createAdminClient;\n',
-    );
-    expect(uiAdminDb.some((m) => m.includes("admin database client"))).toBe(
-      true,
-    );
-
-    const cmsUiMotion = await lintRestrictedMessages(
-      "apps/admin/src/cms-ui/sample.test.tsx",
-      'import { motion } from "motion/react";\nexport const x = motion;\n',
-    );
-    expect(cmsUiMotion).toEqual([]);
-
-    const allowedEndpoint = await lintRestrictedMessages(
-      "apps/admin/src/cms/publish-endpoints.ts",
-      'import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";\nexport const x = fulfilSitePublish;\n',
-    );
-    expect(allowedEndpoint).toEqual([]);
-
-    const disallowedApp = await lintRestrictedMessages(
-      "apps/admin/src/cms/other-caller.ts",
-      'import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";\nexport const x = fulfilSitePublish;\n',
-    );
-    expect(disallowedApp.some((m) => m.includes("fulfilSitePublish"))).toBe(
-      true,
-    );
-  });
+        expect(
+          messagesFor("packages/ui/components/sample.test.tsx").some((m) =>
+            m.includes("@supabase/*"),
+          ),
+        ).toBe(true);
+        expect(
+          messagesFor("apps/admin/features/sample.test.tsx").some((m) =>
+            m.includes("admin database client"),
+          ),
+        ).toBe(true);
+        expect(messagesFor("apps/admin/src/cms-ui/sample.test.tsx")).toEqual(
+          [],
+        );
+        expect(messagesFor("apps/admin/src/cms/publish-endpoints.ts")).toEqual(
+          [],
+        );
+        expect(
+          messagesFor("apps/admin/src/cms/other-caller.ts").some((m) =>
+            m.includes("fulfilSitePublish"),
+          ),
+        ).toBe(true);
+      } finally {
+        removeFixture(tmpdir(), directory);
+      }
+    },
+    timeout,
+  );
 });

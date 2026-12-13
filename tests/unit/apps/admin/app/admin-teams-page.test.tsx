@@ -1638,3 +1638,104 @@ describe("a members write whose outcome is unknown is never offered again until 
     ).toBe(true);
   });
 });
+
+describe("AL-2676: Members screen displays revoked invitations and their revocation reason", () => {
+  it("shows revoked invitations with Revoked status and revocation_reason alongside pending invitations, with no revoke action button on revoked rows", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).startsWith("/api/admin/members/invitations")) {
+        return {
+          ok: true,
+          json: async () => ({
+            invitations: [
+              {
+                id: "inv-live-1",
+                tenant_id: "t-1",
+                email: "still-pending@example.org",
+                role: "missionary",
+                staff_role: null,
+                is_tenant_admin: false,
+                purpose: "member_invite",
+                delivery_mode: "email",
+                status: "issued",
+                expires_at: "2099-01-01T00:00:00.000Z",
+                created_at: "2026-12-01T09:00:00.000Z",
+                revoked_at: null,
+                revocation_reason: null,
+              },
+              {
+                id: "inv-revoked-1",
+                tenant_id: "t-1",
+                email: "blocked-admin@example.org",
+                role: "staff",
+                staff_role: "finance",
+                is_tenant_admin: true,
+                purpose: "member_invite",
+                delivery_mode: "email",
+                status: "revoked",
+                expires_at: "2099-01-01T00:00:00.000Z",
+                created_at: "2026-12-01T08:00:00.000Z",
+                revoked_at: "2026-12-02T10:00:00.000Z",
+                revocation_reason:
+                  "Issuer is no longer an active organization administrator",
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    expect(await view.findByText("still-pending@example.org")).toBeTruthy();
+    const revokedHeading = await view.findByRole("heading", {
+      name: "Revoked invitations",
+    });
+    const revokedSection = revokedHeading.closest("section");
+    expect(revokedSection).not.toBeNull();
+    const scoped = within(revokedSection!);
+    expect(scoped.getByText("blocked-admin@example.org")).toBeTruthy();
+    expect(scoped.getByText("Revoked")).toBeTruthy();
+    expect(
+      scoped.getByText(
+        "Issuer is no longer an active organization administrator",
+      ),
+    ).toBeTruthy();
+    expect(scoped.queryByRole("button", { name: /revoke/i })).toBeNull();
+  });
+
+  it("shows No pending invitations while still displaying revoked invitations and handles null revocation_reason cleanly", async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (String(url).startsWith("/api/admin/members/invitations")) {
+        return {
+          ok: true,
+          json: async () => ({
+            invitations: [
+              {
+                id: "inv-revoked-legacy",
+                tenant_id: "t-1",
+                email: "legacy-revoked@example.org",
+                role: "missionary",
+                staff_role: null,
+                is_tenant_admin: false,
+                purpose: "member_invite",
+                delivery_mode: "email",
+                status: "revoked",
+                expires_at: "2099-01-01T00:00:00.000Z",
+                created_at: "2026-12-01T08:00:00.000Z",
+                revoked_at: "2026-12-02T10:00:00.000Z",
+                revocation_reason: null,
+              },
+            ],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    expect(await view.findByText("No pending invitations.")).toBeTruthy();
+    expect(await view.findByText("legacy-revoked@example.org")).toBeTruthy();
+    expect(view.getByText("Revoked")).toBeTruthy();
+    expect(view.queryByText("null")).toBeNull();
+  });
+});

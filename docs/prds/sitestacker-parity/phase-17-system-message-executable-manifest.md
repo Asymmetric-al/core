@@ -1430,8 +1430,8 @@ package. It contains:
    SMS; and
 6. canonical `phase17-obligation-exclusion-closure@1` with every contiguous
    unique `OBL-001`–`OBL-045` row's exact `{row_id, product_meaning,
-source_owner_anchor, disposition, blocker_or_migration_rule,
-tenant_visibility}` plus every ordered Explicit Exclusion as
+   source_owner_anchor, disposition, blocker_or_migration_rule,
+   tenant_visibility}` plus every ordered Explicit Exclusion as
    `{ordinal, canonical_text}`; and
 7. machine-readable row ids, canonical artifact/source digests, and source
    hashes consumed by closure CI.

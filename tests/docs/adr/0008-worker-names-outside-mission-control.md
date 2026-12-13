@@ -127,7 +127,7 @@ restricted or high-risk worker gets the alias or `NULL`, never
    embed (`.from("profiles").select("display_name, missionaries!inner(id)")`),
    a select returned by a helper function or re-exported through more than
    one module, a name taken by destructuring (`const { first_name } =
-post.author`) or by bracket access (`author["first_name"]`), SQL inside
+   post.author`) or by bracket access (`author["first_name"]`), SQL inside
    `.rpc(...)` (in a cached scope rule 2 reads
    `.rpc("post_comment_authors")` and, since AL-2671,
    `.rpc("post_comments_for_reader")`; other SQL in `.rpc(...)` stays unseen),
@@ -140,7 +140,7 @@ post.author`) or by bracket access (`author["first_name"]`), SQL inside
    or a post author's embed fails closed: the scanner cannot read the embed
    and reports it. Nor does it see a root when `.from(...)` and `.select(...)`
    are split across a local variable (`const q = db.from("missionaries");
-q.select("*")`), a name given by a default or namespace import, by a
+   q.select("*")`), a name given by a default or namespace import, by a
    logical assignment (`T ||= "missionaries"`, `T ??= ...`) or by
    destructuring (`const [T] = ["missionaries"]`). A name's values are the
    union of every string it is given anywhere in the file, whatever the
@@ -154,7 +154,7 @@ q.select("*")`), a name given by a default or namespace import, by a
    characters (U+FE0F, U+200B) is written the same way; it is the stored-row
    case a release must count before it ships: of the pull request's four
    stored-row counts, the third (`private.party_alias_problem(id) IS NOT
-NULL` on `public.parties`) and the fourth
+   NULL` on `public.parties`) and the fourth
    (`private.normalize_safety_text(legal_name) IS NULL` on
    `private.party_restricted`) must read 0.
 8. **The PostgREST suite gives the portal a donor of its own.**
@@ -557,7 +557,7 @@ Thirteen were listed; WP5 part 2-r2b1 closed row 4 and AL-2680 (WP7 pull request
   title: first the worker's profile narrowed to `id, avatar_url` and
   `worker_public_name` was added; then, in the fix round, the worker row
   became an explicit column list (`id, tenant_id, bio, mission_field,
-funding_goal, current_funding, created_at, updated_at`).
+  funding_goal, current_funding, created_at, updated_at`).
 - Fixture shapes only (an author is `{ id, avatar_url }` plus
   `post_author_public_name`; a portal worker carries `worker_public_name`):
   `model.test.ts`, `featured-update-hero`, `featured-hero-scrim`,

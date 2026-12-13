@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
@@ -174,7 +174,7 @@ import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/w
 import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
 
 function createWebhookRequest(payload: unknown): NextRequest {
-  return new Request("https://example.com/api/email/webhooks/resend", {
+  return new NextRequest("https://example.com/api/email/webhooks/resend", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -183,7 +183,7 @@ function createWebhookRequest(payload: unknown): NextRequest {
       "svix-signature": "v1,test",
     },
     body: typeof payload === "string" ? payload : JSON.stringify(payload),
-  }) as NextRequest;
+  });
 }
 
 describe("api/email/webhooks/resend", () => {

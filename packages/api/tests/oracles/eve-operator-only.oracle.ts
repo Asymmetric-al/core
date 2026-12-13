@@ -424,7 +424,8 @@ const driveEveRoute = async (
 
 const answerIn = (trace: ReadonlyArray<Observation>) =>
   trace.find((observation) => observation.checkpoint === "answer")?.value as
-    Answer | undefined;
+    | Answer
+    | undefined;
 
 const checkOperatorOnly = (
   _history: History,

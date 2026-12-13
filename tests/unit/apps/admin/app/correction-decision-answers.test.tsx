@@ -16,14 +16,12 @@ import {
   correctionRequestRecord,
   decisionAnswer,
 } from "./contribution-action-answer-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 import {
   forgetUnconfirmedWrites,
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
 vi.mock("@asym/database/hooks", () => ({

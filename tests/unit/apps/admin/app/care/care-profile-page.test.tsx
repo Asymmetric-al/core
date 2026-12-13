@@ -9,10 +9,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the page at its public UI boundary.
 import CareProfilePage from "../../../../../../apps/admin/app/(app)/care/directory/[id]/page-client";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import type { CarePersonnel } from "../../../../../../apps/admin/features/mission-control/care/types";
 
 const { detailQuery } = vi.hoisted(() => ({ detailQuery: vi.fn() }));

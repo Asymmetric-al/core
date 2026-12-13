@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: Pure history helper at its app boundary.
 import { monthlyGivingSeries } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
-// eslint-disable-next-line no-restricted-imports -- AL-1931: Pure overview helper at its app boundary.
 import {
   givenThisYear,
   supportedMissionaries,

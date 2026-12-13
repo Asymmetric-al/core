@@ -974,7 +974,7 @@ the operator's, in `storage.reserves` in
   selector tick or an issue `retry` tries again.
 - The root-owned control folder is not probed: the service never writes it.
 - `storage.additionalTargets` (up to 16 `{path, minAvailableBytes,
-minAvailableInodes}`) adds reserves for other mounts.
+  minAvailableInodes}`) adds reserves for other mounts.
 
 ## Resetting an item during commissioning
 
@@ -1031,7 +1031,7 @@ is inactive.
    first if it matters.
 2. A remote full power cycle usually brings the bridge back:
    `echo pci > /sys/kernel/reboot/type; echo cold > /sys/kernel/reboot/mode;
-echo b > /proc/sysrq-trigger` on the host (binaries on the dead root may fail
+   echo b > /proc/sysrq-trigger` on the host (binaries on the dead root may fail
    with EIO; these are kernel interfaces). Firmware boot order falls back to the
    old `pve-OLD` install on NVMe if the SSD stays missing.
 3. After it returns: confirm `local-lvm` active, VM 100 running (it starts on

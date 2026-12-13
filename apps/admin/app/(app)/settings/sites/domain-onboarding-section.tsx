@@ -100,7 +100,8 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
 }
 
 type ProofItem =
-  { label: string; done: boolean } | { label: string; failedAt: string };
+  | { label: string; done: boolean }
+  | { label: string; failedAt: string };
 
 const proofTimeFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",

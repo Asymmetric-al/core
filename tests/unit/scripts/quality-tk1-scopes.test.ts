@@ -10,13 +10,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { ESLint } from "eslint";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import policy from "../../../oxlint.config.mts";
 import {
   invoke,
+  policyFiles,
   removeFixture,
   root,
   timeout,
@@ -170,12 +170,9 @@ let clean: ReturnType<typeof lint>;
 beforeAll(() => {
   vi.stubEnv("CORE_LINT_AUDIT_PENDING", "0");
   for (const file of [
-    "oxlint.config.mts",
+    ...policyFiles,
     "tooling/quality/lint.mts",
-    "scripts/verify/lint-pending.mts",
-    "tooling/quality/eslint-parity.json",
     "tooling/quality/pending.json",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
@@ -219,47 +216,6 @@ test.each(cases)("%s reports %s only on the violation", (file, rule) => {
   expect(inFile(fail)).toContain(rule);
   expect(inFile(clean)).toEqual([]);
 });
-
-const incumbents = new Map([
-  ["eslint(no-unused-vars)", "@typescript-eslint/no-unused-vars"],
-  ["eslint(prefer-const)", "prefer-const"],
-  ["eslint(no-unused-expressions)", "@typescript-eslint/no-unused-expressions"],
-  ["typescript(ban-ts-comment)", "@typescript-eslint/ban-ts-comment"],
-]);
-
-test(
-  "matches the incumbent error options on the same Admin sources",
-  { timeout },
-  async () => {
-    const ids = new Set(incumbents.values());
-    const eslint = new ESLint({
-      cwd: path.join(root, "apps/admin"),
-      ruleFilter: ({ ruleId }) => ids.has(ruleId),
-      overrideConfig: {
-        files: ["**/*.ts"],
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    for (const [file, rule, violation, cleanSource] of cases) {
-      const incumbent = incumbents.get(rule);
-      if (!incumbent) continue;
-      for (const [source, expected] of [
-        [violation, 1],
-        [cleanSource, 0],
-      ] as const) {
-        const [result] = await eslint.lintText(source, {
-          filePath: path.join(root, file),
-        });
-        expect(result?.fatalErrorCount).toBe(0);
-        expect(
-          result?.messages.filter(
-            (message) => message.ruleId === incumbent && message.severity === 2,
-          ),
-        ).toHaveLength(expected);
-      }
-    }
-  },
-);
 
 const unitTests = "tests/unit/**/*.test.{ts,tsx}";
 const apiTests = "packages/api/tests/unit/**/*.test.{ts,tsx}";

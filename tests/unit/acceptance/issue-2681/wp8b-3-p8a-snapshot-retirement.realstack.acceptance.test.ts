@@ -151,7 +151,8 @@ function adminRequestResolver() {
 }
 
 type AdminAnswer =
-  { status: number; location?: string | null } | { handler: string };
+  | { status: number; location?: string | null }
+  | { handler: string };
 
 async function adminRouter() {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");

@@ -33,6 +33,7 @@ import {
   type GiftRequest,
   type Outcome,
 } from "./wp8a-rest2a-harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -53,7 +54,13 @@ const begin = (client: pg.Client, r: GiftRequest) =>
     : beginOnHost(client, r);
 
 const AMOUNT = 5000;
-const seconds = () => Math.floor(Date.now() / 1000);
+
+async function eventTime(client: pg.Client, agoSeconds = 0) {
+  const clock = await client.query<{ seconds: string }>(
+    "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS seconds",
+  );
+  return Number(clock.rows[0]!.seconds) - agoSeconds;
+}
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 issue 2857 item 61: the signed-in repeat-gift check (real stack, every test rolled back unless it says two sessions)",
@@ -143,12 +150,11 @@ describe.skipIf(!ADMIN_URL)(
       r: GiftRequest,
       effect: "succeeded" | "processing" | "payment_failed" | null,
       agoSeconds = 300,
-      at?: number,
     ) {
       const g = begun(await begin(client, { ...r, key: randomUUID() }));
       const pi = paymentIntent();
       await recordReference(client, g.donation_id, pi);
-      if (effect)
+      if (effect) {
         await work(
           client,
           (
@@ -156,10 +162,11 @@ describe.skipIf(!ADMIN_URL)(
               type: `payment_intent.${effect}`,
               pi,
               amount: g.amount,
-              created: at ?? seconds() - agoSeconds,
+              created: await eventTime(client, agoSeconds),
             })
           ).id,
         );
+      }
       return { ...g, pi };
     }
 
@@ -237,22 +244,17 @@ describe.skipIf(!ADMIN_URL)(
     it("the window is 15 minutes, judged by the database's clock: paid 14:50 ago pauses, 15:10 ago is clear; a processing gift pauses as processing (bot round B5: each boundary case is ten seconds from the cutoff by the database's clock)", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
-        await role(db, null);
-        const dbNow = Number(
-          (
-            await db.query(
-              "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS s",
-            )
-          ).rows[0].s,
-        );
         const inside = await donorLogin(db, w.A);
         const r1 = signed(w.hostsA.home, w.A.fund, inside);
-        await prior(db, w.A, r1, "succeeded", 0, dbNow - 890);
-        expect(await check(db, r1)).toMatchObject({ prior_state: "paid" });
+        await prior(db, w.A, r1, "succeeded", 890);
+        expect(await check(db, r1)).toMatchObject({
+          prior_state: "paid",
+          minutes_ago: 14,
+        });
 
         const outside = await donorLogin(db, w.A);
         const r2 = signed(w.hostsA.home, w.A.fund, outside);
-        await prior(db, w.A, r2, "succeeded", 0, dbNow - 910);
+        await prior(db, w.A, r2, "succeeded", 910);
         expect(await check(db, r2)).toEqual({ state: "clear" });
 
         const processing = await donorLogin(db, w.A);
@@ -315,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("a linked login is matched by its one donor, on a gift whose contact row does not name the login (bot round B4); two donors on its Party make the check uncertain", () =>
+    it("a linked login still matches its donor's paid gift after a second donor is refused, even when the contact row names no login", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const linked = await donorLogin(db, w.A, { link: true, donor: true });
@@ -348,28 +350,25 @@ describe.skipIf(!ADMIN_URL)(
         expect(await check(db, r)).toMatchObject({ prior_state: "paid" });
 
         await role(db, null);
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Second Donor')",
-          [w.A.tenant, linked.party],
-        );
+        await expectSecondDonorRefused(db, w.A.tenant, linked.party!);
         expect(await check(db, { ...r, key: randomUUID() })).toMatchObject({
           state: "paused",
-          outcome: "check_unavailable",
-          reason: "multiple_donors",
+          outcome: "match_found",
+          prior_state: "paid",
         });
       }));
 
-    it("bot round B2: clear is refused as stale when the login's Party holds more than one donor by the time it begins, and starts no gift; checking again meets the multiple_donors pause", () =>
+    it("a refused second donor leaves the repeat check clear, but an intervening send makes it stale and pauses a fresh check without starting another gift", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const linked = await donorLogin(db, w.A, { link: true, donor: true });
         const r = signed(w.hostsA.home, w.A.fund, linked);
         expect(await check(db, r)).toEqual({ state: "clear" });
         await role(db, null);
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Second Donor')",
-          [w.A.tenant, linked.party],
-        );
+        await expectSecondDonorRefused(db, w.A.tenant, linked.party!);
+        expect(await check(db, r)).toEqual({ state: "clear" });
+        const sending = begun(await begin(db, { ...r, key: randomUUID() }));
+        await claim(db, sending.operation_id);
         const before = await intakeCounts(db, w.A.tenant);
         expect(refusal(await checked(db, r, "clear"))).toBe(
           "22023 repeat_check_stale",
@@ -377,7 +376,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
         expect(await check(db, { ...r, key: randomUUID() })).toMatchObject({
           outcome: "check_unavailable",
-          reason: "multiple_donors",
+          reason: "send_unknown",
         });
       }));
 
@@ -717,7 +716,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi: pending.pi,
           amount: pending.amount,
-          created: seconds(),
+          created: await eventTime(db),
         });
         await role(db, null);
         await db.query("COMMIT");
@@ -839,7 +838,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
-              created: seconds() - 120,
+              created: await eventTime(db, 120),
             })
           ).id,
         );
@@ -866,7 +865,7 @@ describe.skipIf(!ADMIN_URL)(
                 type: "payment_intent.canceled",
                 pi: g.pi,
                 amount: g.amount,
-                created: seconds() - 60,
+                created: await eventTime(db, 60),
               })
             ).id,
           );
@@ -920,7 +919,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.payment_failed",
               pi: g.pi,
               amount: g.amount,
-              created: seconds() - 30,
+              created: await eventTime(db, 30),
             })
           ).id,
         );
@@ -1002,7 +1001,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await take(kept)).toMatchObject({ admitted: true });
       }));
 
-    it("fix round R9 and R10: no repeat column reaches donations; the audit row is staff's alone; terms that cannot be given are refused before any pause, also for a Party with two donors", () =>
+    it("repeat checks add no donation columns, keep the audit staff-only and refuse invalid terms before any pause after a second donor is refused", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
@@ -1039,10 +1038,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(0);
 
         await role(db, null);
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Second Donor')",
-          [w.A.tenant, login.party],
-        );
+        await expectSecondDonorRefused(db, w.A.tenant, login.party!);
         for (const bad of [
           { ...r, key: randomUUID(), lines: [{ fund: w.A.fund, amount: 10 }] },
           {
@@ -1070,7 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
-          created: seconds(),
+          created: await eventTime(db),
         });
         await role(db, null);
         await db.query("COMMIT");
@@ -1111,7 +1107,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
-          created: seconds(),
+          created: await eventTime(db),
         });
         await role(db, null);
         await db.query("COMMIT");
@@ -1261,7 +1257,7 @@ describe.skipIf(!ADMIN_URL)(
               type: "payment_intent.succeeded",
               pi,
               amount: g.amount,
-              created: seconds() - 60,
+              created: await eventTime(db, 60),
             });
             sql =
               "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";
@@ -1336,7 +1332,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "payment_intent.succeeded",
           pi,
           amount: g.amount,
-          created: seconds() - 120,
+          created: await eventTime(db, 120),
         });
         await role(db, null);
         await db.query("SET LOCAL session_replication_role = replica");
@@ -1410,16 +1406,13 @@ describe.skipIf(!ADMIN_URL)(
           }).toEqual({ waited: true, first: "committed", second: "committed" });
         }));
 
-    it("addendum B5 and B6: an existing fund that is not active, a fee cover past its bound and an organization that is not active are refused before any pause row, also for a Party with two donors", () =>
+    it("after a second donor is refused, an inactive fund, excessive fee cover and an inactive organization still fail before any pause", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const login = await donorLogin(db, w.A, { link: true, donor: true });
         const r = signed(w.hostsA.home, w.A.fund, login);
         await role(db, null);
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Second Donor')",
-          [w.A.tenant, login.party],
-        );
+        await expectSecondDonorRefused(db, w.A.tenant, login.party!);
 
         const huge = checkArgs({ ...r, fee: 100_000_000_000_000_000 });
         expect(refusal(await asService(db, CHECK, huge))).toMatch(/^22023 /);

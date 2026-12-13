@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
 const recovery = vi.hoisted(() => ({ retry: vi.fn(), clear: vi.fn() }));
 vi.mock(

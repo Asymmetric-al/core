@@ -14,17 +14,11 @@ import { setPlatform } from "@ui-sdk/core/testing";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the composer's public boundary.
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
-// eslint-disable-next-line no-restricted-imports -- AL-1967 The inbox's retry control shares the composer's recovery provider.
 import { SupportFailureBanner } from "../../../../../../../apps/admin/features/support-hub/components/SupportFailureBanner";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The composer reports failed sends through this provider, as in the inbox.
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
-// eslint-disable-next-line no-restricted-imports -- AL-2674 The list a held conversation write waits on is the inbox's own conversations read.
 import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
-// eslint-disable-next-line no-restricted-imports -- AL-2674 The thread the agent checks before Retry is the inbox's own messages read.
 import { useSupportMessages } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-messages";
-// eslint-disable-next-line no-restricted-imports -- AL-2674 A send whose outcome is unknown stays held across tests until it is forgotten.
 import {
   forgetSupportWrites,
   SUPPORT_WRITE_HELD,
@@ -33,7 +27,6 @@ import {
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../../../../packages/database/providers/query-provider";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Fixtures use the app's public wire-format types.
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 import type { ReactNode } from "react";

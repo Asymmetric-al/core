@@ -163,14 +163,12 @@ jobs:
       - run: bun ci --no-cache --backend=copyfile
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
-      - name: Run affected lint on pull requests
-        if: github.event_name == 'pull_request'
-        env:
-          TURBO_SCM_BASE: origin/${{ github.base_ref }}
-        run: bunx turbo run lint --affected --filter=./apps/* --filter=./packages/* --filter=./tooling/*
-      - name: Run full lint on protected branch pushes
-        if: github.event_name != 'pull_request'
+      - name: Run repository lint
         run: bun run lint
+      - name: Verify pending lint scopes
+        env:
+          LINT_PENDING_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '') }}
+        run: bun run verify:lint-pending
       - name: Check the comment ratchet
         env:
           COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}

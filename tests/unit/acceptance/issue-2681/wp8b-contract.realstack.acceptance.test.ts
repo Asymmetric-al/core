@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { Replay } from "../issue-2674/privileges-harness";
 import { inTx, role } from "./wp8a-p2r1a-harness";
 import { person } from "./wp8a-rest1-harness";
 import {
@@ -24,6 +23,8 @@ import {
   checkMigrationOrder,
   listSourceMigrations,
 } from "../../../../scripts/release/migration-heads.mjs";
+import { Replay } from "../issue-2674/privileges-harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
@@ -217,7 +218,8 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           )
         ).rows[0] as
-          { wait_event: string | null; blockers: number } | undefined;
+          | { wait_event: string | null; blockers: number }
+          | undefined;
         if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
@@ -650,15 +652,23 @@ describe.skipIf(!ADMIN_URL)(
           donorProfile: true,
           confirmed: false,
         });
-        const claimer = await person(db, w.A, { link: true, donor: true });
+        const claimer = await person(db, w.A, { link: true });
         const beside = await person(db, w.A);
-        const shareA = await person(db, w.A, { donorProfile: true });
-        const shareB = await person(db, w.A);
+        const sharedWorker = await person(db, w.A, { worker: true });
+        const sharedDonor = await person(db, w.A);
         await role(db, null);
         await db.query(
           "INSERT INTO public.donors (tenant_id, party_id, profile_id, name) VALUES ($1, $2, $3, 'Beside Donor'), ($1, $4, $5, 'Share Donor')",
-          [w.A.tenant, claimer.party, beside.user, shareA.party, shareB.user],
+          [
+            w.A.tenant,
+            claimer.party,
+            beside.user,
+            sharedWorker.party,
+            sharedDonor.user,
+          ],
         );
+        await expectSecondDonorRefused(db, w.A.tenant, claimer.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, sharedWorker.party!);
         const second = randomUUID();
         await db.query(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Second Party')",
@@ -702,13 +712,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(await links(linked.user)).toEqual([
           { party_id: linked.party, linked_via: "account_claim" },
         ]);
+        expect(await links(claimer.user)).toEqual([
+          { party_id: claimer.party, linked_via: "account_claim" },
+        ]);
         for (const skipped of [
           twoParties,
           deleted,
           unconfirmed,
           beside,
-          shareA,
-          shareB,
+          sharedWorker,
+          sharedDonor,
         ])
           expect(await links(skipped.user)).toEqual([]);
         expect(await audits()).toEqual([

@@ -189,7 +189,12 @@ function TaskListSkeleton() {
 }
 
 type ViewFilter =
-  "all" | "active" | "completed" | "overdue" | "today" | "deferred";
+  | "all"
+  | "active"
+  | "completed"
+  | "overdue"
+  | "today"
+  | "deferred";
 type ViewMode = "list" | "board";
 const emptyTaskTitles: Record<ViewFilter, string> = {
   all: "No tasks yet",

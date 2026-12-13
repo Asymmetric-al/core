@@ -5015,7 +5015,7 @@ capacity, payment, accounting, and reconciliation.
     accountant-certified policy/source contract; the later cash claimant return
     and expense advance return remain distinct typed occurrences.
 14. **Launch is artifact/evidence complete without money movement.** `Handle
-outside Asym` is the permanent complete lane. D16 does not copy D15's
+    outside Asym` is the permanent complete lane. D16 does not copy D15's
     provider operation portfolio, hold claimant bank details, or create a
     collections product.
 15. **Claimant language advances only with proof.** **Advance being processed**
@@ -6443,7 +6443,7 @@ person/resource-scoped grants, Active-Tenant-Assignment binding, governance epoc
   client cannot substitute a Party, principal, membership, purpose, Field
   Account, or notification recipient from another scope.
 - Exactly one Field Account exists per `Tenant × Legal Entity × Support
-Assignment × ISO currency`, preserving D6. Account arithmetic never depends
+  Assignment × ISO currency`, preserving D6. Account arithmetic never depends
   on the current number or identity of participants.
 - Participant memberships are prospective, effective-dated, source- and actor-
   evidenced, and append-only-corrected. Native uniqueness/non-overlap
@@ -6489,12 +6489,12 @@ Neither is the Phase 21 many-participant authorization model.
 - All D19 raw tables and current participation/access projections are browser-
   inaccessible and server-only. The browser receives only the purpose-built,
   field-allowlisted projection returned after `resolveProjection(principal,
-active_assignment, target, purpose)` and an exact server-side Tenant, Legal
+  active_assignment, target, purpose)` and an exact server-side Tenant, Legal
   Entity, Support Assignment, and version check.
 - Every D19 table has RLS enabled and forced, a unified
   `current_tenant_id()` policy, explicit least-privilege grants, deployed-
   catalog proof, and no `USING (true)` authenticated escape. `FORCE ROW LEVEL
-SECURITY` limits ordinary owner bypass; it does not pretend to constrain
+  SECURITY` limits ordinary owner bypass; it does not pretend to constrain
   superuser/`BYPASSRLS` or Supabase service/secret-key work.
 - Every privileged server path therefore performs the same explicit Phase 12
   authorization and scope checks before any read or mutation. A service key is
@@ -6707,7 +6707,7 @@ module.
 ### Corrective interpretation applied
 
 1. Field Account financial scope is now exact `Tenant × Legal Entity × Support
-Assignment × ISO currency`; worker/payee scope applies only to person-
+   Assignment × ISO currency`; worker/payee scope applies only to person-
    specific expense, compensation, handoff, and payment authorities.
 2. D3 classification/lifecycle selectors require explicit prospective source-
    labelled Support-Assignment applicability and never infer from participant
@@ -7827,7 +7827,7 @@ The missionary sees one plain-language story:
 - when balance publication is disabled: `USD 7,287.00 recorded as support`;
 - partial state: `Part of this gift has been converted to cash`;
 - retained property: `This noncash gift was retained for ministry use and is
-not included in the support balance`.
+  not included in the support balance`.
 
 `How this amount was determined` may show the plain gross-minus-cost equation.
 It must not expose gift-date tax value, internal valuation, brokerage account
@@ -8120,9 +8120,9 @@ it never edits the relied-upon decision.
 Capacity copy must tell the literal truth:
 
 - with exact reservation: `The organization has set aside support capacity for
-this plan.`
+  this plan.`
 - without reservation: `Approved as planned. Support capacity will be checked
-separately.`
+  separately.`
 
 It never says `funds available`, `spending power`, `guaranteed reimbursement`,
 `ready to pay`, `your money`, or `paid`.
@@ -8464,7 +8464,7 @@ Then it shows exactly one capacity sentence:
 
 - approval only: `Support capacity will be checked separately.`
 - reserved: `The organization set aside USD 2,000 of support capacity for this
-plan. This is not cash available to spend or a reimbursement guarantee.`
+  plan. This is not cash available to spend or a reimbursement guarantee.`
 
 Primary action is **Add expense to this plan**. It may prefill compatible plan
 context, but the claimant still confirms actual amount, currency, incurred
@@ -9257,7 +9257,7 @@ rather than route-by-route implementation guesses.
 ### Current product and security evidence
 
 - SAP Concur separates `Can Prepare`, `Can Submit Reports`, and `Can View
-Receipts`, supports prepare-without-submit, and audits the delegate actor.
+  Receipts`, supports prepare-without-submit, and audits the delegate actor.
 - Ramp assistants can help specifically assigned users under their own actor
   identity, but Ramp's broader card/balance visibility is unnecessary and too
   permissive for Asym's missionary context.
@@ -10458,7 +10458,7 @@ those records remain lawfully retained and accessible. Four clearly different
 actions reuse one package compiler without pretending to be the same product:
 
 1. **Export this view** - a filtered analysis snapshot, labelled `Not a complete
-records archive`.
+   records archive`.
 2. **Download record copy** - an accessible PDF/print view, exact manifest, and
    authorized originals for one claim, statement, package, or other record.
 3. **Create Phase 21 records archive** - a manifest-complete portable package
@@ -11949,7 +11949,7 @@ proved.
   applies Tier 1 to the business portion of the first 14,000 kilometres of total
   vehicle travel, including private travel, then Tier 2 after total travel
   crosses the threshold. That is direct proof that `distance already
-reimbursed` is not a safe universal field label and that future facts can
+  reimbursed` is not a safe universal field label and that future facts can
   remain outside Asym.
 - [The IRS's current 2026 mileage history](https://www.irs.gov/tax-professionals/standard-mileage-rates)
   includes a 1 July 2026 rate change. Effective time, source revision, policy

@@ -59,7 +59,7 @@ export type PdfTemplateMigrationStatus =
 export type PdfTemplatePageSize = (typeof PDF_TEMPLATE_PAGE_SIZES)[number];
 export type PdfTemplateOrientation = (typeof PDF_TEMPLATE_ORIENTATIONS)[number];
 
-export type { PdfTemplateMargins };
+export type { PdfTemplateMargins } from "./answers";
 export type PdfTemplateRow = PdfTemplateRowAnswer;
 
 export interface PdfTemplateMutationInput {

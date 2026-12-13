@@ -626,7 +626,7 @@ preregistered research plan before collection.
   actionability, decisions, terminal outcomes, and holder-visible truth.
 - **D46-RA002 — Repository fact:** D43's closed lifecycle is
   `pending_review | withdrawn | resolved_kept | resolved_removed |
-no_longer_applicable`.
+  no_longer_applicable`.
 - **D46-RA003 — Repository fact:** D43 defines no due date, SLA, expiry, urgency
   transition, business calendar, or no-response action.
 - **D46-RA004 — Repository fact:** one exact current direct source has at most one

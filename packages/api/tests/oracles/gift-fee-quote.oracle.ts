@@ -94,7 +94,8 @@ type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 
 const seenAt = (trace: ReadonlyArray<Observation>, checkpoint: string) =>
   trace.find((observation) => observation.checkpoint === checkpoint)?.value as
-    Outcome | undefined;
+    | Outcome
+    | undefined;
 
 const replaceAt = (
   trace: ReadonlyArray<Observation>,
@@ -762,7 +763,8 @@ const quoteCardAndWallet = (
 
 const observedPair = (trace: ReadonlyArray<Observation>) =>
   trace.find((observation) => observation.checkpoint === "quoted")?.value as
-    { card: Outcome; wallet: Outcome } | undefined;
+    | { card: Outcome; wallet: Outcome }
+    | undefined;
 
 function withWallet(
   trace: ReadonlyArray<Observation>,

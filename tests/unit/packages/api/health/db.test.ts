@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
@@ -36,9 +36,9 @@ function createThenableQuery(result: QueryResult) {
 }
 
 function createRequest(headers?: HeadersInit): NextRequest {
-  return new Request("https://example.com/api/health/db", {
+  return new NextRequest("https://example.com/api/health/db", {
     headers,
-  }) as NextRequest;
+  });
 }
 
 function mockClientWithQuery(result: QueryResult) {

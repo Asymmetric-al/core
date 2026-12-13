@@ -15,16 +15,30 @@ import {
 import type { ContributionDesignationSet } from "@asym/database/types";
 
 export type ContributionGridStatus =
-  SharedContributionPaymentStatus | "processing";
+  | SharedContributionPaymentStatus
+  | "processing";
 
 export type ContributionGridType =
-  "One-time" | "Recurring" | "Pledge" | "In-kind";
+  | "One-time"
+  | "Recurring"
+  | "Pledge"
+  | "In-kind";
 
 export type ContributionGridPaymentMethod =
-  "Credit Card" | "Bank Transfer" | "Check" | "Cash" | "PayPal" | "Other";
+  | "Credit Card"
+  | "Bank Transfer"
+  | "Check"
+  | "Cash"
+  | "PayPal"
+  | "Other";
 
 export type ContributionGridSource =
-  "Online" | "Mobile" | "In-person" | "Mail" | "Phone" | "Import";
+  | "Online"
+  | "Mobile"
+  | "In-person"
+  | "Mail"
+  | "Phone"
+  | "Import";
 
 export type ContributionReceiptStatus = SharedContributionReceiptStatus;
 
@@ -296,6 +310,7 @@ export function buildContributionGridRow({
   corrections,
   designationSet,
   refundBasis,
+  amountNetOfRefunds,
 }: {
   donation: RawDonation;
   donor: RawDonor;
@@ -306,6 +321,7 @@ export function buildContributionGridRow({
   corrections?: SharedContributionCorrectionInput[];
   designationSet?: ContributionDesignationSet;
   refundBasis?: BuildSharedContributionRowFieldsInput["refundBasis"];
+  amountNetOfRefunds?: boolean;
 }): ContributionGridRow {
   const shared = buildSharedContributionRowFields({
     donation,
@@ -317,6 +333,7 @@ export function buildContributionGridRow({
     corrections,
     designationSet,
     refundBasis,
+    amountNetOfRefunds,
   });
   const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
   const receiptStatus = shared.receiptStatus;
@@ -337,7 +354,9 @@ export function buildContributionGridRow({
     donorLocation: donor?.location ?? null,
     organizationName: donor?.organization ?? null,
     amount: shared.amountCents,
-    amountGross: shared.amountCents,
+    amountGross: shared.amountNetOfRefunds
+      ? (refundBasis?.originalAmountCents ?? shared.amountCents)
+      : shared.amountCents,
     amountNet: null,
     amountFee: null,
     amountTaxDeductible: null,

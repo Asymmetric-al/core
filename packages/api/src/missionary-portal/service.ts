@@ -341,7 +341,9 @@ export async function getMissionaryPortalSnapshot(
       cover_url: (projectedSelf.cover_url as string | null | undefined) ?? null,
       social_links:
         (projectedSelf.social_links as
-          Record<string, unknown> | null | undefined) ?? null,
+          | Record<string, unknown>
+          | null
+          | undefined) ?? null,
     };
   }
 

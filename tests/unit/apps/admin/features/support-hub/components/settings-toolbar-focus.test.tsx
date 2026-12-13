@@ -3,7 +3,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual application boundary from the central test tree.
 import { SettingsToolbar } from "../../../../../../../apps/admin/features/support-hub/components/settings/SettingsToolbar";
 
 afterEach(cleanup);

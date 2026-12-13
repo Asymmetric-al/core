@@ -6,7 +6,12 @@ import type {
 } from "./contribution-shared";
 
 export type CrmTimelineEntryKind =
-  "gift" | "receipt" | "note" | "task" | "activity" | "support";
+  | "gift"
+  | "receipt"
+  | "note"
+  | "task"
+  | "activity"
+  | "support";
 
 /**
  * Contribution operations that can be surfaced inline from CRM gift rows.
@@ -15,12 +20,10 @@ export type CrmTimelineEntryKind =
  */
 export type CrmGiftInlineActionType =
   | "approve_staged_gift"
-  | "retry_staged_gift"
   | "resend_receipt"
   | "refund"
   | "amount_correction"
-  | "fund_correction"
-  | "stripe_replay";
+  | "fund_correction";
 
 export interface CrmGiftInlineActionEntry {
   actionType: CrmGiftInlineActionType;

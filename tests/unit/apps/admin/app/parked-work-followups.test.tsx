@@ -2,6 +2,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -171,6 +172,176 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
         ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value,
       ).toBe("Reviewed evidence");
       expect(reads).toBe(1);
+    }
+  },
+);
+it.each([
+  ["checking", "Asking the provider", false],
+  ["retry", "We could not check with the provider. We’ll try again.", false],
+  [
+    "absent",
+    "The provider has no record of this refund. You may abandon it.",
+    true,
+  ],
+  ["adopted", "Refund adopted and recorded.", false],
+  [
+    "disconnected",
+    "The original payment account is disconnected. The refund remains reserved.",
+    false,
+  ],
+  [
+    "exhausted",
+    "We could not verify this refund. Automatic checks have stopped.",
+    false,
+  ],
+] as const)(
+  "shows the refund check and allowed decision for %s",
+  async (refundCheck, text, canAbandon) => {
+    vi.mocked(ownApiFetch).mockResolvedValue(
+      Response.json({
+        items: [
+          {
+            ...operation,
+            requestKind: "refund",
+            state: refundCheck === "adopted" ? "linked" : "parked",
+            refundCheck,
+            refundCanRetry: false,
+            refundCanAbandon: canAbandon,
+          },
+        ],
+        next: null,
+      }),
+    );
+    const ui = show();
+    expect(await ui.findByText(text)).toBeTruthy();
+    expect(
+      Boolean(ui.queryByRole("button", { name: "Abandon operation" })),
+    ).toBe(canAbandon);
+    expect(ui.queryByRole("button", { name: "Retry operation" })).toBeNull();
+    expect(ui.queryByText("Waiting for signed refund evidence.")).toBeNull();
+  },
+);
+
+it("clears a withdrawn abandon action so the form does not auto-open when absence proof returns", async () => {
+  const absentItem = {
+    ...operation,
+    id: "refund-op",
+    requestKind: "refund",
+    state: "parked",
+    refundCheck: "absent",
+    refundCanRetry: false,
+    refundCanAbandon: true,
+  };
+  const expiredItem = {
+    ...absentItem,
+    refundCheck: "scheduled",
+    refundCanAbandon: false,
+  };
+  let phase = 0;
+  vi.mocked(ownApiFetch).mockImplementation(async () => {
+    phase += 1;
+    const item = phase === 3 ? expiredItem : absentItem;
+    return Response.json({ items: [item], next: null });
+  });
+  const ui = show();
+  fireEvent.click(await ui.findByRole("button", { name: "Abandon operation" }));
+  fireEvent.change(ui.getByLabelText("Decision reason"), {
+    target: { value: "Verified absent" },
+  });
+
+  await getQueryClient().invalidateQueries({
+    queryKey: ["parked-provider-work"],
+  });
+  await waitFor(() => expect(phase).toBe(2));
+  expect(ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value).toBe(
+    "Verified absent",
+  );
+
+  await getQueryClient().invalidateQueries({
+    queryKey: ["parked-provider-work"],
+  });
+  await waitFor(() => expect(phase).toBe(3));
+  await ui.findByText("Waiting to check with the provider.");
+  expect(ui.queryByLabelText("Decision reason")).toBeNull();
+
+  await getQueryClient().invalidateQueries({
+    queryKey: ["parked-provider-work"],
+  });
+  await waitFor(() => expect(phase).toBe(4));
+  await ui.findByRole("button", { name: "Abandon operation" });
+  expect(ui.queryByLabelText("Decision reason")).toBeNull();
+});
+
+it.each(["adopted", "failed"] as const)(
+  "keeps polling linked pending refunds and stops once the check reaches %s",
+  async (terminalCheck) => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "Date",
+      ],
+    });
+    try {
+      let reads = 0;
+      vi.mocked(ownApiFetch).mockImplementation(async () => {
+        reads += 1;
+        return Response.json({
+          items: [
+            {
+              ...operation,
+              id: "linked-refund",
+              requestKind: "refund",
+              state: "linked",
+              refundCheck: reads === 1 ? "pending" : terminalCheck,
+              refundCanRetry: false,
+              refundCanAbandon: false,
+            },
+          ],
+          next: null,
+        });
+      });
+      const flushQuery = async () => {
+        for (
+          let step = 0;
+          step < 50 && getQueryClient().isFetching() > 0;
+          step += 1
+        ) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1);
+        });
+      };
+      const ui = show();
+      await flushQuery();
+      expect(reads).toBe(1);
+      expect(
+        ui.getByText("The provider has the refund. Waiting for confirmation."),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await flushQuery();
+      expect(reads).toBe(2);
+      expect(
+        ui.getByText(
+          terminalCheck === "adopted"
+            ? "Refund adopted and recorded."
+            : "The provider reported that the refund failed or was canceled.",
+        ),
+      ).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      await flushQuery();
+      expect(reads).toBe(2);
+    } finally {
+      vi.useRealTimers();
     }
   },
 );

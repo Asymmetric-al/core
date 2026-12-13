@@ -64,7 +64,7 @@ describe("contribution correction notification policy", () => {
   it("does not resolve templates for non-notification action types", () => {
     expect(
       resolveContributionCorrectionTemplateVariant({
-        actionType: "crm_repost",
+        actionType: "approve_staged_gift",
       }),
     ).toBeNull();
   });

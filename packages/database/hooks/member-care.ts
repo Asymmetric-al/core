@@ -11,7 +11,10 @@ import { getAdminSurfaceQueryKey } from "../query-keys";
 import type { QueryClient, UseQueryResult } from "@tanstack/react-query";
 
 export type MemberCarePriority =
-  "Healthy" | "Needs Attention" | "At Risk" | "Crisis";
+  | "Healthy"
+  | "Needs Attention"
+  | "At Risk"
+  | "Crisis";
 
 export type MemberCareActivityType =
   | "Video Call"

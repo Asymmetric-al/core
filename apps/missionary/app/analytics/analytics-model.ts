@@ -4,10 +4,7 @@
  * months.
  */
 
-import {
-  formatCents,
-  summarizeMoney,
-} from "@asym/missionary/components/money-units";
+import { summarizeMoney } from "@asym/missionary/components/money-units";
 
 export type AnalyticsGift = {
   amountCents: number;
@@ -26,7 +23,7 @@ const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", {
   month: "long",
   year: "numeric",
 });
-export const formatMoney = formatCents;
+export { formatCents as formatMoney } from "@asym/missionary/components/money-units";
 
 /** The two series of the year-over-year chart, as its legend names them. */
 export const YEAR_OVER_YEAR_SERIES = {

@@ -5,6 +5,6 @@ export { publishedPageSchema } from "./contract";
 
 export type Page = PublishedPage;
 
-export const read = readPublishedPage;
+export const read = () => readPublishedPage;
 
 export const loadReader = () => import("./reader");

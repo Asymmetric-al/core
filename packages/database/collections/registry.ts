@@ -8,7 +8,9 @@ export type CollectionRegistryKind =
   | "server-only";
 
 export type CollectionMutationPolicy =
-  "collection-crud" | "server-command" | "read-only";
+  | "collection-crud"
+  | "server-command"
+  | "read-only";
 
 export interface CollectionRegistryEntry {
   name: string;

@@ -7,6 +7,6 @@ export { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
 
 export type Client = AdminClient;
 
-export const connect = createServerClient;
+export const connect = () => createServerClient;
 
 export const loadAdmin = () => import("../../../../../apps/admin/table");

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
+import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,7 @@ import { GET as annualExport } from "../../../../packages/api/src/donor-portal/s
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { AuthContext } from "../../../../packages/auth/context";
@@ -80,6 +82,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "pR",
         "pR2",
         "pT",
+        "pT2",
         "dLA",
         "dLB",
         "dC",
@@ -151,7 +154,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       }) as AuthContext;
     const request = (path: string, who: Person, tenant = TA) =>
-      new Request(`http://localhost${path}`, {
+      new NextRequest(`http://localhost${path}`, {
         headers: {
           authorization: `Bearer ${token[who]}`,
           "x-asym-tenant": tenant,
@@ -239,8 +242,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query(
           `insert into public.parties (id, tenant_id, display_name) values
              ($1, $9, 'Linked A'), ($2, $10, 'Linked B'), ($3, $9, 'Claimed'), ($4, $9, 'Staff own'),
-             ($5, $9, 'Stale'), ($6, $9, 'Relinked old'), ($7, $9, 'Relinked new'), ($8, $9, 'Twin')`,
-          [k.pLA, k.pLB, k.pC, k.pS, k.pX, k.pR, k.pR2, k.pT, TA, TB],
+             ($5, $9, 'Stale'), ($6, $9, 'Relinked old'), ($7, $9, 'Relinked new'),
+             ($8, $9, 'Twin'), ($11, $9, 'Twin')`,
+          [k.pLA, k.pLB, k.pC, k.pS, k.pX, k.pR, k.pR2, k.pT, TA, TB, k.pT2],
         );
         const donors: [string, string, string, string | null][] = [
           [k.dLA!, TA, k.pLA!, user.linked],
@@ -250,7 +254,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.dX!, TA, k.pX!, user.stale],
           [k.dR!, TA, k.pR!, user.relinked],
           [k.dT1!, TA, k.pT!, null],
-          [k.dT2!, TA, k.pT!, null],
+          [k.dT2!, TA, k.pT2!, null],
         ];
         for (const [id, tenant, party, profile] of donors)
           await db.query(
@@ -289,8 +293,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.plC, TA, k.dC],
         );
         await db.query(
-          "insert into public.donor_feed_preferences (tenant_id, donor_id, follow_org) values ($1, $2, true), ($1, $3, true)",
-          [TA, k.dC, k.dX],
+          "insert into public.donor_feed_preferences (tenant_id, donor_id, follow_org) values ($1, $2, true), ($1, $3, true), ($1, $4, true)",
+          [TA, k.dC, k.dX, k.dT1],
         );
         await db.query("commit");
       } catch (error) {
@@ -366,8 +370,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
       const portal = await getPortal(request("/api/donor/portal", who, tenant));
       out.portal = portal.status;
+      if (portal.status === 200) {
+        const body = await portal.json();
+        out.portalGifts = body.portal.donations
+          .map((gift: { id: string }) => gift.id)
+          .sort();
+      }
       const donations = await getDonations(
-        request("/api/donations", who, tenant) as never,
+        request("/api/donations", who, tenant),
       );
       out.donations =
         donations.status === 200
@@ -393,6 +403,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         snapshot: { gifts: [k.gC], pledges: [k.plC] },
         statements: [k.gC],
         portal: 200,
+        portalGifts: [k.gC],
         donations: [k.gC],
         feed: "stored",
       });
@@ -403,11 +414,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         resolver: { status: "found", donor: { id: k.dLA } },
         snapshot: { gifts: [k.gLA], pledges: [] },
         portal: 200,
+        portalGifts: [k.gLA],
         donations: [k.gLA],
       });
       expect(await readAll("linked", TB)).toMatchObject({
         resolver: { status: "found", donor: { id: k.dLB } },
         snapshot: { gifts: [k.gLB], pledges: [] },
+        portal: 200,
+        portalGifts: [k.gLB],
         donations: [k.gLB],
       });
     });
@@ -436,13 +450,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ]);
     });
 
-    it("two donors on one (organization, Party) refuse cleanly: the portal and the donations route 409, feed preferences its existing 409, and no reader names either (red: the old readers find none by profile)", async () => {
+    it("after the owner is refused a second donor on the linked Party, every reader still sees only that Party's donor and gifts", async () => {
+      await db.query("begin");
+      try {
+        await expectSecondDonorRefused(db, TA, k.pT!);
+      } finally {
+        await db.query("rollback");
+      }
       expect(await readAll("twin")).toEqual({
-        resolver: { status: "multiple" },
-        snapshot: 409,
-        portal: 409,
-        donations: 409,
-        feed: 409,
+        resolver: { status: "found", donor: { id: k.dT1 } },
+        snapshot: { gifts: [k.gT1], pledges: [] },
+        statements: [k.gT1],
+        portal: 200,
+        portalGifts: [k.gT1],
+        donations: [k.gT1],
+        feed: "stored",
       });
     });
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
@@ -508,7 +530,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         s.auth = auth(who, TA);
         const response = await annualExport(
-          request("/api/donor/statements/2007", who) as never,
+          request("/api/donor/statements/2007", who),
           { params: Promise.resolve({ year: String(year) }) },
         );
         expect(response.status).toBe(200);
@@ -553,9 +575,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [gift, TA, k.dC, missionary, `${new Date().getUTCFullYear()}-03-01`],
         );
         s.auth = auth("claimed");
-        const res = await getDonations(
-          request("/api/donations", "claimed") as never,
-        );
+        const res = await getDonations(request("/api/donations", "claimed"));
         const body = (await res.json()) as {
           donations: {
             id: string;

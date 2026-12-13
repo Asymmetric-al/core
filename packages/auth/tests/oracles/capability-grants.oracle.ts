@@ -69,7 +69,8 @@ const SPEC_ROLE_SCOPED_MISSION_CONTROL =
   'openspec/specs/platform-boundaries/spec.md § Role-Scoped Surface Boundaries :: "If an action requires organizational operational depth, broad record visibility, cross-role coordination, finance-sensitive handling, approval control, or tenant-wide administration, it MUST belong in Mission Control first."';
 
 type Outcome =
-  { readonly granted: ReadonlyArray<string> } | { readonly refused: string };
+  | { readonly granted: ReadonlyArray<string> }
+  | { readonly refused: string };
 
 const REFUSED: Outcome = { refused: "CapabilityResolutionError" };
 const NOTHING: Outcome = { granted: [] };
@@ -2171,7 +2172,8 @@ function assignmentWithUnspecializedStates(
 }
 
 type CareOutcome =
-  { readonly careAccess: boolean } | { readonly refused: string };
+  | { readonly careAccess: boolean }
+  | { readonly refused: string };
 
 function careOf(outcome: Outcome): CareOutcome {
   return "granted" in outcome
@@ -2268,7 +2270,8 @@ oracleProperty({
 });
 
 type WideningOutcome =
-  { readonly approvesWidening: boolean } | { readonly refused: string };
+  | { readonly approvesWidening: boolean }
+  | { readonly refused: string };
 
 function wideningOf(outcome: Outcome): WideningOutcome {
   return "granted" in outcome
@@ -2388,7 +2391,8 @@ const heldBy = (hat: Hat, administers: boolean): Array<string> =>
   );
 
 type HeldOutcome =
-  { readonly held: ReadonlyArray<string> } | { readonly refused: string };
+  | { readonly held: ReadonlyArray<string> }
+  | { readonly refused: string };
 
 function heldOf(outcome: Outcome): HeldOutcome {
   return "granted" in outcome

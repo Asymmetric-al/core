@@ -30,7 +30,7 @@ export type {
   SharedContributionReceiptStatus,
   SharedContributionRefundState,
   SharedContributionRowFields,
-};
+} from "@asym/database/types";
 
 export interface SharedContributionDonationInput {
   id: string;
@@ -92,6 +92,7 @@ export interface BuildSharedContributionRowFieldsInput {
   corrections?: SharedContributionCorrectionInput[];
   /** Original provider charge when donation.amount contains corrected values. */
   refundBasis?: { originalAmountCents: number };
+  amountNetOfRefunds?: boolean;
   /**
    * Full designation set when the caller has loaded allocation lines. When
    * provided, the designation summary derives from the set (ADR-CD-008);
@@ -412,5 +413,6 @@ export function buildSharedContributionRowFields(
     ...(stagedGift?.receipt_status === "suppressed"
       ? { receiptSuppressed: true as const }
       : {}),
+    ...(input.amountNetOfRefunds ? { amountNetOfRefunds: true as const } : {}),
   };
 }

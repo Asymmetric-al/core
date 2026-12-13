@@ -47,7 +47,9 @@ export function findWorkspaceRecord(
 }
 
 export type OwnDonorLookup<Row> =
-  { status: "found"; donor: Row } | { status: "none" } | { status: "multiple" };
+  | { status: "found"; donor: Row }
+  | { status: "none" }
+  | { status: "multiple" };
 
 type DonorReader = Pick<AdminSupabaseClient, "from">;
 

@@ -287,7 +287,10 @@ function ContributionRowActions({
 
 const textSkeleton = <Skeleton className="h-4 w-20" />;
 
-export { ContributionReceiptStatus, ContributionStatusBadge };
+export {
+  ContributionReceiptStatus,
+  ContributionStatusBadge,
+} from "./contribution-status";
 
 /**
  * Contributions Hub columns for the ReUI data grid. Money renders through

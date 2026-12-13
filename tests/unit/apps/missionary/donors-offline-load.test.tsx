@@ -10,11 +10,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The partner roster is the unit under test.
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The partner totals above the roster are under test too.
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
-// eslint-disable-next-line no-restricted-imports -- AL-2697: The roster reads its partners through this page view.
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
 import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";

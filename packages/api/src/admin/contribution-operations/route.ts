@@ -2,6 +2,7 @@ import { requestScopeOf, type AuthenticatedContext } from "@asym/auth/context";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 
+import { RETIRED_CRM_POSTING_REASON } from "./action-availability";
 import { executeContributionAction } from "./actions";
 import {
   type ContributionActionAnswer,
@@ -27,11 +28,6 @@ import {
 } from "./permissions";
 import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { requireRefundProof } from "./refund-proof";
-import {
-  assertContributionRouteActionSupported,
-  isContributionRouteActionSupported,
-  unsupportedContributionRouteActionMessage,
-} from "./route-action-support";
 import { loadContributionDetailFromSupabase } from "./store";
 import {
   CONTRIBUTION_ACTION_TYPES,
@@ -72,24 +68,21 @@ import {
   type OperationRouteContext,
 } from "../../shared/with-operation";
 
-export { projectContributionActionResultForViewer };
-export {
-  assertContributionRouteActionSupported,
-  isContributionRouteActionSupported,
-} from "./route-action-support";
+export { projectContributionActionResultForViewer } from "./viewer-projection";
 
-const actionTypeSchema = z
-  .enum(CONTRIBUTION_ACTION_TYPES)
-  .superRefine((actionType, ctx) => {
-    if (isContributionRouteActionSupported(actionType)) {
-      return;
-    }
+const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
 
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      message: unsupportedContributionRouteActionMessage(actionType),
-    });
-  });
+function assertContributionRouteActionSupported(actionType: string): void {
+  if (actionType === "retry_staged_gift" || actionType === "crm_repost") {
+    throw new ApiHttpError(501, RETIRED_CRM_POSTING_REASON);
+  }
+  if (actionType === "metadata_update") {
+    throw new ApiHttpError(
+      501,
+      "metadata_update is not supported by this route yet.",
+    );
+  }
+}
 
 const sourceSurfaceSchema = z.enum(CONTRIBUTION_SOURCE_SURFACES);
 
@@ -181,13 +174,18 @@ function actorPermissionsFromAuth(
 }
 
 export const GET = withPlatformOperation(
-  async ({ supabaseAdmin, auth, requestId, routeContext }) => {
+  async ({ supabaseAdmin, auth, request, requestId, routeContext }) => {
     try {
       const contributionId = await getRouteParam(
         routeContext,
         "contributionId",
         "Missing contribution id.",
       );
+      const scope = requestScopeOf(auth);
+      const postedClient =
+        scope && requestCarriesSupabaseSession(request)
+          ? await createRequestSessionClient(request, scope)
+          : undefined;
 
       // The approval policy shapes which correction/replay request entries
       // the viewer projection appends (#270), mirroring CRM inline actions,
@@ -197,6 +195,7 @@ export const GET = withPlatformOperation(
           supabaseAdmin,
           tenantId: auth.tenantId,
           contributionId,
+          postedClient,
         }),
         loadCorrectionApprovalPolicy(supabaseAdmin, auth.tenantId),
       ]);
@@ -281,6 +280,9 @@ export const GET = withPlatformOperation(
               cap === "contributions.request_corrections" ||
               cap === "contributions.approve_corrections",
           ),
+        canResolveHolds:
+          Boolean(detail.stagedGift) &&
+          viewerCapabilities.includes("contributions.apply_corrections"),
         correctionRequests,
         receiptDelivery: null,
         correctedReceiptPending: detail.isLineBasedGift && needsCorrectedFile,

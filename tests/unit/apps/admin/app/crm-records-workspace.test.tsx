@@ -1019,7 +1019,8 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     await waitFor(() => expect(state.onFiltersChange).toHaveBeenCalled());
     const update = state.onFiltersChange.mock.calls[0]![0] as
-      unknown[] | ((current: unknown[]) => unknown[]);
+      | unknown[]
+      | ((current: unknown[]) => unknown[]);
     const next = typeof update === "function" ? update([]) : update;
     expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
   });
@@ -1461,7 +1462,8 @@ describe("CRM records workspace", () => {
     fireEvent.click(within(board).getByRole("button", { name: /^Status/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Inactive/ }));
     const update = state.onFiltersChange.mock.calls.at(-1)![0] as
-      unknown[] | ((current: unknown[]) => unknown[]);
+      | unknown[]
+      | ((current: unknown[]) => unknown[]);
     const next =
       typeof update === "function" ? update(state.columnFilters) : update;
     expect(next).toEqual(

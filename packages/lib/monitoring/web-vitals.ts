@@ -100,4 +100,4 @@ export function reportWebVitalsToEndpoint(endpoint: string) {
   initWebVitals({ analyticsEndpoint: endpoint });
 }
 
-export { type Metric };
+export type { Metric } from "web-vitals";

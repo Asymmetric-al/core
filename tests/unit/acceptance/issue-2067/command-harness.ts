@@ -72,10 +72,7 @@ import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
 
 import { READER_ROLE, fakePg } from "./fake-postgres";
-import {
-  FAKE_SERVICE_ROLE_KEY as SERVICE_ROLE_KEY,
-  fakeDb,
-} from "./fake-supabase";
+import { fakeDb } from "./fake-supabase";
 import { digestCanonicalValue } from "../../../../packages/api/src/document-cutover";
 
 import type {
@@ -130,8 +127,8 @@ export const LOCAL_TARGET_URL = "http://127.0.0.1:54321";
 export const FAKE_READ_KEY = ["acceptance", "2067", "fake", "read", "key"].join(
   "-",
 );
-export const FAKE_SERVICE_ROLE_KEY = SERVICE_ROLE_KEY;
-export { READER_ROLE };
+export { FAKE_SERVICE_ROLE_KEY } from "./fake-supabase";
+export { READER_ROLE } from "./fake-postgres";
 
 /** Obviously fake, built at runtime; never a real credential. */
 const FAKE_DB_PASSWORD = ["acceptance", "2067", "not", "a", "password"].join(

@@ -46,7 +46,10 @@ interface FinishDispatchPayload {
 }
 
 type RouteDispatchOutcome =
-  "dispatched" | "already_dispatched" | "queued_for_recovery" | "dead_letter";
+  | "dispatched"
+  | "already_dispatched"
+  | "queued_for_recovery"
+  | "dead_letter";
 
 async function sendAndFinish(
   sessionClient: RequestSessionClient,

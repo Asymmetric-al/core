@@ -11,7 +11,6 @@ import {
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) The View panel is the public boundary under test.
 import {
   GridViewMenu,
   type GridViewColumn,

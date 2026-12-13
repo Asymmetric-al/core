@@ -18,7 +18,7 @@ import type {
 
 // Re-exported so existing consumers (route handlers) keep importing the patch
 // type from this module while the shared semantics live in @asym/database.
-export type { CrmViewSettingsPatch };
+export type { CrmViewSettingsPatch } from "@asym/database/types";
 
 interface PreferenceRow {
   pinned_action_id: string | null;

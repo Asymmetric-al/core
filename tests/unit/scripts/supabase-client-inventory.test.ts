@@ -1,0 +1,347 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { beforeAll, describe, expect, it } from "vitest";
+
+import {
+  checkInventory,
+  inventory,
+} from "../../../scripts/verify/supabase-client-inventory.mts";
+
+const sources = {
+  "packages/database/types/supabase.generated.ts": `
+    export type Fragment = { public: { Tables: {} } };
+    export type Database = { public: {
+      Tables: { people: { Row: { id: string }, Insert: {}, Update: {}, Relationships: [] } },
+      Views: {}, Functions: {}
+    }};
+  `,
+  "packages/db/barrel.ts": `
+    export { createClient as make } from "@supabase/supabase-js";
+    export type { Database as Schema } from "../database/types/supabase.generated";
+  `,
+  "packages/db/client.ts": `
+    import { make, type Schema } from "./barrel";
+    const alias = make;
+    export const open = () => alias("", "");
+    export const typed = () => alias<Schema>("", "");
+    type Database = { public: { Tables: {}, Views: {}, Functions: {} } };
+    const partial = make<Database>("", "");
+    import type { Fragment } from "../database/types/supabase.generated";
+    import { createBrowserClient } from "@supabase/ssr";
+    const browser = createBrowserClient<Fragment>("", "");
+    import { createServerClient } from "@supabase/ssr";
+    export function optional(build?: typeof createServerClient) {
+      const client = (build ?? createServerClient)("", "", { cookies: { getAll: () => [] } });
+      return { client };
+    }
+    export function get() { return { client: open() }; }
+    type Restricted = { rpc(name: string): PromiseLike<{ data: unknown }> };
+    export function restricted(): Restricted { const client: Restricted = open(); return client; }
+    const facade = restricted();
+  `,
+  "apps/admin/read.ts": `
+    import { get as acquire, typed } from "../../packages/db/client";
+    type Row = { id: string };
+    const { client: db } = acquire();
+    const { data: items, error } = await db.from("people").select("id");
+    const alias = items ?? [];
+    const rows = alias as Row[];
+    const alreadyTyped = rows[0]!;
+    const narrowedTyped = alreadyTyped as { id: string };
+    const first = <Row>alias[0];
+    const missing = items!;
+    const scoped = (await db.schema("public").from("people").select("id")).data as Row[];
+    const status = error as Error;
+    const checked = (await typed().from("people").select("id")).data as Row[];
+    function createClient() { return { from() { return { data: [] }; } }; }
+    const unrelated = createClient().from().data as Row[];
+  `,
+  "scripts/read.mjs": `
+    import * as sdk from "@supabase/supabase-js";
+    const db = new sdk.SupabaseClient("", "");
+    import path from "node:path";
+    function copyPlan() { return { from: path.join("source", "file"), to: "folder" }; }
+    const plan = copyPlan();
+  `,
+  "tests/fixtures/server.cjs": `
+    const { createServerClient: server } = require("@supabase/ssr");
+    const client = server("", "", {});
+  `,
+  "packages/db/ports.ts": `
+    import type { SupabaseClient } from "@supabase/supabase-js";
+    import type { createServerClient } from "@supabase/ssr";
+    type Session = Pick<ReturnType<typeof createServerClient>, "from" | "rpc">;
+    type Port = { rpc?(name: string): PromiseLike<{ data: unknown; error: unknown }> };
+    async function read(session: Session, port: Port, db: SupabaseClient) {
+      const direct = await session.rpc("list");
+      if (!port.rpc) return [];
+      const narrowed = await port.rpc("list");
+      const parse = (value: unknown) => value as number[];
+      const load = async (page: () => PromiseLike<{ data: unknown }>) => {
+        const { data } = await page();
+        return data as string[];
+      };
+      return [
+        direct.data as number[],
+        narrowed.data as number[],
+        parse((await db.rpc("parse")).data),
+        load(() => { const query = db.from("people"); return query.select("id"); }),
+      ];
+    }
+  `,
+  "apps/admin/local.ts": `
+    export { open as connect } from "../../packages/db/client";
+  `,
+  "apps/admin/through.ts": `
+    import { connect as link } from "@/local";
+    const query = () => link().from("transactions").select("id");
+    const result = await query();
+    const packet = { payload: result.data } satisfies { payload: unknown };
+  `,
+  "tests/read.test.ts": `
+    import { open } from "../packages/db/client";
+    import type { SupabaseClient } from "@supabase/supabase-js";
+    async function load(db: Pick<SupabaseClient, "rpc">) {
+      return db.rpc("list");
+    }
+    const [result, unrelated] = await Promise.all([load(open()), Promise.resolve(1)]);
+    const rows = (result.data ?? []) as unknown as string[];
+    const other = unrelated as number;
+    const forced = await open().from("people").select().maybeSingle<string>();
+    const forcedValue = forced.data!;
+    const narrowed = await (open() as { rpc(name: string): Promise<{ data: unknown }> }).rpc("load");
+    const payload = narrowed.data as string;
+    const local = { rpc: () => ({ data: true }) };
+    const safe = local.rpc().data as boolean;
+    function read(c: Pick<ReturnType<typeof open>, "from">) {
+      return c.from("people").select("id");
+    }
+    const response = await read(open());
+    const ids = response.data?.map(row => row.id as string);
+
+  `,
+};
+
+function scan(files: Record<string, string> = sources) {
+  const root = mkdtempSync(path.join(tmpdir(), "supabase-inventory-"));
+
+  try {
+    for (const [file, source] of Object.entries(files)) {
+      const target = path.join(root, file);
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, source);
+    }
+
+    return inventory(root, Object.keys(files));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe("Supabase source inventory", () => {
+  let sites: ReturnType<typeof inventory>;
+
+  beforeAll(() => {
+    sites = scan();
+  });
+
+  it("resolves SDK declarations through re-exports, aliases, namespaces and CommonJS", () => {
+    expect(sites.filter((site) => site.kind === "factory")).toMatchObject([
+      {
+        name: "createClient",
+        database: "untyped",
+        scope: "production",
+        generic: null,
+      },
+      {
+        name: "createClient",
+        database: "generated",
+        scope: "production",
+        generic: "Schema",
+      },
+      {
+        name: "createClient",
+        database: "other",
+        scope: "production",
+        generic: "Database",
+      },
+      {
+        name: "createBrowserClient",
+        database: "other",
+        scope: "production",
+        generic: "Fragment",
+      },
+      { name: "createServerClient", database: "untyped", scope: "production" },
+      { name: "SupabaseClient", database: "untyped", scope: "script" },
+      { name: "createServerClient", database: "untyped", scope: "fixture" },
+    ]);
+  });
+
+  it("does not label an unrelated from field with missing external types as a client", () => {
+    expect(
+      sites.filter((site) => site.file === "scripts/read.mjs"),
+    ).toMatchObject([{ kind: "factory", name: "SupabaseClient" }]);
+  });
+
+  it("tracks client wrappers, including object returns and renamed calls", () => {
+    expect(sites).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "wrapper",
+          name: "restricted",
+          database: "structural",
+        }),
+        expect.objectContaining({
+          kind: "call",
+          name: "restricted",
+          database: "structural",
+        }),
+        expect.objectContaining({
+          kind: "wrapper",
+          name: "open",
+          database: "untyped",
+        }),
+        expect.objectContaining({
+          kind: "wrapper",
+          name: "typed",
+          database: "generated",
+        }),
+        expect.objectContaining({
+          kind: "wrapper",
+          name: "get",
+          database: "untyped",
+        }),
+        expect.objectContaining({
+          kind: "call",
+          name: "get",
+          file: "apps/admin/read.ts",
+        }),
+      ]),
+    );
+  });
+
+  it("follows rows, excluding errors, unrelated values and generated reads", () => {
+    expect(
+      sites.filter(
+        (site) =>
+          site.kind === "assertion" &&
+          site.file !== "packages/db/ports.ts" &&
+          site.file !== "apps/admin/through.ts",
+      ),
+    ).toMatchObject([
+      { name: "as Row[]", scope: "production" },
+      { name: "<Row>", scope: "production" },
+      { name: "!", scope: "production" },
+      { name: "as Row[]", scope: "production" },
+      { name: "as string[]", scope: "test" },
+      { name: "maybeSingle<string>", scope: "test" },
+      { name: "as string", scope: "test" },
+      { name: "as string", scope: "test" },
+    ]);
+  });
+
+  it("includes local query helpers and separates erased RPC contracts from resolved SDK methods", () => {
+    expect(
+      sites.filter(
+        (site) =>
+          site.file === "packages/db/ports.ts" && site.kind === "assertion",
+      ),
+    ).toMatchObject([
+      {
+        name: "as number[]",
+        database: "untyped",
+        reads: [expect.stringContaining("rpc(parse)")],
+      },
+      {
+        name: "as string[]",
+        database: "untyped",
+        reads: [expect.stringContaining("from(people)")],
+      },
+      { name: "as number[]", database: "structural" },
+      { name: "as number[]", database: "structural" },
+    ]);
+  });
+
+  it("resolves workspace aliases and traces a query result inside an asserted object", () => {
+    expect(
+      sites.filter((site) => site.file === "apps/admin/through.ts"),
+    ).toMatchObject([
+      { kind: "call", name: "open" },
+      {
+        kind: "assertion",
+        name: "satisfies { payload: unknown }",
+        reads: [expect.stringContaining("from(transactions)")],
+      },
+    ]);
+  });
+
+  it("detects an added or removed source cast without flagging the unchanged factory", () => {
+    const source = `
+      import { createClient } from "@supabase/supabase-js";
+      const db = createClient("", "");
+      const { data } = await db.from("missionaries").select("id, party_id");
+      const rows = (data ?? [])
+    `;
+
+    const before = scan({ "packages/db/read.ts": source });
+
+    const after = scan({
+      "packages/db/read.ts": `${source.trimEnd()} as { id: string; party_id: string | null }[]`,
+    });
+
+    expect(before).toHaveLength(1);
+    expect(after).toHaveLength(2);
+    expect(after[0]).toEqual(before[0]);
+    expect(after[1]?.reads).toEqual([
+      "packages/db/read.ts:4 from(missionaries)",
+    ]);
+    expect(() => checkInventory(after, JSON.stringify(before))).toThrow(
+      /inventory/,
+    );
+    expect(() => checkInventory(before, JSON.stringify(after))).toThrow(
+      /inventory/,
+    );
+  });
+
+  it("rejects both missing and stale entries while accepting an exact replay", () => {
+    const recorded = JSON.stringify(sites);
+    const withoutRows = sites.filter((site) => site.kind !== "assertion");
+
+    expect(() => checkInventory(sites, recorded)).not.toThrow();
+    expect(() => checkInventory(withoutRows, recorded)).toThrow(/inventory/);
+    expect(() => checkInventory(sites, JSON.stringify(withoutRows))).toThrow(
+      /inventory/,
+    );
+  });
+
+  it("tracks distinct Promise.all tuple slots and aggregate assertions without a slot", () => {
+    const found = scan({
+      "packages/db/tuple.ts": `
+        import { createClient } from "@supabase/supabase-js";
+        const db = createClient("", "");
+        const [fallback, result] = await Promise.all([
+          Promise.resolve(null),
+          db.rpc("list"),
+        ]);
+        const merged = (fallback ?? result.data) as { id: string }[];
+        const aggregate = (await Promise.all([db.rpc("other")])) as [
+          { data: { id: string }[] },
+        ];
+      `,
+    });
+
+    expect(found.filter((site) => site.kind === "assertion")).toMatchObject([
+      {
+        name: "as { id: string }[]",
+        reads: ["packages/db/tuple.ts:6 rpc(list)"],
+      },
+      {
+        name: "as [ { data: { id: string }[] }, ]",
+        reads: ["packages/db/tuple.ts:9 rpc(other)"],
+      },
+    ]);
+  });
+});

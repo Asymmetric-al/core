@@ -112,48 +112,17 @@ describe("OPERATION_DEFINITIONS", () => {
     ).toEqual({ amount: 2550 });
   });
 
-  it("keeps approval copy for approve_staged_gift and CRM posting-unavailable copy for retry", () => {
+  it("keeps approval copy for approve_staged_gift", () => {
     expect(OPERATION_DEFINITIONS.approve_staged_gift.title).toBe(
       "Approve and post gift",
     );
     expect(OPERATION_DEFINITIONS.approve_staged_gift.description).toBe(
       "Approves this gift and posts it to the contribution ledger.",
     );
-    expect(OPERATION_DEFINITIONS.retry_staged_gift.title).toBe(
-      "CRM posting unavailable",
-    );
-    expect(OPERATION_DEFINITIONS.retry_staged_gift.description).toBe(
-      "Recorded posting failures are historical while CRM data is maintained in Asym.",
-    );
     expect(
       OPERATION_DEFINITIONS.approve_staged_gift.buildPayload({
         values: { ...EMPTY_VALUES },
         stagedGiftId: "staged_1",
-      }),
-    ).toEqual({});
-    expect(
-      OPERATION_DEFINITIONS.retry_staged_gift.buildPayload({
-        values: { ...EMPTY_VALUES },
-        stagedGiftId: "staged_1",
-      }),
-    ).toEqual({});
-  });
-
-  it("keeps provider replay copy and an empty payload (AL-2681 part C-2b fix round F5: the copy says the action is retired)", () => {
-    const definition = OPERATION_DEFINITIONS.stripe_replay;
-
-    expect(definition.title).toBe("Replay provider webhook");
-    expect(definition.description).toBe(
-      "Retired: stored Stripe events can no longer be replayed here. Record any change with a contribution correction.",
-    );
-    expect(definition.downstreamEffects).toEqual([]);
-    expect(definition.category).toBe("provider");
-    expect(definition.requiresReason).toBe(true);
-    expect(definition.requiresConfirmation).toBe(true);
-    expect(
-      definition.buildPayload({
-        values: { ...EMPTY_VALUES },
-        stagedGiftId: null,
       }),
     ).toEqual({});
   });
@@ -169,8 +138,6 @@ describe("OPERATION_CATEGORY_LABELS", () => {
       correction: "Correction",
       receipt: "Receipt",
       refund: "Refund",
-      crm: "Historical CRM",
-      provider: "Provider / Admin",
     });
   });
 });
@@ -180,9 +147,6 @@ describe("contributionActionTitle", () => {
     const expectedTitles: Record<ContributionActionType, string> = {
       resend_receipt: "Send receipt",
       approve_staged_gift: "Approve and post gift",
-      retry_staged_gift: "CRM posting unavailable",
-      crm_repost: "Repost to CRM",
-      metadata_update: "Update metadata",
       refund: "Refund gift",
       donor_relink: "Relink donor",
       amount_correction: "Correct gift amount",
@@ -192,10 +156,9 @@ describe("contributionActionTitle", () => {
       receipt_correction: "Correct receipt",
       statement_correction: "Correct statement",
       payment_state_correction: "Correct payment state",
-      stripe_replay: "Replay provider webhook",
     };
 
-    expect(CONTRIBUTION_ACTION_TYPES).toHaveLength(15);
+    expect(CONTRIBUTION_ACTION_TYPES).toHaveLength(11);
     for (const actionType of CONTRIBUTION_ACTION_TYPES) {
       expect(contributionActionTitle(actionType)).toBe(
         expectedTitles[actionType],
@@ -205,12 +168,9 @@ describe("contributionActionTitle", () => {
 });
 
 describe("contributionActionName", () => {
-  it("keeps gift approval and retired CRM posting retry distinguishable", () => {
+  it("names gift approval as approval and posting", () => {
     expect(contributionActionName("approve_staged_gift")).toBe(
       "Gift approval and posting",
-    );
-    expect(contributionActionName("retry_staged_gift")).toBe(
-      "CRM posting retry",
     );
   });
 });

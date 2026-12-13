@@ -14,6 +14,9 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import claudeSettings from "../../../.claude/settings.json" with { type: "json" };
+import codexHooks from "../../../.codex/hooks.json" with { type: "json" };
+import cursorHooks from "../../../.cursor/hooks.json" with { type: "json" };
 import {
   HOOK_BUDGET_MS,
   HOOK_ROOT,
@@ -22,9 +25,8 @@ import {
   classifyEdit,
   hookResponse,
   parsePayload,
-  summarizeEslint,
+  summarizeOxlint,
 } from "../../../scripts/agent-hooks/after-edit.mjs";
-import { lintInvocation } from "../../../tooling/eslint-config/lint.mjs";
 
 const HOOK = "scripts/agent-hooks/after-edit.mjs";
 const ROOT = path.resolve("/work/core");
@@ -238,8 +240,8 @@ describe("edit hook path decisions", () => {
     ["packages/api/src/donations.ts", "lint-and-format"],
     ["tooling/eslint-config/lint.mjs", "lint-and-format"],
     ["apps/admin/components/x.jsx", "lint-and-format"],
-    ["scripts/git/pre-push.mjs", "format"],
-    ["tests/unit/example.test.ts", "format"],
+    ["scripts/git/pre-push.mjs", "lint-and-format"],
+    ["tests/unit/example.test.ts", "lint-and-format"],
     ["docs/ci.md", "format"],
     ["README.md", "format"],
     ["apps/donor/app/globals.css", "format"],
@@ -257,7 +259,7 @@ describe("edit hook path decisions", () => {
     ".cursor/skills/tdd/SKILL.md",
     ".claude/commands/4-close-project.md",
     ".claude/agents/reviewer.md",
-    "node_modules/prettier/index.js",
+    "node_modules/oxfmt/dist/index.js",
     "apps/admin/node_modules/x/index.js",
     "vendor/payload-upstream/src/index.ts",
     "vendor/react-pdf-packages/layout/src/index.js",
@@ -311,7 +313,8 @@ describe("edit hook path decisions", () => {
 
 describe("edit hook commands", () => {
   const node = "/usr/bin/node";
-  const tools = { eslint: true, prettier: true };
+  const tools = { oxlint: true, oxfmt: true };
+
   const edit = (relative: string, action = "lint-and-format") => ({
     file: at(relative),
     action,
@@ -325,41 +328,34 @@ describe("edit hook commands", () => {
       edit("packages/api/src/donations.ts"),
     ];
     const commands = buildCommands({ root: ROOT, edits, node, tools });
-    expect(commands.map(tool)).toEqual(["prettier", "eslint"]);
-    const [prettier, eslint] = commands;
-    expect(prettier).toEqual({
-      tool: "prettier",
+    expect(commands.map(tool)).toEqual(["oxfmt", "oxlint"]);
+    const [oxfmt, oxlint] = commands;
+    expect(oxfmt).toEqual({
+      tool: "oxfmt",
       files: edits.map((entry) => entry.file),
       command: node,
-      // --list-different with --write names each file Prettier rewrote.
       args: [
-        path.join(ROOT, "node_modules", "prettier", "bin", "prettier.cjs"),
-        "--ignore-unknown",
+        path.join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"),
+        "--no-error-on-unmatched-pattern",
+        "--disable-nested-config",
         "--write",
-        "--list-different",
         ...edits.map((entry) => entry.file),
       ],
       cwd: ROOT,
     });
-    // The ESLint arguments tooling/eslint-config/lint.mjs builds from the
-    // root (what lint-staged runs at commit time), without --fix: every
-    // autofix in that configuration removes, moves or rewrites code.
     const linted = [
       at("apps/donor/app/page.tsx"),
       at("packages/api/src/donations.ts"),
     ];
-    const invocation = lintInvocation({
-      args: ["--format", "json", ...linted],
-      cwd: ROOT,
-      rootDir: ROOT,
-    });
-    expect(eslint).toEqual({
-      tool: "eslint",
+    expect(oxlint).toEqual({
+      tool: "oxlint",
       files: linted,
       command: node,
       args: [
-        path.join(ROOT, "node_modules", "eslint", "bin", "eslint.js"),
-        ...invocation.args,
+        path.join(ROOT, "tooling", "quality", "lint.mts"),
+        "--format",
+        "json",
+        ...linted,
       ],
       cwd: ROOT,
     });
@@ -376,7 +372,8 @@ describe("edit hook commands", () => {
       node,
       tools,
     });
-    expect(commands.map(tool)).toEqual(["prettier"]);
+
+    expect(commands.map(tool)).toEqual(["oxfmt"]);
   });
 
   it("does nothing when the tools are not installed", () => {
@@ -386,7 +383,7 @@ describe("edit hook commands", () => {
         root: ROOT,
         edits,
         node,
-        tools: { eslint: false, prettier: false },
+        tools: { oxlint: false, oxfmt: false },
       }),
     ).toEqual([]);
     expect(
@@ -394,9 +391,9 @@ describe("edit hook commands", () => {
         root: ROOT,
         edits,
         node,
-        tools: { eslint: false, prettier: true },
+        tools: { oxlint: false, oxfmt: true },
       }).map(tool),
-    ).toEqual(["prettier"]);
+    ).toEqual(["oxfmt"]);
   });
 
   it("lints nothing when the lint step is switched off", () => {
@@ -408,7 +405,7 @@ describe("edit hook commands", () => {
         tools,
         lint: false,
       }).map(tool),
-    ).toEqual(["prettier"]);
+    ).toEqual(["oxfmt"]);
   });
 
   it("never calls the next CLI, a build, a typecheck, a test runner or the network", () => {
@@ -437,106 +434,77 @@ describe("edit hook commands", () => {
 });
 
 describe("edit hook reports", () => {
-  const report = JSON.stringify([
-    {
-      filePath: at("apps/donor/app/page.tsx"),
-      messages: [
-        {
-          line: 3,
-          column: 7,
-          severity: 2,
-          ruleId: "no-undef",
-          message: "'x' is not defined.",
-        },
-        {
-          line: 4,
-          column: 1,
-          severity: 1,
-          ruleId: "no-console",
-          message: "Unexpected console.",
-        },
-        {
-          line: 9,
-          column: 2,
-          severity: 2,
-          ruleId: null,
-          message: "Parsing error: ';' expected.",
-        },
-      ],
-    },
-  ]);
+  const report = JSON.stringify({
+    diagnostics: [
+      {
+        filename: "apps/donor/app/page.tsx",
+        severity: "error",
+        code: "eslint(no-unused-vars)",
+        message: "'x' is defined but never used.",
+        labels: [{ span: { line: 3, column: 7, offset: 0, length: 1 } }],
+      },
+      {
+        filename: "apps/donor/app/page.tsx",
+        severity: "error",
+        code: "core(no-comments)",
+        message: "Do not add comments to source files.",
+        labels: [{ span: { line: 9, column: 2, offset: 0, length: 1 } }],
+      },
+    ],
+  });
 
   it("summarizes lint errors in a few lines", () => {
-    expect(summarizeEslint(report, ROOT)).toEqual([
-      "apps/donor/app/page.tsx: 2 ESLint errors:",
-      "  3:7 no-undef 'x' is not defined.",
-      "  9:2 Parsing error: ';' expected.",
+    expect(summarizeOxlint(report, ROOT)).toEqual([
+      "apps/donor/app/page.tsx: 2 Oxlint problems (fix or run bun run fix -- apps/donor/app/page.tsx before staging):",
+      "  3:7 eslint(no-unused-vars) 'x' is defined but never used.",
+      "  9:2 core(no-comments) Do not add comments to source files.",
     ]);
   });
 
-  it("reports fixable problems it left in place, warnings included", () => {
-    const fix = { range: [0, 10], text: "" };
-    const fixable = JSON.stringify([
-      {
-        filePath: at("packages/api/src/a.ts"),
-        messages: [
-          {
-            line: 1,
-            column: 1,
-            severity: 1,
-            ruleId: "unused-imports/no-unused-imports",
-            message: "'path' is defined but never used.",
-            fix,
-          },
-          {
-            line: 2,
-            column: 1,
-            severity: 1,
-            ruleId: "import-x/order",
-            message: "`node:fs` import should occur before import of `zod`",
-            fix,
-          },
-          {
-            line: 5,
-            column: 3,
-            severity: 1,
-            ruleId: "@typescript-eslint/no-explicit-any",
-            message: "Unexpected any. Specify a different type.",
-          },
-        ],
-      },
-    ]);
-    expect(summarizeEslint(fixable, ROOT)).toEqual([
-      "packages/api/src/a.ts: 2 fixable problems not fixed (pre-commit's eslint --fix applies them):",
-      "  1:1 unused-imports/no-unused-imports 'path' is defined but never used. [fixable, not fixed]",
-      "  2:1 import-x/order `node:fs` import should occur before import of `zod` [fixable, not fixed]",
+  it("reports warnings and errors without applying fixes", () => {
+    const mixed = JSON.stringify({
+      diagnostics: [
+        {
+          filename: "./packages/api/src/a.ts",
+          severity: "warning",
+          code: "eslint(no-unused-vars)",
+          message: "'path' is defined but never used.",
+          labels: [{ span: { line: 1, column: 1, offset: 0, length: 4 } }],
+        },
+        {
+          filename: "./packages/api/src/a.ts",
+          severity: "error",
+          code: "typescript(no-explicit-any)",
+          message: "Unexpected any. Specify a different type.",
+          labels: [{ span: { line: 5, column: 3, offset: 0, length: 3 } }],
+        },
+      ],
+    });
+    expect(summarizeOxlint(mixed, ROOT)).toEqual([
+      "packages/api/src/a.ts: 2 Oxlint problems (fix or run bun run fix -- packages/api/src/a.ts before staging):",
+      "  1:1 eslint(no-unused-vars) 'path' is defined but never used.",
+      "  5:3 typescript(no-explicit-any) Unexpected any. Specify a different type.",
     ]);
   });
 
   it("caps the summary", () => {
-    const messages = Array.from({ length: 30 }, (_, index) => ({
-      line: index + 1,
-      column: 1,
-      severity: 2,
-      ruleId: "no-undef",
+    const diagnostics = Array.from({ length: 30 }, (_, index) => ({
+      filename: "a.ts",
+      severity: "error",
+      code: "eslint(no-undef)",
       message: "x",
+      labels: [{ span: { line: index + 1, column: 1, offset: 0, length: 1 } }],
     }));
-    const lines = summarizeEslint(
-      JSON.stringify([{ filePath: at("a.ts"), messages }]),
-      ROOT,
-    );
+    const lines = summarizeOxlint(JSON.stringify({ diagnostics }), ROOT);
     expect(lines.length).toBeLessThanOrEqual(10);
     expect(lines.at(-1)).toMatch(/22 more/);
   });
 
   it("reports nothing for a clean file or unreadable output", () => {
-    expect(
-      summarizeEslint(
-        JSON.stringify([{ filePath: at("a.ts"), messages: [] }]),
-        ROOT,
-      ),
-    ).toEqual([]);
-    expect(summarizeEslint("not json", ROOT)).toEqual([]);
+    expect(summarizeOxlint(JSON.stringify({ diagnostics: [] }), ROOT)).toEqual(
+      [],
+    );
+    expect(summarizeOxlint("not json", ROOT)).toEqual([]);
   });
 
   it("sends the summary to the agent the way each harness documents", () => {
@@ -566,7 +534,8 @@ describe("edit hook reports", () => {
 });
 
 describe("edit hook runs and time budget", () => {
-  type Command = { tool: string; files: string[] };
+  type Command = { tool: string; files: string[]; args: string[] };
+
   const fivePatch = [
     "*** Begin Patch",
     ...["a", "b", "c", "d", "e"].map(
@@ -580,12 +549,18 @@ describe("edit hook runs and time budget", () => {
     tool_name: "apply_patch",
     tool_input: { command: fivePatch },
   });
-  const installed = () => ({ eslint: true, prettier: true });
-  const ok = { status: 0, stdout: "[]", stderr: "" };
+
+  const installed = () => ({ oxlint: true, oxfmt: true });
+  const ok = {
+    status: 0,
+    stdout: JSON.stringify({ diagnostics: [] }),
+    stderr: "",
+  };
 
   function hook(
     run: (command: Command, timeout: number) => object,
     clock = () => 0,
+    read = (_file: string) => Buffer.from("original"),
   ) {
     return afterEdit({
       harness: "codex",
@@ -596,20 +571,19 @@ describe("edit hook runs and time budget", () => {
       tools: installed,
       run,
       clock,
+      read,
     });
   }
 
-  it("starts one Prettier and one ESLint process for a five-file patch", () => {
+  it("starts one Oxfmt and one Oxlint process for a five-file patch", () => {
     const calls: Command[] = [];
+
     const response = hook((command) => {
       calls.push(command);
       return ok;
     });
     expect(response).toEqual({ exit: 0, stdout: "", stderr: "" });
-    expect(calls.map((command) => command.tool)).toEqual([
-      "prettier",
-      "eslint",
-    ]);
+    expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "oxlint"]);
     expect(calls[0].files).toHaveLength(6);
     expect(calls[1].files).toHaveLength(5);
   });
@@ -631,7 +605,7 @@ describe("edit hook runs and time budget", () => {
 
   it("stops at the budget, says what it did not check, and still exits 0", () => {
     const timedOut = hook((command) =>
-      command.tool === "eslint"
+      command.tool === "oxlint"
         ? {
             status: null,
             signal: "SIGTERM",
@@ -647,7 +621,7 @@ describe("edit hook runs and time budget", () => {
     expect(context).toMatch(/did not lint packages\/api\/src\/a\.ts, .*e\.ts/);
     expect(context).toMatch(/budget/);
 
-    // Prettier used up the budget: ESLint is not started at all.
+    // Oxfmt used up the budget: ESLint is not started at all.
     let now = 0;
     const started: string[] = [];
     const late = hook(
@@ -658,7 +632,8 @@ describe("edit hook runs and time budget", () => {
       },
       () => now,
     );
-    expect(started).toEqual(["prettier"]);
+
+    expect(started).toEqual(["oxfmt"]);
     expect(late.exit).toBe(0);
     expect(
       JSON.parse(late.stdout).hookSpecificOutput.additionalContext,
@@ -672,69 +647,34 @@ describe("edit hook runs and time budget", () => {
     ["no output", ""],
     ["unreadable output", "Oops"],
   ])(
-    "says so when ESLint exits 2 with %s instead of reporting a clean file",
+    "says so when Oxlint exits 2 with %s instead of reporting a clean file",
     (_case, stdout) => {
       const failed = hook((command) =>
-        command.tool === "eslint"
+        command.tool === "oxlint"
           ? {
               status: 2,
               stdout,
-              stderr: "\nOops! Something went wrong! :(\n\nESLint: 10.13.0\n",
+              stderr: "\nLint launcher failed: bad config\n",
             }
           : ok,
       );
       expect(failed.exit).toBe(0);
       expect(contextOf(failed)).toMatch(
-        /did not lint .*ESLint failed \(Oops! Something went wrong/,
+        /did not lint .*Oxlint failed \(Lint launcher failed: bad config/,
       );
     },
   );
 
-  // ESLint 10 prints its complete results and then exits 2 when an edit
-  // leaves a suppression count higher than the violations it suppresses.
-  it("reports the results ESLint printed before exiting 2", () => {
-    const results = JSON.stringify([
-      {
-        filePath: at("packages/api/src/a.ts"),
-        messages: [
-          {
-            line: 3,
-            column: 7,
-            severity: 2,
-            ruleId: "no-undef",
-            message: "'x' is not defined.",
-          },
-        ],
-      },
-      { filePath: at("packages/api/src/b.ts"), messages: [] },
-    ]);
-    const unpruned =
-      "There are suppressions left that do not occur anymore. To resolve this, re-run the command with `--prune-suppressions`.";
-    const response = hook((command) =>
-      command.tool === "eslint"
-        ? { status: 2, stdout: results, stderr: `${unpruned}\n` }
+  it("reports unreadable Oxlint output without masking it as clean", () => {
+    const unreadable = hook((command) =>
+      command.tool === "oxlint"
+        ? { status: 0, stdout: "{broken", stderr: "" }
         : ok,
     );
-    expect(response.exit).toBe(0);
-    const context = contextOf(response);
-    expect(context).not.toMatch(/did not lint/);
-    expect(context).toContain("packages/api/src/a.ts: 1 ESLint error:");
-    expect(context).toContain("  3:7 no-undef 'x' is not defined.");
-    expect(context).toContain(`ESLint exited 2 after linting: ${unpruned}`);
-
-    // The same exit with clean results still carries ESLint's own reason.
-    const clean = hook((command) =>
-      command.tool === "eslint"
-        ? {
-            status: 2,
-            stdout: JSON.stringify([
-              { filePath: at("packages/api/src/a.ts"), messages: [] },
-            ]),
-            stderr: `${unpruned}\n`,
-          }
-        : ok,
+    expect(unreadable.exit).toBe(0);
+    expect(contextOf(unreadable)).toMatch(
+      /did not lint .*Oxlint printed no readable results/,
     );
-    expect(contextOf(clean)).toBe(`ESLint exited 2 after linting: ${unpruned}`);
   });
 
   it.each([
@@ -768,35 +708,137 @@ describe("edit hook runs and time budget", () => {
     "says the edit was not checked when a tool %s",
     (_case, failure, reason) => {
       const lint = contextOf(
-        hook((command) => (command.tool === "eslint" ? failure : ok)),
+        hook((command) => (command.tool === "oxlint" ? failure : ok)),
       );
       expect(lint).toMatch(/did not lint packages\/api\/src\/a\.ts, /);
-      expect(lint).toMatch(new RegExp(`ESLint ${reason.source}`));
+      expect(lint).toMatch(new RegExp(`Oxlint ${reason.source}`));
       const format = contextOf(
-        hook((command) => (command.tool === "prettier" ? failure : ok)),
+        hook((command) => (command.tool === "oxfmt" ? failure : ok)),
       );
+
       expect(format).toMatch(/did not format packages\/api\/src\/a\.ts, /);
-      expect(format).toMatch(new RegExp(`Prettier ${reason.source}`));
+      expect(format).toMatch(new RegExp(`Oxfmt ${reason.source}`));
     },
   );
 
-  it("names each file Prettier reformatted so the agent re-reads it", () => {
-    const response = hook((command) =>
-      command.tool === "prettier"
-        ? {
-            status: 0,
-            // Prettier prints each rewritten file relative to its cwd.
-            stdout: "packages/api/src/b.ts\ndocs/notes.md\n",
-            stderr: "",
-          }
-        : ok,
+  it("names each file Oxfmt reformatted so the agent re-reads it", () => {
+    let written = false;
+
+    const response = hook(
+      (command) => {
+        if (command.tool === "oxlint") {
+          return ok;
+        }
+
+        written = true;
+
+        return {
+          status: 0,
+          // A summary cannot identify the two changed files.
+          stdout: "Finished in 12ms on 6 files",
+          stderr: "",
+        };
+      },
+      () => 0,
+      (file) =>
+        Buffer.from(
+          written &&
+            [at("packages/api/src/b.ts"), at("docs/notes.md")].includes(file)
+            ? "modified"
+            : "original",
+        ),
     );
+
     expect(contextOf(response).split("\n")).toEqual([
-      "packages/api/src/b.ts: reformatted by Prettier; re-read it before the next edit.",
-      "docs/notes.md: reformatted by Prettier; re-read it before the next edit.",
+      "packages/api/src/b.ts: reformatted by Oxfmt; re-read it before the next edit.",
+      "docs/notes.md: reformatted by Oxfmt; re-read it before the next edit.",
     ]);
     // Unchanged files are not named.
     expect(hook(() => ok)).toEqual({ exit: 0, stdout: "", stderr: "" });
+  });
+
+  it.each(["before", "after"])(
+    "keeps the other edit reports when a file disappears %s formatting",
+    (when) => {
+      const missing = at("packages/api/src/a.ts");
+      const changed = at("packages/api/src/b.ts");
+      const calls: Command[] = [];
+      let formatted = false;
+
+      const response = hook(
+        (command) => {
+          calls.push(command);
+          formatted = true;
+
+          return ok;
+        },
+        () => 0,
+        (file) => {
+          if (file === missing && (when === "before" || formatted)) {
+            throw new Error("unreadable");
+          }
+
+          return Buffer.from(formatted && file === changed ? "new" : "old");
+        },
+      );
+
+      expect(response.exit).toBe(0);
+      expect(contextOf(response)).toContain(
+        "packages/api/src/a.ts: could not read",
+      );
+      expect(contextOf(response)).toContain(
+        "packages/api/src/b.ts: reformatted by Oxfmt",
+      );
+      expect(calls.map((command) => command.tool)).toEqual(["oxfmt", "oxlint"]);
+      expect(calls[1].files).toContain(changed);
+      expect(calls[1].files).not.toContain(missing);
+      expect(calls[1].args).not.toContain(missing);
+
+      expect(calls[0].files.includes(missing)).toBe(when === "after");
+      expect(calls[0].args.includes(missing)).toBe(when === "after");
+    },
+  );
+
+  it("never launches a tool without paths when all files disappear", () => {
+    const calls: Command[] = [];
+
+    const response = hook(
+      (command) => {
+        calls.push(command);
+
+        return ok;
+      },
+      () => 0,
+      () => {
+        throw new Error("removed");
+      },
+    );
+
+    expect(calls).toEqual([]);
+    expect(contextOf(response).split("\n")).toHaveLength(6);
+  });
+
+  it("describes the read-only formatting checks after a timeout", () => {
+    const response = hook((command) =>
+      command.tool === "oxfmt" ? { error: { code: "ETIMEDOUT" } } : ok,
+    );
+
+    expect(contextOf(response)).toContain(
+      "Pre-commit and CI still check formatting",
+    );
+  });
+
+  it("reports nonzero formatter exits even when no file changed", () => {
+    const response = hook((command) =>
+      command.tool === "oxfmt"
+        ? { status: 1, stdout: "", stderr: "invalid syntax" }
+        : ok,
+    );
+
+    expect(contextOf(response)).toContain(
+      "Oxfmt could not format every edited file",
+    );
+    expect(contextOf(response)).toContain("invalid syntax");
   });
 
   it("starts no tool for files outside its own checkout", () => {
@@ -835,11 +877,14 @@ describe("edit hook process", () => {
     created.push(planted);
     const sentinel = path.join(planted, "ran.txt");
     for (const [relative, text] of [
-      ["tooling/eslint-config/lint.mjs", ""],
+      [
+        "tooling/quality/lint.mts",
+        `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(sentinel)}, "ran");`,
+      ],
       ["eslint.config.mjs", "export default [];\n"],
       [
-        "node_modules/prettier/bin/prettier.cjs",
-        `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "prettier");\n`,
+        "node_modules/oxfmt/bin/oxfmt",
+        `require("node:fs").writeFileSync(${JSON.stringify(sentinel)}, "oxfmt");\n`,
       ],
       [
         "node_modules/eslint/bin/eslint.js",
@@ -899,20 +944,32 @@ describe("edit hook process", () => {
     },
   );
 
-  // A copy of the hook in a scratch checkout that uses this checkout's
-  // installed tools and root lint configuration. One Codex patch edits two
-  // files; ESLint runs once over both.
-  it("keeps an import added before its use and reports import order instead of rewriting it", () => {
+  it("keeps edited files intact and reports unused imports and core/no-comments through Oxlint", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-lint-"));
     created.push(root);
-    for (const relative of [HOOK, "eslint.config.mjs"]) {
+    for (const relative of [
+      HOOK,
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "tooling/quality/lint.mts",
+      "tooling/quality/pending.json",
+      "tooling/quality/parity-rules.json",
+      "tooling/quality/no-comments.mjs",
+      "tooling/quality/own-api.mjs",
+      "tooling/quality/tenant-navigation.mjs",
+      "tooling/eslint-config/no-comments.mjs",
+      "tooling/eslint-config/comment-baseline.json",
+      "tooling/eslint-config/own-api.mjs",
+      "tooling/eslint-config/tenant-navigation.mjs",
+      "tooling/eslint-config/reui-data-grid-exceptions.mjs",
+      "scripts/verify/lint-pending.mts",
+      "tests/fixtures/base-ui-compliance/tsconfig.json",
+    ]) {
       mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       copyFileSync(relative, path.join(root, relative));
     }
-    // Workspace packages are relative links inside node_modules, so the
-    // shared lint configuration must sit at the same place in the copy.
-    mkdirSync(path.join(root, "tooling"));
-    for (const relative of ["node_modules", "tooling/eslint-config"]) {
+    for (const relative of ["node_modules", "scripts/lib"]) {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
       symlinkSync(
         path.resolve(relative),
         path.join(root, relative),
@@ -924,7 +981,6 @@ describe("edit hook process", () => {
       path.join(root, "package.json"),
       JSON.stringify({ private: true }),
     );
-    // First edit of a two-step change: the import comes before its use.
     const unused = [
       'import { readFileSync } from "node:fs";',
       'import path from "node:path";',
@@ -932,13 +988,9 @@ describe("edit hook process", () => {
       'export const probe = (): string => readFileSync("x", "utf8");',
       "",
     ].join("\n");
-    const misordered = [
-      'import { z } from "zod";',
-      "",
-      'import { readFileSync } from "node:fs";',
-      "",
-      "export const schema = z.string();",
-      'export const text = (): string => readFileSync("x", "utf8");',
+    const commented = [
+      "// new comment banned in source",
+      "export const count = 1;",
       "",
     ].join("\n");
     const write = (relative: string, text: string) => {
@@ -948,7 +1000,7 @@ describe("edit hook process", () => {
       writeFileSync(path.join(root, relative), text);
     };
     write("packages/api/src/hook-unused.ts", unused);
-    write("packages/api/src/hook-order.ts", misordered);
+    write("packages/api/src/hook-comment.ts", commented);
     const result = spawnSync(
       process.execPath,
       [path.join(root, HOOK), "codex"],
@@ -960,7 +1012,7 @@ describe("edit hook process", () => {
             command: [
               "*** Begin Patch",
               "*** Update File: packages/api/src/hook-unused.ts",
-              "*** Update File: packages/api/src/hook-order.ts",
+              "*** Update File: packages/api/src/hook-comment.ts",
               "*** End Patch",
             ].join("\n"),
           },
@@ -974,14 +1026,14 @@ describe("edit hook process", () => {
     const read = (relative: string) =>
       readFileSync(path.join(root, relative), "utf8");
     expect(read("packages/api/src/hook-unused.ts")).toBe(unused);
-    expect(read("packages/api/src/hook-order.ts")).toBe(misordered);
+    expect(read("packages/api/src/hook-comment.ts")).toBe(commented);
     const context = JSON.parse(result.stdout).hookSpecificOutput
       .additionalContext as string;
     expect(context).toMatch(
-      /hook-unused\.ts:[^\n]*\n(?:[^\n]*\n)*?\s+2:\d+ \S*no-unused-\S+ [^\n]*'path'[^\n]*\[fixable, not fixed\]/,
+      /hook-unused\.ts:[^\n]*\n(?:[^\n]*\n)*?\s+2:\d+ \S*no-unused-vars\S* [^\n]*path/,
     );
     expect(context).toMatch(
-      /hook-order\.ts:[^\n]*\n(?:[^\n]*\n)*?\s+\d+:\d+ import-x\/order [^\n]*\[fixable, not fixed\]/,
+      /hook-comment\.ts:[^\n]*\n(?:[^\n]*\n)*?\s+1:\d+ core\(no-comments\)/,
     );
   }, 180_000);
 
@@ -1029,7 +1081,7 @@ describe("edit hook process", () => {
         JSON.parse(result.stdout).hookSpecificOutput.additionalContext,
         file,
       ).toBe(
-        `docs/${path.basename(file)}: reformatted by Prettier; re-read it before the next edit.`,
+        `docs/${path.basename(file)}: reformatted by Oxfmt; re-read it before the next edit.`,
       );
     }
   }, 120_000);
@@ -1075,7 +1127,6 @@ describe("edit hook process", () => {
 // These pin the edit hook's own entries, not the whole files: other settings
 // and other hooks may be added beside them.
 describe("harness hook configuration", () => {
-  const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8"));
   type Entry = { matcher?: string; hooks: Array<Record<string, unknown>> };
   const editHooks = (groups: Entry[] = []) =>
     groups.flatMap((group) =>
@@ -1090,9 +1141,10 @@ describe("harness hook configuration", () => {
     expect(Number(seconds) * 1000).toBeGreaterThan(HOOK_BUDGET_MS);
 
   it("wires Claude Code's PostToolUse edit hook in exec form", () => {
-    const settings = readJson(".claude/settings.json");
-    expect(settings.env).toMatchObject({ MCP_TIMEOUT: "120000" });
-    const found = editHooks(settings.hooks?.PostToolUse);
+    expect(claudeSettings.env).toMatchObject({ MCP_TIMEOUT: "120000" });
+
+    const found = editHooks(claudeSettings.hooks.PostToolUse);
+
     expect(found).toHaveLength(1);
     expect(found[0].matcher).toBe("Edit|Write");
     expect(found[0].hook).toMatchObject({
@@ -1107,13 +1159,14 @@ describe("harness hook configuration", () => {
   });
 
   it("wires Codex's PostToolUse edit hook for apply_patch", () => {
-    const hooks = readJson(".codex/hooks.json");
     // The text shown beside the hook a Codex user is asked to trust says
     // what it does: it formats and reports, and applies no ESLint fix.
-    expect(hooks.description).toMatch(/Prettier --write/);
-    expect(hooks.description).toMatch(/ESLint/);
-    expect(hooks.description).not.toMatch(/--fix/);
-    const found = editHooks(hooks.hooks?.PostToolUse);
+    expect(codexHooks.description).toMatch(/Oxfmt --write/);
+    expect(codexHooks.description).toMatch(/Oxlint/);
+    expect(codexHooks.description).not.toMatch(/--fix/);
+
+    const found = editHooks(codexHooks.hooks.PostToolUse);
+
     expect(found).toHaveLength(1);
     expect(found[0].matcher).toBe("^apply_patch$");
     expect(found[0].hook).toMatchObject({
@@ -1129,12 +1182,12 @@ describe("harness hook configuration", () => {
   });
 
   it("wires Cursor's afterFileEdit edit hook", () => {
-    const hooks = readJson(".cursor/hooks.json");
-    expect(hooks.version).toBe(1);
-    const found = (hooks.hooks?.afterFileEdit ?? []).filter(
-      (hook: { command?: string }) =>
-        hook.command?.includes("scripts/agent-hooks/after-edit.mjs"),
+    expect(cursorHooks.version).toBe(1);
+
+    const found = cursorHooks.hooks.afterFileEdit.filter((hook) =>
+      hook.command.includes("scripts/agent-hooks/after-edit.mjs"),
     );
+
     expect(found).toHaveLength(1);
     expect(found[0].command).toBe(
       "node scripts/agent-hooks/after-edit.mjs cursor",

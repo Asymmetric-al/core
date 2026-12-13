@@ -1,17 +1,29 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
 import { findMissionaryById } from "../../../../../packages/api/src/missionaries/queries";
 
-function createSingleChainMock<T>(result: {
-  data: T | null;
+function createSingleChainMock(result: {
+  data: { id: string } | null;
   error: { message: string } | null;
 }) {
-  const single = vi.fn().mockResolvedValue(result);
-  const eq = vi.fn().mockReturnThis();
-  const select = vi.fn().mockReturnThis();
-  const query = { select, eq, single };
-  const from = vi.fn().mockReturnValue(query);
-  const supabase = { from };
+  const supabase = createClient("https://example.test", "unit-test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async () =>
+        Response.json(result.error ?? result.data, {
+          status: result.error ? 400 : 200,
+        }),
+    },
+  });
+  const table = supabase.from("missionaries");
+  const query = table.select("id");
+  const projection: { select: (columns: "id") => typeof query } = table;
+  const from = vi.spyOn(supabase, "from").mockReturnValue(table);
+  const select = vi.spyOn(projection, "select").mockReturnValue(query);
+  const eq = vi.spyOn(query, "eq");
+  const single = vi.spyOn(query, "single");
+
   return { supabase, from, select, eq, single };
 }
 
@@ -26,7 +38,14 @@ describe("api/missionaries/queries", () => {
       "tenant-1",
     );
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      count: null,
+      status: 200,
+      statusText: "",
+      success: true,
+    });
+    expect(mock.single).toHaveBeenCalledOnce();
     expect(mock.from).toHaveBeenCalledWith("missionaries");
     expect(mock.select).toHaveBeenCalledWith("id");
     expect(mock.eq).toHaveBeenNthCalledWith(1, "id", "missionary-1");
@@ -43,7 +62,14 @@ describe("api/missionaries/queries", () => {
       "tenant-1",
     );
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      count: null,
+      status: 400,
+      statusText: "",
+      success: false,
+    });
+    expect(mock.single).toHaveBeenCalledOnce();
   });
 
   it("returns raw error from Supabase (error path)", async () => {
@@ -56,6 +82,13 @@ describe("api/missionaries/queries", () => {
       "tenant-1",
     );
 
-    expect(response).toEqual(result);
+    expect(response).toEqual({
+      ...result,
+      count: null,
+      status: 400,
+      statusText: "",
+      success: false,
+    });
+    expect(mock.single).toHaveBeenCalledOnce();
   });
 });

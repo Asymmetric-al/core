@@ -1,10 +1,13 @@
 import Stripe from "stripe";
+import { z } from "zod";
 
 import {
   CONNECTED_ACCOUNT,
   MIN_SEND_MS,
   PAYMENT_INTENT_ID,
   REFUND_ID,
+  listedRefund,
+  type ListedRefund,
 } from "./contract";
 import {
   createOneSend,
@@ -15,7 +18,11 @@ import {
 import { STRIPE_API_VERSION } from "../../stripe/api-version";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 
-import type { PaymentProviderAdapter, PaymentProviderAnswer } from "./run";
+import type {
+  PaymentProviderAdapter,
+  PaymentProviderAnswer,
+  RefundListInput,
+} from "./run";
 
 export type StripeAnswer =
   | {
@@ -262,6 +269,62 @@ type SendInput = {
   remainingMs?: () => number;
 };
 
+const refundPageSchema = z.object({
+  object: z.literal("list"),
+  url: z.literal("/v1/refunds"),
+  has_more: z.boolean(),
+  data: z.array(listedRefund).max(100),
+  account: z.string().regex(CONNECTED_ACCOUNT).optional(),
+  livemode: z.literal(false).optional(),
+});
+
+export async function listPaymentRefunds(
+  stripe: Stripe,
+  { account, paymentIntent, timeoutMs }: RefundListInput,
+  signal: AbortSignal,
+): Promise<ListedRefund[]> {
+  if (
+    !CONNECTED_ACCOUNT.test(account) ||
+    !PAYMENT_INTENT_ID.test(paymentIntent)
+  )
+    throw new TypeError("A connected account and payment are required.");
+  const refunds = new Map<string, ListedRefund>();
+  let cursor: string | undefined;
+  for (let pageNumber = 0; pageNumber < 20; pageNumber++) {
+    signal.throwIfAborted();
+    const response = await stripe.refunds.list(
+      {
+        payment_intent: paymentIntent,
+        limit: 100,
+        ...(cursor ? { starting_after: cursor } : {}),
+      },
+      { stripeAccount: account, maxNetworkRetries: 0, timeout: timeoutMs },
+    );
+    const page = refundPageSchema.parse(response);
+    const raw = response.lastResponse;
+    const status = "status" in raw ? raw.status : raw.statusCode;
+    if (
+      status !== 200 ||
+      (raw.stripeAccount != null && raw.stripeAccount !== account) ||
+      (page.account !== undefined && page.account !== account)
+    )
+      throw new Error("Unexpected refund list response.");
+    for (const refund of page.data) {
+      if (
+        refund.payment_intent !== paymentIntent ||
+        (refund.account !== undefined && refund.account !== account) ||
+        refunds.has(refund.id)
+      )
+        throw new Error("Inconsistent refund list.");
+      refunds.set(refund.id, refund);
+    }
+    if (!page.has_more) return [...refunds.values()];
+    cursor = page.data.at(-1)?.id;
+    if (!cursor) break;
+  }
+  throw new Error("Incomplete refund list.");
+}
+
 export function createStripePaymentAdapter({
   secretKey,
   transport,
@@ -327,6 +390,34 @@ export function createStripePaymentAdapter({
   }
 
   return {
+    async listRefunds(input) {
+      const { timeoutMs } = input;
+      if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1)
+        throw new RangeError("A positive read timeout is required.");
+      const controller = new AbortController();
+      const stripe = new Stripe(key, {
+        apiVersion: STRIPE_API_VERSION,
+        maxNetworkRetries: 0,
+        timeout: timeoutMs,
+        httpClient: transport ?? fetchTransport(controller.signal),
+        telemetry: false,
+      });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const expiry = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error("Refund list timed out."));
+          }, timeoutMs);
+        });
+        return await Promise.race([
+          listPaymentRefunds(stripe, input, controller.signal),
+          expiry,
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     createPayment({ params, ...input }) {
       return sendOnce(
         input,
