@@ -12,7 +12,7 @@ import * as Sentry from "@sentry/nextjs";
 
 captureAndStripInviteFragment();
 
-const REPLAY_SESSION_RATE = process.env.NODE_ENV === "production" ? 0.1 : 1.0;
+const REPLAY_SESSION_RATE = process.env.NODE_ENV === "production" ? 0.1 : 1;
 
 function startMonitoring(): (href: string) => void {
   if (!process.env.NEXT_PUBLIC_SENTRY_DSN) {
@@ -25,9 +25,9 @@ function startMonitoring(): (href: string) => void {
     tunnel: errorTunnelAddress(),
     environment: process.env.NODE_ENV,
     integrations: [Sentry.browserSessionIntegration({ lifecycle: "route" })],
-    replaysOnErrorSampleRate: 1.0,
+    replaysOnErrorSampleRate: 1,
     replaysSessionSampleRate: REPLAY_SESSION_RATE,
-    tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1.0,
+    tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1,
   });
 
   return replayOffSignInScreens(

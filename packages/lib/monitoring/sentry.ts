@@ -17,7 +17,7 @@ export function initSentry() {
     ...getSentryCompatibilityOptions(),
     dsn: clientEnv.NEXT_PUBLIC_SENTRY_DSN,
     environment: runtimeEnvFlags.NODE_ENV,
-    tracesSampleRate: runtimeEnvFlags.NODE_ENV === "production" ? 0.1 : 1.0,
+    tracesSampleRate: runtimeEnvFlags.NODE_ENV === "production" ? 0.1 : 1,
     debug: runtimeEnvFlags.NODE_ENV === "development",
     beforeSend(event, hint) {
       if (event.exception) {

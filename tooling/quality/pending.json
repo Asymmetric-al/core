@@ -3052,11 +3052,6 @@
     "count": 193
   },
   {
-    "rule": "unicorn/no-zero-fractions",
-    "task": "RS-unicorn",
-    "count": 27
-  },
-  {
     "rule": "unicorn/prefer-add-event-listener",
     "task": "RS-unicorn",
     "count": 4

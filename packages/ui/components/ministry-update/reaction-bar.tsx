@@ -170,7 +170,7 @@ function FloatingEmoji({
         x: offsetX,
         rotate: offsetRotate,
       }}
-      transition={{ duration: 1.0, ease: "easeOut", times: [0, 0.2, 0.8, 1] }}
+      transition={{ duration: 1, ease: "easeOut", times: [0, 0.2, 0.8, 1] }}
       className="pointer-events-none absolute z-50 text-2xl drop-shadow-md"
       aria-hidden="true"
     >
