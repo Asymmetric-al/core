@@ -15,13 +15,13 @@
     "vendored": "Unpacked third-party distributions.",
     "fixture": "Base UI browser fixtures outside that program's fixed include list (L9 keeps the program as it is). workspace-main.tsx needs Missionary's @/, which conflicts with the directory's @/ for the UI package (E40)."
   },
-  "trackedFiles": 5759,
+  "trackedFiles": 5764,
   "counts": {
     "compiled": 2739,
     "compiled-elsewhere": 31,
     "negative-fixture": 4,
     "evidence": 3,
-    "lint-context": 2875,
+    "lint-context": 2880,
     "none": 107
   },
   "programs": [
@@ -149,7 +149,7 @@
       "config": "scripts/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 29,
+      "trackedMembers": 28,
       "importedOnly": 16,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
@@ -157,7 +157,7 @@
       "config": "tooling/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1,
+      "trackedMembers": 2,
       "importedOnly": 0,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
@@ -189,8 +189,8 @@
       "config": "tests/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 3622,
-      "importedOnly": 1567,
+      "trackedMembers": 3625,
+      "importedOnly": 1566,
       "reason": "Central tests that need no workspace alias (E40), with allowJs so imported scripts keep inferred types. Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
@@ -229,7 +229,7 @@
       "config": "tests/unit/packages/ui/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 657,
+      "trackedMembers": 658,
       "importedOnly": 473,
       "reason": "Shared UI tests: the UI package's options and @/ (E40). Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
@@ -237,8 +237,8 @@
       "config": "tests/unit/cms/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 535,
-      "importedOnly": 468,
+      "trackedMembers": 538,
+      "importedOnly": 471,
       "reason": "CMS tests: @payload-config only (E45). Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
@@ -437,7 +437,7 @@
     },
     {
       "path": "scripts/**",
-      "files": 13,
+      "files": 12,
       "class": "compiled",
       "roots": "scripts/tsconfig.json",
       "kind": ""
@@ -507,7 +507,7 @@
     },
     {
       "path": "tests/**",
-      "files": 2044,
+      "files": 2048,
       "class": "lint-context",
       "roots": "tests/tsconfig.json",
       "kind": ""
@@ -871,14 +871,14 @@
     },
     {
       "path": "tests/unit/packages/ui/**",
-      "files": 184,
+      "files": 185,
       "class": "lint-context",
       "roots": "tests/unit/packages/ui/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tooling/**",
-      "files": 1,
+      "files": 2,
       "class": "compiled",
       "roots": "tooling/tsconfig.json",
       "kind": ""
