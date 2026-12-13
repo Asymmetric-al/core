@@ -30,8 +30,7 @@
     "./reui-data-grid-exceptions.mjs": "./reui-data-grid-exceptions.mjs"
   },
   "dependencies": {
-    "@shadcn/lint": "0.2.3",
-    "eslint-config-next": "16.5.0"
+    "@shadcn/lint": "0.2.3"
   },
   "peerDependencies": {
     "@tanstack/eslint-plugin-oracles": "*",
@@ -39,8 +38,7 @@
     "@typescript-eslint/parser": "*",
     "eslint": "^10.13.0",
     "eslint-config-next": "*",
-    "eslint-plugin-react-hooks": "*",
-    "typescript": "*"
+    "eslint-plugin-react-hooks": "*"
   },
   "peerDependenciesMeta": {
     "@tanstack/eslint-plugin-oracles": {
@@ -59,9 +57,6 @@
       "optional": true
     },
     "eslint-plugin-react-hooks": {
-      "optional": true
-    },
-    "typescript": {
       "optional": true
     }
   }
