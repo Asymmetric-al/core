@@ -321,6 +321,7 @@ export const viewerProjectedContributionDetailSchema = contributionDetailSchema
   .omit({ correctionRequests: true })
   .extend({
     canReviewPostedChanges: z.boolean().optional(),
+    canResolveHolds: z.boolean().optional(),
     providerProof: providerProofSchema.nullable(),
     correctionRequests: z.array(
       correctionRequestSchema.extend({
@@ -353,6 +354,31 @@ export const contributionDetailAnswerSchema = z.object({
 
 export type ContributionDetailAnswer = z.infer<
   typeof contributionDetailAnswerSchema
+>;
+
+export const giftHoldResolutionAnswerSchema = z.object({
+  result: z.object({
+    holdId: z.string(),
+    stagedGiftId: z.string(),
+    holdReason: z.string(),
+    openHolds: z.number().int().nonnegative(),
+  }),
+  requestId: z.string(),
+});
+
+export type GiftHoldResolutionAnswer = z.infer<
+  typeof giftHoldResolutionAnswerSchema
+>;
+
+export const largeGiftThresholdAnswerSchema = z.object({
+  result: z.object({
+    largeGiftThresholdCents: z.number().int().positive().nullable(),
+  }),
+  requestId: z.string(),
+});
+
+export type LargeGiftThresholdAnswer = z.infer<
+  typeof largeGiftThresholdAnswerSchema
 >;
 
 const receiptDeliverySelectionSchema = z.object({

@@ -461,6 +461,8 @@ export function ContributionDetailOverlay({
         }
         writeHold={detailReread}
         onDecided={onActionSuccess}
+        giftHolds={detailQuery.data?.stagedGift?.holds}
+        canResolveGiftHolds={detailQuery.data?.canResolveHolds === true}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}
         isOpen={Boolean(donationId)}
         onClose={onClose}

@@ -81,6 +81,7 @@ import {
   type GiftWriteHold,
 } from "./correction-approval-panel";
 import { formatPaymentMethod } from "./data";
+import { GiftHoldsPanel, type GiftHoldView } from "./gift-holds-panel";
 import { effectiveContributionStatus } from "./hub-model";
 import {
   ReceiptFileField,
@@ -381,6 +382,8 @@ interface ContributionDetailSheetProps {
   writeHold?: GiftWriteHold;
   /** Called after a correction request decision succeeds. */
   onDecided?: () => void;
+  giftHolds?: readonly GiftHoldView[];
+  canResolveGiftHolds?: boolean;
 }
 
 export type ContributionDetailPendingAction =
@@ -587,6 +590,8 @@ export function ContributionDetailSheet({
   hasLegacyCorrectionReceipt = false,
   writeHold,
   onDecided,
+  giftHolds,
+  canResolveGiftHolds = false,
 }: ContributionDetailSheetProps) {
   const { formatDate, formatDateTime } = useLocaleFormat();
   const open = isOpen ?? Boolean(contribution);
@@ -745,6 +750,8 @@ export function ContributionDetailSheet({
           visibleBlockedEntries={visibleBlockedEntries}
           retiredCrmEntries={showsCrmPostingHistory ? [] : retiredCrmEntries}
         />
+
+        <GiftHoldsPanel holds={giftHolds} canResolve={canResolveGiftHolds} />
 
         {/* ---- Correction approvals (AL-263) ---- */}
         <ContributionCorrectionSection
