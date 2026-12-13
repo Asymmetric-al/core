@@ -751,7 +751,7 @@ describe("release state convergence", () => {
         listChangedFiles: (live: string) =>
           live === sha ? [] : ["apps/donor/app/page.tsx"],
       });
-      expect(request.mock.calls).toHaveLength(3);
+      expect(request).toHaveBeenCalledTimes(3);
 
       for (const [index, app] of releaseApps.entries()) {
         expect(request.mock.calls[index][1]?.headers).toMatchObject({

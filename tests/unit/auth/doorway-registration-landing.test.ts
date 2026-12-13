@@ -422,7 +422,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     provider();
     const retry = await producer().act(context(landing), form(STRONG));
     expect(retry.status).toBe(303);
-    expect(h.advance.mock.calls).toHaveLength(2);
+    expect(h.advance).toHaveBeenCalledTimes(2);
   });
 
   it("stashes again before it answers 503 after a saved password when every first stash failed, so the retry lands in the same landing (R7, the review's case)", async () => {

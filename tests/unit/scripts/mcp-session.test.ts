@@ -17,7 +17,7 @@ describe("STDIO MCP discovery", () => {
       await expect(
         createMcpSession({ request, transport: "stdio" }),
       ).rejects.toThrow(/malformed discovery|Unsupported MCP result/);
-      expect(request.mock.calls).toHaveLength(1);
+      expect(request).toHaveBeenCalledOnce();
     },
   );
 });

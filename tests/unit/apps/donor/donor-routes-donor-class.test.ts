@@ -236,7 +236,7 @@ describe.each([
         h.touched,
         "no gift lookup, body read or service-key client use",
       ).toEqual([]);
-      expect(h.resolveDonorPortalContext.mock.calls).toHaveLength(0);
+      expect(h.resolveDonorPortalContext).toHaveBeenCalledTimes(0);
       expect(h.findOwnDonor).not.toHaveBeenCalled();
     },
   );

@@ -710,7 +710,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         { scroll: false },
       );
     });
-    expect(routerPushMock.mock.calls).toHaveLength(pushCallsBeforeClose);
+    expect(routerPushMock).toHaveBeenCalledTimes(pushCallsBeforeClose);
 
     await waitFor(() => {
       expect(

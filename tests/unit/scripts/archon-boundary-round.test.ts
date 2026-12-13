@@ -805,7 +805,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    expect(execute.mock.calls).toHaveLength(2);
+    expect(execute).toHaveBeenCalledTimes(2);
 
     for (const [input] of execute.mock.calls) {
       expect(input.env).toMatchObject({ ASYM_PRE_PUSH_PROFILE: "full" });
@@ -981,7 +981,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
-    expect(execute.mock.calls).toHaveLength(1);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it.each([

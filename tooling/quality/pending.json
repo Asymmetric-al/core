@@ -3465,12 +3465,6 @@
     "count": 3
   },
   {
-    "rule": "vitest/prefer-to-have-been-called-times",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 8
-  },
-  {
     "rule": "vitest/prefer-todo",
     "workspace": "tests",
     "task": "RS-tests",

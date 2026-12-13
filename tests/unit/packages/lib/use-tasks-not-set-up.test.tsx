@@ -169,5 +169,5 @@ it("WP7 1e fix round F6: a tasks list told not to ask again does not ask while i
     window.dispatchEvent(new Event("focus"));
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  expect(fetch.mock.calls).toHaveLength(asked);
+  expect(fetch).toHaveBeenCalledTimes(asked);
 });

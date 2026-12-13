@@ -612,7 +612,7 @@ describe("ledger-backed dispatch recovery", () => {
         held: [],
         receipts: due.map((row) => [`receipt-${row.subject_id}`]),
       });
-      expect(rpc.mock.calls).toHaveLength(due.length * 3);
+      expect(rpc).toHaveBeenCalledTimes(due.length * 3);
       expect(rpc.mock.invocationCallOrder.at(-1)).toBeLessThan(
         batch.mock.invocationCallOrder[0]!,
       );

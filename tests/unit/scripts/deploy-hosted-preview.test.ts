@@ -70,7 +70,7 @@ describe("hosted Git-source preview delivery", () => {
     expect(body).not.toHaveProperty("env");
     expect(body).not.toHaveProperty("withLatestCommit");
     expect(JSON.stringify(body)).not.toContain(env.VERCEL_TOKEN);
-    expect(fx.request.mock.calls).toHaveLength(2);
+    expect(fx.request).toHaveBeenCalledTimes(2);
   });
 
   it("validates an immediate READY Preview with a complete identity readback", async () => {
@@ -78,7 +78,7 @@ describe("hosted Git-source preview delivery", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).resolves.toBe("https://admin-fixture.vercel.app");
-    expect(fx.request.mock.calls).toHaveLength(2);
+    expect(fx.request).toHaveBeenCalledTimes(2);
     expect(fx.request.mock.calls[0][1].method).toBe("POST");
     expect(fx.request.mock.calls[1][0]).toBe(
       "https://api.vercel.com/v13/deployments/dpl_fixture123?teamId=team_YrLB8jJARcRH0jnF1HPpPGTB&withGitRepoInfo=true",
@@ -112,7 +112,7 @@ describe("hosted Git-source preview delivery", () => {
         deployHostedPreview({ app: "admin", env, ...fx }),
       ).rejects.toThrow();
       expect(fx.sleep).not.toHaveBeenCalled();
-      expect(fx.request.mock.calls).toHaveLength(2);
+      expect(fx.request).toHaveBeenCalledTimes(2);
       expect(
         fx.request.mock.calls.some(([, options]) => options.method === "PATCH"),
       ).toBe(false);
@@ -244,7 +244,7 @@ describe("hosted Git-source preview delivery", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).rejects.toThrow("ERROR");
-    expect(fx.request.mock.calls).toHaveLength(3);
+    expect(fx.request).toHaveBeenCalledTimes(3);
   });
 
   it("rejects a CANCELED canary instead of treating an ignored build as qualified", async () => {
@@ -252,7 +252,7 @@ describe("hosted Git-source preview delivery", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).rejects.toThrow("Hosted preview ended in CANCELED");
-    expect(fx.request.mock.calls).toHaveLength(2);
+    expect(fx.request).toHaveBeenCalledTimes(2);
     expect(fx.sleep).not.toHaveBeenCalled();
     expect(
       fx.request.mock.calls.some(([, options]) => options.method === "PATCH"),

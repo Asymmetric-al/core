@@ -176,7 +176,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(() =>
       runPsql("SELECT 1;", { databaseUrl: `${databaseUrl}${extra}` }),
     ).toThrow(/refused/);
-    expect(spawnSync.mock.calls).toHaveLength(priorCalls);
+    expect(spawnSync).toHaveBeenCalledTimes(priorCalls);
   });
 
   it("hands the local CMS session role to psql as PGOPTIONS, for a loopback address only", () => {
@@ -225,7 +225,7 @@ describe("CMS PostgreSQL command connection", () => {
     expect(() =>
       runPsqlFile("reviewed-migration.sql", { databaseUrl: routedUrl }),
     ).toThrow("service");
-    expect(spawnSync.mock.calls).toHaveLength(priorCalls);
+    expect(spawnSync).toHaveBeenCalledTimes(priorCalls);
   });
 
   // Review L2: the query is read as libpq reads it: %XX decoded, + kept.
