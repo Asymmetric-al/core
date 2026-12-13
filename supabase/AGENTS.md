@@ -29,6 +29,23 @@ Use this doc when a task touches:
 7. Run migration + seed + count checks before finalizing. CI (`.github/workflows/ci-integration.yml`) also runs `node scripts/verify/supabase-migrations.mjs` (`bun run verify:supabase-migrations`; needs `DATABASE_URL` for a disposable Postgres), which applies the migrations, refuses any index they leave invalid in a schema they own, and runs the tenant RLS catalog gate: every public tenant table needs RLS enabled and forced plus a policy or a reviewed entry in `docs/security/rls-deny-by-default-exceptions.json`.
 8. A new migration takes no long lock on a large table, or carries a reviewed header: see "Locks on large tables" below.
 
+## Keep the running release working
+
+CI and the preflight run `bun run verify:migration-expand-only` on new forward migrations. Ship additions first. Wait until the running release has stopped using an object or privilege before removing it. Each finding names the file, line and object.
+
+- The check flags dropping a table, column, function, trigger, index, policy, view, materialized view, type, sequence or schema, renaming through `ALTER TABLE`, or changing a column's type. It checks **every** index drop because the drop does not say whether a running `ON CONFLICT` needs the index.
+- It also flags revoking function `EXECUTE` from `authenticated` or `service_role`, or revoking table (including column), sequence or schema privileges from `anon` (public calls), `authenticated` (signed-in requests), `service_role` (server jobs), `tenant_guard` (tenant commands), `postgres` (definer functions and triggers) or `cms_runtime` (Payload reads and writes). Revoking from `PUBLIC` alone does not trigger it.
+
+For a trigger, index, policy, view, materialized view, type, sequence or schema, a drop can follow an unconditional creation of a new object or precede a matching creation in the same file and transaction. A cascading drop or object revoke needs review even if the name or privilege returns. Recreating a schema, for example, leaves its contents gone.
+
+- Triggers and policies must match on the same table. An index takes its table's schema. Its table, uniqueness, keys and predicate must match every possible earlier build, including conditional builds in dollar-quoted `DO` blocks. Changed definitions and predicates with masked string literals need review.
+- A new table, view, materialized view, sequence or schema can set its initial grants. Dropping and rebuilding a view removes its grants. Restore the known access on the rebuilt relation before committing, including grants made across its schema, column privileges and grant options. Use explicit grants to the same roles. A known view with no clear grant history, an explicit owner change, a changed creating role or uncertain default privileges needs review.
+- A grant **before** a revoke does not restore access, even when bracketing a function ownership transfer. `IF NOT EXISTS`, skipped branches and a rolled-back restoration prove nothing. A commit inside a standalone `DO` also ends the window to restore access. Only a definite rollback discards the changes it covers.
+
+The check reads direct commands and simple dollar-quoted `DO` blocks. It retains possible earlier definitions and grants even when a branch may have skipped them or a later migration may have retired them. Review dynamic SQL, calls, changes of search path, role inheritance and the meaning of replacement definitions by hand.
+
+Use a leading comment `-- CONTRACT-MIGRATION: after-release=<N> issue=AL-####` for a later contract or `-- EXPAND-EXCEPTION: <reason> issue=AL-####` to explain why the running release still works. Review every finding the file's header covers. The separate lock check below still applies.
+
 ## Locks on large tables
 
 The tables in `LARGE_TABLES` (`scripts/lib/migration-locks.mjs`, each with the reason it grows) hold enough rows that a migration which locks or rewrites one can stop giving, posting or receipting while it runs. `node scripts/verify/migration-expand-only.mjs` (CI's step "Check new migrations are expand-only", and the preflight) fails a new forward migration that does any of the following to a listed table the same file did not create, and names the file, the line, the kind, the table and both ways out:
@@ -47,7 +64,7 @@ A guarded `CREATE TABLE IF NOT EXISTS` cannot prove the table is new, even for a
 
 The safe forms:
 
-- An index: `CREATE INDEX CONCURRENTLY` in a file of its own with no `BEGIN`, preceded only by `DROP INDEX CONCURRENTLY IF EXISTS` of the same index. A concurrent build commits on its own, and one that fails leaves an invalid index, which `IF NOT EXISTS` would keep; the drop clears it when the file runs again (`docs/ops/release-job.md`, step **Migrate**). The pinned CLI treats both as statements it may not pipeline with the rest of a file.
+- An index: `CREATE INDEX CONCURRENTLY` in a file of its own with no `BEGIN`, preceded only by `DROP INDEX CONCURRENTLY IF EXISTS` of the same index. A concurrent build commits on its own, and one that fails leaves an invalid index, which `IF NOT EXISTS` would keep; the drop clears it when the file runs again (`docs/ops/release-job.md`, step **Migrate**). The pinned CLI treats both as statements it may not pipeline with the rest of a file. The expand-only check accepts this two-statement retry for a new index name absent from earlier migrations. A concurrent drop of a previously named index needs its own expand-only review because it commits before the build.
 - A foreign key or check: add it `NOT VALID`, then `VALIDATE CONSTRAINT` in a later migration. A unique key or primary key: build its index as above, then `ADD CONSTRAINT ... UNIQUE USING INDEX` in a later migration; `PRIMARY KEY USING INDEX` only on columns already `NOT NULL` or behind a validated `CHECK (column IS NOT NULL)`, because otherwise it reads every row under lock, as `SET NOT NULL` does.
 - `NOT NULL`: only behind a validated check. Add `CHECK (column IS NOT NULL) NOT VALID`, validate it in a later migration, then `SET NOT NULL`.
 - A new column: no default, or a constant one. A new type for a column: add a column of the new type, fill it from a job, move readers to it, and drop the old one in a later contract migration.
