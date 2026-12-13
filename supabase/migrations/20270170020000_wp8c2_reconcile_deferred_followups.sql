@@ -3,12 +3,11 @@
 -- The helper locks and rereads each task. Concurrent decisions survive and
 -- a retry reuses the same attention rows. No donation row is changed.
 -- Down: retain the finance history. Correct the projection forward.
--- Keep this DO block the sole top-level statement. Each batch commits
--- independently. On interruption the next run can revisit committed rows.
+-- Reconcile all qualifying tasks in a single transaction so transactional
+-- migration runners complete cleanly and any retry stays idempotent.
 DO $backfill$
 DECLARE
   work record;
-  processed integer := 0;
 BEGIN
   PERFORM pg_catalog.set_config('lock_timeout','5s',true);
   PERFORM pg_catalog.set_config('search_path','',true);
@@ -26,11 +25,5 @@ BEGIN
    ORDER BY t.tenant_id, t.id
   LOOP
     PERFORM private.refresh_deferred_payment_attention(work.tenant_id, work.id);
-    processed := processed + 1;
-    IF processed % 200 = 0 THEN
-      COMMIT;
-      PERFORM pg_catalog.set_config('lock_timeout','5s',true);
-      PERFORM pg_catalog.set_config('search_path','',true);
-    END IF;
   END LOOP;
 END $backfill$;
