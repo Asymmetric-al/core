@@ -2,9 +2,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Chart keyboard layer regression.
 import { ReportBarChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Chart keyboard layer regression.
 import { ReportLineChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart";
 
 import type { ComponentProps } from "react";

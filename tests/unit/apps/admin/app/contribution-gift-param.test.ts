@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App module regression test at its public boundary.
 import { isContributionGiftParam } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 
 vi.mock("@asym/database/hooks", () => ({

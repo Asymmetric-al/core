@@ -10,9 +10,7 @@ import {
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { LayoutToggle } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/LayoutToggle";
 
 const save = vi.hoisted(() => vi.fn().mockResolvedValue({}));

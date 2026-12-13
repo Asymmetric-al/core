@@ -4,7 +4,6 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
-// eslint-disable-next-line no-restricted-imports -- AL-1864: Unit test of Mission Control's own Web Studio agent grant at its app boundary.
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "../../../../apps/admin/src/cms-ui/web-studio/agent-permissions";
 
 import type { PropsWithChildren } from "react";

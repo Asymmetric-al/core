@@ -5,14 +5,11 @@ import { setPlatform } from "@ui-sdk/core/testing";
 import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the inbox's public boundary.
 import { InboxShortcutHints } from "../../../../../../apps/admin/features/support-hub/components/command/InboxShortcutHints";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the inbox's public boundary.
 import {
   useInboxShortcuts,
   type SupportShortcutHandlers,
 } from "../../../../../../apps/admin/features/support-hub/components/command/use-inbox-shortcuts";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the inbox's public boundary.
 import { SUPPORT_INBOX_KEYMAP } from "../../../../../../apps/admin/features/support-hub/lib/keymap";
 import { useShortcut } from "../../../../../../packages/ui/components/primitives/shortcut";
 

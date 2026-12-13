@@ -2,7 +2,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Report status regression.
 import { useReportStatus } from "../../../../../../apps/admin/features/support-hub/lib/report-status";
 
 describe("report readiness", () => {

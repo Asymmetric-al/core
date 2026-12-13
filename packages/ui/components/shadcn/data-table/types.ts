@@ -161,7 +161,7 @@ declare module "@tanstack/react-table" {
   // parameter list (including names) must mirror the upstream declaration
   // exactly or declaration merging fails with TS2428, so the unused
   // TFeatures parameter cannot take a leading underscore.
-  /* eslint-disable @typescript-eslint/no-unused-vars, unused-imports/no-unused-vars -- TODO(AL-000): TS2428 requires the upstream type parameter list verbatim */
+  /* oxlint-disable eslint/no-unused-vars -- TS2428 requires the upstream type parameter list verbatim (AL-2728) */
   interface ColumnMeta<
     TFeatures extends TableFeatures,
     TData extends RowData,
@@ -177,7 +177,7 @@ declare module "@tanstack/react-table" {
     enableResizing?: boolean;
     sticky?: "left" | "right";
   }
-  /* eslint-enable @typescript-eslint/no-unused-vars, unused-imports/no-unused-vars */
+  /* oxlint-enable eslint/no-unused-vars */
 }
 
 export type {

@@ -11,7 +11,6 @@ import {
 import React from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App composer regression test at its public UI boundary.
 import type { PostComposerActions as PostComposerActionsComponent } from "../../../../apps/missionary/app/feed/worker-feed-page-client";
 
 let PostComposerActions: typeof PostComposerActionsComponent;

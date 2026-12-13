@@ -16,7 +16,6 @@ import {
   actionResult,
   decisionAnswer,
 } from "./contribution-action-answer-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
 import type {
@@ -24,7 +23,6 @@ import type {
   ContributionReceiptDeliveryView,
 } from "@asym/api/admin/contribution-operations";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App panel regression test at its public UI boundary.
 import type { ContributionCorrectionRequestView } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 
 // WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the

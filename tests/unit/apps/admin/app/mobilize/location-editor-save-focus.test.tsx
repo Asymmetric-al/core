@@ -11,7 +11,6 @@ import {
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App component regression test at its public UI boundary.
 import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
 
 /**

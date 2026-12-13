@@ -9,12 +9,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import { CarePersonnelGrid } from "../../../../../../../apps/admin/features/mission-control/care/components/care-personnel-grid";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import { CareOverview } from "../../../../../../../apps/admin/features/mission-control/care/components/CareDashboard";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import type {
   ActivityLogEntry,
   CarePersonnel,

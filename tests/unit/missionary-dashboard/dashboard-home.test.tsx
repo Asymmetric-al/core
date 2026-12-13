@@ -38,7 +38,7 @@ vi.mock("@asym/env", () => ({
 }));
 vi.mock("next/image", () => ({
   default: ({ src, alt }: { src: string; alt: string }) => (
-    // eslint-disable-next-line @next/next/no-img-element -- AL-1931: test double
+    // oxlint-disable-next-line nextjs/no-img-element -- AL-1931: test double for next/image
     <img src={src} alt={alt} />
   ),
 }));

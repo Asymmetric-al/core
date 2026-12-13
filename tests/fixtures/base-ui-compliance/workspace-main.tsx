@@ -3,14 +3,11 @@ import "./analytics-fonts.css";
 
 import React, { useEffect, useState } from "react";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931 This browser fixture mounts the real application surface; no app imports another app.
 import { DonorPortalHeader } from "../../../apps/donor/features/donor/components/donor-portal-header";
-// eslint-disable-next-line no-restricted-imports -- AL-1931 This browser fixture mounts the real application surface; no app imports another app.
 import {
   MissionaryLayoutShell,
   MissionaryWorkspaceChrome,
 } from "../../../apps/missionary/app/_providers/missionary-layout-shell";
-// eslint-disable-next-line no-restricted-imports -- AL-1931 This browser fixture mounts the real application surface; no app imports another app.
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
 import { createRoot } from "../../../node_modules/react-dom/client";
 import { NavigationCommandPalette } from "../../../packages/ui/components/primitives/navigation-command-palette";
