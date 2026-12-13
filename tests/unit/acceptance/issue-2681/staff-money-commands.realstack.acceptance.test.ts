@@ -171,12 +171,12 @@ describe.skipIf(!ADMIN_URL)(
           `INSERT INTO public.email_send_logs (
              tenant_id, idempotency_key, correlation_id, status, resend_message_id,
              purpose, source_kind, source_id, staged_gift_id, recipient_kind, recipient_id,
-             resend_of, consent, request_digest, metadata
+             resend_of, requested_at, consent, request_digest, metadata
            )
            VALUES (
              $1, $2, $3, $4, $5,
              $6, $7, $8, $9, $10, $11,
-             $12, '{"allowed":true}'::jsonb, repeat('a', 64), '{"source":"test"}'::jsonb
+             $12, clock_timestamp(), '{"allowed":true}'::jsonb, repeat('a', 64), '{"source":"test"}'::jsonb
            )
            RETURNING id, idempotency_key`,
           [
@@ -898,10 +898,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const financeA2 = await staff(db, fx.A, "finance");
 
-        const queuedBeforeRevoke = outcomeOf(
-          await asCaller(
-            db,
-            financeA2,
+        await prepareCallerTx(s2, financeA2);
+
+        const queuedBeforeRevoke = (
+          await s2.query(
             "SELECT public.request_receipt_resend($1, $2, $3, $4, $5, $6, $7) AS r",
             [
               fx.A.tenant,
@@ -912,8 +912,10 @@ describe.skipIf(!ADMIN_URL)(
               "contribution_hub",
               null,
             ],
-          ),
-        );
+          )
+        ).rows[0]!.r as Record<string, unknown>;
+
+        await s2.query("COMMIT");
 
         expect(queuedBeforeRevoke.outcome).toBe("queued");
 
@@ -941,6 +943,15 @@ describe.skipIf(!ADMIN_URL)(
           subject_id: postedA.gift.id,
           status: "pending",
         });
+
+        const claimed = (
+          await db.query(
+            "SELECT public.claim_workflow_dispatch_request($1, 300) AS r",
+            [queuedBeforeRevoke.dispatch_request_id],
+          )
+        ).rows[0]!.r as Record<string, unknown>;
+
+        expect(claimed.claimed).toBe(true);
 
         await db.query(
           "SELECT public.complete_workflow_dispatch_request($1, $2, $3::text[])",

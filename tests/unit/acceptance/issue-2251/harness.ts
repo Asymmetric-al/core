@@ -114,14 +114,6 @@ const S_PATHS: Record<string, string> = {
     "admin/contribution-operations/notifications/store.ts",
   contribution_notification_settings:
     "admin/contribution-operations/notifications/store.ts",
-  contribution_operation_audit_events:
-    "admin/contribution-operations/operations.ts admin/contribution-operations/store.ts",
-  contribution_operation_batch_items:
-    "admin/contribution-batches/process-batch.ts admin/contribution-batches/route.ts",
-  contribution_operation_batches:
-    "admin/contribution-batches/process-batch.ts admin/contribution-batches/route.ts",
-  contribution_receipt_delivery_policies:
-    "admin/contribution-operations/operations.ts",
   email_suppressions: "email/consent.ts",
   gift_receipt_records: "giving/receipt-record.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
@@ -180,4 +172,6 @@ export const F = words(`
   email_template_system_bindings email_template_versions email_templates
   locations mission_control_automation_activity_logs
   mission_control_automation_rules workflow_notification_policies
+  contribution_operation_audit_events contribution_operation_batch_items
+  contribution_operation_batches contribution_receipt_delivery_policies
 `);
