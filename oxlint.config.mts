@@ -973,6 +973,15 @@ const scoped: Reasoned[] = [
       rules: { "react/exhaustive-deps": "off" },
     },
   },
+  {
+    reason:
+      "Design L3: no tsconfig.json covers the root configuration files, so TSRS would check them against a non-strict inferred program; typed rules are off there and tsconfig.root.json typechecks them.",
+    override: {
+      files: [typescript],
+      excludeFiles: ["*/**"],
+      rules: off(typedRules),
+    },
+  },
   ...each(
     "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.",
     pendingGroups.values(),

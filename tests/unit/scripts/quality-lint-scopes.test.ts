@@ -414,6 +414,22 @@ function report(output: string, status: number | null): Run {
 
 const directories: string[] = [];
 
+function writeProgram(directory: string, workspace: string) {
+  mkdirSync(path.join(directory, workspace), { recursive: true });
+  writeFileSync(
+    path.join(directory, workspace, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        target: "ES2022",
+        types: [],
+      },
+      include: ["*.ts"],
+    }),
+  );
+}
+
 // The real root config, launcher and backend in an isolated copy. No pending list is copied, so the whole policy
 // applies and a clean twin is clean under every rule, not just the one its case names.
 function lint(tree: Tree): Run {
@@ -492,8 +508,10 @@ describe("lint scopes through the real root config", () => {
 
       directories.push(directory);
 
-      const file = "instance.ts";
+      const file = "packages/probe/instance.ts";
       const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      writeProgram(directory, "packages/probe");
 
       const check = (initializer: string) => {
         writeFileSync(
@@ -525,6 +543,45 @@ describe("lint scopes through the real root config", () => {
         status: 0,
         files: 1,
         findings: [],
+      });
+    },
+    2 * timeout,
+  );
+
+  it(
+    "turns typed rules off for root configuration files, which no tsconfig.json covers",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const floating =
+        "export const readValue = (): Promise<number> => Promise.resolve(42);\n\nreadValue();\n";
+
+      const files = ["probe.config.ts", "packages/probe/promise.ts"];
+
+      writeProgram(directory, "packages/probe");
+
+      for (const file of files) {
+        writeFileSync(path.join(directory, file), floating);
+      }
+
+      const result = invoke(
+        ["--typed", "--format", "json", ...files],
+        directory,
+        path.join(directory, "tooling/quality/lint.mts"),
+      );
+
+      expect(report(result.stdout, result.status)).toEqual({
+        status: 1,
+        files: 2,
+        findings: [
+          {
+            file: "packages/probe/promise.ts",
+            rule: "typescript/no-floating-promises",
+            line: 3,
+          },
+        ],
       });
     },
     2 * timeout,
