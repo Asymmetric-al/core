@@ -3375,12 +3375,6 @@
     "count": 3
   },
   {
-    "rule": "vitest/prefer-todo",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 7
-  },
-  {
     "rule": "vitest/require-to-throw-message",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",

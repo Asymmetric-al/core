@@ -820,7 +820,9 @@ describe.skipIf(!enabled)(
 describe.skipIf(enabled)(
   "issue #2067 addendum 4 — real stack (skipped)",
   () => {
-    it.skip("set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test", () => {});
+    it.todo(
+      "set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test",
+    );
   },
 );
 
