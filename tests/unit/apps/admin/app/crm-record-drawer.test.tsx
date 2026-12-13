@@ -417,6 +417,41 @@ describe("CRM record drawer", () => {
     expect(stat.textContent).not.toContain("Includes");
   });
 
+  it("does not report a bogus outside-list lifetime note when a posted gift amount is already net of refunds", () => {
+    hooks.detail.mockReturnValue(
+      query(
+        detailWith({
+          support: { ...detailWith().support, lifetimeGivingCents: 6_500 },
+          giftHistory: [
+            {
+              id: "posted-1",
+              donationId: "posted-1",
+              amountCents: 6_500,
+              currencyCode: "USD",
+              giftDate: "2026-10-25T10:31:00.000Z",
+              shared: {
+                amountCents: 6_500,
+                amountNetOfRefunds: true,
+                currencyCode: "USD",
+                giftDate: "2026-10-25T10:31:00.000Z",
+                designationSummary: { fundName: "Clean Water Initiative" },
+                receiptStatus: "sent",
+                crmPostStatus: "posted",
+                paymentStatus: "completed",
+                refundState: "partial_refund",
+                refundedAmountCents: 1_500,
+              },
+              inlineActions: { nextBestActionType: null, entries: [] },
+            },
+          ] as never,
+        }),
+      ),
+    );
+    const dialog = renderDrawer();
+    const stat = within(dialog).getByText("Lifetime giving").parentElement!;
+    expect(stat.textContent).not.toContain("Includes");
+  });
+
   describe("giving by year", () => {
     const settledGift = (
       id: string,

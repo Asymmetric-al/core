@@ -1635,6 +1635,7 @@ describe.skipIf(!ready)(
           supabaseAdmin: admin() as never,
           tenantId,
           contributionId: id,
+          postedClient: asScopedSession("financeA"),
         });
         const crm = await getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeA"),
@@ -1646,6 +1647,7 @@ describe.skipIf(!ready)(
           admin() as never,
           tenantId,
           parseAdminContributionsParams(new URLSearchParams("limit=100")),
+          { postedClient: asScopedSession("financeA") },
         );
         const row = hub.rows.find((gift) => gift.id === id)!;
         const history = crm.giftHistory.find((gift) => gift.id === id)!;
@@ -1669,9 +1671,16 @@ describe.skipIf(!ready)(
             amountCents: amount,
             description: detail.shared.designationSummary.fundName,
           });
+        const hubSummary = summarizeContributions([row]);
         expect
-          .soft(summarizeContributions([row]).received)
+          .soft(hubSummary.received)
           .toEqual([{ currencyCode: "USD", cents: amount }]);
+        expect
+          .soft(hubSummary.average)
+          .toEqual([{ currencyCode: "USD", cents: amount }]);
+        expect
+          .soft(hubSummary.refunded)
+          .toEqual(refunded ? [{ currencyCode: "USD", cents: refunded }] : []);
         const year = Number(history.giftDate.slice(0, 4));
         const chart = crmGivingByYear(
           { giftHistory: [history], giftHistoryTruncated: false },
@@ -1707,22 +1716,26 @@ describe.skipIf(!ready)(
         proposal: object,
         rev: number,
         id = giftId,
+        actor = manager,
       ) =>
         command(
           "select public.apply_posted_gift_item($1,$2,$3,$4,$5,'Reviewed correction',true) r",
           [id, randomUUID(), action, proposal, rev],
+          actor,
         );
       const pending = await change(
         "amount_correction",
         { amountCents: 8000 },
         0,
+        giftId,
+        finance,
       );
       expect(pending.status).toBe("pending");
       await read(10_000, "pending");
       await command(
         "select public.decide_contribution_change_request($1,'approve','Independent review',true) r",
         [pending.id],
-        finance,
+        manager,
       );
       await read(8000, "applied");
       await policy("one_approver");

@@ -158,6 +158,48 @@ describe("contribution operations detail read model", () => {
     expect(detail.effective.changedFields).toEqual([]);
     expect(detail.effective.materiallyDiffers).toBe(false);
     expect(detail.designations.lines[0]?.memo).toBe("Original note");
+    expect(detail.shared.amountNetOfRefunds).toBe(true);
+    expect(detail.shared.correctionState).toBe("none");
+
+    const pendingDetail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedCorrectionState: "pending",
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 10000,
+        },
+      ],
+    });
+    expect(pendingDetail.shared.correctionState).toBe("pending");
+    expect(pendingDetail.shared.amountNetOfRefunds).toBe(true);
+
+    const appliedDetail = buildContributionDetail({
+      donation,
+      isPostedLineBasedGift: true,
+      postedCorrectionState: "applied",
+      postedLines: [
+        {
+          donation_id: donation.id,
+          line_number: 1,
+          fund_id: "fund_2",
+          fund_name: "Field support",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: 8000,
+        },
+      ],
+    });
+    expect(appliedDetail.shared.correctionState).toBe("applied");
+    expect(appliedDetail.shared.amountNetOfRefunds).toBe(true);
   });
   it("builds canonical staff and donor-visible contribution truth", () => {
     const detail = buildContributionDetail({

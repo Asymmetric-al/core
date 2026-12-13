@@ -109,6 +109,57 @@ describe("staff posted contribution rows", () => {
     expect(
       result.effectiveByDonationId.get("staged")?.effective.amountCents,
     ).toBe(10_000);
+    expect(result.correctionsByDonationId.get("gift")).toEqual([
+      { status: "applied" },
+    ]);
+    expect(result.correctionsByDonationId.get("second")).toBeUndefined();
+    expect([...result.postedDonationIds]).toEqual(["gift", "second"]);
+  });
+
+  it("propagates pending posted correction status and split lines with a single fee line", async () => {
+    const splitProjection = {
+      donation_id: "gift",
+      correction_state: "pending",
+      line_count: 3,
+      lines: [
+        { ...line, line_number: 1, amount: 4800, fund_name: "General support" },
+        {
+          ...line,
+          line_number: 2,
+          amount: 3200,
+          fund_id: "fund-2",
+          fund_name: "Worker fund",
+          worker_public_name: "Public Worker",
+        },
+        {
+          ...line,
+          line_number: 3,
+          amount: 300,
+          fund_id: "fee-fund",
+          fund_name: "Fee cover",
+          missionary_id: null,
+          worker_public_name: null,
+          is_fee_cover: true,
+        },
+      ],
+    };
+    const { load } = page([second, splitProjection]);
+    const result = await load();
+    expect(
+      result.effectiveByDonationId.get("gift")?.effective.amountCents,
+    ).toBe(8300);
+    expect(result.correctionsByDonationId.get("gift")).toEqual([
+      { status: "pending" },
+    ]);
+    expect(result.designationSetByDonationId.get("gift")?.lines).toMatchObject([
+      { amountCents: 4800, fundName: "General support", missionaryName: null },
+      {
+        amountCents: 3200,
+        fundName: "Worker fund",
+        missionaryName: "Public Worker",
+      },
+      { amountCents: 300, fundName: "Fee cover", missionaryName: null },
+    ]);
   });
 
   it.each([
