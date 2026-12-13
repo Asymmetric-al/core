@@ -55,4 +55,17 @@ describe("Eve release evidence", () => {
       "es.suppression_type in ('bounce', 'spam', 'manual')",
     );
   });
+
+  it("checks each worker's own scope and sender key, and takes the later record before the restore", () => {
+    const text = section.replace(/\s+/g, " ");
+    expect(text).toContain("`claim_due_eve_notification_records`");
+    expect(text).toMatch(/(?<!claim_)due_eve_notification_records/);
+    expect(text).toContain("`discord_channel_of_another_organization`");
+    expect(text).toContain("`RESEND_ENCRYPTION_KEY`");
+    expect(text).toContain("`20261218020150`");
+    const later = text.indexOf("**Release 11 record**");
+    expect(later).toBeGreaterThan(-1);
+    expect(later).toBeLessThan(text.indexOf("restore the recorded state"));
+    expect(text).toContain("must match the expected set");
+  });
 });
