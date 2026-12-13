@@ -2685,6 +2685,226 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       }
     },
   );
+  it.each([
+    ["missing list after refund.failed", "refund.failed", "failed", true],
+    [
+      "missing list after canceled refund.updated",
+      "refund.updated",
+      "canceled",
+      true,
+    ],
+    ["omitted member after refund.failed", "refund.failed", "failed", false],
+  ] as const)(
+    "excludes a signed failed refund when a short charge omits it behind an equal reservation: %s",
+    async (_label, type, status, missingList) => {
+      const f = await committed(() => fixture()),
+        op = await committed(() => parkRefund(f, 4000));
+      const { member, page, store, apply } = chargeTimeline(f);
+      const b = member(4000, 10),
+        a = member(4000, 20),
+        failed = { ...a, status };
+      const earlier = await waitingRefund(f, a, a.created);
+      const terminal = await deliver(f, type, failed, a.created + 10);
+      await deferRefund(terminal);
+      expect(await reduceRefund(terminal)).toBe("waiting_for_evidence");
+      expect(await refundRoom(f)).toBe(6000);
+      const base = page([], 4000);
+      const charge = missingList
+        ? {
+            id: base.id,
+            object: base.object,
+            payment_intent: base.payment_intent,
+            currency: base.currency,
+            livemode: base.livemode,
+            amount: base.amount,
+            amount_refunded: base.amount_refunded,
+          }
+        : base;
+      const snapshot = await store("charge.refunded", charge, 40);
+      expect.soft(await refundRoom(f)).toBe(2000);
+      await deferRefund(snapshot);
+      expect(await reduceRefund(snapshot)).toBe("waiting_for_evidence");
+      expect(await primaryEvents(f, a.id)).toBeUndefined();
+      expect(await booked(f)).toEqual({
+        confirmed: 0,
+        refunded: 0,
+        facts: [10000],
+        entries: null,
+      });
+      await refuseWithoutWork(f, 2001);
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([failed, b]));
+      await committed(() => runWorker(db, op, fake));
+      expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+      const item = await committed(() => queuedRefund(f, op));
+      expect(item.refundCanAbandon).toBe(true);
+      await checkLimit(f, 2000, 2001);
+      expect(
+        (await committed(() => abandon(f.admin, op, item.generation))).ok,
+      ).toBe(true);
+      expect(await refundRoom(f)).toBe(4000);
+      expect(await reduceRefund(terminal)).toBe("applied");
+      expect(await reduceRefund(earlier)).toBe("applied");
+      expect(await refundLines(f, a.id)).toEqual([]);
+      expect(await refundRoom(f)).toBe(4000);
+      await apply("refund.created", b, 10);
+      expect(await booked(f)).toEqual({
+        confirmed: 1,
+        refunded: 4000,
+        entries: [-2400, -1600],
+        facts: [10000, 6000],
+      });
+      await checkLimit(f, 4000, 4001);
+    },
+  );
+  it("excludes a refund marked failed on an older page when a newer short charge omits it", async () => {
+    const f = await committed(() => fixture()),
+      op = await committed(() => parkRefund(f, 4000));
+    const { member, page, store, apply } = chargeTimeline(f);
+    const b = member(4000, 10),
+      a = member(4000, 20),
+      failed = { ...a, status: "failed" };
+    const earlier = await waitingRefund(f, a, a.created);
+    const older = await store("charge.refunded", page([failed], 2000), 30);
+    await deferRefund(older);
+    expect(await reduceRefund(older)).toBe("waiting_for_evidence");
+    expect(await refundRoom(f)).toBe(4000);
+    const newer = await store("charge.refunded", page([], 4000), 40);
+    await deferRefund(newer);
+    expect(await reduceRefund(newer)).toBe("waiting_for_evidence");
+    expect.soft(await refundRoom(f)).toBe(2000);
+    await refuseWithoutWork(f, 2001);
+    const fake = createStripeProviderFake();
+    fake.script(refundPage([failed, b]));
+    await committed(() => runWorker(db, op, fake));
+    expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
+    const item = await committed(() => queuedRefund(f, op));
+    expect(item.refundCanAbandon).toBe(true);
+    await checkLimit(f, 2000, 2001);
+    expect(
+      (await committed(() => abandon(f.admin, op, item.generation))).ok,
+    ).toBe(true);
+    expect(await refundRoom(f)).toBe(4000);
+    expect(await reduceRefund(older)).toBe("waiting_for_evidence");
+    expect(await primaryEvents(f, a.id)).toMatchObject({
+      state: "failed",
+      posted: false,
+    });
+    expect(await reduceRefund(earlier)).toBe("applied");
+    expect(await refundLines(f, a.id)).toEqual([]);
+    expect(await refundRoom(f)).toBe(4000);
+    await apply("refund.created", b, 10);
+    expect(await booked(f)).toEqual({
+      confirmed: 1,
+      refunded: 4000,
+      entries: [-2400, -1600],
+      facts: [10000, 6000],
+    });
+    await checkLimit(f, 4000, 4001);
+  });
+  it("keeps signed failure exclusions above the base floor, out of reducers, and free of double deduction", async () => {
+    const f = await committed(() => fixture());
+    await committed(async () => {
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+    });
+    const { member, page, store, apply } = chargeTimeline(f);
+    const b = member(4000, 10),
+      a = member(4000, 20),
+      failed = { ...a, status: "failed" };
+    const earlier = await deliver(f, "refund.created", a, a.created);
+    const terminal = await deliver(f, "refund.failed", failed, a.created + 10);
+    expect(await refundRoom(f)).toBe(6000);
+    const base = page([], 4000);
+    const missingList = {
+      id: base.id,
+      object: base.object,
+      payment_intent: base.payment_intent,
+      currency: base.currency,
+      livemode: base.livemode,
+      amount: base.amount,
+      amount_refunded: base.amount_refunded,
+    };
+    const snapshot = await store("charge.refunded", missingList, 40);
+    await deferRefund(snapshot);
+    expect(await refundRoom(f)).toBe(6000);
+    const reducerMargin = await db.query(
+      `select private.available_dispute_cents($1,$2,'dp_probe',null,null)::int as dispute,
+              private.available_dispute_cents($1,$2,null,'re_probe',null)::int as refund`,
+      [f.A.tenant, f.intake.donationId],
+    );
+    expect(reducerMargin.rows[0]).toEqual({ dispute: 10000, refund: 10000 });
+    const disputeId = "du_" + randomUUID().replaceAll("-", "");
+    expect(
+      (
+        await committed(() =>
+          signed(f, "dispute", disputeId, "needs_response", 6500),
+        )
+      ).outcome,
+    ).toBe("applied");
+    expect(
+      (await committed(() => signed(f, "dispute", disputeId, "won", 6500)))
+        .outcome,
+    ).toBe("applied");
+    expect(await refundRoom(f)).toBe(6000);
+    await deferRefund(terminal);
+    expect(await reduceRefund(terminal)).toBe("applied");
+    await deferRefund(earlier);
+    expect(await reduceRefund(earlier)).toBe("applied");
+    expect(await booked(f)).toEqual({
+      confirmed: 0,
+      refunded: 0,
+      facts: [10000],
+      entries: null,
+    });
+    expect(await refundRoom(f)).toBe(6000);
+    await checkLimit(f, 6000, 6001);
+    await apply("refund.created", b, 10);
+    expect(await booked(f)).toEqual({
+      confirmed: 1,
+      refunded: 4000,
+      entries: [-2400, -1600],
+      facts: [10000, 6000],
+    });
+    expect(await refundRoom(f)).toBe(0);
+
+    const g = await committed(() => fixture()),
+      op = await committed(() => parkRefund(g, 4000));
+    const gTimeline = chargeTimeline(g);
+    const a2 = gTimeline.member(4000, 10),
+      failed2 = { ...a2, status: "failed" };
+    const earlier2 = await waitingRefund(g, a2, a2.created);
+    await gTimeline.store(
+      "charge.refunded",
+      gTimeline.page([{ ...a2, status: "pending" }], 0),
+      20,
+    );
+    await gTimeline.store(
+      "refund.failed",
+      { ...failed2, charge: "ch_other" },
+      25,
+    );
+    const laterFailure = await waitingRefund(g, failed2, a2.created + 40);
+    const gBase = gTimeline.page([], 4000);
+    await gTimeline.store(
+      "charge.refunded",
+      {
+        id: gBase.id,
+        object: gBase.object,
+        payment_intent: gBase.payment_intent,
+        currency: gBase.currency,
+        livemode: gBase.livemode,
+        amount: gBase.amount,
+        amount_refunded: gBase.amount_refunded,
+      },
+      30,
+    );
+    expect(await refundRoom(g)).toBe(6000);
+    await releaseAfterRead(g, op, [failed2]);
+    expect(await reduceRefund(laterFailure)).toBe("applied");
+    expect(await reduceRefund(earlier2)).toBe("applied");
+    expect(await refundRoom(g)).toBe(10000);
+  });
   async function checkThroughLastAttempt(
     f: PostedFixture,
     event: string,
