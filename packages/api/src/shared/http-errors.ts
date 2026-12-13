@@ -28,12 +28,36 @@ export const WORKER_RECORD_CHANGED_HINT = "worker_record_changed";
 // this re-export keeps the server-side import surface unchanged.
 export { ApiHttpError, ApiOperatorRefusal, ApiResponseContractError };
 
-const STATUS_BY_ERROR_CODE: Record<string, number> = {
-  "23503": 409, // foreign_key_violation
-  "23505": 409, // unique_violation
-  "42501": 403, // insufficient_privilege
-  PGRST116: 404,
+const DATABASE_ERROR_BY_CODE: Readonly<
+  Record<string, { status: number; message: string }>
+> = {
+  "22P02": { status: 400, message: "Invalid request." },
+  // foreign_key_violation
+  "23503": { status: 409, message: "Conflict with an existing record." },
+  // unique_violation
+  "23505": { status: 409, message: "Conflict with an existing record." },
+  // insufficient_privilege
+  "42501": {
+    status: 403,
+    message: "You do not have permission to perform this action.",
+  },
+  PGRST116: { status: 404, message: "Record not found." },
 };
+
+const SAFE_MESSAGE_BY_STATUS: Readonly<Record<number, string>> = {
+  400: "Invalid request.",
+  401: "Unauthorized",
+  403: "You do not have permission to perform this action.",
+  404: "Record not found.",
+  409: "Conflict with an existing record.",
+  422: "Invalid request.",
+  429: "Too many requests.",
+};
+
+const SAFE_ERROR_NAME_PATTERN =
+  /^(?:Type|Range|Reference|Syntax|Aggregate|ApiHttp)?Error$/;
+const SAFE_ERROR_CODE_PATTERN =
+  /^(?:[0-9A-Z]{5}|PGRST\d{3}|E(?:CONNRESET|CONNREFUSED|TIMEDOUT))$/;
 
 /**
  * The shared JSON reader, and the second line behind the proxy (F13, fix
@@ -99,8 +123,104 @@ function isHttpErrorStatus(status: number): boolean {
   return Number.isInteger(status) && status >= 400 && status <= 599;
 }
 
-function getStatusFromUnknown(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) {
+function hasDatabaseErrorFields(error: object): boolean {
+  if (
+    "code" in error &&
+    typeof error.code === "string" &&
+    error.code.length > 0
+  ) {
+    return true;
+  }
+  if ("details" in error && error.details !== undefined) {
+    return true;
+  }
+  if ("hint" in error && error.hint !== undefined) {
+    return true;
+  }
+  return false;
+}
+
+function authRefusal(error: unknown): ApiHttpError | null {
+  if (!(error instanceof Error) || hasDatabaseErrorFields(error)) {
+    return null;
+  }
+  const msg = error.message;
+  if (msg === "Unauthorized") {
+    return new ApiHttpError(401, msg);
+  }
+  if (msg === "Forbidden" || msg.startsWith("Forbidden: ")) {
+    return new ApiHttpError(403, msg);
+  }
+  return null;
+}
+
+function getDatabaseErrorFromUnknown(
+  error: unknown,
+  depth = 0,
+): { status: number; message: string } | undefined {
+  if (depth > 5 || typeof error !== "object" || error === null) {
+    return undefined;
+  }
+
+  if ("code" in error && typeof error.code === "string") {
+    const mapped = DATABASE_ERROR_BY_CODE[error.code];
+    if (mapped) return mapped;
+  }
+
+  if ("cause" in error && error.cause !== error) {
+    return getDatabaseErrorFromUnknown(error.cause, depth + 1);
+  }
+
+  return undefined;
+}
+
+function getRawErrorMessage(error: unknown, depth = 0): string | null {
+  if (depth > 5 || typeof error !== "object" || error === null) {
+    return null;
+  }
+
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+
+  if (
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.length > 0
+  ) {
+    return error.message;
+  }
+
+  if ("cause" in error && error.cause !== error) {
+    return getRawErrorMessage(error.cause, depth + 1);
+  }
+
+  return null;
+}
+
+function safeFallbackMessage(
+  status: number,
+  fallbackMessage: string,
+  rawMessage: string | null,
+): string {
+  if (status >= 500) {
+    return "Internal error";
+  }
+
+  const trimmed = fallbackMessage.trim();
+  const isExplicitSafeFallback =
+    trimmed.length > 0 &&
+    trimmed !== "Internal error" &&
+    (!rawMessage || !trimmed.includes(rawMessage));
+  if (isExplicitSafeFallback) {
+    return trimmed;
+  }
+
+  return SAFE_MESSAGE_BY_STATUS[status] ?? "Request failed.";
+}
+
+function getStatusFromUnknown(error: unknown, depth = 0): number | undefined {
+  if (depth > 5 || typeof error !== "object" || error === null) {
     return undefined;
   }
 
@@ -124,18 +244,12 @@ function getStatusFromUnknown(error: unknown): number | undefined {
   }
 
   if ("code" in error && typeof error.code === "string") {
-    return STATUS_BY_ERROR_CODE[error.code];
+    return DATABASE_ERROR_BY_CODE[error.code]?.status;
   }
 
   if ("cause" in error && error.cause !== error) {
-    const causeStatus = getStatusFromUnknown(error.cause);
+    const causeStatus = getStatusFromUnknown(error.cause, depth + 1);
     if (causeStatus !== undefined) return causeStatus;
-  }
-
-  if (error instanceof Error && error.message) {
-    const msg = error.message;
-    if (msg.includes("Unauthorized")) return 401;
-    if (msg.includes("Forbidden")) return 403;
   }
 
   return undefined;
@@ -210,8 +324,20 @@ export function toApiHttpError(
   const workspace = workspaceRefusal(error);
   if (workspace) return workspace;
 
-  const message = error instanceof Error ? error.message : fallbackMessage;
+  const refusal = authRefusal(error);
+  if (refusal) return refusal;
+
+  const databaseError = getDatabaseErrorFromUnknown(error);
+  if (databaseError) {
+    return new ApiHttpError(databaseError.status, databaseError.message);
+  }
+
   const status = getStatusFromUnknown(error) ?? 500;
+  const message = safeFallbackMessage(
+    status,
+    fallbackMessage,
+    getRawErrorMessage(error),
+  );
 
   return new ApiHttpError(status, message);
 }
@@ -292,26 +418,36 @@ export function respondToSessionOutage(error: unknown) {
   return toErrorResponse(error);
 }
 
+function safeErrorName(error: unknown): string {
+  return error instanceof Error && SAFE_ERROR_NAME_PATTERN.test(error.name)
+    ? error.name
+    : "Error";
+}
+
+function safeErrorCode(error: unknown): string | null {
+  const rawCode =
+    error && typeof error === "object" && "code" in error ? error.code : null;
+  return typeof rawCode === "string" && SAFE_ERROR_CODE_PATTERN.test(rawCode)
+    ? rawCode
+    : null;
+}
+
+export function logApiError(operation: string, error: unknown): void {
+  console.error(`[${operation}] Request failed`, {
+    operation,
+    name: safeErrorName(error),
+    code: safeErrorCode(error),
+  });
+}
+
 export async function reportOperationFailure(
   operation: string,
   error: unknown,
   requestId: string,
   status: number,
 ) {
-  const name =
-    error instanceof Error &&
-    /^(?:Type|Range|Reference|Syntax|Aggregate|ApiHttp)?Error$/.test(error.name)
-      ? error.name
-      : "Error";
-  const rawCode =
-    error && typeof error === "object" && "code" in error ? error.code : null;
-  const code =
-    typeof rawCode === "string" &&
-    /^(?:[0-9A-Z]{5}|PGRST\d{3}|E(?:CONNRESET|CONNREFUSED|TIMEDOUT))$/.test(
-      rawCode,
-    )
-      ? rawCode
-      : null;
+  const name = safeErrorName(error);
+  const code = safeErrorCode(error);
   const sanitized = new Error("Request failed");
   sanitized.name = name;
   // Node heads a stack with "Name: message", or "Name" alone when the message

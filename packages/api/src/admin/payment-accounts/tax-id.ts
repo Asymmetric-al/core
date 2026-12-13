@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import { type PaymentTaxIdAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
-import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
+import {
+  ensureJsonBody,
+  logApiError,
+  toErrorResponse,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const UUID_PATTERN =
@@ -52,6 +56,15 @@ function mapStatus(code: string | undefined): number {
   return 500;
 }
 
+function safeTaxIdErrorMessage(status: number): string {
+  if (status === 403)
+    return "You do not have permission to update legal entity tax IDs.";
+  if (status === 404) return "Legal entity not found.";
+  if (status === 400) return "Invalid tax ID payload.";
+  if (status === 409) return "Conflict while updating legal entity tax ID.";
+  return "Failed to update legal entity tax ID.";
+}
+
 export const PATCH = withOperation(
   async ({ auth, request, sessionClient, requestId }) => {
     try {
@@ -79,12 +92,12 @@ export const PATCH = withOperation(
         const staffRefusal = databaseStaffRefusal(error);
         if (staffRefusal) return staffRefusal;
         const status = mapStatus(error.code);
+        if (status >= 500) {
+          logApiError("admin.payment_accounts.tax_id", error);
+        }
         return NextResponse.json(
           {
-            error:
-              status >= 500
-                ? "Failed to update legal entity tax ID."
-                : error.message,
+            error: safeTaxIdErrorMessage(status),
             requestId,
           },
           { status },

@@ -25,7 +25,7 @@ export const GET = withOperation(
       .eq("status", status)
       .order("created_at", { ascending: false });
 
-    if (error) throw toApiHttpError(error, error.message);
+    if (error) throw toApiHttpError(error, "Failed to load follower requests.");
 
     const requestRows = (requests || []) as unknown as FollowerRequestRow[];
     const formattedRequests = requestRows.map((req) => {

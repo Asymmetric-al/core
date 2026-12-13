@@ -10,7 +10,7 @@ import {
   CommentsForReaderError,
   readCommentsForReader,
 } from "./comments-for-reader";
-import { respondToSessionOutage } from "../shared/http-errors";
+import { logApiError, respondToSessionOutage } from "../shared/http-errors";
 import { createRequestSessionClient } from "../shared/request-session-client";
 
 export interface PostCommentView {
@@ -65,10 +65,7 @@ export async function GET(
     .eq("tenant_id", auth.tenantId)
     .maybeSingle();
   if (postError) {
-    console.error(
-      "[posts] reading an update before its comments failed",
-      postError,
-    );
+    logApiError("posts.comments.read_post", postError);
     return NextResponse.json(
       { error: "Couldn’t read that update’s comments." },
       { status: 500 },
@@ -83,6 +80,9 @@ export async function GET(
     comments = await readCommentsForReader(supabase, postId);
   } catch (cause) {
     if (!(cause instanceof CommentsForReaderError)) throw cause;
+    if (cause.cause) {
+      logApiError("posts.comments.read", cause.cause);
+    }
     return NextResponse.json({ error: cause.message }, { status: 500 });
   }
 

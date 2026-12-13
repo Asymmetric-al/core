@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { giftWorker } from "./select";
 import { loadPortalFieldPolicy, projectPortalRow } from "../projection/portal";
-import { ApiHttpError } from "../shared/http-errors";
+import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 const SQL_INT_MAX = 2_147_483_647;
@@ -104,7 +104,7 @@ export const GET = withOperation(
       if (donationsRes.error.code === "42501") {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
-      console.error("[donations] Donations query failed", donationsRes.error);
+      logApiError("donations.list", donationsRes.error);
       return NextResponse.json(
         { error: "Failed to load donations" },
         { status: 500 },

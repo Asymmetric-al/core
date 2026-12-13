@@ -122,7 +122,7 @@ function assertMutationSucceeded(
   }
 
   if (result.error) {
-    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, fallbackMessage);
   }
 }
 

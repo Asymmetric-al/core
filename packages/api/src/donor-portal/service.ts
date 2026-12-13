@@ -161,7 +161,7 @@ function assertResult<T>(
   }
 
   if (result.error) {
-    throw toApiHttpError(result.error, result.error.message || fallbackMessage);
+    throw toApiHttpError(result.error, fallbackMessage);
   }
 
   if (!result.data) {
@@ -250,10 +250,7 @@ export async function readCurrentDonorAvatarState(
 ): Promise<DonorAvatarState> {
   const result = await portalReads(sessionClient).rpc("donor_own_avatar_state");
   if (result.error) {
-    throw toApiHttpError(
-      result.error,
-      result.error.message || "Unable to load donor avatar",
-    );
+    throw toApiHttpError(result.error, "Unable to load donor avatar");
   }
   const row = Array.isArray(result.data)
     ? (result.data[0] ?? null)
@@ -327,10 +324,7 @@ async function readGiftHistory(client: RequestSessionClient) {
       p_limit: pageSize,
     });
     if (result.error) {
-      throw toApiHttpError(
-        result.error,
-        result.error.message || "Unable to load donor giving history",
-      );
+      throw toApiHttpError(result.error, "Unable to load donor giving history");
     }
     if (!result.data) {
       throw new ApiHttpError(500, "Unable to load donor giving history");
@@ -359,10 +353,7 @@ async function settledLifetime(
 ): Promise<SettledLifetime> {
   const { data, error } = await portalReads(client).rpc("donor_own_lifetime");
   if (error) {
-    throw toApiHttpError(
-      error,
-      error.message || "Unable to load donor giving totals",
-    );
+    throw toApiHttpError(error, "Unable to load donor giving totals");
   }
   return parseSettledLifetime(data);
 }
@@ -410,10 +401,7 @@ async function postedRefundEntryCount(
       { p_posted_gift_ids: postedGiftIds.slice(from, from + GIFT_ID_BATCH) },
     );
     if (error) {
-      throw toApiHttpError(
-        error,
-        error.message || "Unable to verify returned gift amounts",
-      );
+      throw toApiHttpError(error, "Unable to verify returned gift amounts");
     }
     const parsed = wholeCents.safeParse(data);
     if (!parsed.success) {
@@ -489,10 +477,7 @@ async function loadOwnGivingYears(
 ): Promise<number[]> {
   const { data, error } = await sessionClient.rpc("donor_own_giving_years");
   if (error) {
-    throw toApiHttpError(
-      error,
-      error.message || "Unable to load donor giving years",
-    );
+    throw toApiHttpError(error, "Unable to load donor giving years");
   }
   const parsed = givingYearRowsSchema.safeParse(data ?? []);
   if (!parsed.success) {
@@ -553,7 +538,7 @@ export async function getDonorPortalSnapshot(input: {
   if (pledgesResult.error) {
     throw toApiHttpError(
       pledgesResult.error,
-      pledgesResult.error.message || "Unable to load donor recurring gifts",
+      "Unable to load donor recurring gifts",
     );
   }
   const pledgeRows = Array.isArray(pledgesResult.data)
@@ -567,7 +552,7 @@ export async function getDonorPortalSnapshot(input: {
   if (preferencesResult.error && preferencesResult.error.code !== "PGRST116") {
     throw toApiHttpError(
       preferencesResult.error,
-      preferencesResult.error.message || "Unable to load donor preferences",
+      "Unable to load donor preferences",
     );
   }
 

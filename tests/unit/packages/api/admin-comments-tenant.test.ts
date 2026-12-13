@@ -122,7 +122,7 @@ describe("admin comments tenant isolation", () => {
     },
   );
 
-  it(`GET reports author lookup errors instead of returning anonymous authors ${D18}`, async () => {
+  it(`GET reports author lookup errors with a sanitized message instead of returning anonymous authors (AL-2671) ${D18}`, async () => {
     const comments = commentsQuery([{ id: "comment", user_id: "author" }]);
     session.client = {
       from: vi.fn(() => comments),
@@ -137,9 +137,11 @@ describe("admin comments tenant isolation", () => {
     );
 
     expect(response.status).toBe(500);
-    expect(await response.json()).toMatchObject({
-      error: "Could not load authors",
+    const body = await response.json();
+    expect(body).toMatchObject({
+      error: "Failed to load comment authors.",
     });
+    expect(JSON.stringify(body)).not.toContain("Could not load authors");
     expect(comments.eq).toHaveBeenCalledWith("post.tenant_id", TENANT_A);
   });
 

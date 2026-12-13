@@ -8,7 +8,11 @@ import {
   type PaymentOnboardingIntent,
 } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
-import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
+import {
+  ensureJsonBody,
+  logApiError,
+  toErrorResponse,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { createStripeClient } from "../../stripe/client";
 import {
@@ -113,6 +117,18 @@ function mapDatabaseErrorStatus(code: string | undefined): number {
   return 500;
 }
 
+function safePaymentAccountErrorMessage(
+  status: number,
+  fallback: string,
+): string {
+  if (status === 403)
+    return "You do not have permission to manage payment accounts.";
+  if (status === 404) return "Payment account record not found.";
+  if (status === 400) return "Invalid payment account request.";
+  if (status === 409) return "Conflict with an existing payment account state.";
+  return fallback;
+}
+
 function intentOutsideProviderWindow(createdAt: string | null): boolean {
   if (!createdAt) return false;
   const ageMs = Date.now() - new Date(createdAt).getTime();
@@ -185,9 +201,19 @@ export function createPaymentAccountsHandlers(
           if (res.error) {
             const staffRefusal = databaseStaffRefusal(res.error);
             if (staffRefusal) return staffRefusal;
+            const status = mapDatabaseErrorStatus(res.error.code);
+            if (status >= 500) {
+              logApiError("admin.payment_accounts.list", res.error);
+            }
             return NextResponse.json(
-              { error: res.error.message, requestId },
-              { status: mapDatabaseErrorStatus(res.error.code) },
+              {
+                error: safePaymentAccountErrorMessage(
+                  status,
+                  "Failed to load payment accounts.",
+                ),
+                requestId,
+              },
+              { status },
             );
           }
         }
@@ -273,12 +299,10 @@ export function createPaymentAccountsHandlers(
             ? requireConnectOrigin(deps.getConfiguredOrigin())
             : resolveAdminConfiguredOrigin();
         } catch (originError) {
+          logApiError("admin.payment_accounts.origin", originError);
           return NextResponse.json(
             {
-              error:
-                originError instanceof Error
-                  ? originError.message
-                  : "Admin origin is not configured.",
+              error: "Admin origin is not configured.",
               requestId,
             },
             { status: 503 },
@@ -302,13 +326,15 @@ export function createPaymentAccountsHandlers(
           const staffRefusal = databaseStaffRefusal(intentRes.error);
           if (staffRefusal) return staffRefusal;
           const status = mapDatabaseErrorStatus(intentRes.error?.code);
+          if (status >= 500 && intentRes.error) {
+            logApiError("admin.payment_accounts.onboarding", intentRes.error);
+          }
           return NextResponse.json(
             {
-              error:
-                status >= 500
-                  ? "Failed to record the payment account onboarding intent."
-                  : (intentRes.error?.message ??
-                    "Failed to record the payment account onboarding intent."),
+              error: safePaymentAccountErrorMessage(
+                status,
+                "Failed to record the payment account onboarding intent.",
+              ),
               requestId,
             },
             { status },

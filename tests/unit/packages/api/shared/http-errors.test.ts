@@ -17,11 +17,11 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: mocks.captureError,
 }));
 
-import * as httpErrors from "../../../../../packages/api/src/shared/http-errors";
 import {
   ApiHttpError,
   ApiOperatorRefusal,
   ApiResponseContractError,
+  logApiError,
   reportOperationFailure,
   toApiHttpError,
   toErrorResponse,
@@ -347,18 +347,11 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
   });
 
   it("logApiError logs only operation, safe error name, and validated error code without PostgreSQL details or raw error objects", () => {
-    const logApiError = (
-      httpErrors as {
-        logApiError?: (operation: string, error: unknown) => void;
-      }
-    ).logApiError;
-    expect(typeof logApiError).toBe("function");
-
     const consoleSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
     try {
-      logApiError!("admin.members.role", {
+      logApiError("admin.members.role", {
         code: "23505",
         message:
           'duplicate key value violates unique constraint "profiles_email_key"',
@@ -386,7 +379,7 @@ describe("logApiError and reportOperationFailure structured log sanitization (AL
         code: "unsafe-code-secret@example.test",
         details: "Key (token)=(super-secret-value) already exists.",
       });
-      logApiError!("posts.comments.read", customErr);
+      logApiError("posts.comments.read", customErr);
       expect(consoleSpy).toHaveBeenCalledWith(
         "[posts.comments.read] Request failed",
         {

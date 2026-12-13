@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import { STAFF_SUBROLES, type MemberRoleChangeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
-import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import {
+  ApiHttpError,
+  ensureJsonBody,
+  logApiError,
+} from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 const changeRoleBodySchema = z.object({
@@ -88,7 +92,6 @@ export const POST = withOperation(
         return NextResponse.json(
           {
             error:
-              error.message ||
               "This membership was changed by someone else; reload and try again",
             code: "CONCURRENT_MODIFICATION",
           },
@@ -98,25 +101,36 @@ export const POST = withOperation(
       if (error?.code === "23505") {
         return NextResponse.json(
           {
-            error:
-              error.message ||
-              "This person already holds that role in this organization",
+            error: "This person already holds that role in this organization",
             code: "DUPLICATE_ROLE",
           },
           { status: 409, headers: NO_STORE_HEADERS },
         );
       }
-      const status =
-        error?.code === "42501"
-          ? 403
-          : error?.code === "P0002"
-            ? 404
-            : error?.code === "22023"
-              ? 400
-              : 500;
+      if (error?.code === "42501") {
+        return NextResponse.json(
+          { error: "You do not have permission to update this member's role." },
+          { status: 403, headers: NO_STORE_HEADERS },
+        );
+      }
+      if (error?.code === "P0002") {
+        return NextResponse.json(
+          { error: "Membership not found." },
+          { status: 404, headers: NO_STORE_HEADERS },
+        );
+      }
+      if (error?.code === "22023") {
+        return NextResponse.json(
+          { error: "Invalid role change request." },
+          { status: 400, headers: NO_STORE_HEADERS },
+        );
+      }
+      if (error) {
+        logApiError("admin.members.role", error);
+      }
       return NextResponse.json(
-        { error: error?.message || "Could not update member role" },
-        { status, headers: NO_STORE_HEADERS },
+        { error: "Could not update member role" },
+        { status: 500, headers: NO_STORE_HEADERS },
       );
     }
 

@@ -48,7 +48,8 @@ function createDecisionHandler(operation: "update" | "delete") {
             : "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_named_to_worker",
         )
         .maybeSingle();
-      if (error) throw toApiHttpError(error, error.message);
+      if (error)
+        throw toApiHttpError(error, "Failed to update follower request.");
       if (!data) throw new ApiHttpError(404, "Request not found");
       if (operation === "delete") return NextResponse.json({ success: true });
       const joined = data as unknown as FollowerRequestRow;

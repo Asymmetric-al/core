@@ -33,7 +33,8 @@ export async function resolveWorkspaceWorker(
     data: { id: string } | null;
     error: { code?: string; message: string; hint?: string } | null;
   };
-  if (error) throw toApiHttpError(error, error.message);
+  if (error)
+    throw toApiHttpError(error, "Failed to verify missionary workspace.");
   if (!data?.id)
     throw toApiHttpError({
       code: "42501",

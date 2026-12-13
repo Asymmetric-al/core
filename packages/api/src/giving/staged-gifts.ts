@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { ApiHttpError } from "../shared/http-errors";
+import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
@@ -410,7 +410,7 @@ export async function stageGiftFromStripeDonation(
       },
     });
   } catch (error) {
-    console.error("staged_gift_created audit event failed:", error);
+    logApiError("giving.staged_gift_audit", error);
   }
 
   return stagedGift;

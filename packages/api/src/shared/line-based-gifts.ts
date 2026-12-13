@@ -207,10 +207,7 @@ export async function loadPostedEffectiveLinesForStaff(
       .rpc("posted_gift_effective_lines_for_staff", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
     if (error) {
-      throw toApiHttpError(
-        error,
-        error.message || "Unable to load posted gift effective lines",
-      );
+      throw toApiHttpError(error, "Unable to load posted gift effective lines");
     }
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
     for (const row of page) {
@@ -234,10 +231,7 @@ export async function loadPostedEffectiveLinesForMissionary(
       .rpc("missionary_posted_effective_lines", args)
       .range(from, from + POSTED_LINES_PAGE - 1);
     if (error) {
-      throw toApiHttpError(
-        error,
-        error.message || "Unable to load posted gift effective lines",
-      );
+      throw toApiHttpError(error, "Unable to load posted gift effective lines");
     }
     const page = (Array.isArray(data) ? data : []) as Record<string, unknown>[];
     for (const row of page) {

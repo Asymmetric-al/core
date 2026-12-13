@@ -12,8 +12,18 @@ const COMMAND_STATUS: Readonly<Record<string, number>> = {
   "22004": 400,
   "22023": 400,
   "22P02": 400,
+  "23503": 409,
   "23505": 409,
   "40001": 409,
+};
+
+const SAFE_COMMAND_MESSAGE: Readonly<Record<string, string>> = {
+  "42501": "You do not have permission to perform this action.",
+  P0002: "Record not found.",
+  "22P02": "Invalid request.",
+  "23503": "Conflict with an existing record.",
+  "23505": "Conflict with an existing record.",
+  "40001": "Conflict with an existing record.",
 };
 
 export function commandHttpError(
@@ -25,12 +35,8 @@ export function commandHttpError(
   if (status === 404 && messages.notFound)
     return new ApiHttpError(404, messages.notFound, undefined, code);
   if (status >= 500) return new ApiHttpError(500, messages.fallback);
-  return new ApiHttpError(
-    status,
-    error.message || messages.fallback,
-    undefined,
-    code,
-  );
+  const safeMessage = (code && SAFE_COMMAND_MESSAGE[code]) || messages.fallback;
+  return new ApiHttpError(status, safeMessage, undefined, code);
 }
 
 export async function runCommand<T>(

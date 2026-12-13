@@ -554,14 +554,14 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
     });
   });
 
-  it("fails the run when an account without giving history could not be deleted", async () => {
+  it("fails the run with a sanitized error when an account without giving history could not be deleted (AL-2671)", async () => {
     mockAdmin({ failPlain: true });
     const res = await route.POST(req({ authorization: "Bearer s3cret" }));
     const body = await res.json();
     expect(res.status).toBe(500);
     expect(body.success).toBe(false);
     expect(body.errors).toEqual([
-      { id: PLAIN, error: "Database error deleting user" },
+      { id: PLAIN, error: "Failed to delete demo user." },
     ]);
   });
 });

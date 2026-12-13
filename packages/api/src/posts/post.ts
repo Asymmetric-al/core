@@ -17,7 +17,11 @@ import { normalizeStoredPostContent } from "./content";
 import { FEED_POST_SELECT, forReader, type FeedPostRow } from "./select";
 import { postIdParamSchema, postUpdateSchema } from "../schemas/posts";
 import { CACHE_TAGS } from "../shared/cache-tags";
-import { ensureJsonBody, toApiHttpError } from "../shared/http-errors";
+import {
+  ensureJsonBody,
+  logApiError,
+  toApiHttpError,
+} from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
 type PostRouteContext = { params: Promise<{ postId: string }> };
@@ -95,10 +99,7 @@ const patchPost = withOperation<PostRouteContext>(
           { status: 400 },
         );
       }
-      console.error(
-        "[posts] editing through save_ministry_update failed",
-        commandError,
-      );
+      logApiError("posts.edit.save", commandError);
       return NextResponse.json({ error: UPDATE_NOT_SAVED }, { status: 500 });
     }
 
@@ -114,7 +115,9 @@ const patchPost = withOperation<PostRouteContext>(
       .eq("id", postId)
       .single();
     if (error || !post) {
-      console.error("[posts] reading back an edited update failed", error);
+      if (error) {
+        logApiError("posts.edit.readback", error);
+      }
       return NextResponse.json({ post: { id: postId }, revision });
     }
     return NextResponse.json({
@@ -149,7 +152,7 @@ const deletePost = withOperation<PostRouteContext>(
           { status: 409 },
         );
       }
-      throw toApiHttpError(error, error.message);
+      throw toApiHttpError(error, "Failed to delete post.");
     }
     if (!deleted) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });

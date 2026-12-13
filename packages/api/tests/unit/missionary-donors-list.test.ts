@@ -866,7 +866,7 @@ describe("getMissionaryDonorRows", () => {
     ]);
   });
 
-  it("throws when a related activity query fails", async () => {
+  it("throws a sanitized 500 error when a related activity query fails (AL-2671)", async () => {
     const fake = createFakeSupabaseAdmin({
       donors: {
         data: [namedDonor],
@@ -891,7 +891,7 @@ describe("getMissionaryDonorRows", () => {
         limit: 25,
         offset: 0,
       }),
-    ).rejects.toThrow("activity query failed");
+    ).rejects.toMatchObject({ status: 500, message: "Internal error" });
   });
 
   it("A10/N5: projects address, title, notes, and tags through missionary field_policies even when assignment is omitted", async () => {

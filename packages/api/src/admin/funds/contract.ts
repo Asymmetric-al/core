@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { logApiError } from "../../shared/http-errors";
+
 export const ORGANIZATION_FUNDS_CAPABILITY = "contributions.manage_settings";
 
 export const UUID_PATTERN =
@@ -201,6 +203,48 @@ export function mapRpcErrorStatus(code: string | undefined): number {
   return 500;
 }
 
+const RAW_PG_DIAGNOSTIC_PATTERN =
+  /\b(?:violates|relation|constraint|column|schema|row-level security|syntax error|duplicate key)\b|Key \(/i;
+
+function safeFundRpcMessage(
+  error: OrganizationFundRpcError,
+  status: number,
+  fallbackMessage: string,
+): string {
+  if (status >= 500) {
+    logApiError("admin.funds.rpc", error);
+    return fallbackMessage;
+  }
+  if (error.code === "42501") {
+    return "You do not have permission to perform this action.";
+  }
+  if (error.code === "P0002") {
+    return "Fund not found.";
+  }
+  if (error.code === "22P02") {
+    return "Invalid request.";
+  }
+  if (
+    error.code === "23505" ||
+    error.code === "40001" ||
+    error.code === "55000"
+  ) {
+    return "Conflict with an existing record.";
+  }
+  if (
+    (error.code === "23514" || error.code === "22023") &&
+    error.message &&
+    !RAW_PG_DIAGNOSTIC_PATTERN.test(error.message)
+  ) {
+    return error.message;
+  }
+  return status === 400
+    ? "Invalid request."
+    : status === 409
+      ? "Conflict with an existing record."
+      : fallbackMessage;
+}
+
 export function rpcErrorResponse(
   error: OrganizationFundRpcError,
   fallbackMessage: string,
@@ -209,7 +253,7 @@ export function rpcErrorResponse(
   const status = mapRpcErrorStatus(error.code);
   const response = NextResponse.json(
     {
-      error: status >= 500 ? fallbackMessage : error.message,
+      error: safeFundRpcMessage(error, status, fallbackMessage),
       requestId,
     },
     { status },

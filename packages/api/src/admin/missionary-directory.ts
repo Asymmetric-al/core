@@ -32,7 +32,7 @@ export const GET = withOperation(
     );
 
     if (error) {
-      return toErrorResponse(error, error.message);
+      return toErrorResponse(error, "Failed to load missionary directory.");
     }
 
     const parsed = directoryRowsSchema.safeParse(data ?? []);
