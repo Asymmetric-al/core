@@ -21,6 +21,8 @@ import { createPortal } from "react-dom";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { runDetached } from "../../lib/detached";
+
 const mapOverlayPositions = {
   "top-left": "top-4 left-4",
   "top-right": "top-4 right-4",
@@ -130,7 +132,7 @@ function InitializationFailed() {
   );
 }
 
-function isGpuInitializationError(error: unknown): boolean {
+function isGpuInitializationError(error: unknown): error is Error {
   return (
     error instanceof maplibregl.GPUInitializationError ||
     (error instanceof Error && error.name === "GPUInitializationError")
@@ -277,6 +279,8 @@ export function Map({
       );
       mapInstanceRef.current = null;
       dispatchMap({ type: "failed" });
+
+      return undefined;
     }
   }, [center, darkStyle, initialViewState, lightStyle, resolvedTheme, zoom]);
 
@@ -311,17 +315,21 @@ export function Map({
     }
   }, [center, zoom, mapLoaded]);
 
+  let mapStatus: ReactNode = null;
+
+  if (mapState.initializationFailed) {
+    mapStatus = <InitializationFailed />;
+  } else if (!mapLoaded) {
+    mapStatus = <Loader />;
+  }
+
   return (
     <MapContext.Provider value={mapState}>
       <div
         ref={containerRef}
         className={cn("bg-muted relative h-full min-h-100 w-full", className)}
       >
-        {mapState.initializationFailed ? (
-          <InitializationFailed />
-        ) : mapLoaded ? null : (
-          <Loader />
-        )}
+        {mapStatus}
         {mapLoaded && children}
       </div>
     </MapContext.Provider>
@@ -737,11 +745,16 @@ export function MapControls({
 }) {
   const { map, isLoaded } = useMap();
 
-  const handleZoomIn = useCallback(() => map?.zoomIn(), [map]);
-  const handleZoomOut = useCallback(() => map?.zoomOut(), [map]);
+  const handleZoomIn = useCallback(() => {
+    map?.zoomIn();
+  }, [map]);
+
+  const handleZoomOut = useCallback(() => {
+    map?.zoomOut();
+  }, [map]);
 
   const handleGeolocate = useCallback(() => {
-    if (!navigator.geolocation || !map) {
+    if (!("geolocation" in navigator) || !map) {
       return;
     }
 
@@ -761,12 +774,12 @@ export function MapControls({
     }
 
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      runDetached(document.exitFullscreen());
 
       return;
     }
 
-    el.requestFullscreen();
+    runDetached(el.requestFullscreen());
   }, [map]);
 
   if (!isLoaded || !map) {
