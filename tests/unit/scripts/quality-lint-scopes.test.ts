@@ -1328,6 +1328,87 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 10 rules RS-react, RS-accessibility and RS-tanstack-query cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "query/exhaustive-deps",
+          file: "packages/probe/query-key.ts",
+          fail: 'import { useQuery } from "@tanstack/react-query";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMember(id: string) {\n  return useQuery({\n    queryKey: ["member"],\n    queryFn: () => loadMember(id),\n  });\n}\n',
+          clean:
+            'import { useQuery } from "@tanstack/react-query";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMember(id: string) {\n  return useQuery({\n    queryKey: ["member", id],\n    queryFn: () => loadMember(id),\n  });\n}\n',
+        },
+        {
+          rule: "jsx-a11y/anchor-has-content",
+          file: "packages/probe/anchor-content.tsx",
+          fail: 'import type { ComponentProps } from "react";\n\nexport function Link(props: ComponentProps<"a">) {\n  return <a {...props} />;\n}\n',
+          clean:
+            'import type { ComponentProps } from "react";\n\nexport function Link({ children, ...props }: ComponentProps<"a">) {\n  return <a {...props}>{children}</a>;\n}\n',
+        },
+        {
+          rule: "jsx-a11y/control-has-associated-label",
+          file: "packages/probe/control-label.tsx",
+          fail: 'export function Close({ onClose }: { onClose: () => void }) {\n  return <button type="button" onClick={onClose} />;\n}\n',
+          clean:
+            'export function Close({ onClose }: { onClose: () => void }) {\n  return (\n    <button type="button" onClick={onClose}>\n      Close\n    </button>\n  );\n}\n',
+        },
+        {
+          rule: "jsx-a11y/label-has-associated-control",
+          file: "packages/probe/label-control.tsx",
+          fail: 'export function Name() {\n  return (\n    <div>\n      <label>Name</label>\n      <input id="name" />\n    </div>\n  );\n}\n',
+          clean:
+            'export function Name() {\n  return (\n    <div>\n      <label htmlFor="name">Name</label>\n      <input id="name" />\n    </div>\n  );\n}\n',
+        },
+        {
+          rule: "jsx-a11y/no-static-element-interactions",
+          file: "packages/probe/static-interaction.tsx",
+          fail: "export function Open({ onOpen }: { onOpen: () => void }) {\n  return <div onClick={onOpen}>Open</div>;\n}\n",
+          clean:
+            'export function Open({ onOpen }: { onOpen: () => void }) {\n  return (\n    <button type="button" onClick={onOpen}>\n      Open\n    </button>\n  );\n}\n',
+        },
+        {
+          rule: "react/jsx-no-useless-fragment",
+          file: "packages/probe/useless-fragment.tsx",
+          fail: "export function Label({ text }: { text: string }) {\n  return <>{text}</>;\n}\n",
+          clean:
+            "export function Label({ text }: { text: string }) {\n  return <span>{text}</span>;\n}\n",
+        },
+        {
+          rule: "react/button-has-type",
+          file: "packages/probe/button-type.tsx",
+          fail: "export function Save({ onSave }: { onSave: () => void }) {\n  return <button onClick={onSave}>Save</button>;\n}\n",
+          clean:
+            'export function Save({ onSave }: { onSave: () => void }) {\n  return (\n    <button type="button" onClick={onSave}>\n      Save\n    </button>\n  );\n}\n',
+        },
+        {
+          rule: "react/no-unstable-nested-components",
+          file: "packages/probe/nested-component.tsx",
+          fail: "export function List({ items }: { items: string[] }) {\n  function Row({ item }: { item: string }) {\n    return <li>{item}</li>;\n  }\n\n  return (\n    <ul>\n      {items.map((item) => (\n        <Row key={item} item={item} />\n      ))}\n    </ul>\n  );\n}\n",
+          clean:
+            "function Row({ item }: { item: string }) {\n  return <li>{item}</li>;\n}\n\nexport function List({ items }: { items: string[] }) {\n  return (\n    <ul>\n      {items.map((item) => (\n        <Row key={item} item={item} />\n      ))}\n    </ul>\n  );\n}\n",
+        },
+        {
+          rule: "react/no-object-type-as-default-prop",
+          file: "packages/probe/object-default-prop.tsx",
+          fail: 'export function Tags({ tags = [] }: { tags?: string[] }) {\n  return <p>{tags.join(", ")}</p>;\n}\n',
+          clean:
+            'const NO_TAGS: string[] = [];\n\nexport function Tags({ tags = NO_TAGS }: { tags?: string[] }) {\n  return <p>{tags.join(", ")}</p>;\n}\n',
+        },
+        {
+          rule: "react/jsx-no-constructed-context-values",
+          file: "packages/probe/context-value.tsx",
+          fail: 'import { createContext } from "react";\nimport type { ReactNode } from "react";\n\nconst Theme = createContext({ dark: false });\n\nexport function ThemeProvider({\n  dark,\n  children,\n}: {\n  dark: boolean;\n  children: ReactNode;\n}) {\n  return <Theme.Provider value={{ dark }}>{children}</Theme.Provider>;\n}\n',
+          clean:
+            'import { createContext, useMemo } from "react";\nimport type { ReactNode } from "react";\n\nconst Theme = createContext({ dark: false });\n\nexport function ThemeProvider({\n  dark,\n  children,\n}: {\n  dark: boolean;\n  children: ReactNode;\n}) {\n  const value = useMemo(() => ({ dark }), [dark]);\n\n  return <Theme.Provider value={value}>{children}</Theme.Provider>;\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();

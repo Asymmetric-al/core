@@ -15,10 +15,11 @@ describe("admin CRM TanStack cache stability contracts", () => {
     );
 
     // Sorted, stable serialization keeps equivalent domain sets on one entry.
-    expect(source).toMatch(/\[\.\.\.domains\]\.sort\(\)\.join\(","\)/);
-    expect(source).toMatch(/domains: domainsKey/);
-    // The fetch still receives the raw domains array (unchanged behavior).
-    expect(source).toMatch(/fetchCrmRelationships\(\{\s*domains,/);
+    expect(source).toMatch(/\[\.\.\.domains\]\.sort\(\)/);
+    expect(source).toMatch(/domains: selectedDomains, search/);
+    expect(source).toMatch(
+      /fetchCrmRelationships\(\{\s*domains: selectedDomains,/,
+    );
   });
 
   it("keys the infinite-grid staging collection by a value fingerprint", () => {

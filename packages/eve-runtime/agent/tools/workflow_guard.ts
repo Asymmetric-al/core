@@ -29,6 +29,7 @@ import { z } from "zod";
 
 import { resolveEveRuntimeDbAccess } from "../../src/session-client-registry";
 import { claimEveSpecialistSession } from "../../src/specialists/identity";
+import { isObjectValue, isString } from "../../src/value-guards";
 import { eveDynamicWorkflowState } from "../lib/workflow-state";
 
 import type { resolveEveSpecialistIdentity } from "../../src/specialists/identity";
@@ -49,6 +50,8 @@ const workflowGuardInput = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("cancel") }).strict(),
   z.object({ operation: z.literal("status") }).strict(),
 ]);
+
+type WorkflowGuardInput = z.output<typeof workflowGuardInput>;
 
 async function auditGuardEvent(input: {
   action: string;
@@ -97,7 +100,7 @@ async function auditGuardEvent(input: {
   });
 }
 
-function approvalForInput(toolInput: unknown) {
+function approvalForInput(toolInput: Readonly<WorkflowGuardInput> | undefined) {
   const parsed = workflowGuardInput.safeParse(toolInput);
 
   if (!parsed.success) {
@@ -114,18 +117,17 @@ function approvalForInput(toolInput: unknown) {
 
   const record = parsed.data.plan;
 
-  if (typeof record !== "object" || record === null || !("scope" in record)) {
+  if (!isObjectValue(record) || !("scope" in record)) {
     return { type: "denied" as const, reason: "Invalid workflow plan." };
   }
 
   const scope = record.scope;
 
   if (
-    typeof scope !== "object" ||
-    scope === null ||
+    !isObjectValue(scope) ||
     !("targetPaths" in scope) ||
     !Array.isArray(scope.targetPaths) ||
-    !scope.targetPaths.every((path) => typeof path === "string")
+    !scope.targetPaths.every(isString)
   ) {
     return { type: "denied" as const, reason: "Invalid workflow scope." };
   }
@@ -144,8 +146,7 @@ function approvalForInput(toolInput: unknown) {
 
   const highRisk = steps.some(
     (step) =>
-      typeof step === "object" &&
-      step !== null &&
+      isObjectValue(step) &&
       "declaredRisk" in step &&
       step.declaredRisk === "high",
   );

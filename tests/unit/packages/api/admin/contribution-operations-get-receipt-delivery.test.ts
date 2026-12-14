@@ -1077,4 +1077,47 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       ).canResolveHolds,
     ).toBe(false);
   });
+
+  it("(AL-2681 Q1, second ruling) GET still reads the detail on the service-role client and answers a held gift's holds: the detail's move to the staff session waits for a caller-checked holds reader", async () => {
+    const hold = {
+      id: "hold-1",
+      reason: "restricted_worker",
+      label: null,
+      createdAt: "2026-05-01T00:00:00.000Z",
+      resolvedAt: null,
+      resolutionReason: null,
+    };
+
+    const held = detail({
+      receiptStatus: "pending",
+      stagedStatus: "needs_review",
+    });
+
+    loadContributionDetailMock.mockResolvedValue({
+      ...held,
+      stagedGift: { ...held.stagedGift!, holds: [hold] },
+    });
+
+    const response = await GET(
+      new NextRequest(
+        `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION_ID}`,
+      ),
+      { params: Promise.resolve({ contributionId: CONTRIBUTION_ID }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(loadContributionDetailMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        supabaseAdmin: expect.objectContaining({ from: expect.any(Function) }),
+        tenantId: "tenant-1",
+        contributionId: CONTRIBUTION_ID,
+      }),
+    );
+
+    const body = (await response.json()) as {
+      contribution: { stagedGift: { holds?: unknown[] } | null };
+    };
+
+    expect(body.contribution.stagedGift?.holds).toEqual([hold]);
+  });
 });

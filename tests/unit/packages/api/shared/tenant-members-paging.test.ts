@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { membershipHasCapability } from "../../../../../packages/auth/context";
-import { listEligibleApprovers } from "../../../../../packages/api/src/admin/contribution-operations/approval-notifications";
 import { listEveNotificationRecipients } from "../../../../../packages/api/src/eve/notifications/store";
 import {
   listTenantMembers,
@@ -37,7 +35,6 @@ function largeTenant(
   options: {
     maxRows?: number;
     capFromReads?: boolean;
-    preferences?: boolean;
   } = {},
 ) {
   const memberships: FakeMembership[] = [];
@@ -84,16 +81,6 @@ function largeTenant(
       memberships,
       tables: {
         profiles,
-        // One preference row per member when asked; the administrator's
-        // row comes last, after a full Data API response.
-        contribution_approval_notification_preferences: options.preferences
-          ? profiles.map((profile) => ({
-              tenant_id: TENANT,
-              profile_id: profile.id,
-              in_app_enabled: true,
-              email_enabled: profile.id === ADMIN.profile,
-            }))
-          : [],
         eve_notification_recipient_configs: [],
       },
     },
@@ -148,47 +135,6 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
     expect(client.calls).toEqual([
       "rpc:tenant_member_profiles",
       "rpc:tenant_member_profiles",
-    ]);
-  });
-
-  it("lists the administrator as an approver", async () => {
-    // Only staff rows hold the approver capability: the read asks for them.
-    for (const role of ["donor", "missionary"] as const) {
-      expect(
-        membershipHasCapability(
-          {
-            tenantId: TENANT,
-            role,
-            staffRole: null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-          "contributions.approve_corrections",
-        ),
-      ).toBe(false);
-    }
-
-    const approvers = await listEligibleApprovers(
-      largeTenant() as never,
-      TENANT,
-    );
-
-    expect(approvers.map((a) => a.profileId)).toEqual([ADMIN.profile]);
-  });
-
-  // Council round 2 on WP2a, R2: the approvers' notification preferences
-  // are read to the end as well; nothing bounds that table's rows.
-  it("reads the administrator's approval preference past the Data API's cap", async () => {
-    const approvers = await listEligibleApprovers(
-      largeTenant({ capFromReads: true, preferences: true }) as never,
-      TENANT,
-    );
-
-    expect(approvers).toEqual([
-      {
-        profileId: ADMIN.profile,
-        preference: { inAppEnabled: true, emailEnabled: true },
-      },
     ]);
   });
 

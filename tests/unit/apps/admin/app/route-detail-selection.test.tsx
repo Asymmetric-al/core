@@ -97,11 +97,11 @@ vi.mock(
 );
 
 vi.mock("@asym/ui/components/primitives/page-shell", () => ({
-  PageShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+  PageShell: ({ children }: { children: ReactNode }) => children,
 }));
 
 vi.mock("@asym/ui/components/boneyard-skeleton", () => ({
-  BoneyardSkeleton: ({ children }: { children: ReactNode }) => <>{children}</>,
+  BoneyardSkeleton: ({ children }: { children: ReactNode }) => children,
 }));
 
 vi.mock("../../../../../apps/admin/app/(app)/contributions/main-body", () => ({

@@ -71,7 +71,7 @@ export function CompositionContracts() {
             size="lg"
             tooltip="Projects help"
             render={(props, state) => (
-              <button {...props} data-render-size={state.size} />
+              <button type="button" {...props} data-render-size={state.size} />
             )}
           >
             Composed Projects
@@ -80,9 +80,9 @@ export function CompositionContracts() {
         </SidebarProvider>
       </TooltipProvider>
       <output aria-label="Sidebar changes">{changes}</output>
-      <Badge render={<a href="#composition-destination" />}>
-        Badge destination
-      </Badge>
+      <Badge
+        render={<a href="#composition-destination">Badge destination</a>}
+      />
       <a href="#composition-destination" className={buttonVariants()}>
         Styled destination
       </a>

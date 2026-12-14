@@ -102,6 +102,16 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       '} from "../lib/psql.mjs";',
     ],
   },
+  "scripts/db/backfill-donor-giving.mjs": {
+    reason:
+      "AL-2681: the donor giving backfill imports the loopback check and the shared runner, through which it runs each committed batch and the coverage check, names the binary in its one error message, and passes PSQL_BIN on; it starts no database client of its own",
+    lines: [
+      "`error: ${where}: the database could not be reached, or its client could not start (postgresql-client 16 or later, PSQL_BIN).`,",
+      'import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";',
+      'psqlBin: env.PSQL_BIN?.trim() || "psql",',
+      "runPsqlQuery({",
+    ],
+  },
   "scripts/db/generate-types.mjs": {
     reason:
       "strips ambient PSQL_BIN from the sanitized child environment before running migrations via scripts/verify/supabase-migrations.mjs; starts no database client of its own",

@@ -214,10 +214,12 @@ function SuspendedGrid({
   );
 }
 
+const ignoreSuspend = () => {};
+
 function StableGrid({
   memoizedOptions = true,
   work,
-  onSuspend = () => {},
+  onSuspend = ignoreSuspend,
   onRead,
   onCommit,
   onRowClick,

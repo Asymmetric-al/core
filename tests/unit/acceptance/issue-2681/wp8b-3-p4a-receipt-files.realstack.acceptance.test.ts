@@ -1445,11 +1445,22 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "SELECT previous_facts_id FROM private.receipt_reissues WHERE tenant_id=$1",
+              "SELECT previous_facts_id,mail_reason,mail_disposition FROM private.receipt_reissues WHERE tenant_id=$1 ORDER BY previous_facts_id NULLS FIRST",
               [fx.A.tenant],
             )
           ).rows,
-        ).toEqual([{ previous_facts_id: (await factsOf(id))[0]!.id }]);
+        ).toEqual([
+          {
+            previous_facts_id: null,
+            mail_reason: "first",
+            mail_disposition: "held",
+          },
+          {
+            previous_facts_id: (await factsOf(id))[0]!.id,
+            mail_reason: "label",
+            mail_disposition: null,
+          },
+        ]);
         const restrictedScans = await scans();
         expect(
           (

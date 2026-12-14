@@ -392,14 +392,23 @@ export function App() {
 
       <Section id="radio-group" title="Radio group">
         <RadioGroup aria-label="Receipt delivery" defaultValue="email">
-          <label htmlFor="receipt-email" className="flex items-center gap-2">
-            <RadioGroupItem id="receipt-email" value="email" /> Email
+          <label
+            htmlFor="receipt-delivery-email"
+            className="flex items-center gap-2"
+          >
+            <RadioGroupItem id="receipt-delivery-email" value="email" /> Email
           </label>
-          <label htmlFor="receipt-mail" className="flex items-center gap-2">
-            <RadioGroupItem id="receipt-mail" value="mail" /> Mail
+          <label
+            htmlFor="receipt-delivery-mail"
+            className="flex items-center gap-2"
+          >
+            <RadioGroupItem id="receipt-delivery-mail" value="mail" /> Mail
           </label>
-          <label htmlFor="receipt-none" className="flex items-center gap-2">
-            <RadioGroupItem id="receipt-none" value="none" /> None
+          <label
+            htmlFor="receipt-delivery-none"
+            className="flex items-center gap-2"
+          >
+            <RadioGroupItem id="receipt-delivery-none" value="none" /> None
           </label>
         </RadioGroup>
       </Section>
@@ -415,11 +424,8 @@ export function App() {
       </Section>
 
       <Section id="switch" title="Switch">
-        <label
-          htmlFor="email-updates-switch"
-          className="flex items-center gap-2"
-        >
-          <Switch id="email-updates-switch" /> Email me new updates
+        <label htmlFor="updates-switch" className="flex items-center gap-2">
+          <Switch id="updates-switch" /> Email me new updates
         </label>
       </Section>
 

@@ -1,10 +1,20 @@
 import { createSign } from "node:crypto";
 
 import { connectGitHubCredentials } from "@vercel/connect/eve";
+import { z } from "zod";
+
+import { isString } from "../value-guards";
 
 import type { GitHubChannelCredentials } from "eve/channels/github";
 
-function encodeJwtPart(value: unknown): string {
+const installationTokenResponse = z.object({
+  expires_at: z.unknown().optional(),
+  token: z.string(),
+});
+
+function encodeJwtPart(
+  value: Readonly<Record<string, number | string>>,
+): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
@@ -45,8 +55,8 @@ export async function resolveEveGithubInstallationToken(
 
   const supplied = eveGithubCredentials?.installationToken;
 
-  if (supplied) {
-    return typeof supplied === "function" ? await supplied() : supplied;
+  if (supplied !== undefined && supplied !== "") {
+    return isString(supplied) ? supplied : await supplied();
   }
 
   const appId = process.env.GITHUB_APP_ID?.trim();
@@ -75,21 +85,17 @@ export async function resolveEveGithubInstallationToken(
     );
   }
 
-  const body = (await response.json()) as {
-    expires_at?: unknown;
-    token?: unknown;
-  };
+  const body = installationTokenResponse.safeParse(await response.json());
 
-  if (typeof body.token !== "string") {
+  if (!body.success) {
     throw new Error("GitHub installation authentication returned no token.");
   }
 
-  const expiresAt =
-    typeof body.expires_at === "string"
-      ? Date.parse(body.expires_at)
-      : Date.now() + 5 * 60_000;
+  const expiresAt = isString(body.data.expires_at)
+    ? Date.parse(body.data.expires_at)
+    : Date.now() + 5 * 60_000;
 
-  tokenCache.set(installationId, { expiresAt, token: body.token });
+  tokenCache.set(installationId, { expiresAt, token: body.data.token });
 
-  return body.token;
+  return body.data.token;
 }

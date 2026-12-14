@@ -1358,7 +1358,7 @@ export function ContributionsMainBody({
           variant="outline"
           size="sm"
           className="self-start md:hidden"
-          render={<a href={`#${CONTRIBUTION_GIFTS_ID}`} />}
+          href={`#${CONTRIBUTION_GIFTS_ID}`}
           onClick={skipToGifts}
         >
           <ArrowDown aria-hidden="true" />

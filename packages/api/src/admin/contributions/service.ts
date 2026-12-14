@@ -10,17 +10,23 @@ import {
   applyEffectiveContributionToDonation,
   loadSharedContributionRowInputs,
 } from "../contribution-shared/row-inputs";
+import {
+  loadCrmMemberDirectory,
+  loadCrmMissionaryLabels,
+} from "../crm/member-labels";
 
 import type {
   AdminContributionsListResponse,
   AdminContributionsSummary,
 } from "./types";
-import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { SupabaseColumn } from "../shared/supabase-filter-builder";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Tables } from "@asym/database/types";
 
 type AdminSupabase = AdminSupabaseClient;
+
+type SessionReader = RequestSessionClient;
 
 type DonationRow = {
   id: string;
@@ -67,14 +73,9 @@ type DonorRow = {
   notes: string | null;
 };
 
-type ProfileRow = {
-  id: string;
+type LoginLabel = {
   display_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  full_name: string | null;
   email: string | null;
-  avatar_url: string | null;
 };
 
 type StagedGiftRow = {
@@ -85,7 +86,6 @@ type StagedGiftRow = {
   status: string | null;
   review_reason: string | null;
   receipt_status: string | null;
-  receipt_send_log_id: string | null;
   crm_post_status: string | null;
 };
 
@@ -135,7 +135,7 @@ function normalizeSearchIds(ids: Iterable<string>) {
 }
 
 async function resolveMatchingDonorIds(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   search: string | null,
 ) {
@@ -145,12 +145,8 @@ async function resolveMatchingDonorIds(
 
   const term = escapeSearchValue(search);
 
-  // AL-2675 (NR-68): a donor of this tenant matches on their own fields or
-  // on their linked profile's names. The profile is reached through the
-  // tenant's donor row, never through a filter on the profile's tenant column, which
-  // would miss a person whose profile names another organization.
   const [donorsResult, linkedDonorIds] = await Promise.all([
-    supabaseAdmin
+    sessionClient
       .from("donors")
       .select("id")
       .eq("tenant_id", tenantId)
@@ -158,7 +154,7 @@ async function resolveMatchingDonorIds(
         `name.ilike.%${term}%,email.ilike.%${term}%,organization.ilike.%${term}%`,
       )
       .limit(200),
-    donorIdsLinkedToMatchingLogins(supabaseAdmin, tenantId, term),
+    donorIdsLinkedToMatchingLogins(sessionClient, tenantId, search),
   ]);
 
   if (donorsResult.error) {
@@ -341,18 +337,16 @@ function getCursorValue(row: DonationRow, field: ContributionSortField) {
 }
 
 async function fetchContributionRelations(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   rows: DonationRow[],
 ) {
   const donorIds = normalizeSearchIds(rows.map((row) => row.donor_id || ""));
   const donationIds = normalizeSearchIds(rows.map((row) => row.id));
 
-  // Tenant-scope even though ids come from tenant-filtered donations: these
-  // run on the service-role client where RLS cannot backstop a foreign id.
   const [donorsResult, stagedGiftsResult] = await Promise.all([
     donorIds.length > 0
-      ? supabaseAdmin
+      ? sessionClient
           .from("donors")
           .select(
             "id, party_id, name, email, phone, type, location, organization, notes",
@@ -361,10 +355,10 @@ async function fetchContributionRelations(
           .in("id", donorIds)
       : Promise.resolve({ data: [], error: null }),
     donationIds.length > 0
-      ? supabaseAdmin
+      ? sessionClient
           .from("staged_gifts")
           .select(
-            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, receipt_send_log_id, crm_post_status",
+            "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
           )
           .eq("tenant_id", tenantId)
           .in("donation_id", donationIds)
@@ -382,7 +376,7 @@ async function fetchContributionRelations(
   const donorRows = (donorsResult.data ?? []) as DonorRow[];
 
   const loginByParty = await linkedLoginsByParty(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     donorRows.map((donor) => donor.party_id ?? ""),
   );
@@ -397,28 +391,20 @@ async function fetchContributionRelations(
     donorRows.map((donor) => donor.login_id || ""),
   );
 
-  const profilesResult =
-    profileIds.length > 0
-      ? await supabaseAdmin
-          .from("profiles")
-          .select(
-            "id, display_name, first_name, last_name, full_name, email, avatar_url",
-          )
-          .in("id", profileIds)
-      : { data: [], error: null };
-
-  if (profilesResult.error) {
-    throw new ApiHttpError(500, profilesResult.error.message);
-  }
+  const directory = await loadCrmMemberDirectory(
+    sessionClient,
+    tenantId,
+    profileIds,
+  );
 
   const stagedGiftRows = (stagedGiftsResult.data ?? []) as StagedGiftRow[];
 
   return {
     donorsById: new Map(donorRows.map((donor) => [donor.id, donor])),
-    profilesById: new Map(
-      ((profilesResult.data ?? []) as ProfileRow[]).map((profile) => [
-        profile.id,
-        profile,
+    profilesById: new Map<string, LoginLabel>(
+      [...directory].map(([id, entry]) => [
+        id,
+        { display_name: entry.name, email: entry.email },
       ]),
     ),
     stagedGiftRows,
@@ -429,13 +415,13 @@ async function fetchContributionRelations(
 }
 
 async function fetchFilteredDonationRows(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   params: AdminContributionsParams,
   limit: number,
 ) {
   const matchingDonorIds = await resolveMatchingDonorIds(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     params.search,
   );
@@ -449,7 +435,7 @@ async function fetchFilteredDonationRows(
     }
   }
 
-  let query = createBaseContributionQuery(supabaseAdmin, tenantId);
+  let query = createBaseContributionQuery(sessionClient, tenantId);
 
   query = applyBaseFilters(query, params, matchingDonorIds);
 
@@ -473,13 +459,12 @@ async function fetchFilteredDonationRows(
 }
 
 export async function listAdminContributions(
-  supabaseAdmin: AdminSupabase,
+  sessionClient: SessionReader,
   tenantId: string,
   params: AdminContributionsParams,
-  options?: { postedClient?: PostedContributionRowsSourceClient },
 ): Promise<AdminContributionsListResponse> {
   const rows = await fetchFilteredDonationRows(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     params,
     params.limit + 1,
@@ -489,19 +474,17 @@ export async function listAdminContributions(
   const hasMore = rows.length > params.limit;
 
   const relationData = await fetchContributionRelations(
-    supabaseAdmin,
+    sessionClient,
     tenantId,
     pageRows,
   );
 
-  // Corrections, adjustment-derived effective values, and designation sets
-  // come from the same shared loader CRM gift history uses, so both surfaces
-  // display identical shared row fields for the same gift (ADR-CD-032, #256).
-  const sharedInputs = await loadSharedContributionRowInputs(supabaseAdmin, {
+  const sharedInputs = await loadSharedContributionRowInputs(sessionClient, {
+    readMissionaryLabels: (ids) =>
+      loadCrmMissionaryLabels(sessionClient, tenantId, ids),
     tenantId,
     donations: pageRows,
     stagedGifts: relationData.stagedGiftRows,
-    postedClient: options?.postedClient,
   });
 
   const gridRows = pageRows.map((donationRow) => {
@@ -580,15 +563,10 @@ export async function listAdminContributions(
 }
 
 export async function summarizeAdminContributions(
-  supabaseAdmin: AdminSupabase,
-  tenantId: string,
-  _params: AdminContributionsParams,
+  sessionClient: Pick<SessionReader, "rpc">,
 ): Promise<AdminContributionsSummary> {
-  const { data, error } = await supabaseAdmin.rpc(
-    "admin_contributions_summary",
-    {
-      p_tenant_id: tenantId,
-    },
+  const { data, error } = await sessionClient.rpc(
+    "staff_contributions_summary",
   );
 
   if (error) {

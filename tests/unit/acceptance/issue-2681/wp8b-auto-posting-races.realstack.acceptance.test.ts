@@ -516,11 +516,11 @@ describe.skipIf(!ADMIN_URL)(
               expect(
                 (
                   await db.query(
-                    "SELECT q.previous_facts_id FROM private.receipt_reissues q JOIN public.posted_gifts g ON g.id=q.posted_gift_id WHERE q.tenant_id=$1 AND g.staged_gift_id=$2",
+                    "SELECT count(*) FILTER (WHERE q.previous_facts_id IS NOT NULL)::int AS label, count(*) FILTER (WHERE q.previous_facts_id IS NULL AND q.mail_reason='first' AND q.mail_disposition='held')::int AS first, count(*)::int AS total FROM private.receipt_reissues q JOIN public.posted_gifts g ON g.id=q.posted_gift_id WHERE q.tenant_id=$1 AND g.staged_gift_id=$2",
                     [fx.A.tenant, gift.id],
                   )
-                ).rowCount,
-              ).toBe(1);
+                ).rows[0],
+              ).toEqual({ label: 1, first: 1, total: 2 });
             }
           }));
       }

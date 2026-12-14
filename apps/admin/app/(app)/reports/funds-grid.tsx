@@ -27,7 +27,7 @@ import { Item, ItemContent } from "@asym/ui/components/shadcn/item";
 import { SearchX } from "lucide-react";
 import { useId, useState } from "react";
 
-import { describeCurrencies } from "./report-model";
+import { describeCurrencies, FUND_GROUP_LABELS } from "./report-model";
 import type { FundRow } from "./report-model";
 
 // One decimal everywhere ("7.0%", "45.7%"), so shares line up.
@@ -93,16 +93,12 @@ function FundAmount({ fund }: { fund: FundRow }) {
 }
 
 function FundShare({ fund }: { fund: FundRow }) {
-  return (
-    <>
-      {fund.share === null ||
-      fund.hasUnknownCurrency ||
-      fund.currencies.length > 1 ||
-      !fund.currency
-        ? "—"
-        : SHARE.format(fund.share)}
-    </>
-  );
+  return fund.share === null ||
+    fund.hasUnknownCurrency ||
+    fund.currencies.length > 1 ||
+    !fund.currency
+    ? "—"
+    : SHARE.format(fund.share);
 }
 
 function FundLabel({ fund }: { fund: FundRow }) {
@@ -304,7 +300,7 @@ export function fundsSortDescription(sorting: SortingState): string {
 export function FundsGrid({
   funds,
   headingId: headingIdProp,
-  group = { singular: "fund", plural: "funds", title: "Funds" },
+  group = FUND_GROUP_LABELS,
 }: {
   group?: { singular: string; plural: string; title: string };
   funds: FundRow[];

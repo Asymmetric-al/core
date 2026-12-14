@@ -168,12 +168,17 @@ describe.skipIf(!ready)(
       return { id, email: credentials.email, token };
     }
 
-    async function membership(user: string, roleName: string, staff?: string) {
+    async function membership(
+      user: string,
+      roleName: string,
+      staff?: string,
+      tenant = fx.A.tenant,
+    ) {
       return (
         await db.query(
           `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
            VALUES ($1, $2, $3, $4, true) RETURNING id`,
-          [user, fx.A.tenant, roleName, staff ?? null],
+          [user, tenant, roleName, staff ?? null],
         )
       ).rows[0].id as string;
     }
@@ -225,6 +230,7 @@ describe.skipIf(!ready)(
       logins.missionary = await signedIn("missionary");
       logins.staffer = await signedIn("staffer");
       logins.finance = await signedIn("finance");
+      logins.financeB = await signedIn("finance-b");
       await commit(async () => {
         ids.login = logins.alice!.id;
         ids.aliceEmail = `rest1-reads-donor-${randomUUID().slice(0, 8)}@example.test`;
@@ -397,6 +403,12 @@ describe.skipIf(!ready)(
           logins.finance!.id,
           "staff",
           "finance",
+        );
+        assignments.financeB = await membership(
+          logins.financeB!.id,
+          "staff",
+          "finance",
+          fx.B.tenant,
         );
 
         ids.carol = logins.carol!.id;
@@ -727,11 +739,9 @@ describe.skipIf(!ready)(
       }
     });
 
-    it("Mission Control's contribution list reads paid and declined line-based gifts and the legacy one, never an unpaid or abandoned intake, and organization B's list has none of them", async () => {
-      const client = admin();
-
+    it("Mission Control's contribution list, read on finance's own session (AL-2681 P1-7), reads paid and declined line-based gifts and the legacy one, never an unpaid or abandoned intake, and organization B's own finance staff, on their own session, list none of them (a refusal fails the test)", async () => {
       const listed = await listAdminContributions(
-        client as never,
+        asUser("finance") as never,
         fx.A.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
@@ -755,24 +765,65 @@ describe.skipIf(!ready)(
       }
 
       const other = await listAdminContributions(
-        client as never,
+        asUser("financeB", fx.B.tenant) as never,
         fx.B.tenant,
         parseAdminContributionsParams(new URLSearchParams("limit=100")),
       );
 
-      expect((other as unknown as { rows: unknown[] }).rows).toEqual([]);
+      const otherIds = (
+        other as unknown as { rows: { id: string }[] }
+      ).rows.map((c) => c.id);
+
+      expect(otherIds.filter((id) => listedIds.includes(id))).toEqual([]);
+
+      for (const id of [
+        ids.paid,
+        ids.declined,
+        ids.retried,
+        ids.held,
+        ids.legacy,
+        ids.attributed,
+      ]) {
+        expect(otherIds).not.toContain(id);
+      }
     });
 
-    it("F5: Mission Control's summary counts no unpaid or abandoned line-based intake: the pending count and amount are the processing gift's alone", async () => {
+    it("F5 (restated under AL-2681 Q2, read on finance's own session): Mission Control's summary counts no unpaid or abandoned line-based intake; the pending figures are the processing gift plus each settled line-based gift that is not yet posted", async () => {
       const summary = await summarizeAdminContributions(
-        admin() as never,
-        fx.A.tenant,
-        parseAdminContributionsParams(new URLSearchParams()),
+        asUser("finance") as never,
       );
 
+      await role(db, null);
+
+      const awaitingPost = (
+        await db.query(
+          `SELECT d.id, d.amount::bigint AS amount
+             FROM public.donations AS d
+             JOIN public.staged_gifts AS sg
+               ON sg.tenant_id = d.tenant_id AND sg.donation_id = d.id
+            WHERE d.tenant_id = $1
+              AND d.intake_format = 'line_based'
+              AND d.status = 'completed'
+              AND sg.status IN ('received', 'needs_review', 'ready_to_post')
+              AND NOT EXISTS (
+                SELECT 1 FROM public.posted_gifts AS p
+                 WHERE p.tenant_id = d.tenant_id AND p.donation_id = d.id
+              )`,
+          [fx.A.tenant],
+        )
+      ).rows as { id: string; amount: string }[];
+
+      const awaitingIds = awaitingPost.map((row) => row.id);
+
+      expect(awaitingIds).not.toContain(ids.pending);
+      expect(awaitingIds).not.toContain(ids.abandoned);
+      expect(awaitingIds).not.toContain(ids.beeProcessing);
+
       expect(summary).toMatchObject({
-        pendingCount: 1,
-        pendingAmount: amounts.beeProcessing,
+        pendingCount: 1 + awaitingPost.length,
+        pendingAmount:
+          amounts.beeProcessing! +
+          awaitingPost.reduce((sum, row) => sum + Number(row.amount), 0),
       });
     });
 
