@@ -4,6 +4,7 @@ import type {
   EmailStudioTemplateStatus,
 } from "./email-builder-types";
 import type { MergeTagRegistry } from "./merge-tags";
+import type { EmailJsonObject } from "./types";
 
 export type {
   UnlayerAppearance,
@@ -36,7 +37,7 @@ export interface EmailTemplate {
   description?: string;
   builder: EmailBuilderKind;
   builderVersion?: string;
-  design: Record<string, unknown>;
+  design: EmailJsonObject;
   envelope?: EmailDesignEnvelope;
   html?: string | null;
   text?: string | null;
@@ -75,7 +76,7 @@ export interface EmailCampaign {
   templateId?: string;
   builder: EmailBuilderKind;
   builderVersion?: string;
-  design: Record<string, unknown>;
+  design: EmailJsonObject;
   html?: string | null;
   text?: string | null;
   status: "draft" | "scheduled" | "sending" | "sent" | "paused" | "cancelled";
@@ -113,7 +114,7 @@ export interface EmailStudioExportOptions {
 export interface EmailStudioSavePayload {
   builder: EmailBuilderKind;
   builderVersion?: string | null;
-  design: Record<string, unknown>;
+  design: EmailJsonObject;
   html: string;
   text?: string | null;
   metadata: {

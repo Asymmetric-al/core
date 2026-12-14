@@ -68,6 +68,40 @@ function partnerHref(partnerId: string) {
 }
 
 /**
+ * Settled gifts, newest first, with the partner's name. Gifts from partners
+ * who give anonymously arrive without a partner id and stay anonymous.
+ */
+export function recentGifts(
+  snapshot: MissionaryPortalSnapshot | undefined | null,
+  limit = 5,
+): RecentGift[] {
+  const partners = new Map(
+    (snapshot?.donorRelationships ?? []).map((partner) => [
+      partner.id,
+      partner,
+    ]),
+  );
+
+  return [...(snapshot?.recentGifts ?? [])]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, limit)
+    .map((gift) => {
+      const partner = gift.donorId ? partners.get(gift.donorId) : undefined;
+
+      return {
+        id: gift.id,
+        partnerId: partner ? partner.id : null,
+        name: partner?.displayName ?? "Anonymous partner",
+        amountCents: gift.amountCents,
+        currency: gift.currency,
+        date: gift.date,
+        avatarUrl: partner?.avatarUrl ?? null,
+        recurring: gift.type === "Recurring",
+      };
+    });
+}
+
+/**
  * The home page's "Needs you" list: overdue tasks, recurring gifts that
  * haven't arrived, recent gifts to thank, and people waiting to follow. Most
  * urgent first; each item says what to do.
@@ -95,13 +129,15 @@ export function buildNeedsYou({
     .pendingTasks.filter((task) => task.overdue)
     .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
 
-  if (overdue.length > 0) {
+  const oldestOverdue = overdue[0];
+
+  if (oldestOverdue) {
     items.push({
       id: "overdue-tasks",
       kind: "overdue-tasks",
       tone: "urgent",
       title: `${overdue.length} overdue ${overdue.length === 1 ? "task" : "tasks"}`,
-      detail: `Oldest: ${overdue[0]!.title}`,
+      detail: `Oldest: ${oldestOverdue.title}`,
       href: "/tasks",
       action: "Open tasks",
     });
@@ -204,47 +240,13 @@ export function buildNeedsYou({
   return items;
 }
 
-/**
- * Settled gifts, newest first, with the partner's name. Gifts from partners
- * who give anonymously arrive without a partner id and stay anonymous.
- */
-export function recentGifts(
-  snapshot: MissionaryPortalSnapshot | undefined | null,
-  limit = 5,
-): RecentGift[] {
-  const partners = new Map(
-    (snapshot?.donorRelationships ?? []).map((partner) => [
-      partner.id,
-      partner,
-    ]),
-  );
-
-  return [...(snapshot?.recentGifts ?? [])]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, limit)
-    .map((gift) => {
-      const partner = gift.donorId ? partners.get(gift.donorId) : undefined;
-
-      return {
-        id: gift.id,
-        partnerId: partner ? partner.id : null,
-        name: partner?.displayName ?? "Anonymous partner",
-        amountCents: gift.amountCents,
-        currency: gift.currency,
-        date: gift.date,
-        avatarUrl: partner?.avatarUrl ?? null,
-        recurring: gift.type === "Recurring",
-      };
-    });
-}
-
-const POST_TYPE_LABELS: Record<string, string> = {
-  "Prayer Request": "Prayer request",
-};
+const POST_TYPE_LABELS = new Map<string, string>([
+  ["Prayer Request", "Prayer request"],
+]);
 
 /** Post types read in sentence case ("Prayer request"). */
 export function postTypeLabel(postType: string) {
-  return POST_TYPE_LABELS[postType] ?? postType;
+  return POST_TYPE_LABELS.get(postType) ?? postType;
 }
 
 /** Partners with an active recurring gift, anonymous ones included. */

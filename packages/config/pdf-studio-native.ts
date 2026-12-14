@@ -41,11 +41,11 @@ export type PDFStudioNativeTemplateCategory =
 
 export interface PDFStudioNativeBuilderEnv {
   PDF_STUDIO_NATIVE_BUILDER_ENABLED?: boolean | string;
-  PDF_STUDIO_NATIVE_BUILDER_ROLLOUT?: PDFStudioNativeRolloutMode | string;
+  PDF_STUDIO_NATIVE_BUILDER_ROLLOUT?: string;
   PDF_STUDIO_NATIVE_BUILDER_TENANTS?: string;
   PDF_STUDIO_NATIVE_BUILDER_CATEGORIES?: string;
   PDF_STUDIO_LEGACY_UNLAYER_FALLBACK_ENABLED?: boolean | string;
-  PDF_STUDIO_DOCRAPTOR_MODE?: "test" | "production" | string;
+  PDF_STUDIO_DOCRAPTOR_MODE?: string;
   PDF_STUDIO_DOCRAPTOR_TIMEOUT_MS?: number | string;
   PDF_STUDIO_RENDER_BASE_URL?: string;
   PDF_STUDIO_RENDER_ASSET_URL_TTL_SECONDS?: number | string;
@@ -112,9 +112,196 @@ const nativeNewTemplateModes = new Set<PDFStudioNativeRolloutMode>([
   "native_default",
 ]);
 
+const rolloutModeMap = new Map<string, PDFStudioNativeRolloutMode>(
+  PDF_STUDIO_NATIVE_ROLLOUT_MODES.map((mode) => [mode, mode]),
+);
+
 const nativeTemplateCategorySet = new Set<string>(
   PDF_STUDIO_NATIVE_TEMPLATE_CATEGORIES,
 );
+
+export function isPDFStudioNativeCategory(
+  category: string | undefined,
+): category is PDFStudioNativeTemplateCategory {
+  return category !== undefined && nativeTemplateCategorySet.has(category);
+}
+
+function collectDocRaptorMissingConfig(input: {
+  apiKey?: string;
+  callbackSecret?: string;
+  callbackUrl?: string;
+  productionRenderingEnabled: boolean;
+}): string[] {
+  if (!input.productionRenderingEnabled) {
+    return [];
+  }
+
+  const missing: string[] = [];
+
+  if (input.apiKey === undefined) {
+    missing.push("DOCRAPTOR_API_KEY");
+  }
+
+  if (input.callbackSecret === undefined) {
+    missing.push("PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET");
+  }
+
+  if (input.callbackUrl === undefined) {
+    missing.push("PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL");
+  }
+
+  return missing;
+}
+
+function readRolloutMode(
+  value: string | undefined,
+): PDFStudioNativeRolloutMode {
+  if (value === undefined) {
+    return "legacy_only";
+  }
+
+  return rolloutModeMap.get(value) ?? "legacy_only";
+}
+
+function toPackageRolloutMode(
+  rolloutMode: PDFStudioNativeRolloutMode,
+): PDFStudioPackageRolloutMode {
+  if (rolloutMode === "native_default") {
+    return "native_new_templates";
+  }
+
+  if (rolloutMode === "native_render_test") {
+    return "native_preview";
+  }
+
+  return rolloutMode;
+}
+
+function readBoolean(
+  value: boolean | string | undefined,
+  fallback: boolean,
+): boolean {
+  if (value === true || value === false) {
+    return value;
+  }
+
+  if (value === undefined) {
+    return fallback;
+  }
+
+  return value.toLowerCase() === "true";
+}
+
+function readPositiveInteger(
+  value: number | string | undefined,
+  fallback: number,
+): number {
+  if (value === undefined || Number.isNaN(value)) {
+    return fallback;
+  }
+
+  const numeric = Number(value);
+
+  if (value === numeric) {
+    return Number.isInteger(numeric) && numeric > 0 ? numeric : fallback;
+  }
+
+  const text = `${value}`;
+  const numberValue = Number.parseInt(text, 10);
+
+  if (Number.isInteger(numberValue) && numberValue > 0) {
+    return numberValue;
+  }
+
+  return fallback;
+}
+
+function readCsv(value: string | undefined): string[] {
+  if (value === undefined) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+}
+
+function readCategoryAllowlist(
+  value: string | undefined,
+): PDFStudioNativeTemplateCategory[] {
+  return readCsv(value).filter(isPDFStudioNativeCategory);
+}
+
+function readTrimmed(value: string | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function isAllowlisted(
+  allowlist: readonly string[],
+  value: string | undefined,
+) {
+  return (
+    allowlist.length === 0 || (value !== undefined && allowlist.includes(value))
+  );
+}
+
+function isCategoryAllowlisted(
+  allowlist: readonly PDFStudioNativeTemplateCategory[],
+  value: string | undefined,
+) {
+  return (
+    allowlist.length === 0 ||
+    (isPDFStudioNativeCategory(value) && allowlist.includes(value))
+  );
+}
+
+function resolveDocRaptorConfig(
+  env: PDFStudioNativeBuilderEnv,
+  productionRenderingEnabled: boolean,
+): PDFStudioDocRaptorConfig {
+  const apiKey = readTrimmed(env.DOCRAPTOR_API_KEY);
+
+  const mode =
+    env.PDF_STUDIO_DOCRAPTOR_MODE === "production" ? "production" : "test";
+
+  const callbackSecret = readTrimmed(
+    env.PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET,
+  );
+
+  const callbackUrl = readTrimmed(env.PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL);
+
+  const missing = collectDocRaptorMissingConfig({
+    apiKey,
+    callbackSecret,
+    callbackUrl,
+    productionRenderingEnabled,
+  });
+
+  return {
+    assetUrlTtlSeconds: readPositiveInteger(
+      env.PDF_STUDIO_RENDER_ASSET_URL_TTL_SECONDS,
+      defaultAssetUrlTtlSeconds,
+    ),
+    callbackConfigured:
+      callbackSecret !== undefined && callbackUrl !== undefined,
+    configured: apiKey !== undefined && missing.length === 0,
+    missing,
+    mode,
+    provider: "docraptor",
+    renderBaseUrl: readTrimmed(env.PDF_STUDIO_RENDER_BASE_URL),
+    timeoutMs: readPositiveInteger(
+      env.PDF_STUDIO_DOCRAPTOR_TIMEOUT_MS,
+      defaultDocRaptorTimeoutMs,
+    ),
+  };
+}
 
 export function resolvePDFStudioNativeBuilderConfig(
   env: PDFStudioNativeBuilderEnv = serverEnv,
@@ -178,177 +365,4 @@ export function resolvePDFStudioNativeFeatureFlagContract(
     rolloutMode: config.packageRolloutMode,
     tenantId: input.tenantId,
   };
-}
-
-export function isPDFStudioNativeCategory(
-  category: string | undefined,
-): category is PDFStudioNativeTemplateCategory {
-  return (
-    typeof category === "string" && nativeTemplateCategorySet.has(category)
-  );
-}
-
-function resolveDocRaptorConfig(
-  env: PDFStudioNativeBuilderEnv,
-  productionRenderingEnabled: boolean,
-): PDFStudioDocRaptorConfig {
-  const apiKey = readTrimmed(env.DOCRAPTOR_API_KEY);
-
-  const mode =
-    env.PDF_STUDIO_DOCRAPTOR_MODE === "production" ? "production" : "test";
-
-  const callbackSecret = readTrimmed(
-    env.PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET,
-  );
-
-  const callbackUrl = readTrimmed(env.PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL);
-
-  const missing = collectDocRaptorMissingConfig({
-    apiKey,
-    callbackSecret,
-    callbackUrl,
-    productionRenderingEnabled,
-  });
-
-  return {
-    assetUrlTtlSeconds: readPositiveInteger(
-      env.PDF_STUDIO_RENDER_ASSET_URL_TTL_SECONDS,
-      defaultAssetUrlTtlSeconds,
-    ),
-    callbackConfigured:
-      callbackSecret !== undefined && callbackUrl !== undefined,
-    configured: apiKey !== undefined && missing.length === 0,
-    missing,
-    mode,
-    provider: "docraptor",
-    renderBaseUrl: readTrimmed(env.PDF_STUDIO_RENDER_BASE_URL),
-    timeoutMs: readPositiveInteger(
-      env.PDF_STUDIO_DOCRAPTOR_TIMEOUT_MS,
-      defaultDocRaptorTimeoutMs,
-    ),
-  };
-}
-
-function collectDocRaptorMissingConfig(input: {
-  apiKey?: string;
-  callbackSecret?: string;
-  callbackUrl?: string;
-  productionRenderingEnabled: boolean;
-}): string[] {
-  if (!input.productionRenderingEnabled) {
-    return [];
-  }
-
-  const missing: string[] = [];
-
-  if (input.apiKey === undefined) {
-    missing.push("DOCRAPTOR_API_KEY");
-  }
-
-  if (input.callbackSecret === undefined) {
-    missing.push("PDF_STUDIO_NATIVE_RENDER_CALLBACK_SECRET");
-  }
-
-  if (input.callbackUrl === undefined) {
-    missing.push("PDF_STUDIO_NATIVE_RENDER_CALLBACK_URL");
-  }
-
-  return missing;
-}
-
-function readRolloutMode(value: unknown): PDFStudioNativeRolloutMode {
-  if (
-    typeof value === "string" &&
-    PDF_STUDIO_NATIVE_ROLLOUT_MODES.includes(
-      value as PDFStudioNativeRolloutMode,
-    )
-  ) {
-    return value as PDFStudioNativeRolloutMode;
-  }
-
-  return "legacy_only";
-}
-
-function toPackageRolloutMode(
-  rolloutMode: PDFStudioNativeRolloutMode,
-): PDFStudioPackageRolloutMode {
-  if (rolloutMode === "native_default") {
-    return "native_new_templates";
-  }
-
-  if (rolloutMode === "native_render_test") {
-    return "native_preview";
-  }
-
-  return rolloutMode;
-}
-
-function readBoolean(value: unknown, fallback: boolean): boolean {
-  if (typeof value === "boolean") {
-    return value;
-  }
-
-  if (typeof value === "string") {
-    return value.toLowerCase() === "true";
-  }
-
-  return fallback;
-}
-
-function readPositiveInteger(value: unknown, fallback: number): number {
-  const numberValue =
-    // oxlint-disable-next-line unicorn/prefer-math-trunc -- a value that is not a number is read as text, where parseInt takes the leading integer of "12px" and Math.trunc would give NaN, so this is a parse and not a truncation (AL-2728)
-    typeof value === "number" ? value : Number.parseInt(String(value), 10);
-
-  if (Number.isInteger(numberValue) && numberValue > 0) {
-    return numberValue;
-  }
-
-  return fallback;
-}
-
-function readCsv(value: unknown): string[] {
-  if (typeof value !== "string") {
-    return [];
-  }
-
-  return value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
-function readCategoryAllowlist(
-  value: unknown,
-): PDFStudioNativeTemplateCategory[] {
-  return readCsv(value).filter(isPDFStudioNativeCategory);
-}
-
-function readTrimmed(value: unknown): string | undefined {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-
-  const trimmed = value.trim();
-
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function isAllowlisted(
-  allowlist: readonly string[],
-  value: string | undefined,
-) {
-  return (
-    allowlist.length === 0 || (value !== undefined && allowlist.includes(value))
-  );
-}
-
-function isCategoryAllowlisted(
-  allowlist: readonly PDFStudioNativeTemplateCategory[],
-  value: string | undefined,
-) {
-  return (
-    allowlist.length === 0 ||
-    (isPDFStudioNativeCategory(value) && allowlist.includes(value))
-  );
 }

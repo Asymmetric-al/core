@@ -17,6 +17,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { z } from "zod";
 
 import {
   formatCents,
@@ -27,7 +28,11 @@ import {
 
 import type { useDonationMetrics } from "@asym/lib/hooks";
 import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
-import type { XAxisTickContentProps } from "recharts";
+import type {
+  BarProps,
+  BarRectangleItem,
+  XAxisTickContentProps,
+} from "recharts";
 
 const chartConfig = {
   recurring: {
@@ -63,25 +68,66 @@ interface RenderableBarGeometry {
   payload?: MonthlyData;
 }
 
+const MonthlyDataSchema = z.object({
+  recurring: z.number(),
+  oneTime: z.number(),
+  offline: z.number(),
+});
+
+const TooltipDatumSchema = z.object({
+  label: z.string(),
+});
+
+const DONATION_BAR_LABELS = new Map<string, string>([
+  ["recurring", chartConfig.recurring.label],
+  ["oneTime", chartConfig.oneTime.label],
+  ["offline", chartConfig.offline.label],
+]);
+
+function renderGivingTooltipEntry(
+  value: number | string | readonly (number | string)[] | undefined,
+  name: number | string | undefined,
+  currency: string,
+) {
+  const label =
+    DONATION_BAR_LABELS.get(String(name ?? "")) ?? String(name ?? "");
+
+  return (
+    <span className="flex items-center gap-2">
+      <span>{label}</span>
+      <span className="font-semibold tabular-nums">
+        {formatCents(Number(value), currency)}
+      </span>
+    </span>
+  );
+}
+
 function readRenderableBarGeometry(
-  props: unknown,
+  barProps: BarRectangleItem,
 ): RenderableBarGeometry | null {
-  const barProps = props as {
-    x?: number;
-    y?: number;
-    width?: number;
-    height?: number;
-    fill?: string;
-    payload?: MonthlyData;
-  };
+  const { x, y, width, height, fill } = barProps;
 
-  const { x, y, width, height, fill, payload } = barProps;
-
-  if (x === undefined || y === undefined || !width || !height || height <= 0) {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
     return null;
   }
 
-  return { x, y, width, height, fill, payload };
+  const parsedPayload = MonthlyDataSchema.safeParse(barProps.payload);
+
+  return {
+    x,
+    y,
+    width,
+    height,
+    fill,
+    payload: parsedPayload.success ? parsedPayload.data : undefined,
+  };
 }
 
 function stackedBarAmounts(payload: MonthlyData | undefined) {
@@ -182,8 +228,8 @@ function roundedStackedBarPath(
     `;
 }
 
-function createRoundedBarShape(dataKey: DonationBarKey) {
-  function RoundedBar(props: unknown): React.ReactElement {
+function createRoundedBarRenderer(dataKey: DonationBarKey) {
+  function RoundedBar(props: BarRectangleItem): React.ReactElement {
     const bar = readRenderableBarGeometry(props);
 
     if (!bar) {
@@ -196,9 +242,9 @@ function createRoundedBarShape(dataKey: DonationBarKey) {
   return RoundedBar;
 }
 
-const RecurringBarShape = createRoundedBarShape("recurring");
-const OneTimeBarShape = createRoundedBarShape("oneTime");
-const OfflineBarShape = createRoundedBarShape("offline");
+const RecurringBar = createRoundedBarRenderer("recurring");
+const OneTimeBar = createRoundedBarRenderer("oneTime");
+const OfflineBar = createRoundedBarRenderer("offline");
 
 export function formatAxisMoney(value: number, currency: string) {
   return formatCurrencyFromCents(Math.round(value), currency);
@@ -206,10 +252,10 @@ export function formatAxisMoney(value: number, currency: string) {
 
 const SERIES: DonationBarKey[] = ["recurring", "oneTime", "offline"];
 
-const SHAPES = {
-  recurring: RecurringBarShape,
-  oneTime: OneTimeBarShape,
-  offline: OfflineBarShape,
+const BAR_RENDERERS = {
+  recurring: RecurringBar,
+  oneTime: OneTimeBar,
+  offline: OfflineBar,
 };
 
 const SHORT_MONTH = new Intl.DateTimeFormat("en-US", { month: "short" });
@@ -228,14 +274,15 @@ const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", {
 /** "Oct" of 2025 as "October 2025", or "October" without a year. */
 function fullMonthName(month: string, year?: number) {
   const index = SHORT_MONTHS.indexOf(month);
+  const hasYear = year !== undefined && year !== 0;
 
   if (index === -1) {
-    return year ? `${month} ${year}` : month;
+    return hasYear ? `${month} ${year}` : month;
   }
 
-  const date = new Date(year || 2000, index, 1);
+  const date = new Date(hasYear ? year : 2000, index, 1);
 
-  return (year ? MONTH_AND_YEAR : MONTH_NAME).format(date);
+  return (hasYear ? MONTH_AND_YEAR : MONTH_NAME).format(date);
 }
 
 interface GivingMonthRow extends MonthlyData {
@@ -317,7 +364,8 @@ export default function GivingBreakdownView({
 
   const canCompareCommitments =
     moneyCurrency(committedCurrency) === moneyCurrency(currency) &&
-    committedCents != null &&
+    committedCents !== null &&
+    committedCents !== undefined &&
     Number.isSafeInteger(committedCents) &&
     committedCents >= 0;
 
@@ -354,7 +402,7 @@ export default function GivingBreakdownView({
   const yearUnder = (index: number) => {
     const point = data[index];
 
-    if (!point?.year || (index !== 0 && point.month !== "Jan")) {
+    if (!point || point.year === 0 || (index !== 0 && point.month !== "Jan")) {
       return null;
     }
 
@@ -434,34 +482,33 @@ export default function GivingBreakdownView({
               content={
                 <ChartTooltipContent
                   indicator="dot"
-                  labelFormatter={(_, payload) =>
-                    String(payload?.[0]?.payload?.label ?? "")
+                  labelFormatter={(_, payload) => {
+                    const parsed = TooltipDatumSchema.safeParse(
+                      payload?.[0]?.payload,
+                    );
+
+                    return parsed.success ? parsed.data.label : "";
+                  }}
+                  formatter={(value, name) =>
+                    renderGivingTooltipEntry(value, name, currency)
                   }
-                  formatter={(value, name) => (
-                    <span className="flex items-center gap-2">
-                      <span>
-                        {chartConfig[name as DonationBarKey]?.label ?? name}
-                      </span>
-                      <span className="font-semibold tabular-nums">
-                        {formatCents(Number(value), currency)}
-                      </span>
-                    </span>
-                  )}
                 />
               }
             />
             <ChartLegend content={<ChartLegendContent />} />
-            {series.map((key) => (
-              <Bar
-                key={key}
-                isAnimationActive={!reduceMotion}
-                dataKey={key}
-                stackId="donations"
-                fill={`var(--color-${key})`}
-                maxBarSize={48}
-                shape={SHAPES[key]}
-              />
-            ))}
+            {series.map((key) => {
+              const barProps: BarProps = {
+                isAnimationActive: !reduceMotion,
+                dataKey: key,
+                stackId: "donations",
+                fill: `var(--color-${key})`,
+                maxBarSize: 48,
+              };
+
+              barProps.shape = BAR_RENDERERS[key];
+
+              return <Bar key={key} {...barProps} />;
+            })}
             {canCompareCommitments && committedCents > 0 ? (
               <ReferenceLine
                 y={committedCents}
