@@ -38,11 +38,11 @@ function isBooleanValue(value: JsonInput): value is boolean {
 }
 
 export function isJsonRecord(value: unknown): value is JsonRecord {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isRowsRecord(value: RowsInput): value is JsonRecord {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function asString(value: JsonInput): string | null {

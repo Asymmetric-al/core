@@ -75,12 +75,14 @@ export const EVERY_ROLE: Role[] = [
   "admin",
 ];
 
-const NAV_SECTIONS: readonly NavSection[] = [
-  "home",
-  "modules",
-  "tools",
-  "system",
-];
+const NAV_SECTION_MAP = {
+  home: "home",
+  modules: "modules",
+  tools: "tools",
+  system: "system",
+} satisfies Record<NavSection, NavSection>;
+
+const NAV_SECTIONS: readonly NavSection[] = Object.values(NAV_SECTION_MAP);
 
 export const NAV_SECTION_LABELS: Record<NavSection, string | null> = {
   home: null,

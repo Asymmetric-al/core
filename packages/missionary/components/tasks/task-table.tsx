@@ -58,22 +58,6 @@ const taskTableGetDueDateLabel = (date?: string | null) => {
 
 const EMPTY_CELL_VALUE = "N/A";
 
-function priorityDotClass(priority: Task["priority"]) {
-  if (priority === "high") {
-    return "bg-destructive";
-  }
-
-  if (priority === "medium") {
-    return "bg-amber-500";
-  }
-
-  if (priority === "low") {
-    return "bg-blue-500";
-  }
-
-  return "bg-muted-foreground/30";
-}
-
 interface TaskTableProps {
   tasks: Task[];
   selectedTaskIds: string[];
@@ -262,7 +246,11 @@ export function TaskTable({
                           aria-hidden
                           className={cn(
                             "size-2 rounded-full",
-                            priorityDotClass(task.priority),
+                            task.priority === "high" && "bg-destructive",
+                            task.priority === "medium" && "bg-amber-500",
+                            task.priority === "low" && "bg-blue-500",
+                            task.priority === "none" &&
+                              "bg-muted-foreground/30",
                           )}
                         />
                         {priorityConfig.label}

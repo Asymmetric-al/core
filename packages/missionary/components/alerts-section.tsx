@@ -6,6 +6,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
+import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle, ChevronRight } from "lucide-react";
 import * as React from "react";
 
@@ -18,18 +19,6 @@ interface Alert {
 
 interface AlertsSectionProps {
   alerts: Alert[];
-}
-
-function alertDotClass(type: string) {
-  if (type === "at-risk") {
-    return "bg-amber-500";
-  }
-
-  if (type === "new") {
-    return "bg-emerald-500";
-  }
-
-  return "bg-rose-500";
 }
 
 export function AlertsSection({ alerts }: AlertsSectionProps) {
@@ -55,7 +44,14 @@ export function AlertsSection({ alerts }: AlertsSectionProps) {
             >
               <div className="flex items-center gap-3">
                 <div
-                  className={`size-1.5 rounded-full ${alertDotClass(alert.type)}`}
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    alert.type === "at-risk" && "bg-amber-500",
+                    alert.type === "new" && "bg-emerald-500",
+                    alert.type !== "at-risk" &&
+                      alert.type !== "new" &&
+                      "bg-rose-500",
+                  )}
                 />
                 <span className="text-xs font-bold text-zinc-900 uppercase tracking-tight">
                   {alert.label}

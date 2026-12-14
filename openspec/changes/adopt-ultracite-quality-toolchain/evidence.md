@@ -3205,11 +3205,10 @@ pending scopes verified against typed lint`; 3 P3 prose errata corrected in
     `null` return, `Object.fromEntries` env filtering, strict `Buffer` checks in
     `lint.mts`.
   - `tooling/eslint-config` (`16 -> 0`, 10 files): reordered declarations above
-    callers, avoided param reassignment and nested ternaries, replaced
-    conditional empty-object spreads, and pruned reduced `shadcn/no-raw-colors`
-    counts in `suppressions.json` (`alerts-section.tsx` `16 -> 13`,
-    `task-table.tsx` `21 -> 19`) via `bun run lint:ui -- --prune-suppressions
-    packages/missionary`.
+    callers, avoided param reassignment and nested ternaries, and replaced
+    conditional empty-object spreads (`suppressions.json` left unchanged;
+    `alerts-section.tsx` and `task-table.tsx` keep their raw-color classes
+    inline in `cn(...)` so `shadcn/no-raw-colors` visibility stays intact).
   - `(root)` (`46 -> 0`, 18 root JS/TS files): Zod parsing for Vitest alias/pin
     configs, named Playwright env/binding contracts, removed nested ternaries
     and conditional empty-object spreads, added `playwright.root-dir.cjs` for
@@ -3252,4 +3251,5 @@ pending scopes verified against typed lint`; 3 P3 prose errata corrected in
   - `CORE_LINT_PARALLEL=1 node scripts/verify/lint-pending.mts --base origin/develop`: `516 pending scopes verified against typed lint`.
   - `bun run typecheck`: `15/15` Turbo tasks passed across all 16 packages + `tsconfig.root.json`, `scripts/tsconfig.json`, `tooling/tsconfig.json`.
   - `bun run format:check` (`9457` files), `bun run verify:comments` (`2306` files, `18434` comments, none new), `bun run verify:eslint`, `bun run verify:workspace-contract`, `bun run lint:ui -- packages/missionary`, `bun run lint:residual`, `bun run openspec:validate` (`110/110`), `bun run verify:openspec-deltas` (`114/114`), `node scripts/verify/supabase-client-inventory.mts --check` (`1549` entries), `node scripts/verify/module-mock-inventory.mts --check` (`2634` entries): all passed.
+  - Independent Opus 5.5 `xhigh` review fixes: accepted nullable `email` in `TaskDonorSchema` (normalizing `null` to `undefined` to preserve `Task["donor"]` and `TaskPartner` compatibility across `packages/missionary`, `packages/lib`, and `apps/missionary`), threw on invalid partners pages in `listMissionaryTaskPartners` instead of truncating, added regression tests in `tests/unit/packages/missionary/task-api.test.ts`, kept raw-color classes inline in `cn(...)` (`suppressions.json` unchanged), rejected arrays in `isJsonRecord`/`isRowsRecord`, and enforced compile-time exhaustiveness on `NAV_SECTIONS`.
   - Focused Vitest suites: package/dashboard/studio suites (`52/52` files, `396/396` tests, including solo rerun of `react-email-upstream.test.tsx`), quality script suites (`10/10` files, `674 passed, 2 skipped`), Batch B consumer suites (`31/31` files, `460/460` tests after updating `react-doctor-complexity-missionary-contracts.test.ts`), `ci-test-summary.test.ts` Playwright optional-reporter cases (`3/3`), and remaining non-Windows-only suites naming changed files passed (only pre-existing Windows-only path-separator/`chmod`/`bash`/`LC_ALL` failures observed locally on Windows).

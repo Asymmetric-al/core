@@ -156,7 +156,7 @@
   },
   "packages/missionary/components/alerts-section.tsx": {
     "shadcn/no-raw-colors": {
-      "count": 13
+      "count": 16
     },
     "shadcn/no-restyle": {
       "count": 15
@@ -231,7 +231,7 @@
   },
   "packages/missionary/components/tasks/task-table.tsx": {
     "shadcn/no-raw-colors": {
-      "count": 19
+      "count": 21
     },
     "shadcn/no-restyle": {
       "count": 33

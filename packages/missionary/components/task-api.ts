@@ -49,7 +49,11 @@ export { TaskRouteRefusedError as TaskRouteRefused };
 const TaskDonorSchema = z.looseObject({
   id: z.string(),
   name: z.string(),
-  email: z.string().optional(),
+  email: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
   avatar_url: z.string().nullable().optional(),
 });
 
@@ -158,7 +162,7 @@ export async function listMissionaryTaskPartners(
     const parsed = PartnersPageResponseSchema.safeParse(await response.json());
 
     if (!parsed.success) {
-      return partners;
+      throw new Error("The partners route returned an invalid partners page");
     }
 
     const page = parsed.data;
