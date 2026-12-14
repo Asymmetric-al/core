@@ -32,6 +32,17 @@ export function readRowField(source: RowData, field: string): RowFieldValue {
   return isRowFieldValue(value) ? value : undefined;
 }
 
+export function isFalsyRowFieldValue(value: RowFieldValue): boolean {
+  return (
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    value === 0 ||
+    value === false ||
+    Number.isNaN(value)
+  );
+}
+
 export function rowFieldText(value: RowFieldValue): string {
   if (value === null || value === undefined) {
     return "";

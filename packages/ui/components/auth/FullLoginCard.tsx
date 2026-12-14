@@ -16,6 +16,8 @@ import {
   AuthMark,
   AuthMessage,
 } from "./auth-primitives";
+import { runDetached } from "../../lib/detached";
+import { isEmptyNode } from "../../lib/react-node";
 import {
   InputGroup,
   InputGroupAddon,
@@ -75,7 +77,12 @@ export function FullLoginCard({
       </AuthCardHeader>
 
       <AuthCardContent>
-        <form className="flex flex-col gap-4" onSubmit={onSubmit}>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            runDetached(Promise.resolve(onSubmit(event)));
+          }}
+        >
           <div className="flex flex-col gap-2">
             <AuthLabel htmlFor="email">Email</AuthLabel>
             <AuthInput
@@ -155,7 +162,9 @@ export function FullLoginCard({
               type="button"
               variant="secondary"
               loading={demoLoading}
-              onClick={onDemoLogin}
+              onClick={() => {
+                runDetached(Promise.resolve(onDemoLogin()));
+              }}
             >
               Demo access
             </AuthButton>
@@ -172,7 +181,9 @@ export function FullLoginCard({
               Register
             </Link>
           </p>
-        ) : accountNote ? (
+        ) : null}
+
+        {!showRegisterLink && !isEmptyNode(accountNote) ? (
           <p className="text-center text-sm text-muted-foreground">
             {accountNote}
           </p>

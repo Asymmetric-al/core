@@ -15,13 +15,13 @@ import { Placeholder } from "@tiptap/extension-placeholder";
 import { Loader2, Mail } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
-  forwardRef,
   useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from "react";
+import type { Ref } from "react";
 
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
@@ -55,6 +55,7 @@ export interface ReactEmailEditorProps {
   onReady?: () => void;
   onDesignUpdate?: (design: Record<string, unknown>) => void;
   onExport?: (result: EmailStudioExportResult) => void;
+  ref?: Ref<EmailStudioEditorHandle>;
 }
 
 function normalizeInitialDesign(
@@ -98,21 +99,16 @@ function applyLoadedDesign(
   placeCaretAtStart(editor);
 }
 
-export const ReactEmailEditor = forwardRef<
-  EmailStudioEditorHandle,
-  ReactEmailEditorProps
->(function ReactEmailEditor(
-  {
-    initialDesign,
-    templateId,
-    className,
-    readOnly,
-    onReady,
-    onDesignUpdate,
-    onExport,
-  },
+export function ReactEmailEditor({
+  initialDesign,
+  templateId,
+  className,
+  readOnly,
+  onReady,
+  onDesignUpdate,
+  onExport,
   ref,
-) {
+}: ReactEmailEditorProps) {
   const editorRef = useRef<EmailEditorRef>(null);
 
   const pendingDesignRef = useRef<Record<string, unknown> | string | null>(
@@ -383,6 +379,6 @@ export const ReactEmailEditor = forwardRef<
       />
     </div>
   );
-});
+}
 
 export default ReactEmailEditor;

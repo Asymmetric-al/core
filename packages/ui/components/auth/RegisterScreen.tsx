@@ -6,6 +6,8 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
+import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
   AuthCard,
@@ -42,12 +44,11 @@ async function askCoreToRegister(address: string): Promise<string | null> {
     return null;
   }
 
-  const { body } = await readJsonBody<{ code?: unknown; error?: unknown }>(
-    response,
-  );
+  const { body } = await readJsonBody<unknown>(response);
 
-  return body?.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
-    typeof body.error === "string"
+  return hasCodeText(body) &&
+    body.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
+    hasErrorText(body)
     ? body.error
     : REGISTRATION_FAILED_MESSAGE;
 }
@@ -111,7 +112,12 @@ export function RegisterScreen({
         </AuthCardHeader>
         <AuthCardContent>
           {enabled ? (
-            <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                runDetached(handleSubmit(event));
+              }}
+            >
               <div className="flex flex-col gap-2">
                 <AuthLabel htmlFor={emailId}>Email</AuthLabel>
                 <AuthInput

@@ -1,4 +1,7 @@
+import type { RowFieldValue } from "../data-table/row-field";
 import type { VirtualizationConfig } from "../data-table/types";
+
+export type DataGridCellValue = RowFieldValue;
 
 export type DataGridCellType =
   | "text"
@@ -26,8 +29,8 @@ export interface DataGridColumn<TData> {
   editable?: boolean;
   required?: boolean;
   placeholder?: string;
-  format?: (value: unknown) => string;
-  validate?: (value: unknown) => boolean | string;
+  format?: (value: DataGridCellValue) => string;
+  validate?: (value: DataGridCellValue) => boolean | string;
 }
 
 export interface DataGridCellPosition {
@@ -44,7 +47,7 @@ export interface DataGridState<TData> {
   data: TData[];
   selectedCells: DataGridCellPosition[];
   editingCell: DataGridCellPosition | null;
-  copiedCells: { value: unknown; position: DataGridCellPosition }[];
+  copiedCells: { value: DataGridCellValue; position: DataGridCellPosition }[];
   undoStack: TData[][];
   redoStack: TData[][];
 }
@@ -76,12 +79,16 @@ export interface DataGridConfig {
 }
 
 export interface DataGridCallbacks<TData> {
-  onCellChange?: (rowIndex: number, columnId: string, value: unknown) => void;
+  onCellChange?: (
+    rowIndex: number,
+    columnId: string,
+    value: DataGridCellValue,
+  ) => void;
   onRowAdd?: () => TData;
   onRowDelete?: (rowIndices: number[]) => void;
   onSelectionChange?: (selection: DataGridCellPosition[]) => void;
   onCopy?: (
-    cells: { value: unknown; position: DataGridCellPosition }[],
+    cells: { value: DataGridCellValue; position: DataGridCellPosition }[],
   ) => void;
   onPaste?: (data: string[][]) => void;
 }

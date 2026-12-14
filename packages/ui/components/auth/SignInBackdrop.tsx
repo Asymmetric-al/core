@@ -3,6 +3,7 @@
 import * as React from "react";
 import { preload } from "react-dom";
 
+import type { CssVariableStyle } from "../../lib/css-variables";
 import { cn } from "../../lib/utils";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -151,6 +152,11 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
   const revealed = phase === "animating";
 
+  const backdropStyle: CssVariableStyle = {
+    "--sign-in-still-narrow": `url("${stills.narrow}")`,
+    "--sign-in-still-wide": `url("${stills.wide}")`,
+  };
+
   return (
     <div className="relative isolate min-h-dvh bg-muted *:data-[slot=auth-shell]:bg-transparent">
       <div
@@ -159,12 +165,7 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
         data-slot="sign-in-backdrop"
         data-state={phase}
         className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-muted bg-(image:--sign-in-still-narrow) bg-cover bg-center bg-no-repeat [@media(min-aspect-ratio:3/4)]:bg-(image:--sign-in-still-wide)"
-        style={
-          {
-            "--sign-in-still-narrow": `url("${stills.narrow}")`,
-            "--sign-in-still-wide": `url("${stills.wide}")`,
-          } as React.CSSProperties
-        }
+        style={backdropStyle}
       >
         <canvas
           ref={canvasRef}

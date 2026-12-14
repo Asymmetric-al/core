@@ -1,3 +1,5 @@
+import type * as React from "react";
+
 type EventWithDefaultPrevention = {
   defaultPrevented?: boolean;
   baseUIHandlerPrevented?: boolean;
@@ -48,13 +50,10 @@ export function isKeyboardClickKey(key: string) {
 }
 
 export function isImageUploadButtonLike(
-  elementType: unknown,
-  buttonComponent: unknown,
+  elementType: React.ReactElement["type"],
+  buttonComponent: React.ElementType,
 ): boolean {
-  return (
-    (typeof elementType === "string" && elementType === "button") ||
-    elementType === buttonComponent
-  );
+  return elementType === "button" || elementType === buttonComponent;
 }
 
 export function imageUploadClonedTriggerProps({

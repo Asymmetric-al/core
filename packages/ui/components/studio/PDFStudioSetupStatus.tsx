@@ -39,6 +39,8 @@ import {
 } from "@asym/ui/components/shadcn/dialog";
 import { cn } from "@asym/ui/lib/utils";
 
+import { runDetached } from "../../lib/detached";
+
 /** Each setup state on the shared Badge tones, in sentence case. */
 const pdfStudioStatusConfig = {
   not_configured: {
@@ -153,7 +155,9 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
             Project ID
           </div>
           <div className="text-sm font-medium text-foreground">
-            {config.projectId || "Not set"}
+            {config.projectId === null || config.projectId === 0
+              ? "Not set"
+              : config.projectId}
           </div>
         </div>
       </div>
@@ -235,7 +239,9 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
                             aria-label={`Copy ${step.title} setting`}
                             disabled={copyingStep !== null}
                             aria-busy={copyingStep === step.step}
-                            onClick={() => handleCopy(step.code, step.step)}
+                            onClick={() => {
+                              runDetached(handleCopy(step.code, step.step));
+                            }}
                           >
                             {copiedStep === step.step ? (
                               <Check className="size-3.5 text-success" />
@@ -318,9 +324,11 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
                               aria-label={`Copy ${step.title} setting`}
                               disabled={copyingStep !== null}
                               aria-busy={copyingStep === step.step + 10}
-                              onClick={() =>
-                                handleCopy(step.code, step.step + 10)
-                              }
+                              onClick={() => {
+                                runDetached(
+                                  handleCopy(step.code, step.step + 10),
+                                );
+                              }}
                             >
                               {copiedStep === step.step + 10 ? (
                                 <Check className="size-3.5 text-success" />

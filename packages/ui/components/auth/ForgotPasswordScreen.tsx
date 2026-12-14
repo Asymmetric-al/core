@@ -6,6 +6,8 @@ import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { KeyRound, Mail } from "lucide-react";
 import * as React from "react";
 
+import { hasCodeText, hasErrorText } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import {
   AuthButton,
   AuthCard,
@@ -90,14 +92,12 @@ export function ForgotPasswordScreen({
         return;
       }
 
-      const { body } = await readJsonBody<{
-        code?: unknown;
-        error?: unknown;
-      }>(response);
+      const { body } = await readJsonBody<unknown>(response);
 
       setError(
-        body?.code === "RECOVERY_MAIL_UNAVAILABLE" &&
-          typeof body.error === "string"
+        hasCodeText(body) &&
+          body.code === "RECOVERY_MAIL_UNAVAILABLE" &&
+          hasErrorText(body)
           ? body.error
           : REQUEST_FAILED_MESSAGE,
       );
@@ -143,7 +143,12 @@ export function ForgotPasswordScreen({
               </AuthButton>
             </>
           ) : (
-            <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                runDetached(handleSubmit(event));
+              }}
+            >
               <div className="flex flex-col gap-2">
                 <AuthLabel htmlFor={emailId}>Email</AuthLabel>
                 <AuthInput

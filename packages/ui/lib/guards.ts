@@ -27,3 +27,18 @@ export function isCallable<T>(value: T): value is Extract<T, Callable> {
 export function isTextList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(isText);
 }
+
+export type PrimitiveValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | symbol
+  | null
+  | undefined;
+
+export function isPrimitiveValue(value: unknown): value is PrimitiveValue {
+  return (
+    value === null || (typeof value !== "object" && typeof value !== "function")
+  );
+}

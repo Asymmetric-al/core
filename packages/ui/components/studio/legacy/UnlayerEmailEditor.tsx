@@ -20,12 +20,12 @@ import {
   useCallback,
   useEffect,
   useState,
-  forwardRef,
   useImperativeHandle,
   useMemo,
   useId,
   useSyncExternalStore,
 } from "react";
+import type { Ref } from "react";
 
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
@@ -138,9 +138,10 @@ export interface LegacyUnlayerEmailEditorProps {
   locale?: string;
   customCSS?: string[];
   customJS?: string[];
+  ref?: Ref<LegacyUnlayerEditorHandle>;
 }
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => undefined;
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
@@ -163,7 +164,7 @@ function useLegacyUnlayerController({
   onSave:
     | ((data: { design: UnlayerDesignJSON; html: string }) => void)
     | undefined;
-  ref: React.ForwardedRef<LegacyUnlayerEditorHandle>;
+  ref: Ref<LegacyUnlayerEditorHandle> | undefined;
 }) {
   const emailEditorRef = useRef<EditorRef>(null);
 
@@ -207,11 +208,15 @@ function useLegacyUnlayerController({
     : DEFAULT_MERGE_TAGS;
 
   const resolvedProjectId = useMemo(() => {
-    if (projectIdProp && projectIdProp > 0) {
+    if (projectIdProp !== undefined && projectIdProp > 0) {
       return projectIdProp;
     }
 
-    return accountConfig.projectId || undefined;
+    const configuredProjectId = accountConfig.projectId;
+
+    return configuredProjectId !== null && configuredProjectId > 0
+      ? configuredProjectId
+      : undefined;
   }, [projectIdProp, accountConfig.projectId]);
 
   const mergedAppearance: UnlayerAppearance = useMemo(
@@ -239,7 +244,7 @@ function useLegacyUnlayerController({
   );
 
   const mergedMergeTags = useMemo(
-    () => mergeTags || studioConfig.mergeTags || defaultMergeTags,
+    () => mergeTags ?? studioConfig.mergeTags ?? defaultMergeTags,
     [mergeTags, studioConfig.mergeTags, defaultMergeTags],
   );
 
@@ -429,30 +434,25 @@ function useLegacyUnlayerController({
   };
 }
 
-export const LegacyUnlayerEmailEditor = forwardRef<
-  LegacyUnlayerEditorHandle,
-  LegacyUnlayerEmailEditorProps
->(function LegacyUnlayerEmailEditor(
-  {
-    mode = "email",
-    initialDesign,
-    projectId: projectIdProp,
-    editorId,
-    onReady,
-    onLoad,
-    onDesignUpdate,
-    onSave,
-    onExport,
-    className,
-    appearance,
-    mergeTags,
-    user,
-    locale = "en-US",
-    customCSS,
-    customJS,
-  },
+export function LegacyUnlayerEmailEditor({
+  mode = "email",
+  initialDesign,
+  projectId: projectIdProp,
+  editorId,
+  onReady,
+  onLoad,
+  onDesignUpdate,
+  onSave,
+  onExport,
+  className,
+  appearance,
+  mergeTags,
+  user,
+  locale = "en-US",
+  customCSS,
+  customJS,
   ref,
-) {
+}: LegacyUnlayerEmailEditorProps) {
   const {
     emailEditorRef,
     setLoadingState,
@@ -515,7 +515,7 @@ export const LegacyUnlayerEmailEditor = forwardRef<
       window.clearTimeout(timer);
       window.removeEventListener("error", onResourceError, true);
     };
-  }, [isMounted, loadingState, setLoadingState, attempt]);
+  }, [isMounted, loadingState, setLoadingState]);
 
   function retryEditor() {
     if (typeof unlayer === "undefined") {
@@ -651,8 +651,8 @@ export const LegacyUnlayerEmailEditor = forwardRef<
         maxRows: 500,
         confirmOnDelete: true,
       },
-      customCSS: customCSS || [],
-      customJS: customJS || [],
+      customCSS: customCSS ?? [],
+      customJS: customJS ?? [],
     }),
     [
       resolvedProjectId,
@@ -771,6 +771,6 @@ export const LegacyUnlayerEmailEditor = forwardRef<
       </div>
     </div>
   );
-});
+}
 
 export default LegacyUnlayerEmailEditor;

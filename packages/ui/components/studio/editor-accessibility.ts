@@ -10,15 +10,22 @@ export const EditorAccessibility = Extension.create<{ label: string }>({
   addProseMirrorPlugins() {
     const { editor, options } = this;
 
+    const editableAttributes = {
+      "aria-label": options.label,
+      "aria-multiline": "true",
+    };
+
+    const readOnlyAttributes = {
+      ...editableAttributes,
+      "aria-readonly": "true",
+    };
+
     return [
       new Plugin({
         key: new PluginKey("coreEditorAccessibility"),
         props: {
-          attributes: (): Record<string, string> => ({
-            "aria-label": options.label,
-            "aria-multiline": "true",
-            ...(editor.isEditable ? {} : { "aria-readonly": "true" }),
-          }),
+          attributes: () =>
+            editor.isEditable ? editableAttributes : readOnlyAttributes,
         },
       }),
     ];

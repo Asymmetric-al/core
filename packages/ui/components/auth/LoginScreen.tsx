@@ -16,6 +16,7 @@ import { fetchJsonResult, readJsonBody } from "@asym/lib/http/fetch-result";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 
+import { hasErrorText, isOkBody } from "../../lib/api-body";
 import { AuthShell } from "./auth-primitives";
 import { DemoOnlyLoginCard } from "./DemoOnlyLoginCard";
 import { FullLoginCard } from "./FullLoginCard";
@@ -54,14 +55,6 @@ function resolveDemoAvailability(
 
 const SIGN_IN_FALLBACK = "Unable to sign in.";
 
-function toSafeUiError(error: unknown, fallback: string) {
-  if (error instanceof Error && error.message.trim()) {
-    return error.message;
-  }
-
-  return fallback;
-}
-
 async function signInThroughCore(
   email: string,
   password: string,
@@ -73,16 +66,13 @@ async function signInThroughCore(
       body: JSON.stringify({ email, password }),
     });
 
-    const { ok, body } = await readJsonBody<{
-      ok?: boolean;
-      error?: unknown;
-    }>(response);
+    const { ok, body } = await readJsonBody<unknown>(response);
 
-    if (ok && body?.ok === true) {
+    if (ok && isOkBody(body)) {
       return null;
     }
 
-    return typeof body?.error === "string" && body.error.trim()
+    return hasErrorText(body) && body.error.trim()
       ? body.error
       : SIGN_IN_FALLBACK;
   } catch {
@@ -205,7 +195,7 @@ export function LoginScreen({
   showRegisterLink = true,
   accountNote,
 }: LoginScreenProps) {
-  const { replace, refresh } = useTenantRouter();
+  const router = useTenantRouter();
   const demoRole = getDemoRoleForApp(appId);
   const defaultPostLoginPath = getDefaultPostLoginPathForApp(appId);
   const sanitizedNextPath = safeNextParam(nextPath);
@@ -229,9 +219,9 @@ export function LoginScreen({
       return;
     }
 
-    replace(targetPath);
-    refresh();
-  }, [existingUser, refresh, replace, targetPath]);
+    router.replace(targetPath);
+    router.refresh();
+  }, [existingUser, router, targetPath]);
 
   const handleDemoLogin = React.useCallback(async () => {
     setError(null);
@@ -254,14 +244,18 @@ export function LoginScreen({
       }
 
       runSessionChangeCleanups();
-      replace(targetPath);
-      refresh();
+      router.replace(targetPath);
+      router.refresh();
     } catch (error_) {
-      setError(toSafeUiError(error_, "Demo login unavailable."));
+      setError(
+        error_ instanceof Error && error_.message.trim()
+          ? error_.message
+          : "Demo login unavailable.",
+      );
     } finally {
       setIsDemoSubmitting(false);
     }
-  }, [demoRole, refresh, replace, targetPath]);
+  }, [demoRole, router, targetPath]);
 
   const handleFullLogin = React.useCallback(
     async (event: React.SubmitEvent<HTMLFormElement>) => {
@@ -280,8 +274,8 @@ export function LoginScreen({
 
         if (refusal === null) {
           runSessionChangeCleanups();
-          replace(targetPath);
-          refresh();
+          router.replace(targetPath);
+          router.refresh();
         } else {
           setError(refusal);
         }
@@ -290,7 +284,7 @@ export function LoginScreen({
         setIsSubmitting(false);
       }
     },
-    [email, password, refresh, replace, targetPath],
+    [email, password, router, targetPath],
   );
 
   return (
