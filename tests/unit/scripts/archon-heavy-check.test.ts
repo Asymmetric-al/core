@@ -10,6 +10,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runHeavyCheck } from "../../../scripts/archon-factory/pack/.shared/heavy-check.mjs";
 
+import type { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -120,13 +122,13 @@ describe("shared heavy executor capacity", () => {
     { reusable: undefined },
   ])("retains ownership for incomplete cleanup: %j", async (flags) => {
     const options = setup();
-    let original: any;
+    let original: ReturnType<typeof receipt> | undefined;
 
     const error = await runHeavyCheck(options, async (attempt: string) => {
       original = receipt(attempt, flags);
 
       return original;
-    }).catch((error: any) => error);
+    }).catch((error: CheckCleanupError) => error);
 
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);

@@ -579,12 +579,6 @@
     "count": 4
   },
   {
-    "rule": "eslint/no-unused-vars",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 57
-  },
-  {
     "rule": "eslint/no-use-before-define",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
@@ -1064,12 +1058,6 @@
     "rule": "typescript/no-dynamic-delete",
     "task": "RS-typescript",
     "count": 42
-  },
-  {
-    "rule": "typescript/no-explicit-any",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 185
   },
   {
     "rule": "typescript/no-floating-promises",

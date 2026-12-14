@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as FileSystem from "node:fs";
+import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+
 const state = vi.hoisted(() => ({
   config: {
     root: "/factory",
@@ -39,7 +43,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("node:fs", async (original) => ({
-  ...(await original<Record<string, any>>()),
+  ...(await original<typeof FileSystem>()),
   readFileSync: () =>
     JSON.stringify({
       frontier: ["#12"],
@@ -53,7 +57,7 @@ vi.mock("node:fs", async (original) => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ConfigModule>()),
     loadConfig: () => state.config,
   }),
 );
@@ -74,7 +78,7 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ArchonModule>()),
     createArchon: () => ({
       get: async (name: string) => ({
         value: name === "core/issues/12" ? null : { owner: "conrad" },

@@ -2,11 +2,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+import type * as FileSystem from "node:fs";
+import type { Mock } from "vitest";
+import type * as Git from "../../../scripts/archon-factory/pack/.shared/git.mjs";
+import type * as Readiness from "../../../scripts/archon-factory/pack/.shared/readiness.mjs";
+
+function present<T>(value: T | null): T {
+  if (value === null) {
+    throw new Error("Expected the fixture to be initialized in beforeEach");
+  }
+
+  return value;
+}
+
 const state = vi.hoisted(() => ({
-  round: null as any,
-  document: null as any,
-  github: null as any,
-  output: null as any,
+  round: null as Round | null,
+  document: null as WorkDocument | null,
+  github: null as GitHub | null,
+  output: null as Output | null,
   guard: vi.fn(),
   run: vi.fn(),
   publish: vi.fn(),
@@ -17,7 +30,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("node:fs", async (original) => ({
-  ...(await original<Record<string, any>>()),
+  ...(await original<typeof FileSystem>()),
   lstatSync: () => ({ isSymbolicLink: () => false, isDirectory: () => true }),
   rmSync: (...args: unknown[]) => state.remove(...args),
   mkdirSync: vi.fn(),
@@ -36,18 +49,20 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   input: () => null,
   policyRevision: () => ({ policyRevision: "c".repeat(64) }),
   workItem: async () => structuredClone(state.document),
-  writeWorkItem: async (_round: unknown, plan: any) => {
+  writeWorkItem: async (_round: unknown, plan: { value: Candidate }) => {
     state.events.push(
       `checkpoint:${plan.value.pr?.mergeRequest?.status ?? "other"}`,
     );
+    const document = present(state.document);
+
     state.document = {
-      ...state.document,
+      ...document,
       value: plan.value,
-      revision: state.document.revision + 1,
+      revision: document.revision + 1,
     };
   },
   runInIssueRepo: (...args: unknown[]) => state.run(...args),
-  emit: (output: unknown) => {
+  emit: (output: Output) => {
     state.output = output;
   },
 }));
@@ -60,7 +75,7 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/git.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof Git>()),
     revParse: async () => "b".repeat(40),
     publishFromOutbox: (...args: unknown[]) => state.publish(...args),
     remoteHead: (...args: unknown[]) => state.remoteHead(...args),
@@ -70,10 +85,63 @@ vi.mock(
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/readiness.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof Readiness>()),
     evaluateReadiness: (...args: unknown[]) => state.decide(...args),
   }),
 );
+
+type MergeRequest = { head: string; status: string };
+
+type Candidate = Omit<ReturnType<typeof createAssignment>, "pr"> & {
+  pr: { number: number; head: string; mergeRequest?: MergeRequest } | null;
+};
+
+type WorkDocument = {
+  revision: number;
+  lease: { runId: string };
+  value: Candidate;
+};
+
+type GitHub = Record<
+  | "pull"
+  | "reviewThreads"
+  | "reviews"
+  | "issueComments"
+  | "checkRuns"
+  | "statuses"
+  | "branchProtection"
+  | "branchRules"
+  | "merge"
+  | "compare"
+  | "issue"
+  | "closeIssue",
+  Mock
+>;
+
+type Round = {
+  issue: number;
+  runId: string;
+  artifacts: string;
+  paths: { root: string };
+  where: { root: string; repo: string; outbox: string };
+  config: {
+    root: string;
+    repository: {
+      slug: string;
+      targetBranch: string;
+      remote: string;
+      mergeMethod: string;
+    };
+    github: { executable: string; configDir: string };
+  };
+  limits: { admittedIssues?: number };
+  now: () => string;
+  git: { ok: Mock; git: Mock };
+  ledger: { read: () => object; write: Mock };
+  archon: { get: Mock; put: Mock };
+};
+
+type Output = { verdict: string; reason?: string };
 
 const HEAD = "a".repeat(40);
 const EXIT = new Error("readiness fixture exited");
@@ -128,7 +196,7 @@ beforeEach(() => {
     now: "2026-11-12T00:00:00Z",
   });
 
-  Object.assign(value, {
+  const candidate = Object.assign(value, {
     status: "active",
     run: { id: "round-12" },
     head: HEAD,
@@ -136,7 +204,12 @@ beforeEach(() => {
     branch: "factory/12-fixture",
     pr: { number: 99, head: HEAD },
   });
-  state.document = { revision: 1, lease: { runId: "round-12" }, value };
+
+  state.document = {
+    revision: 1,
+    lease: { runId: "round-12" },
+    value: candidate,
+  };
 
   const pr = {
     title: "Fixture",
@@ -210,7 +283,10 @@ const publish = async (branch = "factory/12-fixture") => {
   const { publishCandidate } =
     await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
 
-  return await publishCandidate(state.round, { branch, candidate: HEAD });
+  return await publishCandidate(present(state.round), {
+    branch,
+    candidate: HEAD,
+  });
 };
 
 const readiness = () =>
@@ -246,10 +322,10 @@ describe("fresh storage on the actual publication caller", () => {
     expect(state.guard).toHaveBeenCalledTimes(2);
     expect(state.guard).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        config: state.round.config,
+        config: state.round?.config,
         operation: "publish",
-        artifacts: state.round.artifacts,
-        where: state.round.where,
+        artifacts: state.round?.artifacts,
+        where: state.round?.where,
       }),
     );
   });
@@ -310,7 +386,7 @@ describe("storage immediately before readiness writer effects", () => {
       reason: expect.stringContaining("STORAGE_INODES_LOW"),
     });
     expect(state.run).not.toHaveBeenCalled();
-    expect(state.round.ledger.write).toHaveBeenCalledWith(
+    expect(state.round?.ledger.write).toHaveBeenCalledWith(
       "readiness",
       expect.objectContaining({
         storage: expect.objectContaining({ code: "STORAGE_INODES_LOW" }),
@@ -339,8 +415,8 @@ describe("storage immediately before readiness writer effects", () => {
     expect(state.guard).toHaveBeenCalledWith(
       expect.objectContaining({
         operation: "merge",
-        artifacts: state.round.artifacts,
-        where: state.round.where,
+        artifacts: state.round?.artifacts,
+        where: state.round?.where,
       }),
     );
     release(ready());
@@ -364,8 +440,8 @@ describe("storage immediately before readiness writer effects", () => {
       verdict: "BLOCKED",
       reason: expect.stringContaining(code),
     });
-    expect(state.github.merge).not.toHaveBeenCalled();
-    expect(state.round.archon.put).toHaveBeenLastCalledWith(
+    expect(state.github?.merge).not.toHaveBeenCalled();
+    expect(state.round?.archon.put).toHaveBeenLastCalledWith(
       "core/merge-lane",
       expect.anything(),
       expect.objectContaining({ lease: "release" }),
@@ -381,7 +457,7 @@ describe("storage immediately before readiness writer effects", () => {
     expect(state.events[state.events.indexOf("github-merge") - 1]).toBe(
       "storage",
     );
-    expect(state.github.merge).toHaveBeenCalledWith(
+    expect(state.github?.merge).toHaveBeenCalledWith(
       99,
       expect.objectContaining({ sha: HEAD, method: "merge" }),
     );
@@ -394,21 +470,24 @@ describe("storage immediately before readiness writer effects", () => {
       .mockReturnValue({ verdict: "WAIT", reasons: ["held"] });
     await expect(readiness()).rejects.toBe(EXIT);
     expect(state.guard).not.toHaveBeenCalled();
-    expect(state.github.merge).not.toHaveBeenCalled();
+    expect(state.github?.merge).not.toHaveBeenCalled();
   });
 
   it.each(["requested", "unknown", "confirmed"])(
     "does not bypass a prior %s merge request",
     async (status) => {
-      state.document.value.pr.mergeRequest = { head: HEAD, status };
+      present(present(state.document).value.pr).mergeRequest = {
+        head: HEAD,
+        status,
+      };
       await expect(readiness()).rejects.toBe(EXIT);
       expect(state.output).toMatchObject({
         verdict: "BLOCKED",
         reason: expect.stringContaining("reconciliation"),
       });
       expect(state.guard).not.toHaveBeenCalled();
-      expect(state.github.merge).not.toHaveBeenCalled();
-      expect(state.round.archon.put).toHaveBeenLastCalledWith(
+      expect(state.github?.merge).not.toHaveBeenCalled();
+      expect(state.round?.archon.put).toHaveBeenLastCalledWith(
         "core/merge-lane",
         expect.anything(),
         expect.objectContaining({ lease: "release" }),

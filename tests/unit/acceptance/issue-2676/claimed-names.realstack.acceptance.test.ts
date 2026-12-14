@@ -176,7 +176,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ),
       ).resolves.toBe("23502");
 
-      for (const [column, needs] of [
+      for (const [column] of [
         ["attached_at", "control"],
         ["routing_proved_at", "attached"],
         ["https_proved_at", "routing"],
@@ -353,7 +353,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ).rejects.toMatchObject({ code: "23503" });
       await db.query("rollback to savepoint as_service");
 
-      for (const [label, sql] of [
+      for (const [, sql] of [
         [
           "website without a Site",
           claimSql({
@@ -758,7 +758,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     fixture(async (f) => {
       const tbBefore = await snapshot(db, [f.tb]);
 
-      for (const [label, columns, values] of [
+      for (const [, columns, values] of [
         ["attached before control", "attached_at", "now() - interval '1 hour'"],
         [
           "routing before attached",

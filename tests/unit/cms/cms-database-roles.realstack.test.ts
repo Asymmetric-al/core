@@ -667,11 +667,12 @@ describe.skipIf(!ADMIN_URL)(
         await client.connect();
         const sql = renamedRoleMigrationSql(prefix);
 
-        for (const round of ["first", "again"]) {
-          await expect(errorCode(() => client.query(sql))).resolves.toBe(
-            "succeeded",
-          );
-        }
+        await expect(errorCode(() => client.query(sql))).resolves.toBe(
+          "succeeded",
+        );
+        await expect(errorCode(() => client.query(sql))).resolves.toBe(
+          "succeeded",
+        );
 
         const { rows } = await client.query(
           `SELECT pg_has_role(current_user, $1, 'USAGE') AS usage,

@@ -9,6 +9,12 @@ const reserve = (amount: number | string) => ({
   minAvailableInodes: amount,
 });
 
+type StorageTarget = { path: string; optional?: boolean } & ReturnType<
+  typeof reserve
+>;
+
+type StorageRequest = { operation: string; targets: StorageTarget[] };
+
 const policy = () => ({
   version: 1,
   reserves: {
@@ -17,7 +23,7 @@ const policy = () => ({
     checkout: reserve(33),
     cache: reserve(44),
   },
-  additionalTargets: [] as any[],
+  additionalTargets: [] as StorageTarget[],
 });
 
 const install = (existing: Record<string, unknown> = {}) =>
@@ -67,7 +73,7 @@ const mounted = (directory: string, id = 2) =>
 
 const rootMount = "1 0 8:1 / / rw - ext4 /dev/root rw\n";
 
-const ready = ({ operation }: { operation: string }) => ({
+const ready = ({ operation }: StorageRequest) => ({
   ok: true,
   code: "STORAGE_READY",
   operation,
@@ -198,9 +204,7 @@ describe("storage target integration with the stable guard", () => {
         }),
       ).resolves.toMatchObject({ ok: true, code: "STORAGE_READY", operation });
 
-      const targets = check.mock.calls.flatMap(
-        ([request]: any[]) => request.targets,
-      );
+      const targets = check.mock.calls.flatMap(([request]) => request.targets);
 
       // The directories the service writes on VM 100 (observed 12 November
       // 2026): the engine keeps its store in ARCHON_HOME and every run's
@@ -251,7 +255,7 @@ describe("storage target integration with the stable guard", () => {
 
       expect(
         check.mock.calls.every(
-          ([request]: any[]) =>
+          ([request]) =>
             request.operation === operation && request.targets.length <= 16,
         ),
       ).toBe(true);
@@ -274,9 +278,7 @@ describe("storage target integration with the stable guard", () => {
         readMountInfo: () => mounts,
       }),
     ).resolves.toMatchObject({ ok: true });
-    expect(
-      check.mock.calls.flatMap(([request]: any[]) => request.targets),
-    ).toEqual(
+    expect(check.mock.calls.flatMap(([request]) => request.targets)).toEqual(
       expect.arrayContaining([
         { path: "/native/archon/state/child", ...reserve(11) },
         { path: "/factory/cache/bun/child", ...reserve(44) },
@@ -300,7 +302,7 @@ describe("storage target integration with the stable guard", () => {
       }),
     ).resolves.toMatchObject({ ok: true });
     expect(
-      check.mock.calls.flatMap(([request]: any[]) => request.targets),
+      check.mock.calls.flatMap(([request]) => request.targets),
     ).toContainEqual({
       path: "/factory/cache/large cache/nested",
       ...reserve(55),
@@ -534,16 +536,20 @@ describe("storage target integration with the stable guard", () => {
   it("resamples every call and snapshots reserves before awaiting probes", async () => {
     const current = batched();
 
-    const check = vi.fn().mockImplementation(async (request) => {
-      current.config.storage.reserves.artifacts.minAvailableBytes = 1;
+    const check = vi
+      .fn()
+      .mockImplementation(async (request: StorageRequest) => {
+        current.config.storage.reserves.artifacts.minAvailableBytes = 1;
 
-      return ready(request);
-    });
+        return ready(request);
+      });
 
     const readMountInfo = vi.fn(() => rootMount);
     await checkFactoryStorage(current, { check, readMountInfo });
     expect(
-      check.mock.calls.flatMap(([request]: any[]) => request.targets),
+      check.mock.calls.flatMap((call: StorageRequest[]) =>
+        call.flatMap((request) => request.targets),
+      ),
     ).toContainEqual({ path: current.artifacts, ...reserve(22) });
     await checkFactoryStorage(batched(), { check, readMountInfo });
     expect(readMountInfo).toHaveBeenCalledTimes(4);

@@ -375,7 +375,6 @@ describe.skipIf(!ADMIN_URL)(
         { surface: "missionary" },
         { surface: "donor_account" },
       ]) {
-        const label = JSON.stringify(options);
         await expect(read(link, mine, CORE, [], options)).resolves.toEqual(
           refused,
         );

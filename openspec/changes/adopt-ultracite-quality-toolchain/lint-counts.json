@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "e5738eca502758ad3847de54c17acfd5f0e46f85",
+  "revision": "15078a56f90d8acca3958eddc122c300c3449717",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -186,7 +186,7 @@
       "rule": "anti-slop/no-known-value-widening",
       "workspace": "tests",
       "scope": "tests",
-      "count": 728
+      "count": 726
     },
     {
       "rule": "anti-slop/no-module-mocking",
@@ -408,7 +408,7 @@
       "rule": "anti-slop/no-unknown-returns",
       "workspace": "tests",
       "scope": "tests",
-      "count": 317
+      "count": 316
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -462,7 +462,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2259
+      "count": 2207
     },
     {
       "rule": "eslint/curly",
@@ -951,12 +951,6 @@
       "count": 66
     },
     {
-      "rule": "eslint/no-unused-vars",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 91
-    },
-    {
       "rule": "eslint/no-use-before-define",
       "workspace": "apps/admin",
       "scope": "product",
@@ -1134,7 +1128,7 @@
       "rule": "import/first",
       "workspace": "tests",
       "scope": "tests",
-      "count": 644
+      "count": 643
     },
     {
       "rule": "import/namespace",
@@ -1215,6 +1209,18 @@
       "count": 1
     },
     {
+      "rule": "jsx-a11y/anchor-has-content",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 1
+    },
+    {
+      "rule": "jsx-a11y/anchor-has-content",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 17
+    },
+    {
       "rule": "jsx-a11y/click-events-have-key-events",
       "workspace": "packages/ui",
       "scope": "product",
@@ -1225,6 +1231,30 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 1
+    },
+    {
+      "rule": "jsx-a11y/control-has-associated-label",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 6
+    },
+    {
+      "rule": "jsx-a11y/control-has-associated-label",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 10
+    },
+    {
+      "rule": "jsx-a11y/label-has-associated-control",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 4
+    },
+    {
+      "rule": "jsx-a11y/label-has-associated-control",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 8
     },
     {
       "rule": "jsx-a11y/no-noninteractive-element-interactions",
@@ -1254,12 +1284,18 @@
       "rule": "jsx-a11y/no-noninteractive-tabindex",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2
+      "count": 4
     },
     {
       "rule": "jsx-a11y/no-redundant-roles",
       "workspace": "apps/admin",
       "scope": "product",
+      "count": 1
+    },
+    {
+      "rule": "jsx-a11y/no-static-element-interactions",
+      "workspace": "tests",
+      "scope": "tests",
       "count": 1
     },
     {
@@ -1482,13 +1518,31 @@
       "rule": "promise/prefer-catch",
       "workspace": "tests",
       "scope": "tests",
-      "count": 196
+      "count": 195
+    },
+    {
+      "rule": "query/exhaustive-deps",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 2
+    },
+    {
+      "rule": "query/exhaustive-deps",
+      "workspace": "packages/database",
+      "scope": "product",
+      "count": 4
     },
     {
       "rule": "query/no-unstable-deps",
       "workspace": "packages/database",
       "scope": "product",
       "count": 3
+    },
+    {
+      "rule": "react/button-has-type",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 23
     },
     {
       "rule": "react/capitalized-calls",
@@ -1500,7 +1554,7 @@
       "rule": "react/exhaustive-effect-dependencies",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 12
+      "count": 15
     },
     {
       "rule": "react/exhaustive-effect-dependencies",
@@ -1527,6 +1581,30 @@
       "count": 1
     },
     {
+      "rule": "react/jsx-no-constructed-context-values",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 1
+    },
+    {
+      "rule": "react/jsx-no-constructed-context-values",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 6
+    },
+    {
+      "rule": "react/jsx-no-useless-fragment",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 17
+    },
+    {
+      "rule": "react/jsx-no-useless-fragment",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 19
+    },
+    {
       "rule": "react/no-clone-element",
       "workspace": "packages/ui",
       "scope": "product",
@@ -1545,10 +1623,34 @@
       "count": 3
     },
     {
+      "rule": "react/no-object-type-as-default-prop",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 8
+    },
+    {
+      "rule": "react/no-object-type-as-default-prop",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 7
+    },
+    {
       "rule": "react/no-react-children",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 2
+    },
+    {
+      "rule": "react/no-unstable-nested-components",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 15
+    },
+    {
+      "rule": "react/no-unstable-nested-components",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 5
     },
     {
       "rule": "react/state-in-constructor",
@@ -1759,12 +1861,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 51
-    },
-    {
-      "rule": "typescript/no-explicit-any",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 179
     },
     {
       "rule": "typescript/no-floating-promises",
@@ -1998,7 +2094,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 749
+      "count": 742
     },
     {
       "rule": "typescript/no-unnecessary-type-conversion",
@@ -2082,7 +2178,7 @@
       "rule": "typescript/no-unsafe-argument",
       "workspace": "tests",
       "scope": "tests",
-      "count": 700
+      "count": 650
     },
     {
       "rule": "typescript/no-unsafe-assignment",
@@ -2124,7 +2220,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 3313
+      "count": 2851
     },
     {
       "rule": "typescript/no-unsafe-call",
@@ -2154,7 +2250,7 @@
       "rule": "typescript/no-unsafe-call",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1041
+      "count": 806
     },
     {
       "rule": "typescript/no-unsafe-enum-comparison",
@@ -2208,7 +2304,7 @@
       "rule": "typescript/no-unsafe-member-access",
       "workspace": "tests",
       "scope": "tests",
-      "count": 5647
+      "count": 5043
     },
     {
       "rule": "typescript/no-unsafe-return",
@@ -2238,7 +2334,7 @@
       "rule": "typescript/no-unsafe-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 962
+      "count": 904
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -2298,7 +2394,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6150
+      "count": 6096
     },
     {
       "rule": "typescript/no-useless-default-assignment",
@@ -2406,7 +2502,7 @@
       "rule": "typescript/prefer-nullish-coalescing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 4
+      "count": 2
     },
     {
       "rule": "typescript/prefer-promise-reject-errors",
@@ -2526,7 +2622,7 @@
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "tests",
       "scope": "tests",
-      "count": 463
+      "count": 462
     },
     {
       "rule": "typescript/strict-void-return",
@@ -2562,7 +2658,7 @@
       "rule": "typescript/strict-void-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1408
+      "count": 1407
     },
     {
       "rule": "typescript/switch-exhaustiveness-check",
@@ -2802,7 +2898,7 @@
       "rule": "unicorn/no-thenable",
       "workspace": "tests",
       "scope": "tests",
-      "count": 129
+      "count": 127
     },
     {
       "rule": "unicorn/no-unreadable-array-destructuring",
@@ -3438,7 +3534,7 @@
       "rule": "vitest/prefer-spy-on",
       "workspace": "tests",
       "scope": "tests",
-      "count": 137
+      "count": 131
     },
     {
       "rule": "vitest/prefer-to-be",
@@ -3480,7 +3576,7 @@
       "rule": "vitest/valid-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 3561
+      "count": 3544
     },
     {
       "rule": "vitest/warn-todo",

@@ -38,7 +38,6 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 /** The only key the fake treats as service_role (never passed by these tests to the gate as a read credential). */
 export const FAKE_SERVICE_ROLE_KEY = [
