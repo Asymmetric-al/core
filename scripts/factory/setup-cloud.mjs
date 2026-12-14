@@ -68,13 +68,12 @@ export function runSetupCloud({
     }
   }
 
-  if (args[0] === "--verify-only") {
-    installNative({ ...options, verify: true });
-  } else {
+  if (args[0] !== "--verify-only") {
     run(["ci", "--backend=copyfile"]);
     installNative(options);
-    installNative({ ...options, verify: true });
   }
+
+  installNative({ ...options, verify: true });
 
   for (const command of [
     "verify:bun-version",

@@ -355,6 +355,16 @@ function formatErrors(result) {
   ];
 }
 
+function notChecked(root, command, why) {
+  const names = command.files.map((file) => relativeName(root, file));
+  const verb = command.tool === "oxlint" ? "lint" : "format";
+  const check = command.tool === "oxlint" ? "lint" : "check formatting";
+
+  return [
+    `The edit hook did not ${verb} ${names.join(", ")}: ${why}. Pre-commit and CI still ${check}.`,
+  ];
+}
+
 function oxlintReport(result, command, root) {
   const reason = outputLines(result.stderr)[0];
 
@@ -418,16 +428,6 @@ function runTool(command, timeout) {
     maxBuffer: 16 * 1024 * 1024,
     windowsHide: true,
   });
-}
-
-function notChecked(root, command, why) {
-  const names = command.files.map((file) => relativeName(root, file));
-  const verb = command.tool === "oxlint" ? "lint" : "format";
-  const check = command.tool === "oxlint" ? "lint" : "check formatting";
-
-  return [
-    `The edit hook did not ${verb} ${names.join(", ")}: ${why}. Pre-commit and CI still ${check}.`,
-  ];
 }
 
 export function afterEdit({

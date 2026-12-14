@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import ts from "typescript";
@@ -264,12 +264,15 @@ function moduleKind(file, specifier) {
   return MODULES.find((m) => m.file === target || m.alias === target);
 }
 
-const memberName = (node) =>
-  ts.isPropertyAccessExpression(node)
-    ? node.name.text
-    : ts.isStringLiteralLike(node.argumentExpression)
-      ? node.argumentExpression.text
-      : null;
+const memberName = (node) => {
+  if (ts.isPropertyAccessExpression(node)) {
+    return node.name.text;
+  }
+
+  return ts.isStringLiteralLike(node.argumentExpression)
+    ? node.argumentExpression.text
+    : null;
+};
 
 const propertyKey = (element) => {
   const key = element.propertyName ?? element.name;
@@ -416,8 +419,6 @@ export function scanSource(file, text) {
         if (clause.name) {
           bind(clause.name, module, true);
         }
-
-        const named = clause.namedBindings;
 
         if (named && ts.isNamespaceImport(named)) {
           bind(named.name, module, true);
@@ -1338,14 +1339,13 @@ if (
     }
   }
 
-  const failures = [
-    ...result.failures,
-    ...(failure
-      ? [failure]
-      : base === null
-        ? []
-        : ceilingFailuresSince(repoRoot, base, result)),
-  ];
+  const failures = [...result.failures];
+
+  if (failure) {
+    failures.push(failure);
+  } else if (base !== null) {
+    failures.push(...ceilingFailuresSince(repoRoot, base, result));
+  }
 
   if (failures.length) {
     for (const line of failures) {

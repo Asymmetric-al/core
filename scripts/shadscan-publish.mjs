@@ -77,7 +77,7 @@ async function paginate(request, pathname) {
     );
 
     if (!Array.isArray(batch)) {
-      throw new Error("GitHub returned an invalid reporting inventory");
+      throw new TypeError("GitHub returned an invalid reporting inventory");
     }
 
     records.push(...batch);
@@ -241,7 +241,7 @@ async function githubRequest(method, pathname, body) {
     throw new Error("GitHub reporting token is unavailable");
   }
 
-  const response = await fetch(`https://api.github.com${pathname}`, {
+  const init = {
     method,
     headers: {
       Authorization: `Bearer ${process.env.GH_TOKEN}`,
@@ -249,9 +249,14 @@ async function githubRequest(method, pathname, body) {
       "X-GitHub-Api-Version": "2026-03-10",
       "Content-Type": "application/json",
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(30_000),
-  });
+  };
+
+  if (body) {
+    init.body = JSON.stringify(body);
+  }
+
+  const response = await fetch(`https://api.github.com${pathname}`, init);
 
   if (!response.ok) {
     const error = new Error(
@@ -336,8 +341,10 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-  });
+  }
 }

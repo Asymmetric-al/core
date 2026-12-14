@@ -2,7 +2,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import * as http from "node:http";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   createMcpSession,
@@ -53,7 +52,7 @@ function read(root, relative) {
   try {
     return readFileSync(path.join(root, relative), "utf-8");
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -61,7 +60,7 @@ function readJson(root, relative) {
   try {
     return JSON.parse(read(root, relative));
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -157,7 +156,7 @@ function localChecks(root) {
       config?.tailwind?.baseColor === "zinc" &&
       config?.tailwind?.cssVariables === true &&
       registry?.url === REGISTRY_URL &&
-      registry?.headers?.Authorization === "Bearer ${REUI_LICENSE_KEY}",
+      registry?.headers?.Authorization === `Bearer \${REUI_LICENSE_KEY}`,
   );
   const claude = readJson(root, ".mcp.json")?.mcpServers?.reui;
   const cursor = readJson(root, ".cursor/mcp.json")?.mcpServers?.reui;
@@ -174,10 +173,10 @@ function localChecks(root) {
     "Codex, Claude, and Cursor MCP auth/style forwarding",
     claude?.type === "http" &&
       claude?.url === MCP_URL &&
-      claude?.headers?.Authorization === "Bearer ${REUI_LICENSE_KEY}" &&
+      claude?.headers?.Authorization === `Bearer \${REUI_LICENSE_KEY}` &&
       claude?.headers?.["X-Reui-Style"] === "base-maia" &&
       cursor?.url === MCP_URL &&
-      cursor?.headers?.Authorization === "Bearer ${env:REUI_LICENSE_KEY}" &&
+      cursor?.headers?.Authorization === `Bearer \${env:REUI_LICENSE_KEY}` &&
       cursor?.headers?.["X-Reui-Style"] === "base-maia" &&
       !/^[ \t]*enabled\s*=\s*false\s*(?:#.*)?$/m.test(codex) &&
       /^[ \t]*url\s*=\s*"https:\/\/mcp\.reui\.io"\s*(?:#.*)?$/m.test(codex) &&
@@ -211,19 +210,17 @@ function rpcMessage(text, id, optional = false) {
   let messages;
 
   try {
-    if (trimmed.startsWith("{")) {
-      messages = [JSON.parse(trimmed)];
-    } else {
-      messages = trimmed.split(/\r?\n\r?\n/).flatMap((event) => {
-        const data = event
-          .split(/\r?\n/)
-          .filter((line) => line.startsWith("data:"))
-          .map((line) => line.slice(5).trimStart())
-          .join("\n");
+    messages = trimmed.startsWith("{")
+      ? [JSON.parse(trimmed)]
+      : trimmed.split(/\r?\n\r?\n/).flatMap((event) => {
+          const data = event
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n");
 
-        return data && data !== "[DONE]" ? [JSON.parse(data)] : [];
-      });
-    }
+          return data && data !== "[DONE]" ? [JSON.parse(data)] : [];
+        });
   } catch {
     throw new Error("MCP returned malformed JSON/SSE");
   }
@@ -231,7 +228,7 @@ function rpcMessage(text, id, optional = false) {
   const message = messages.find((item) => item?.id === id);
 
   if (!message && optional) {
-    return undefined;
+    return;
   }
 
   if (!message || message.jsonrpc !== "2.0") {
@@ -255,7 +252,7 @@ async function readRpc(response, id) {
   const sse = mediaType === "text/event-stream";
 
   if (response.ok && mediaType !== "application/json" && !sse) {
-    await response.body?.cancel().catch(() => {});
+    await response.body?.cancel().catch(() => undefined);
     throw new Error("MCP returned an unsupported response content type");
   }
 
@@ -310,7 +307,7 @@ async function readRpc(response, id) {
       }
     }
   } finally {
-    await reader.cancel().catch(() => {});
+    await reader.cancel().catch(() => undefined);
   }
 }
 
@@ -572,17 +569,21 @@ export async function verifyReui({
   }
 
   if (live) {
+    let redacted;
+
     try {
       checks.push(
         ...(await liveChecks(env.REUI_LICENSE_KEY, fetchImpl ?? nativeFetch())),
       );
     } catch (error) {
-      throw new Error(
-        String(error?.message ?? error).replaceAll(
-          env.REUI_LICENSE_KEY,
-          "<redacted>",
-        ),
+      redacted = String(error?.message ?? error).replaceAll(
+        env.REUI_LICENSE_KEY,
+        "<redacted>",
       );
+    }
+
+    if (redacted !== undefined) {
+      throw new Error(redacted);
     }
   }
 

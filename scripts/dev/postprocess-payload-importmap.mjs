@@ -87,7 +87,9 @@ async function run() {
   }
 }
 
-run().catch((error) => {
+try {
+  await run();
+} catch (error) {
   console.error("Failed to post-process Payload import map.", error);
   process.exitCode = 1;
-});
+}

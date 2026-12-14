@@ -711,11 +711,11 @@ function rowChangeHazards(text) {
 
   return [
     ...merges,
-    ...inserts
-      .filter((match, i) =>
-        insertTakesRowsFromQuery(text, match, inserts[i + 1]?.index),
-      )
-      .map((match) => ({ kind: "INSERT_IN_MIGRATION", match })),
+    ...inserts.flatMap((match, i) =>
+      insertTakesRowsFromQuery(text, match, inserts[i + 1]?.index)
+        ? [{ kind: "INSERT_IN_MIGRATION", match }]
+        : [],
+    ),
     ...[...text.matchAll(UPDATE_RE)].map((match) => ({
       kind: "UPDATE_IN_MIGRATION",
       match,
@@ -734,7 +734,7 @@ export function createLockState() {
 function maskArrayCommas(args) {
   let depth = 0;
 
-  return args.replaceAll(/"(?:[^"]|"")*"|[\[\],]/g, (token) => {
+  return args.replaceAll(/"(?:[^"]|"")*"|[[\],]/g, (token) => {
     if (token === "[") {
       depth += 1;
     }
@@ -745,6 +745,10 @@ function maskArrayCommas(args) {
 
     return token === "," && depth > 0 ? " " : token;
   });
+}
+
+function argumentCount(args) {
+  return args.trim() ? splitTopLevelCommas(maskArrayCommas(args)).length : 0;
 }
 
 export function findLockHazards(
@@ -929,12 +933,7 @@ export function findLockHazards(
         match.index + match[0].length - 1,
       )?.inner;
 
-      const arity =
-        args === undefined
-          ? null
-          : args.trim()
-            ? splitTopLevelCommas(maskArrayCommas(args)).length
-            : 0;
+      const arity = args === undefined ? null : argumentCount(args);
 
       for (const routine of overloads.values()) {
         if (visited.has(routine)) {

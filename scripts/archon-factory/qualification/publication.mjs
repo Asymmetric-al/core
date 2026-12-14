@@ -125,14 +125,20 @@ const record = (name, receipt, hook) => {
     JSON.stringify(receipt, null, 2),
   );
 
-  return {
+  const summary = {
     status: receipt.status,
     exitCode: receipt.exitCode,
     container: receipt.containerId,
     cleanup: receipt.cleanupConfirmed,
-    ...(hook ? { hooks: hookEvidence(hook, receipt) } : {}),
-    tail: (receipt.stdout + receipt.stderr).slice(-1500),
   };
+
+  if (hook) {
+    summary.hooks = hookEvidence(hook, receipt);
+  }
+
+  summary.tail = (receipt.stdout + receipt.stderr).slice(-1500);
+
+  return summary;
 };
 
 await step("install", async () => ensureInstall(round, { clean: true }));

@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -55,6 +54,18 @@ export function routeOfFile(file) {
   return { app: match[1], path: `/${parts.join("/")}`, file };
 }
 
+function compareRoutes(left, right) {
+  if (left.app !== right.app) {
+    return left.app < right.app ? -1 : 1;
+  }
+
+  if (left.path < right.path) {
+    return -1;
+  }
+
+  return left.path > right.path ? 1 : 0;
+}
+
 export function routesFromFiles(files, app) {
   const seen = new Map();
 
@@ -82,17 +93,7 @@ export function routesFromFiles(files, app) {
     seen.set(key, route);
   }
 
-  return [...seen.values()].sort((left, right) =>
-    left.app === right.app
-      ? left.path < right.path
-        ? -1
-        : left.path > right.path
-          ? 1
-          : 0
-      : left.app < right.app
-        ? -1
-        : 1,
-  );
+  return [...seen.values()].sort(compareRoutes);
 }
 
 function filesUnder(root, relative) {
@@ -103,6 +104,7 @@ function filesUnder(root, relative) {
   } catch (error) {
     throw new Error(
       `the route probe could not read ${relative} (${error?.code ?? "unknown error"})`,
+      { cause: error },
     );
   }
 
@@ -301,18 +303,17 @@ export async function probeRoutes({
   return { asked, failures };
 }
 
+const failureWording = (reason) => {
+  if (reason === "no answer") {
+    return "gave no answer";
+  }
+
+  return reason.startsWith("HTTP") ? `answered ${reason}` : reason;
+};
+
 export const describeFailures = (failures) =>
   failures
-    .map(
-      ({ path: route, reason }) =>
-        `${route} ${
-          reason === "no answer"
-            ? "gave no answer"
-            : reason.startsWith("HTTP")
-              ? `answered ${reason}`
-              : reason
-        }`,
-    )
+    .map(({ path: route, reason }) => `${route} ${failureWording(reason)}`)
     .join(", ");
 
 export const SWITCH_ON_SENTENCE =

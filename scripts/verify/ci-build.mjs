@@ -8,13 +8,10 @@ import {
   rmSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { repairWorkspaceLinks } from "../repair-workspace-links.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
-
-const TURBO_BIN = resolveTurboBin();
 
 export const NEXT_APPS = Object.freeze([
   {
@@ -79,6 +76,8 @@ export function resolveTurboBin({
   return path.join(binDir, candidates.at(-1));
 }
 
+const TURBO_BIN = resolveTurboBin();
+
 export function getProcessListCommand(platform = process.platform) {
   if (platform === "win32") {
     return {
@@ -126,6 +125,37 @@ function createBuildStep(label, command, args, { strict = false } = {}) {
   }
 
   return { ...createRunWithCiEnvStep(label, command, args), env };
+}
+
+export function getRequestedApps(args = [], apps = NEXT_APPS) {
+  const appFlagIndex = args.indexOf("--app");
+
+  if (appFlagIndex === -1) {
+    return apps.filter((app) => app.defaultBuild !== false);
+  }
+
+  const requestedId = args.at(appFlagIndex + 1);
+
+  if (!requestedId) {
+    throw new Error("Missing app id after --app.");
+  }
+
+  const requestedApp = apps.find((app) => app.id === requestedId);
+
+  if (!requestedApp) {
+    const validIds = apps.map((app) => app.id).join(", ");
+    throw new Error(
+      `Unknown app "${requestedId}". Expected one of: ${validIds}.`,
+    );
+  }
+
+  if (requestedId === "factory-console" && args.includes("--analyze")) {
+    throw new Error(
+      "--analyze requires Turbopack; factory-console uses webpack.",
+    );
+  }
+
+  return [requestedApp];
 }
 
 export function getSharedPackageBuildSteps({
@@ -188,37 +218,6 @@ export function getAppBuildStep(
     ["run", "build", `--filter=${app.filter}`, "--concurrency=1"],
     { strict },
   );
-}
-
-export function getRequestedApps(args = [], apps = NEXT_APPS) {
-  const appFlagIndex = args.indexOf("--app");
-
-  if (appFlagIndex === -1) {
-    return apps.filter((app) => app.defaultBuild !== false);
-  }
-
-  const requestedId = args.at(appFlagIndex + 1);
-
-  if (!requestedId) {
-    throw new Error("Missing app id after --app.");
-  }
-
-  const requestedApp = apps.find((app) => app.id === requestedId);
-
-  if (!requestedApp) {
-    const validIds = apps.map((app) => app.id).join(", ");
-    throw new Error(
-      `Unknown app "${requestedId}". Expected one of: ${validIds}.`,
-    );
-  }
-
-  if (requestedId === "factory-console" && args.includes("--analyze")) {
-    throw new Error(
-      "--analyze requires Turbopack; factory-console uses webpack.",
-    );
-  }
-
-  return [requestedApp];
 }
 
 /**
@@ -309,7 +308,7 @@ export function planDebugPrerender({
   };
 }
 
-function run(command, args, label, environment, onFailure = () => {}) {
+function run(command, args, label, environment, onFailure = () => undefined) {
   console.log(`==> CI build: ${label}`);
 
   const result = spawnSync(command, args, {
@@ -373,6 +372,24 @@ function waitForNextBuildsToExit() {
   return !isNextBuildRunning();
 }
 
+function collectLockFiles(directory, lockFiles, devDirectory) {
+  const entries = readdirSync(directory, { withFileTypes: true });
+
+  for (const entry of entries) {
+    const entryPath = path.join(directory, entry.name);
+
+    if (entry.isDirectory()) {
+      if (entryPath === devDirectory) {
+        continue;
+      }
+
+      collectLockFiles(entryPath, lockFiles, devDirectory);
+    } else if (entry.isFile() && entry.name === "lock") {
+      lockFiles.push(entryPath);
+    }
+  }
+}
+
 /**
  * Build lock files under each app's `.next`. `.next/dev` belongs to a
  * running `next dev`: Next.js holds its lock as an operating-system lock that
@@ -392,24 +409,6 @@ export function findStaleNextLockFiles(root = REPO_ROOT, apps = NEXT_APPS) {
   }
 
   return lockFiles;
-}
-
-function collectLockFiles(directory, lockFiles, devDirectory) {
-  const entries = readdirSync(directory, { withFileTypes: true });
-
-  for (const entry of entries) {
-    const entryPath = path.join(directory, entry.name);
-
-    if (entry.isDirectory()) {
-      if (entryPath === devDirectory) {
-        continue;
-      }
-
-      collectLockFiles(entryPath, lockFiles, devDirectory);
-    } else if (entry.isFile() && entry.name === "lock") {
-      lockFiles.push(entryPath);
-    }
-  }
 }
 
 function clearStaleNextLocks() {

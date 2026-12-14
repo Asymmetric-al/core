@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { ensureSitePresentation } from "../../apps/admin/src/cms/site-presentation-step.ts";
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
@@ -69,7 +68,7 @@ export function readSweepInput(text) {
   }
 
   if (!Array.isArray(value)) {
-    throw new Error("The sweep's input is not a list of Sites.");
+    throw new TypeError("The sweep's input is not a list of Sites.");
   }
 
   return value.map((entry) => {
@@ -133,10 +132,12 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
-  main()
-    .then(() => process.exit(0))
-    .catch((error) => {
-      console.error(`sweep-site-presentations: ${failureText(error)}`);
-      process.exit(1);
-    });
+  try {
+    await main();
+  } catch (error) {
+    console.error(`sweep-site-presentations: ${failureText(error)}`);
+    process.exit(1);
+  }
+
+  process.exit(0);
 }

@@ -14,7 +14,6 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const bundleUrl = "https://mcp.reui.io/api/skills/download";
@@ -84,6 +83,10 @@ function assertDirectorySpellings(filePaths) {
   }
 }
 
+function hasRawControlCharacter(text) {
+  return [...text].some((character) => character.codePointAt(0) < 0x20);
+}
+
 function validateDisplayMetadata(content) {
   const lines = content.trimEnd().split("\n");
 
@@ -99,11 +102,15 @@ function validateDisplayMetadata(content) {
 
   for (const line of lines) {
     const match =
-      /^  ([a-z_]+): ("(?:[^"\\\u0000-\u001F]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
+      /^ {2}([a-z_]+): ("(?:[^"\\]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")$/.exec(
         line,
       );
 
-    if (!match || !allowed.delete(match[1])) {
+    if (
+      !match ||
+      hasRawControlCharacter(match[2]) ||
+      !allowed.delete(match[1])
+    ) {
       throw new Error(
         "ReUI OpenAI metadata contains unsupported or duplicate fields",
       );
@@ -128,6 +135,16 @@ function validateDisplayMetadata(content) {
   if (allowed.size) {
     throw new Error("ReUI OpenAI metadata is missing required display fields");
   }
+}
+
+function frontmatter(content) {
+  const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(content);
+
+  if (!match) {
+    throw new Error("ReUI skill or provenance frontmatter is missing");
+  }
+
+  return match[0];
 }
 
 function validateBundle(bytes) {
@@ -212,16 +229,6 @@ function validateBundle(bytes) {
   }
 
   return { version: bundle.version, files };
-}
-
-function frontmatter(content) {
-  const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(content);
-
-  if (!match) {
-    throw new Error("ReUI skill or provenance frontmatter is missing");
-  }
-
-  return match[0];
 }
 
 async function assertRealDirectories(directory) {
@@ -590,7 +597,13 @@ async function main() {
   );
 }
 
-main().catch((error) => {
-  console.error(`ReUI skill refresh failed: ${error.message}`);
-  process.exitCode = 1;
-});
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    console.error(`ReUI skill refresh failed: ${error.message}`);
+    process.exitCode = 1;
+  }
+}
+
+runCli();

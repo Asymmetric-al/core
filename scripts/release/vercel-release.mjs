@@ -13,7 +13,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { CMS_POOL_VERDICTS } from "../../packages/api/src/health/release-contract.mjs";
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
@@ -63,9 +62,10 @@ const TERMINAL = new Set(["READY", "ERROR", "CANCELED"]);
 const SHA = /^[a-f0-9]{40}$/;
 const PROJECT_REF = /^[a-z0-9]{20}$/;
 
-export class ReleaseStop extends Error {
+export class ReleaseStopError extends Error {
   constructor(message, options) {
     super(message);
+    this.name = "ReleaseStopError";
     this.fatal = options?.fatal ?? false;
     this.seenId = options?.seenId ?? null;
     this.providerRejected = options?.providerRejected ?? false;
@@ -73,7 +73,7 @@ export class ReleaseStop extends Error {
 }
 
 const stop = (message, options) => {
-  throw new ReleaseStop(message, options);
+  throw new ReleaseStopError(message, options);
 };
 
 export function projectFor(app) {
@@ -105,11 +105,11 @@ export function createVercelClient({ token, request = fetch }) {
     stop("VERCEL_TOKEN is not set.");
   }
 
-  return async function call(pathname, method = "GET", body) {
+  return async function call(pathname, method, body) {
     let response;
 
     try {
-      response = await request(`https://api.vercel.com${pathname}`, {
+      const init = {
         method,
         redirect: "error",
         signal: AbortSignal.timeout(30_000),
@@ -117,8 +117,13 @@ export function createVercelClient({ token, request = fetch }) {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      };
+
+      if (body) {
+        init.body = JSON.stringify(body);
+      }
+
+      response = await request(`https://api.vercel.com${pathname}`, init);
     } catch {
       stop("Vercel API transport failed; provider details withheld.");
     }
@@ -154,6 +159,7 @@ export async function assertStagingEnabled({ call, app }) {
 
   const settings = await call(
     `/v9/projects/${project.projectId}?teamId=${TEAM}`,
+    "GET",
   );
 
   if (settings?.id !== project.projectId) {
@@ -173,9 +179,7 @@ export async function assertStagingEnabled({ call, app }) {
 
 const APPS_MODES = new Set(["changed", "all"]);
 
-class AncestryCheckError extends Error {}
-
-class DiffReadError extends Error {}
+const diffReadFailures = new WeakSet();
 
 function isGitAncestor(live, sha) {
   const result = spawnSync("git", ["merge-base", "--is-ancestor", live, sha], {
@@ -183,9 +187,7 @@ function isGitAncestor(live, sha) {
   });
 
   if (result.error) {
-    throw new AncestryCheckError(
-      `could not determine ancestry: ${result.error.message}`,
-    );
+    throw new Error(`could not determine ancestry: ${result.error.message}`);
   }
 
   if (result.status === 0) {
@@ -196,7 +198,7 @@ function isGitAncestor(live, sha) {
     return false;
   }
 
-  throw new AncestryCheckError(
+  throw new Error(
     `could not determine ancestry: ${result.signal ? `signal ${result.signal}` : `exit ${result.status ?? "unknown"}`}`,
   );
 }
@@ -214,7 +216,9 @@ function listGitChangedFiles(live, sha) {
       result.stderr?.trim() ||
       `exit ${result.status ?? "unknown"}`;
 
-    throw new DiffReadError(`could not read git diff: ${detail}`);
+    const failure = new Error(`could not read git diff: ${detail}`);
+    diffReadFailures.add(failure);
+    throw failure;
   }
 
   return (result.stdout ?? "").split("\0").filter(Boolean);
@@ -266,7 +270,7 @@ export function selectReleaseApps({
     try {
       changedFiles = listChangedFiles(live);
     } catch (error) {
-      if (isAncestor || error instanceof DiffReadError) {
+      if (isAncestor || diffReadFailures.has(error)) {
         return {
           app,
           build: true,
@@ -311,7 +315,10 @@ export async function stageDeployment({
   call,
   app,
   sha,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   now = Date.now,
   waitMs = 20 * 60 * 1000,
 }) {
@@ -356,7 +363,7 @@ export async function stageDeployment({
 
   try {
     while (true) {
-      const deployment = await call(read);
+      const deployment = await call(read, "GET");
       assertDeployment(deployment, {
         id,
         project,
@@ -416,7 +423,10 @@ export async function checkDeploymentHealth({
   serveUnderPaths = false,
   requireCmsPool = false,
   request = fetch,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   attempts = 6,
 }) {
   const isLive = phase === "live";
@@ -667,7 +677,7 @@ export async function readLiveRelease({
   app,
   request = fetch,
   pathPrefix = "",
-  bypassSecret = undefined,
+  bypassSecret,
 }) {
   try {
     const response = await request(
@@ -728,7 +738,10 @@ export async function verifyLive({
   pathPrefix = "",
   serveUnderPaths = false,
   request = fetch,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   attempts = 18,
 }) {
   if (!/^dpl_[A-Za-z0-9]+$/.test(deploymentId ?? "")) {
@@ -755,12 +768,12 @@ export async function verifyLive({
         attempts: 1,
       });
     } catch (error) {
-      if (error instanceof ReleaseStop && error.seenId) {
+      if (error instanceof ReleaseStopError && error.seenId) {
         lastSeenId = error.seenId;
         sawAnyIdentified = true;
       }
 
-      const fatal = error instanceof ReleaseStop && error.fatal;
+      const fatal = error instanceof ReleaseStopError && error.fatal;
 
       if (fatal || attempt === attempts) {
         const seen = lastSeenId ?? "none identified";
@@ -902,7 +915,7 @@ export async function deployRelease({
     } catch (error) {
       stopPartWay(
         index,
-        error instanceof ReleaseStop && error.providerRejected
+        error instanceof ReleaseStopError && error.providerRejected
           ? "not promoted"
           : "outcome unknown",
       );
@@ -924,7 +937,7 @@ export async function deployRelease({
       });
     } catch (error) {
       const seen =
-        error instanceof ReleaseStop && error.seenId
+        error instanceof ReleaseStopError && error.seenId
           ? error.seenId
           : "none identified";
 
@@ -1073,28 +1086,32 @@ export async function runCli(
     const liveCommits = {};
     const credentialed = Object.values(BYPASS_SECRETS).some((key) => env[key]);
 
-    for (const app of Object.keys(APPS)) {
-      const options = { app, request, pathPrefix: pathPrefixes[app] };
+    for (const appKey of Object.keys(APPS)) {
+      const options = {
+        app: appKey,
+        request,
+        pathPrefix: pathPrefixes[appKey],
+      };
 
       if (credentialed) {
-        const bypassSecret = env[BYPASS_SECRETS[app]];
+        const bypassSecret = env[BYPASS_SECRETS[appKey]];
 
         const live = bypassSecret
           ? await readLiveRelease({ ...options, bypassSecret })
           : null;
 
-        liveStates[app] = live;
-        liveCommits[app] = live?.commit;
+        liveStates[appKey] = live;
+        liveCommits[appKey] = live?.commit;
       } else if (!serveUnderPaths && mode !== "all") {
-        liveCommits[app] = await readLiveCommit(options);
+        liveCommits[appKey] = await readLiveCommit(options);
       }
     }
 
     const reconcile = serveUnderPaths
       ? Object.keys(APPS).some(
-          (app) =>
-            liveStates[app]?.serveUnderPaths !== true ||
-            !liveStates[app]?.commit,
+          (appKey) =>
+            liveStates[appKey]?.serveUnderPaths !== true ||
+            !liveStates[appKey]?.commit,
         )
       : Object.values(liveStates).some(
           (live) => live?.serveUnderPaths === true,
@@ -1300,8 +1317,10 @@ export async function runCli(
 }
 
 if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
-  runCli(process.argv.slice(2)).catch((error) => {
+  try {
+    await runCli(process.argv.slice(2));
+  } catch (error) {
     console.error(`vercel-release: ${error.message}`);
     process.exitCode = 1;
-  });
+  }
 }

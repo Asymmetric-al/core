@@ -70,25 +70,21 @@ import {
 
 const posix = path.posix;
 
-const args = Object.fromEntries(
-  process.argv
-    .slice(2)
-    .reduce(
-      (pairs, value, index, all) =>
-        value.startsWith("--")
-          ? [
-              ...pairs,
-              [
-                value.slice(2),
-                all[index + 1]?.startsWith("--") || all[index + 1] === undefined
-                  ? true
-                  : all[index + 1],
-              ],
-            ]
-          : pairs,
-      [],
-    ),
-);
+const cliArguments = process.argv.slice(2);
+const argPairs = [];
+
+for (const [index, value] of cliArguments.entries()) {
+  if (value.startsWith("--")) {
+    const next = cliArguments[index + 1];
+
+    argPairs.push([
+      value.slice(2),
+      next?.startsWith("--") || next === undefined ? true : next,
+    ]);
+  }
+}
+
+const args = Object.fromEntries(argPairs);
 
 const ROOT = "/srv/core-factory";
 const HOME = `${ROOT}/archon`;
@@ -1050,10 +1046,16 @@ writeControl(
   )}\n`,
 );
 
+function diagnosticStatus(check) {
+  if (check.ok) {
+    return "ok";
+  }
+
+  return check.required ? "FAILED" : "not ok (advisory)";
+}
+
 for (const check of diagnostics.checks) {
-  log(
-    `diagnostic ${check.name}: ${check.ok ? "ok" : check.required ? "FAILED" : "not ok (advisory)"}`,
-  );
+  log(`diagnostic ${check.name}: ${diagnosticStatus(check)}`);
 }
 
 log(

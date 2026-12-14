@@ -14,7 +14,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { repositoryGitEnvironment } from "./git/environment.mjs";
 
@@ -486,7 +485,13 @@ function repositoryFile(target, filePath) {
 const ruleId = (finding) => `${finding.plugin}/${finding.rule}`;
 
 // Code-unit order keeps findings.json identical across Node and ICU builds.
-const byCodeUnit = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+const byCodeUnit = (left, right) => {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+};
 
 function compareFindings(left, right) {
   return (

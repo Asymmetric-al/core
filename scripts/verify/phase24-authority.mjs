@@ -166,7 +166,14 @@ const approvedPredecessors = [
 const approvedCatalog =
   "78375d7457e63feb27de6ca057691cb5dda7848768e936faca0a2cc0b2b144bc";
 
-const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const compare = (a, b) => {
+  if (a < b) {
+    return -1;
+  }
+
+  return a > b ? 1 : 0;
+};
+
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 const decisions = [
@@ -306,13 +313,13 @@ export function validatePhase24(root) {
     // Walk JSON syntax independently of JSON.parse, which silently overwrites duplicate keys.
     const tokens = [
       ...catalogText.matchAll(
-        /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\]:,]/g,
+        /"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\]:,]/g,
       ),
     ];
 
     let cursor = 0;
 
-    function value() {
+    const value = () => {
       const token = tokens[cursor++];
 
       if (token?.[0] === "{") {
@@ -357,11 +364,11 @@ export function validatePhase24(root) {
 
         cursor++;
       }
-    }
+    };
 
     value();
 
-    function fields(object, allowed, owner) {
+    const fields = (object, allowed, owner) => {
       if (!object || typeof object !== "object" || Array.isArray(object)) {
         throw new Error("schema");
       }
@@ -377,7 +384,7 @@ export function validatePhase24(root) {
           add(catalogPath, 1, owner, key, "catalog-missing-field");
         }
       }
-    }
+    };
 
     fields(
       catalog,
@@ -402,7 +409,7 @@ export function validatePhase24(root) {
       );
     }
 
-    function catalogOwners(entries) {
+    const catalogOwners = (entries) => {
       const ids = new Set();
 
       for (const entry of entries) {
@@ -442,7 +449,7 @@ export function validatePhase24(root) {
           owners.add(owner);
         }
       }
-    }
+    };
 
     catalogOwners(catalog.proofs);
     catalogOwners(catalog.releases);
@@ -454,7 +461,7 @@ export function validatePhase24(root) {
         !Array.isArray(proof.owners) ||
         !Array.isArray(proof.validationKinds)
       ) {
-        throw new Error("schema");
+        throw new TypeError("schema");
       }
 
       for (const kind of proof.validationKinds) {
@@ -786,18 +793,18 @@ export function validatePhase24(root) {
             const first = range[1];
             const last = range[2].startsWith("D") ? range[2] : `D${range[2]}`;
 
-            if (
+            expanded =
               !decisions.includes(first) ||
               !decisions.includes(last) ||
               Number(last.slice(1)) < Number(first.slice(1))
-            ) {
-              expanded = [];
-            } else {
-              expanded = Array.from(
-                { length: Number(last.slice(1)) - Number(first.slice(1)) + 1 },
-                (_, i) => `D${Number(first.slice(1)) + i}`,
-              );
-            }
+                ? []
+                : Array.from(
+                    {
+                      length:
+                        Number(last.slice(1)) - Number(first.slice(1)) + 1,
+                    },
+                    (_, i) => `D${Number(first.slice(1)) + i}`,
+                  );
           }
 
           if (
@@ -834,6 +841,9 @@ export function validatePhase24(root) {
       const declared = new Set();
       let predecessor;
 
+      const allowedClausesOf = (issue) =>
+        approvedPredecessors.find((p) => p.issue === issue)?.allowedClauses;
+
       for (const clause of members(
         cells[1],
         /;\s*|\s+and\s+/,
@@ -847,9 +857,7 @@ export function validatePhase24(root) {
         if (issue) {
           predecessor = Number(issue[1]);
 
-          const allowed =
-            approvedPredecessors.find((p) => p.issue === predecessor)
-              ?.allowedClauses ?? [];
+          const allowed = allowedClausesOf(predecessor) ?? [];
 
           if (!allowed.includes(issue[2])) {
             fail(`#${issue[1]}`, "predecessor-excluded");
@@ -858,12 +866,7 @@ export function validatePhase24(root) {
           continue;
         }
 
-        if (
-          predecessor &&
-          approvedPredecessors
-            .find((p) => p.issue === predecessor)
-            ?.allowedClauses?.includes(clause)
-        ) {
+        if (predecessor && allowedClausesOf(predecessor)?.includes(clause)) {
           continue;
         }
 
@@ -975,7 +978,9 @@ export function validatePhase24(root) {
       owner,
       "scenarios",
     )) {
-      const matches = resolved.filter(([, , r]) => r.scenarios.has(scenario));
+      const matches = resolved.filter((entry) =>
+        entry[2].scenarios.has(scenario),
+      );
 
       if (matches.length === 1) {
         coveredScenarios.add(`${matches[0][0]}/${matches[0][1]}/${scenario}`);
@@ -1195,18 +1200,23 @@ function main() {
     };
   }
 
-  console.log(
-    json
-      ? JSON.stringify(result)
-      : result.outcome === "valid"
-        ? "Phase 24 authority contract valid (46 decisions, 120 stories, 73 proofs, 18 releases)."
-        : result.diagnostics
-            .map(
-              (d) =>
-                `${d.file}:${d.line}:${d.column} ${d.owner}: ${d.code}: ${d.token}. ${d.correction}`,
-            )
-            .join("\n"),
-  );
+  let report;
+
+  if (json) {
+    report = JSON.stringify(result);
+  } else if (result.outcome === "valid") {
+    report =
+      "Phase 24 authority contract valid (46 decisions, 120 stories, 73 proofs, 18 releases).";
+  } else {
+    report = result.diagnostics
+      .map(
+        (d) =>
+          `${d.file}:${d.line}:${d.column} ${d.owner}: ${d.code}: ${d.token}. ${d.correction}`,
+      )
+      .join("\n");
+  }
+
+  console.log(report);
 
   return result.outcome === "valid" ? 0 : 1;
 }

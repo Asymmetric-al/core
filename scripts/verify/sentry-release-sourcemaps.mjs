@@ -137,7 +137,7 @@ export function buildSentryReleaseSourcemapProof({
           "expected placeholder release variables to be ignored",
         ),
   );
-  const buildEnv = new Set(turbo?.tasks?.build?.env ?? []);
+  const buildEnv = new Set(turbo?.tasks?.build?.env);
 
   const missingTurboKeys = REQUIRED_TURBO_ENV.filter(
     (key) => !buildEnv.has(key),

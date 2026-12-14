@@ -518,7 +518,7 @@ function harness(
     };
   });
 
-  const requireDisposable = vi.fn();
+  const requireDisposable = vi.fn<ProofDeps["requireDisposable"]>();
   const sweep = { track: vi.fn(), stopAll: vi.fn(async () => [] as number[]) };
   const evidenceRoot = mkdtempSync(path.join(os.tmpdir(), "giving-proof-"));
 
