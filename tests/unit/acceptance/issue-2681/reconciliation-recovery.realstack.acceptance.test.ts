@@ -935,7 +935,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const after = await casesOf(A.tenant);
         expect(after).toHaveLength(2);
-        expect(after[1]).toMatchObject({
+
+        const dismissedIds = new Set(casesA.map((row) => row.id));
+        const kept = after.filter((row) => dismissedIds.has(row.id));
+        const fresh = after.filter((row) => !dismissedIds.has(row.id));
+
+        expect(
+          kept,
+          "the dismissed case is unchanged; both cases share one created_at, so they are matched by id, not by row order",
+        ).toEqual(casesA);
+        expect(fresh, "exactly one case is new").toHaveLength(1);
+        expect(fresh[0]).toMatchObject({
           kind: "amount_mismatch",
           resolved_at: null,
           provider_object: expect.objectContaining({ amount_received: 9500 }),
