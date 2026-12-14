@@ -8,7 +8,6 @@ import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
 
-import type { JsonObject } from "../types/json";
 import type { QueryClient } from "@tanstack/react-query";
 
 export type DonorPortalDonation = {
@@ -99,7 +98,7 @@ export type DonorPortalSnapshot = {
     preferredLanguage: string;
     doNotContact: boolean;
     doNotEmail: boolean;
-    givingPreferences: JsonObject;
+    givingPreferences: Record<string, unknown>;
     address: DonorPortalAddress | null;
     stripeCustomerConfigured: boolean;
   };
@@ -170,7 +169,7 @@ export type DonorPortalPatch = {
   preferredLanguage?: string;
   doNotContact?: boolean;
   doNotEmail?: boolean;
-  givingPreferences?: JsonObject;
+  givingPreferences?: Record<string, unknown>;
   address?: Partial<DonorPortalAddress> | null;
 };
 

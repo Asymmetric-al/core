@@ -233,6 +233,12 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
+    "workspace": "packages/database",
+    "task": "RS-packages-database",
+    "count": 3
+  },
+  {
+    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 9
