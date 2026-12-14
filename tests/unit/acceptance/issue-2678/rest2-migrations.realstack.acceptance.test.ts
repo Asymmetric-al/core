@@ -5,8 +5,14 @@ import { readdirSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { checkSql, downSql } from "./assignment-keys.helpers";
-import { ADMIN_URL, IN_MIGRATE_JOB, MIG, migration } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  MIG,
+  checkSql,
+  downSql,
+  migration,
+} from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>

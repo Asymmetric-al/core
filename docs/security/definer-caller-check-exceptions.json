@@ -1,0 +1,70 @@
+{
+  "description": "Reviewed request-callable SECURITY DEFINER functions that legitimately resolve no caller identity because they serve anonymous public website routing, giving discovery, or published site release reads. The catalog gate (scripts/verify/tenant-rls-catalog.mjs, docs/security/tenant-guard.md, CI gates) fails any unlisted request-callable definer that calls no approved caller-resolution helper and fails any entry whose function is removed, no longer a definer, closed to request roles, or now calls an approved helper, so this list only shrinks.",
+  "reasons": {
+    "public-host-routing": "Anonymous public host routing and website hand-off lookups that resolve an active claimed host or Site rather than a signed-in caller.",
+    "public-giving-discovery": "Anonymous public checkout configuration and fund discovery reads resolved by an active claimed website host and returning only public display fields.",
+    "public-site-releases": "Anonymous public site release admission, page, frame, menu, and media reads resolved by an active claimed website host and returning only published public content."
+  },
+  "entries": [
+    {
+      "function": "public.resolve_verified_host(p_host text)",
+      "group": "public-host-routing",
+      "reason": "Resolves an active or ready claimed public host to its routing metadata before any user session exists."
+    },
+    {
+      "function": "public.resolve_home_host(p_host text)",
+      "group": "public-host-routing",
+      "reason": "Resolves an active public website host to its organization's active donor-account redirect host without reading caller state."
+    },
+    {
+      "function": "public.check_website_hand_off(p_site_id uuid, p_host text)",
+      "group": "public-host-routing",
+      "reason": "Verifies that an active public Site and public website host belong to the same active organization during anonymous hand-off."
+    },
+    {
+      "function": "public.checkout_giving_config(p_host text, p_targets jsonb, p_surface text, p_source_site uuid)",
+      "group": "public-giving-discovery",
+      "reason": "Returns public website checkout configuration for an active claimed website host and admitted giving targets without requiring a signed-in caller."
+    },
+    {
+      "function": "public.list_public_organization_funds(p_host text)",
+      "group": "public-giving-discovery",
+      "reason": "Lists public-classified active organization funds for an active claimed website host without requiring a signed-in caller."
+    },
+    {
+      "function": "public.admit_public_request(p_host text, p_path text)",
+      "group": "public-site-releases",
+      "reason": "Admits an anonymous public website request and live English release head from an active claimed host and path."
+    },
+    {
+      "function": "public.admit_public_request_v2(p_host text, p_path text)",
+      "group": "public-site-releases",
+      "reason": "Admits an anonymous public website request and live release head from an active claimed host and path, returning only public Site and generation metadata on refusal."
+    },
+    {
+      "function": "public.read_public_release(p_host text, p_path text, p_release_id uuid)",
+      "group": "public-site-releases",
+      "reason": "Returns the immutable published body of an admitted live public page release for an active claimed website host."
+    },
+    {
+      "function": "public.read_public_site(p_host text)",
+      "group": "public-site-releases",
+      "reason": "Returns a Site's public identity, navigation release, and footer credit setting for an active claimed website host."
+    },
+    {
+      "function": "public.read_public_worker_frame(p_host text, p_path text, p_release_id uuid)",
+      "group": "public-site-releases",
+      "reason": "Returns public-classified worker profile and post fields for an admitted live public worker release on an active claimed website host."
+    },
+    {
+      "function": "public.read_public_project_frame(p_host text, p_path text, p_release_id uuid)",
+      "group": "public-site-releases",
+      "reason": "Returns public-classified project fund display fields for an admitted live public project release on an active claimed website host."
+    },
+    {
+      "function": "public.admit_public_media(p_host text, p_asset_id uuid)",
+      "group": "public-site-releases",
+      "reason": "Admits an anonymous media asset request only when the asset is actively published on an admitted live page of that claimed website host."
+    }
+  ]
+}

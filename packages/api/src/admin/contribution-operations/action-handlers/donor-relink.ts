@@ -6,12 +6,10 @@ import {
   auditInput,
   correctionInput,
   createCorrectionRecord,
-  createPendingCorrectionRequest,
   loadCanonicalContribution,
   providerIdempotencyKey,
   requireDependency,
   requireNonEmptyString,
-  requiresCorrectionApproval,
   sendCorrectionNotification,
 } from "../action-runtime";
 import { directContributionCapabilityForAction } from "../permissions";
@@ -32,10 +30,6 @@ export async function executeDonorRelink<TContribution>(
   }
 
   const donorId = requireNonEmptyString(input.command.donorId, "donorId");
-
-  if (requiresCorrectionApproval(input)) {
-    return await createPendingCorrectionRequest(input);
-  }
 
   assertCanExecuteDirectly(
     input,

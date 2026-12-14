@@ -26,12 +26,12 @@
  * policy admits, which passes.
  */
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import pg from "pg";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   CATALOG,
@@ -43,6 +43,16 @@ import {
   tempDir,
   tempRepo,
 } from "./harness";
+import {
+  ANON_DEFINER_ALLOWLIST_PATH,
+  AUTHENTICATED_DEFINERS,
+  SESSION_CLAIM_REVIEW_PATH,
+  TENANT_POLICY_EXCEPTIONS_PATH,
+  TENANT_RLS_EXCEPTIONS_PATH,
+  evaluateTenantRlsCatalog,
+  queryTenantRlsCatalog,
+  runTenantRlsCatalogGate,
+} from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -189,7 +199,7 @@ const CASES: [string, string, string[][]][] = [
     [["OWNER_NO_BYPASS", "acc2253_owned"]],
   ],
   [
-    "DEFINER_OWNER_NO_BYPASS in public/authz/document_cutover/private only; invoker exempt; tenant_guard-owned outside its schema fails (4)",
+    "DEFINER_OWNER_NO_BYPASS in public/authz/document_cutover/private only; invoker exempt; tenant_guard-owned outside its schema fails; request-USAGE definers also report DEFINER_CALLER_CHECK_MISSING (4)",
     `${NOBYPASS} create schema acc2253_s; do $$ declare s text; begin
       foreach s in array array['public', 'authz', 'document_cutover', 'private', 'acc2253_s'] loop
         execute format('create function %I.acc2253_def_%s() returns int language sql security definer as ''select 1''', s, s);
@@ -206,9 +216,13 @@ const CASES: [string, string, string[][]][] = [
           "DEFINER_SEARCH_PATH_UNSET",
           "DEFINER_PUBLIC_EXECUTE",
           "DEFINER_ANON_EXECUTE",
+          ...(s === "authz" || s === "public"
+            ? ["DEFINER_CALLER_CHECK_MISSING"]
+            : []),
         ].map((code) => [code, `acc2253_def_${s}`]),
       ),
       ...[
+        "DEFINER_CALLER_CHECK_MISSING",
         "DEFINER_OWNER_NO_BYPASS",
         "DEFINER_SEARCH_PATH_UNSET",
         "DEFINER_PUBLIC_EXECUTE",
@@ -369,6 +383,144 @@ case "$*" in *"${MARKER}"*) echo gate >> ${log};; *) echo census >> ${log}; exec
       expect(r.out).toContain("donors");
       expect(r.out).toContain("FORCE_MISSING");
       expect(r.out).not.toContain("forward Supabase migrations");
+    });
+  },
+);
+
+const DEFINER_CALLER_EXCEPTIONS_PATH =
+  "docs/security/definer-caller-check-exceptions.json";
+
+const jsonFile = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 definer caller-resolution and storage bucket tenant-binding gate proofs (real stack)",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
+
+    beforeAll(() => db.connect());
+
+    afterAll(() => db.end());
+
+    async function judgeRolledBack(mutationSql: string) {
+      await db.query("BEGIN");
+
+      try {
+        await db.query(mutationSql);
+
+        const queryResult = await queryTenantRlsCatalog(db, {
+          rowMode: "array",
+        });
+
+        const snapshot = JSON.parse(String(queryResult.rows[0][0]));
+
+        return (
+          evaluateTenantRlsCatalog as (...args: unknown[]) => {
+            ok: boolean;
+            failures: {
+              code: string;
+              table?: string;
+              function?: string;
+              detail: string;
+            }[];
+          }
+        )(
+          snapshot,
+          jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
+          jsonFile(ANON_DEFINER_ALLOWLIST_PATH),
+          jsonFile(TENANT_POLICY_EXCEPTIONS_PATH),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          jsonFile(SESSION_CLAIM_REVIEW_PATH),
+          AUTHENTICATED_DEFINERS,
+          undefined,
+          jsonFile(DEFINER_CALLER_EXCEPTIONS_PATH),
+        );
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    }
+
+    it("passes the clean migrated catalog, catches public.support_member_names stripped of its caller check inside a rolled-back transaction, and passes again once undone", async () => {
+      const before = runTenantRlsCatalogGate({
+        databaseUrl: ADMIN_URL,
+        psqlBin,
+        authenticatedDefiners: AUTHENTICATED_DEFINERS,
+      });
+
+      expect(before.ok, JSON.stringify(before.failures)).toBe(true);
+      expect(before.failures).toEqual([]);
+
+      const stripped = await judgeRolledBack(`
+        CREATE OR REPLACE FUNCTION public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])
+        RETURNS TABLE(profile_id uuid, first_name text, last_name text)
+        LANGUAGE plpgsql
+        STABLE
+        SECURITY DEFINER
+        SET search_path TO ''
+        AS $fn$
+        BEGIN
+          RETURN QUERY
+            SELECT p.id, p.first_name, p.last_name
+              FROM public.profiles AS p
+             WHERE p.id = ANY (p_profile_ids);
+        END;
+        $fn$;
+      `);
+
+      expect(stripped.ok).toBe(false);
+      expect(
+        stripped.failures.filter(
+          (f) => f.code === "DEFINER_CALLER_CHECK_MISSING",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          code: "DEFINER_CALLER_CHECK_MISSING",
+          function:
+            "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",
+        }),
+      ]);
+
+      const after = runTenantRlsCatalogGate({
+        databaseUrl: ADMIN_URL,
+        psqlBin,
+        authenticatedDefiners: AUTHENTICATED_DEFINERS,
+      });
+
+      expect(after.ok, JSON.stringify(after.failures)).toBe(true);
+      expect(after.failures).toEqual([]);
+    });
+
+    it("catches an unscoped storage.objects gift-files policy inside a rolled-back transaction by policy name and passes again once undone", async () => {
+      const unscoped = await judgeRolledBack(`
+        CREATE POLICY probe_gift_files_read
+          ON storage.objects
+          FOR SELECT
+          TO authenticated
+          USING (bucket_id = 'gift-files');
+      `);
+
+      expect(unscoped.ok).toBe(false);
+      expect(
+        unscoped.failures.filter((f) => f.code === "STORAGE_POLICY_UNSCOPED"),
+      ).toEqual([
+        expect.objectContaining({
+          code: "STORAGE_POLICY_UNSCOPED",
+          table: "storage.objects",
+          detail: expect.stringContaining('policy "probe_gift_files_read"'),
+        }),
+      ]);
+
+      const after = runTenantRlsCatalogGate({
+        databaseUrl: ADMIN_URL,
+        psqlBin,
+        authenticatedDefiners: AUTHENTICATED_DEFINERS,
+      });
+
+      expect(after.ok, JSON.stringify(after.failures)).toBe(true);
+      expect(after.failures).toEqual([]);
     });
   },
 );

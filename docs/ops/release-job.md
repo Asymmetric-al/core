@@ -2298,9 +2298,13 @@ preview, then production, before dispatching the release:
 
 1. `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` — go value:
    **`0`**. If it is non-zero, stop and repair first (below).
-2. `SELECT * FROM private.ministry_assignment_key_report();` — go value:
-   **`0` `invalid` and `0` `pending`** on every table. Repair any invalid or
-   pending row before releasing.
+2. _(Historical — pre-`20270176010000` only; `private.ministry_assignment_key_report()`
+   was dropped by `20270176010000_wp5_worker_keys_expand.sql`.)_
+   `SELECT * FROM private.ministry_assignment_key_report();` — go value:
+   **`0` `invalid` and `0` `pending`** on every table. For releases carrying or
+   following `20270176010000`, use the read-only worker-key queries in
+   [Constraining worker keys on five tables](#constraining-worker-keys-on-five-tables-wp5-20270176010000-and-20270176020000)
+   below instead.
 3. `SELECT count(*) FROM public.donors;` — records the table size covered by
    the lock's two passes (the `NULL` count gate and the `SET NOT NULL`
    validation).
@@ -2341,13 +2345,84 @@ that can actually point at a null-tenant donor row — `public.follows`,
 `public.follower_requests`, `public.donor_feed_preferences`, and
 `donors.missionary_id` or `donors.profile_id` where the worker row and
 memberships agree on one organization (a valid `public.donations` row cannot
-reference a null-tenant donor, `public.missionaries` has no donor column, and
-`private.derive_ministry_assignment_id()` forces
-`donors.ministry_assignment_id` to null while `tenant_id` is null). Once that
+reference a null-tenant donor, `public.missionaries` has no donor column, and prior to
+`20270176010000_wp5_worker_keys_expand.sql`, `private.derive_ministry_assignment_id()`
+forced `donors.ministry_assignment_id` to null while `tenant_id` was null). Once that
 single organization `<tenant_id>` is established, repair that one donor row in
 one transaction (`BEGIN; ... COMMIT;`) as role `postgres` with
 `app.current_tenant_id` unset or equal to `<tenant_id>`, in order: (1) record
-the established organization on that one row (`UPDATE public.donors SET tenant_id = '<tenant_id>'::uuid WHERE id = '<donor_id>'::uuid AND tenant_id IS NULL AND party_id IS NULL;`; no trigger on `public.donors` creates a Party on `UPDATE` because `donors_fill_party_after_insert_temp` is `AFTER INSERT` only, and `zz_wp5_assignment_key_update` derives `ministry_assignment_id` automatically; if `<tenant_id>` already has a donor row with the same `profile_id` under `donors_tenant_id_profile_id_key` or normalized email under `donors_tenant_email_normalized_uidx`, PostgreSQL refuses with `23505` — roll back, stop, and report the collision to the repository owner out of band with no donor ID or personal detail logged); (2) in the same transaction, set `party_id` on that same row by passing `<tenant_id>` explicitly (never the row's old null `tenant_id`): `UPDATE public.donors AS d SET party_id = public.donor_party_for_insert('<tenant_id>'::uuid, d.profile_id, d.name, d.email) WHERE d.id = '<donor_id>'::uuid AND d.tenant_id = '<tenant_id>'::uuid AND d.party_id IS NULL;`, preserving `d.profile_id` and satisfying `donors_party_requires_tenant` and `donors_party_same_tenant_fk`, then `COMMIT;`. Report any row that no evidence places in a single organization to the repository owner out of band with no donor ID or personal detail logged, never guess, and hold the release until the count is `0`. Once repaired, run `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again (and re-run `SELECT * FROM private.ministry_assignment_key_report();` after any null-tenant repair), confirm the null-Party count reads **`0`** and assignment keys read **`0` `invalid` and `0` `pending`**, and start a fresh dispatch of the **Release** workflow from branch `production` (`operation: release`), never GitHub's **Re-run**. Its committed-check and recovery are in the file's header ("Recovery."), with "If the migration committed but its ledger row is missing" above.
+the established organization (and, after `20270176010000_wp5_worker_keys_expand.sql`
+dropped `zz_wp5_assignment_key_update`, any known worker's `ministry_assignment_id`)
+on that one row (`UPDATE public.donors SET tenant_id = '<tenant_id>'::uuid, ministry_assignment_id = <worker_id_or_null> WHERE id = '<donor_id>'::uuid AND tenant_id IS NULL AND party_id IS NULL;`; no trigger on `public.donors` creates a Party on `UPDATE` because `donors_fill_party_after_insert_temp` was `AFTER INSERT` only and is now dropped, and `donors_assignment_fkey` enforces that any non-null `ministry_assignment_id` belongs to `<tenant_id>`; if `<tenant_id>` already has a donor row with the same `profile_id` under `donors_tenant_id_profile_id_key` or normalized email under `donors_tenant_email_normalized_uidx`, PostgreSQL refuses with `23505` — roll back, stop, and report the collision to the repository owner out of band with no donor ID or personal detail logged); (2) in the same transaction, set `party_id` on that same row by passing `<tenant_id>` explicitly (never the row's old null `tenant_id`): `UPDATE public.donors AS d SET party_id = public.donor_party_for_insert('<tenant_id>'::uuid, d.profile_id, d.name, d.email) WHERE d.id = '<donor_id>'::uuid AND d.tenant_id = '<tenant_id>'::uuid AND d.party_id IS NULL;`, preserving `d.profile_id` and satisfying `donors_party_requires_tenant` and `donors_party_same_tenant_fk`, then `COMMIT;`. Report any row that no evidence places in a single organization to the repository owner out of band with no donor ID or personal detail logged, never guess, and hold the release until the count is `0`. Once repaired, run `SELECT count(*) FROM public.donors WHERE party_id IS NULL;` again (and verify the read-only worker-key queries below after any null-tenant repair; `private.ministry_assignment_key_report()` applies only prior to `20270176010000`), confirm the null-Party count reads **`0`** and all worker-key checks read **`0`**, and start a fresh dispatch of the **Release** workflow from branch `production` (`operation: release`), never GitHub's **Re-run**. Its committed-check and recovery are in the file's header ("Recovery."), with "If the migration committed but its ledger row is missing" above.
+
+### Constraining worker keys on five tables (WP5: `20270176010000` and `20270176020000`)
+
+`20270176010000_wp5_worker_keys_expand.sql` ends trigger-based worker-key
+derivation on `donors`, `posts`, `follows`, `follower_requests`, and
+`missionary_tasks`: under `lock_timeout = '5s'`, it refuses with `23502` (hint
+`w5_unkeyed_rows`, count only) if any row on the five tables still has a
+derivable key that has not been backfilled, drops the fourteen derive/re-derive
+triggers and four owner-only `private` derive-family functions, grants
+`INSERT (ministry_assignment_id)` on `public.donors` to `tenant_guard`, updates
+`tenant_guard.add_partner`, `tenant_guard.write_missionary_task`, and
+`public.missionary_workspace_task_write` to write `ministry_assignment_id`
+directly alongside `missionary_id`, updates `public.post_author_public_name` and
+`public.staff_post_authors` to read `ministry_assignment_id` directly, adds
+composite foreign keys `(tenant_id, ministry_assignment_id)` referencing
+`public.missionaries (tenant_id, id)` `ON DELETE RESTRICT` (validated in place on
+the four smaller tables and added `NOT VALID` on `public.donors`), adds
+`posts_assignment_has_tenant` and `follows_assignment_has_tenant` checks, and
+adds `follows_donor_assignment_key` and `follower_requests_donor_assignment_key`
+unique indexes. `20270176020000_wp5_worker_keys_validate.sql` validates
+`donors_assignment_fkey` in its own transaction under `ShareUpdateExclusiveLock`.
+
+**Read-only checks before a release that carries `20270176010000` and
+`20270176020000`.** Run as `postgres` on preview, then production, before
+dispatching the release (go value **`0`** for every row):
+
+```sql
+-- 1. Unkeyed rows whose login still resolves to a single worker (if non-zero
+--    before 20270176010000 applies, run SELECT * FROM private.repair_ministry_assignment_ids();
+--    as postgres and re-check before dispatching).
+SELECT 'donors' AS t, count(*) FROM public.donors c WHERE c.missionary_id IS NOT NULL AND c.tenant_id IS NOT NULL AND c.ministry_assignment_id IS NULL AND private.assignment_for_profile(c.tenant_id, c.missionary_id) IS NOT NULL
+UNION ALL SELECT 'posts', count(*) FROM public.posts c WHERE c.missionary_id IS NOT NULL AND c.tenant_id IS NOT NULL AND c.ministry_assignment_id IS NULL AND private.assignment_for_profile(c.tenant_id, c.missionary_id) IS NOT NULL
+UNION ALL SELECT 'follows', count(*) FROM public.follows c WHERE c.missionary_id IS NOT NULL AND c.tenant_id IS NOT NULL AND c.ministry_assignment_id IS NULL AND private.assignment_for_profile(c.tenant_id, c.missionary_id) IS NOT NULL
+UNION ALL SELECT 'follower_requests', count(*) FROM public.follower_requests c WHERE c.missionary_id IS NOT NULL AND c.tenant_id IS NOT NULL AND c.ministry_assignment_id IS NULL AND private.assignment_for_profile(c.tenant_id, c.missionary_id) IS NOT NULL
+UNION ALL SELECT 'missionary_tasks', count(*) FROM public.missionary_tasks c WHERE c.missionary_id IS NOT NULL AND c.tenant_id IS NOT NULL AND c.ministry_assignment_id IS NULL AND private.assignment_for_profile(c.tenant_id, c.missionary_id) IS NOT NULL;
+
+-- 2. Duplicate (donor_id, ministry_assignment_id) pairs on follows or follower_requests.
+SELECT 'follows' AS t, count(*) FROM (SELECT donor_id, ministry_assignment_id FROM public.follows WHERE ministry_assignment_id IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1) d
+UNION ALL SELECT 'follower_requests', count(*) FROM (SELECT donor_id, ministry_assignment_id FROM public.follower_requests WHERE ministry_assignment_id IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1) d;
+
+-- 3. Keyed posts or follows rows missing tenant_id.
+SELECT 'posts' AS t, count(*) FROM public.posts WHERE ministry_assignment_id IS NOT NULL AND tenant_id IS NULL
+UNION ALL SELECT 'follows', count(*) FROM public.follows WHERE ministry_assignment_id IS NOT NULL AND tenant_id IS NULL;
+
+-- 4. Cross-tenant or dangling ministry_assignment_id references on any of the five tables.
+SELECT 'donors' AS t, count(*) FROM public.donors c LEFT JOIN public.missionaries m ON m.tenant_id = c.tenant_id AND m.id = c.ministry_assignment_id WHERE c.ministry_assignment_id IS NOT NULL AND m.id IS NULL
+UNION ALL SELECT 'posts', count(*) FROM public.posts c LEFT JOIN public.missionaries m ON m.tenant_id = c.tenant_id AND m.id = c.ministry_assignment_id WHERE c.ministry_assignment_id IS NOT NULL AND m.id IS NULL
+UNION ALL SELECT 'follows', count(*) FROM public.follows c LEFT JOIN public.missionaries m ON m.tenant_id = c.tenant_id AND m.id = c.ministry_assignment_id WHERE c.ministry_assignment_id IS NOT NULL AND m.id IS NULL
+UNION ALL SELECT 'follower_requests', count(*) FROM public.follower_requests c LEFT JOIN public.missionaries m ON m.tenant_id = c.tenant_id AND m.id = c.ministry_assignment_id WHERE c.ministry_assignment_id IS NOT NULL AND m.id IS NULL
+UNION ALL SELECT 'missionary_tasks', count(*) FROM public.missionary_tasks c LEFT JOIN public.missionaries m ON m.tenant_id = c.tenant_id AND m.id = c.ministry_assignment_id WHERE c.ministry_assignment_id IS NOT NULL AND m.id IS NULL;
+```
+
+**Read-only check before the later contract drop of the five `missionary_id`
+columns (go value `0` for every row):**
+
+```sql
+SELECT 'donors' AS t, count(*) FROM public.donors WHERE missionary_id IS NOT NULL AND ministry_assignment_id IS NULL
+UNION ALL SELECT 'posts', count(*) FROM public.posts WHERE missionary_id IS NOT NULL AND ministry_assignment_id IS NULL
+UNION ALL SELECT 'follows', count(*) FROM public.follows WHERE missionary_id IS NOT NULL AND ministry_assignment_id IS NULL
+UNION ALL SELECT 'follower_requests', count(*) FROM public.follower_requests WHERE missionary_id IS NOT NULL AND ministry_assignment_id IS NULL
+UNION ALL SELECT 'missionary_tasks', count(*) FROM public.missionary_tasks WHERE missionary_id IS NOT NULL AND ministry_assignment_id IS NULL;
+```
+
+On a `23502` (`w5_unkeyed_rows`), `23505`, or `55P03` refusal at migration time,
+`20270176010000` rolls back whole and nothing is recorded in
+`supabase_migrations.schema_migrations`; run `SELECT * FROM private.repair_ministry_assignment_ids();`
+as `postgres` for `w5_unkeyed_rows` (that function remains present until
+`20270176010000` commits), confirm every query above returns `0`, and dispatch a
+fresh release run.
 
 ### Eve retention commands (AL-2681 pull request A: `20261224010000`)
 

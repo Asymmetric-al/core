@@ -90,16 +90,13 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
   );
 
   it.each([
-    "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
-    "tests/unit/acceptance/issue-2678/assignment-keys.realstack.acceptance.test.ts",
-    "tests/unit/acceptance/issue-2678/assignment-keys-race.realstack.acceptance.test.ts",
+    "tests/unit/acceptance/issue-2678/worker-keys-expand.realstack.acceptance.test.ts",
     "tests/unit/acceptance/issue-2678/assignment-keys-migration.realstack.acceptance.test.ts",
-    "tests/unit/acceptance/issue-2678/assignment-keys.helpers.ts",
     "packages/api/src/admin/crm/**",
     "packages/database/types/crm-detail.ts",
     "packages/database/types/crm-grid.ts",
   ])(
-    "starts the assignment-key proof when %s, a suite or a CRM reader or response type it drives, changes (AL-2678 r3)",
+    "starts the assignment-key proof when %s, a suite or a CRM reader or response type it drives, changes (AL-2678 r3; D-18: retired derive-family suites replaced by worker-keys-expand.realstack)",
     (file) => {
       expect(localSupabaseStarts(file), file).toBe(true);
     },
