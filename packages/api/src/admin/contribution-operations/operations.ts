@@ -215,25 +215,29 @@ async function maybeFetchTenantRow(input: {
     return null;
   }
 
-  const { data, error } = await (input.table === "donors"
-    ? input.reader
-        .from("donors")
-        .select(
-          "id, profile_id, name, email, phone, mobile, location, organization",
-        )
-        .eq("tenant_id", input.tenantId)
-        .eq("id", input.id)
-        .maybeSingle()
-    : input.reader
-        .from("donor_pledges")
-        .select(
-          "id, status, frequency, amount, currency, fund_id, missionary_id, next_payment_date, next_charge_at, stripe_subscription_id",
-        )
-        .eq("tenant_id", input.tenantId)
-        .eq("id", input.id)
-        .maybeSingle());
+  if (input.table === "donors") {
+    const { data, error } = await input.reader
+      .from("donors")
+      .select("id, name, email, phone, mobile, location, organization")
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.id)
+      .maybeSingle();
 
-  assertNoError(error, `Failed to load ${input.table}.`);
+    assertNoError(error, "Failed to load donors.");
+
+    return isRecord(data) ? data : null;
+  }
+
+  const { data, error } = await input.reader
+    .from("donor_pledges")
+    .select(
+      "id, status, frequency, amount, currency, fund_id, missionary_id, next_payment_date, next_charge_at, stripe_subscription_id",
+    )
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.id)
+    .maybeSingle();
+
+  assertNoError(error, "Failed to load donor_pledges.");
 
   return isRecord(data) ? data : null;
 }
@@ -742,7 +746,7 @@ async function loadContributionOperationDetail(
     donor: donorRow
       ? {
           id: asString(donorRow.id) ?? donation.donorId ?? "",
-          profileId: asString(donorRow.profile_id),
+          profileId: null,
           name: asString(donorRow.name),
           email: asString(donorRow.email),
           phone: asString(donorRow.phone),

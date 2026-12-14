@@ -396,4 +396,42 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(answers[1]).toEqual(answers[0]);
     expect(state.adminClients).toBe(0);
   });
+
+  it("reads the donor without the retired donor login column and answers the donor's profileId as null even when the donor row holds a login id (the column is retired; nothing reads the field)", async () => {
+    const tables = tablesFor("needs_review", false);
+
+    const session = sessionOver(
+      {
+        ...tables,
+        donors: [
+          {
+            id: DONOR,
+            tenant_id: TENANT,
+            profile_id: "80000000-0000-4000-8000-000000000001",
+            name: "Ann Lee",
+          },
+        ],
+      },
+      { staff_staged_gift_holds: [] },
+    );
+
+    state.session = session;
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.donor).toMatchObject({
+      id: DONOR,
+      name: "Ann Lee",
+      profileId: null,
+    });
+    expect(
+      session.selects.filter((select) => select.startsWith("donors:")),
+    ).toEqual([
+      "donors:id, name, email, phone, mobile, location, organization",
+    ]);
+  });
 });
