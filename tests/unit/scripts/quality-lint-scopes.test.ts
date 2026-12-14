@@ -1197,4 +1197,89 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces the 3 rules RS-ui cleared from pending.json (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+      writeProgram(directory, "packages/probe");
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      const untyped = [
+        {
+          rule: "eslint/eqeqeq",
+          file: "packages/probe/strict-equality.ts",
+          fail: 'export function isFirst(value: string): boolean {\n  return value == "1";\n}\n',
+          clean:
+            'export function isFirst(value: string): boolean {\n  return value === "1";\n}\n',
+        },
+        {
+          rule: "jsx-a11y/heading-has-content",
+          file: "packages/probe/heading-content.tsx",
+          fail: "export function Title() {\n  return <h2 />;\n}\n",
+          clean: "export function Title() {\n  return <h2>Partners</h2>;\n}\n",
+        },
+      ];
+
+      const typed = [
+        {
+          rule: "typescript/no-generated-empty-object-type",
+          file: "packages/probe/empty-object-type.ts",
+          fail: "export const empty: Record<never, never> = {};\n",
+          clean: "export const empty: Record<string, never> = {};\n",
+        },
+      ];
+
+      const run = (
+        batch: readonly { file: string; fail: string; clean: string }[],
+        mode: "fail" | "clean",
+        withTypes: boolean,
+      ) => {
+        for (const item of batch) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          [
+            ...(withTypes ? ["--typed"] : []),
+            "--format",
+            "json",
+            ...batch.map((item) => item.file),
+          ],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      for (const [batch, withTypes] of [
+        [untyped, false],
+        [typed, true],
+      ] as const) {
+        const failed = run(batch, "fail", withTypes);
+
+        expect(
+          batch.map((item) => ({
+            file: item.file,
+            rules: failed.findings
+              .filter((diagnostic) => diagnostic.file === item.file)
+              .map((diagnostic) => diagnostic.rule),
+          })),
+        ).toEqual(
+          batch.map((item) => ({ file: item.file, rules: [item.rule] })),
+        );
+
+        expect(failed.status).toBe(1);
+        expect(run(batch, "clean", withTypes).findings).toEqual([]);
+      }
+    },
+    2 * timeout,
+  );
 });
