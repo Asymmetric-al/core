@@ -7,8 +7,11 @@
 -- LOCK-REVIEWED: issue=AL-2681 Function bodies name donations, stripe_connect_events, payment_observations and parked_provider_resolutions without running. Replay takes AccessShareLock on them and rewrites none.
 -- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role retains USAGE and the same function privileges. issue=AL-2681
 -- Function DDL locks catalog objects only. No table, index, ledger, event or
--- payment row changes. Apply before the worker; the previous worker's calls
--- still succeed, and it never sent a reversal without a creation time.
+-- payment row changes. Apply before the worker. The previous worker's calls
+-- still succeed for every listed refund or dispute that carries a creation
+-- time, which the provider always sends. That worker passes a missing time as
+-- null, which this SQL now refuses, so while the database is ahead of the
+-- workers such a page fails that run instead of being compared.
 -- Read-only committed check:
 -- SELECT pg_catalog.pg_get_functiondef('private.compare_bound_reversal(uuid,uuid,text,uuid,text,jsonb,timestamptz)'::regprocedure) LIKE '%process_attempts<e.max_attempts%';
 -- Down: run rollback_20270190010000_al2681_reconciliation_follow_up.sql. It
