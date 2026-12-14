@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { createMigrationHealthHandler } from "./migrations";
-import type { MigrationHealthDeps, RpcClientResult } from "./migrations";
+import type { MigrationHealthDeps } from "./migrations";
 
 /**
  * The health probes' one service-key client: the database probe below and
@@ -25,7 +25,7 @@ export function createMigrationHealthRoute(
 ) {
   return createMigrationHealthHandler(surface, {
     ...overrides,
-    getClient: () => healthAdminClient() as RpcClientResult,
+    getClient: () => healthAdminClient(),
   });
 }
 

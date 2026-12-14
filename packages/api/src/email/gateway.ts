@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { rpcArgs, toJson } from "@asym/database/types";
 import { sendEmail } from "@asym/email";
 import { RESEND_ERROR_CODES } from "@asym/email/constants";
 
@@ -13,6 +14,7 @@ import { decryptResendApiKey } from "./crypto";
 import { readSystemTenantSender } from "./sender-secrets";
 import { asString, isRecord } from "../shared/json-coerce";
 
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { SendEmailOptions } from "@asym/email";
 import type { EmailSendResult } from "@asym/email/types";
 
@@ -67,6 +69,8 @@ export interface MailRpcClient {
     error: { code?: string; message?: string } | null;
   }>;
 }
+
+export type MailClient = AdminSupabaseClient | MailRpcClient;
 
 export interface MailSender {
   apiKey: string;
@@ -200,8 +204,10 @@ export interface MailOutcome {
 
 type Verdict = "sent" | "failed" | "uncertain" | "unknown";
 
-export function mailClient(client: unknown): MailRpcClient {
-  return client as MailRpcClient;
+export function mailClient(client: AdminSupabaseClient): AdminSupabaseClient;
+export function mailClient(client: MailRpcClient): MailClient;
+export function mailClient(client: MailClient): MailClient {
+  return client;
 }
 
 export interface SuppressionAuditEntry {
@@ -210,13 +216,18 @@ export interface SuppressionAuditEntry {
 }
 
 export function suppressionAudit(
-  client: unknown,
+  client: MailClient,
 ): (entry: SuppressionAuditEntry) => Promise<void> {
   return async (entry) => {
-    const { error } = await mailClient(client).rpc(
-      "record_mail_suppression_audit",
-      { p_email_send_log_id: entry.recordId, p_details: entry.details },
-    );
+    const { error } = await ("from" in client
+      ? client.rpc("record_mail_suppression_audit", {
+          p_email_send_log_id: entry.recordId,
+          p_details: toJson(entry.details),
+        })
+      : client.rpc("record_mail_suppression_audit", {
+          p_email_send_log_id: entry.recordId,
+          p_details: entry.details,
+        }));
 
     if (error) {
       console.warn("[audit] Audit write failed");
@@ -225,7 +236,7 @@ export function suppressionAudit(
 }
 
 export function defaultMailDependencies(
-  supabaseAdmin: unknown,
+  supabaseAdmin: AdminSupabaseClient,
 ): MailDependencies {
   return {
     sendEmail,
@@ -250,9 +261,7 @@ export function defaultMailDependencies(
     },
     evaluateConsent: (input) =>
       evaluateEmailConsentRecord({
-        supabaseAdmin: supabaseAdmin as Parameters<
-          typeof evaluateEmailConsentRecord
-        >[0]["supabaseAdmin"],
+        supabaseAdmin,
         tenantId: input.tenantId,
         email: input.email,
         donorId: input.donorId,
@@ -362,31 +371,130 @@ function verdictOf(
   return { outcome: "uncertain" };
 }
 
+type MailRpcCall =
+  | {
+      fn: "mail_delivery_open_anchored";
+      args: {
+        p_expected_tenant_id: string;
+        p_source_id: string;
+        p_request: Record<string, unknown>;
+      };
+    }
+  | {
+      fn: "mail_delivery_claim_anchored";
+      args: {
+        p_expected_tenant_id: string;
+        p_source_id: string;
+        p_id: string;
+        p_request_digest: string;
+        p_consent: EmailConsentRecord | null;
+        p_refusal_message: string | null;
+        p_withhold: string | null;
+        p_take_up: boolean;
+      };
+    }
+  | {
+      fn: "mail_delivery_settle_anchored";
+      args: {
+        p_expected_tenant_id: string;
+        p_source_id: string;
+        p_id: string;
+        p_outcome: string;
+        p_message_id: string | null;
+        p_error_code: string | null;
+        p_error_message: string | null;
+        p_claimed_at: string | null;
+      };
+    }
+  | {
+      fn: "mail_delivery_repair_anchored";
+      args: {
+        p_expected_tenant_id: string;
+        p_gift_id: string;
+        p_purpose: MailPurpose;
+        p_source_id: string;
+      };
+    };
+
+async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
+  if (!("from" in client)) {
+    return await client.rpc(rpc.fn, rpc.args);
+  }
+
+  switch (rpc.fn) {
+    case "mail_delivery_open_anchored": {
+      return await client.rpc(
+        "mail_delivery_open_anchored",
+        rpcArgs("mail_delivery_open_anchored", {
+          p_expected_tenant_id: rpc.args.p_expected_tenant_id,
+          p_source_id: rpc.args.p_source_id,
+          p_request: toJson(rpc.args.p_request),
+        }),
+      );
+    }
+
+    case "mail_delivery_claim_anchored": {
+      return await client.rpc(
+        "mail_delivery_claim_anchored",
+        rpcArgs("mail_delivery_claim_anchored", {
+          p_expected_tenant_id: rpc.args.p_expected_tenant_id,
+          p_source_id: rpc.args.p_source_id,
+          p_id: rpc.args.p_id,
+          p_request_digest: rpc.args.p_request_digest,
+          p_consent: toJson(rpc.args.p_consent),
+          p_refusal_message: rpc.args.p_refusal_message,
+          p_withhold: rpc.args.p_withhold,
+          p_take_up: rpc.args.p_take_up,
+        }),
+      );
+    }
+
+    case "mail_delivery_settle_anchored": {
+      return await client.rpc(
+        "mail_delivery_settle_anchored",
+        rpcArgs("mail_delivery_settle_anchored", {
+          p_expected_tenant_id: rpc.args.p_expected_tenant_id,
+          p_source_id: rpc.args.p_source_id,
+          p_id: rpc.args.p_id,
+          p_outcome: rpc.args.p_outcome,
+          p_message_id: rpc.args.p_message_id,
+          p_error_code: rpc.args.p_error_code,
+          p_error_message: rpc.args.p_error_message,
+          p_claimed_at: rpc.args.p_claimed_at,
+        }),
+      );
+    }
+
+    case "mail_delivery_repair_anchored": {
+      return await client.rpc("mail_delivery_repair_anchored", rpc.args);
+    }
+  }
+}
+
 async function call(
-  client: MailRpcClient,
-  fn: string,
-  args: Record<string, unknown>,
+  client: MailClient,
+  rpc: MailRpcCall,
 ): Promise<Record<string, unknown>> {
-  const { data, error } = await client.rpc(fn, args);
+  const { data, error } = await invokeMailRpc(client, rpc);
 
   if (error) {
-    throw Object.assign(new Error(error.message ?? `${fn} failed`), {
+    throw Object.assign(new Error(error.message ?? `${rpc.fn} failed`), {
       code: error.code,
     });
   }
 
   if (!isRecord(data)) {
-    throw new Error(`${fn} returned no record`);
+    throw new Error(`${rpc.fn} returned no record`);
   }
 
   return data;
 }
 
 async function openForDelivery(
-  client: MailRpcClient,
-  args: Record<string, unknown>,
+  client: MailClient,
+  args: Extract<MailRpcCall, { fn: "mail_delivery_open_anchored" }>["args"],
 ): Promise<Record<string, unknown>> {
-  const open = () => call(client, "mail_delivery_open_anchored", args);
+  const open = () => call(client, { fn: "mail_delivery_open_anchored", args });
 
   try {
     return await open();
@@ -491,7 +599,7 @@ function refusalDigest(refusal: MailRefusal) {
 }
 
 export async function refuseMail(
-  client: MailRpcClient,
+  client: MailClient,
   refusal: MailRefusal,
   deps: MailDependencies,
   checkedConsent?: EmailConsentRecord,
@@ -509,29 +617,32 @@ export async function refuseMail(
     return null;
   }
 
-  const opened = await call(client, "mail_delivery_open_anchored", {
-    p_expected_tenant_id: refusal.tenantId,
-    p_source_id: refusal.source.id,
-    p_request: {
-      purpose: refusal.purpose,
-      submission_key: refusal.submissionKey,
-      source_kind: refusal.source.kind,
-      source_id: refusal.source.id,
-      staged_gift_id: refusal.stagedGiftId,
-      recipient_kind: refusal.recipient.kind,
-      recipient_id: refusal.recipient.id,
-      follow_up: false,
-      resend_of: null,
-      consent,
-      sender_ready: false,
-      requested_at: now.toISOString(),
-      request_digest: refusalDigest(refusal),
-      metadata: refusal.metadata,
-      message_type: "transactional",
-      template_id: null,
-      template_version_id: null,
-      artifact_id: null,
-      refusal_message: null,
+  const opened = await call(client, {
+    fn: "mail_delivery_open_anchored",
+    args: {
+      p_expected_tenant_id: refusal.tenantId,
+      p_source_id: refusal.source.id,
+      p_request: {
+        purpose: refusal.purpose,
+        submission_key: refusal.submissionKey,
+        source_kind: refusal.source.kind,
+        source_id: refusal.source.id,
+        staged_gift_id: refusal.stagedGiftId,
+        recipient_kind: refusal.recipient.kind,
+        recipient_id: refusal.recipient.id,
+        follow_up: false,
+        resend_of: null,
+        consent,
+        sender_ready: false,
+        requested_at: now.toISOString(),
+        request_digest: refusalDigest(refusal),
+        metadata: refusal.metadata,
+        message_type: "transactional",
+        template_id: null,
+        template_version_id: null,
+        artifact_id: null,
+        refusal_message: null,
+      },
     },
   });
 
@@ -545,7 +656,7 @@ export async function refuseMail(
 }
 
 export async function deliverMail(
-  client: MailRpcClient,
+  client: MailClient,
   submission: MailSubmission,
   deps: MailDependencies,
 ): Promise<MailOutcome> {
@@ -743,18 +854,23 @@ export async function deliverMail(
     ? digest
     : requestDigest(submission, sender, content);
 
-  const claim = await call(client, "mail_delivery_claim_anchored", {
-    p_expected_tenant_id: submission.tenantId,
-    p_source_id: submission.source.id,
-    p_id: opened.id,
-    p_request_digest:
-      loadClaimedAttachment || (submission.receiptPayload && !consent.allowed)
-        ? (asString(opened.request_digest) ?? "")
-        : claimDigest,
-    p_consent: consent,
-    p_refusal_message: refusalMessage,
-    p_withhold: superseded ? "gift_refunded" : null,
-    p_take_up: submission.takeUp === true,
+  const openedId = asString(opened.id) ?? "";
+
+  const claim = await call(client, {
+    fn: "mail_delivery_claim_anchored",
+    args: {
+      p_expected_tenant_id: submission.tenantId,
+      p_source_id: submission.source.id,
+      p_id: openedId,
+      p_request_digest:
+        loadClaimedAttachment || (submission.receiptPayload && !consent.allowed)
+          ? (asString(opened.request_digest) ?? "")
+          : claimDigest,
+      p_consent: consent,
+      p_refusal_message: refusalMessage,
+      p_withhold: superseded ? "gift_refunded" : null,
+      p_take_up: submission.takeUp === true,
+    },
   });
 
   if (claim.refused === true) {
@@ -782,15 +898,18 @@ export async function deliverMail(
       claimed = await loadClaimedAttachment();
     } catch (error) {
       if (claim.repeat === false) {
-        await call(client, "mail_delivery_settle_anchored", {
-          p_expected_tenant_id: submission.tenantId,
-          p_source_id: submission.source.id,
-          p_id: opened.id,
-          p_outcome: "preflight_failed",
-          p_message_id: null,
-          p_error_code: null,
-          p_error_message: null,
-          p_claimed_at: asString(claim.claimed_at),
+        await call(client, {
+          fn: "mail_delivery_settle_anchored",
+          args: {
+            p_expected_tenant_id: submission.tenantId,
+            p_source_id: submission.source.id,
+            p_id: openedId,
+            p_outcome: "preflight_failed",
+            p_message_id: null,
+            p_error_code: null,
+            p_error_message: null,
+            p_claimed_at: asString(claim.claimed_at),
+          },
         });
       }
 
@@ -840,15 +959,18 @@ export async function deliverMail(
     }
 
     if (requestDigest(submission, sender, content) !== opened.request_digest) {
-      const settled = await call(client, "mail_delivery_settle_anchored", {
-        p_expected_tenant_id: submission.tenantId,
-        p_source_id: submission.source.id,
-        p_id: opened.id,
-        p_outcome: "unknown",
-        p_message_id: null,
-        p_error_code: "request_changed",
-        p_error_message: null,
-        p_claimed_at: asString(claim.claimed_at),
+      const settled = await call(client, {
+        fn: "mail_delivery_settle_anchored",
+        args: {
+          p_expected_tenant_id: submission.tenantId,
+          p_source_id: submission.source.id,
+          p_id: openedId,
+          p_outcome: "unknown",
+          p_message_id: null,
+          p_error_code: "request_changed",
+          p_error_message: null,
+          p_claimed_at: asString(claim.claimed_at),
+        },
       });
 
       return outcomeOf(settled, consent, { created, called: false });
@@ -900,15 +1022,18 @@ export async function deliverMail(
   const sent = verdict.outcome === "sent";
   const errorMessage = sent ? null : withoutAddress(error?.message);
 
-  const settled = await call(client, "mail_delivery_settle_anchored", {
-    p_expected_tenant_id: submission.tenantId,
-    p_source_id: submission.source.id,
-    p_id: opened.id,
-    p_outcome: verdict.outcome,
-    p_message_id: result.messageId ?? null,
-    p_error_code: sent ? null : (verdict.code ?? error?.code ?? "unknown"),
-    p_error_message: errorMessage,
-    p_claimed_at: asString(claim.claimed_at),
+  const settled = await call(client, {
+    fn: "mail_delivery_settle_anchored",
+    args: {
+      p_expected_tenant_id: submission.tenantId,
+      p_source_id: submission.source.id,
+      p_id: openedId,
+      p_outcome: verdict.outcome,
+      p_message_id: result.messageId ?? null,
+      p_error_code: sent ? null : (verdict.code ?? error?.code ?? "unknown"),
+      p_error_message: errorMessage,
+      p_claimed_at: asString(claim.claimed_at),
+    },
   });
 
   const outcome = outcomeOf(settled, consent, { created, called: true });
@@ -921,18 +1046,21 @@ export async function deliverMail(
 }
 
 export async function abandonMail(
-  client: MailRpcClient,
+  client: MailClient,
   input: { tenantId: string; id: string; sourceId: string },
 ) {
-  const row = await call(client, "mail_delivery_claim_anchored", {
-    p_expected_tenant_id: input.tenantId,
-    p_source_id: input.sourceId,
-    p_consent: null,
-    p_take_up: false,
-    p_refusal_message: null,
-    p_id: input.id,
-    p_request_digest: "",
-    p_withhold: null,
+  const row = await call(client, {
+    fn: "mail_delivery_claim_anchored",
+    args: {
+      p_expected_tenant_id: input.tenantId,
+      p_source_id: input.sourceId,
+      p_consent: null,
+      p_take_up: false,
+      p_refusal_message: null,
+      p_id: input.id,
+      p_request_digest: "",
+      p_withhold: null,
+    },
   });
 
   return {
@@ -942,18 +1070,21 @@ export async function abandonMail(
 }
 
 export async function withholdMail(
-  client: MailRpcClient,
+  client: MailClient,
   input: { tenantId: string; id: string; sourceId: string; code: string },
 ) {
-  const row = await call(client, "mail_delivery_claim_anchored", {
-    p_expected_tenant_id: input.tenantId,
-    p_source_id: input.sourceId,
-    p_consent: null,
-    p_take_up: false,
-    p_refusal_message: null,
-    p_id: input.id,
-    p_request_digest: "",
-    p_withhold: input.code,
+  const row = await call(client, {
+    fn: "mail_delivery_claim_anchored",
+    args: {
+      p_expected_tenant_id: input.tenantId,
+      p_source_id: input.sourceId,
+      p_consent: null,
+      p_take_up: false,
+      p_refusal_message: null,
+      p_id: input.id,
+      p_request_digest: "",
+      p_withhold: input.code,
+    },
   });
 
   return {
@@ -963,7 +1094,7 @@ export async function withholdMail(
 }
 
 export async function repairMailGift(
-  client: MailRpcClient,
+  client: MailClient,
   input: {
     tenantId: string;
     purpose: MailPurpose;
@@ -971,11 +1102,14 @@ export async function repairMailGift(
     sourceId: string;
   },
 ) {
-  const row = await call(client, "mail_delivery_repair_anchored", {
-    p_expected_tenant_id: input.tenantId,
-    p_gift_id: input.stagedGiftId,
-    p_purpose: input.purpose,
-    p_source_id: input.sourceId,
+  const row = await call(client, {
+    fn: "mail_delivery_repair_anchored",
+    args: {
+      p_expected_tenant_id: input.tenantId,
+      p_gift_id: input.stagedGiftId,
+      p_purpose: input.purpose,
+      p_source_id: input.sourceId,
+    },
   });
 
   return { repaired: row.repaired === true, recordId: asString(row.id) };

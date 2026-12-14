@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { RESEND_ERROR_CODES } from "@asym/email";
 import { NextResponse } from "next/server";
 
@@ -231,12 +232,15 @@ export async function deliverTestSend(input: {
       settingsId = data.id;
     }
 
-    const prepared = await mailClient(client).rpc("mail_prepare_test_request", {
-      p_expected_tenant_id: input.tenantId,
-      p_membership_id: admin.membershipId,
-      p_settings_id: settingsId,
-      p_request_id: request,
-    });
+    const prepared = await mailClient(client).rpc(
+      "mail_prepare_test_request",
+      rpcArgs("mail_prepare_test_request", {
+        p_expected_tenant_id: input.tenantId,
+        p_membership_id: admin.membershipId,
+        p_settings_id: settingsId,
+        p_request_id: request,
+      }),
+    );
 
     if (prepared.error) {
       throw new Error(prepared.error.message);

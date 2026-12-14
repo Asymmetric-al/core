@@ -11,10 +11,7 @@ import {
   removeFactor,
   judgeCode,
 } from "@asym/auth/operator-mfa";
-import type {
-  OperatorMfaClient,
-  OperatorMfaFailure,
-} from "@asym/auth/operator-mfa";
+import type { OperatorMfaFailure } from "@asym/auth/operator-mfa";
 import {
   providerDidNotAnswer,
   rejectedUserRead,
@@ -44,6 +41,8 @@ import type {
   SignInReservation,
 } from "../identity/sign-in-limits";
 
+import type { RequestSessionClient } from "../shared/request-session-client";
+
 const FACTOR_ID = /^[0-9a-z-]{1,64}$/i;
 const CODE = /^\d{6}$/;
 const TOTP_BUCKET = "operator-totp:";
@@ -51,7 +50,7 @@ const PROVIDER_DEADLINE_MS = 30_000;
 const MOST_PENDING_FACTORS = 10;
 
 export interface OperatorSession {
-  client: OperatorMfaClient;
+  client: RequestSessionClient;
   user: { id: string; email?: string | null };
 }
 
@@ -126,7 +125,7 @@ export async function operatorSession(
       return noStoreJson({ error: "Not found" }, 404);
     }
 
-    return { client: supabase as unknown as OperatorMfaClient, user };
+    return { client: supabase, user };
   } catch {
     console.error("[operator] the operator's session read failed.");
 
@@ -172,7 +171,7 @@ interface FactorList {
 }
 
 async function readFactors(
-  client: OperatorMfaClient,
+  client: RequestSessionClient,
 ): Promise<FactorList | null> {
   try {
     const listed = await client.auth.mfa.listFactors();
@@ -260,7 +259,7 @@ async function inFactorSection(
 }
 
 async function unenrolPending(
-  client: OperatorMfaClient,
+  client: RequestSessionClient,
   factorId: string,
 ): Promise<Response | null> {
   try {
@@ -275,7 +274,7 @@ async function unenrolPending(
 }
 
 async function dropPendingBesides(
-  client: OperatorMfaClient,
+  client: RequestSessionClient,
   keep: string,
 ): Promise<void> {
   for (let round = 0; round < MOST_PENDING_FACTORS; round += 1) {

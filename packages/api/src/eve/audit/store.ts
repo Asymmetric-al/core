@@ -7,6 +7,7 @@ import type { EveAuditEventRecord, EveAuditStore } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 const auditRowSchema = z.object({
   id: z.string().uuid(),
@@ -83,7 +84,7 @@ export async function appendEveAuditEvent(input: {
       "append_eve_audit_event_for_session",
       {
         p_tenant_id: tenantId,
-        p_event: {
+        p_event: toJsonObject({
           id: input.record.id,
           runId: input.record.runId ?? null,
           policyId: input.record.policyId,
@@ -100,7 +101,7 @@ export async function appendEveAuditEvent(input: {
           decisionSummary: input.record.decisionSummary,
           debugMetadata: input.record.debugMetadata,
           redactionVersion: input.record.redactionVersion,
-        },
+        }),
       },
     );
 
@@ -137,7 +138,7 @@ export async function appendEveAuditEvent(input: {
     evidence_summary: input.record.evidenceSummary,
     change_summary: input.record.changeSummary,
     decision_summary: input.record.decisionSummary,
-    debug_metadata: input.record.debugMetadata,
+    debug_metadata: toJsonObject(input.record.debugMetadata),
     redaction_version: input.record.redactionVersion,
     created_at: input.record.createdAt,
   });

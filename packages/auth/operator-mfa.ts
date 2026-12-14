@@ -1,3 +1,6 @@
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { providerDidNotAnswer } from "./provider-answer";
 
 export interface OperatorMfaError {
@@ -189,8 +192,24 @@ export interface OperatorSessionClient {
   rpc(fn: "platform_operator_session"): PromiseLike<Answer<unknown>>;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function parseOperatorSessionResponse(
+  value: unknown,
+): { operatorId: string } | null {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+
+  const operatorId = value.operator_id;
+
+  return typeof operatorId === "string" ? { operatorId } : null;
+}
+
 export async function confirmOperatorSession(
-  client: OperatorSessionClient,
+  client: SupabaseClient<Database> | OperatorSessionClient,
 ): Promise<boolean> {
   const {
     data: { user },
@@ -211,7 +230,10 @@ export async function confirmOperatorSession(
     return false;
   }
 
-  const { data, error } = await client.rpc("platform_operator_session");
+  const { data, error } =
+    "from" in client
+      ? await client.rpc("platform_operator_session")
+      : await client.rpc("platform_operator_session");
 
   if (error) {
     if (error.code === "42501") {
@@ -223,11 +245,9 @@ export async function confirmOperatorSession(
     );
   }
 
-  if (data === null || typeof data !== "object") {
-    return false;
-  }
+  const parsed = parseOperatorSessionResponse(data);
 
-  return (data as { operator_id?: unknown }).operator_id === user.id;
+  return parsed?.operatorId === user.id;
 }
 
 export interface PlatformHistoryRow {
@@ -259,48 +279,89 @@ export const PLATFORM_HISTORY_COLUMNS = {
   decisionSummary: "decision_summary",
 } as const satisfies Record<keyof PlatformHistoryRow, string>;
 
-type HistoryField = keyof typeof PLATFORM_HISTORY_COLUMNS;
+function readStringField(
+  value: Record<string, unknown>,
+  key: string,
+): string | null {
+  if (!(key in value)) {
+    return null;
+  }
 
-const HISTORY_FIELDS = Object.keys(PLATFORM_HISTORY_COLUMNS) as HistoryField[];
+  const candidate = value[key];
 
-function isWholeRow(
-  row: Partial<Record<HistoryField, string>>,
-): row is PlatformHistoryRow {
-  return HISTORY_FIELDS.every((field) => typeof row[field] === "string");
+  return typeof candidate === "string" ? candidate : null;
 }
 
-function historyRow(value: unknown): PlatformHistoryRow | null {
-  if (value === null || typeof value !== "object") {
+export function parsePlatformHistoryRow(
+  value: unknown,
+): PlatformHistoryRow | null {
+  if (!isPlainObject(value)) {
     return null;
   }
 
-  const record = value as Record<string, unknown>;
-
-  if (record.tenant_id !== null) {
+  if (!("tenant_id" in value) || value.tenant_id !== null) {
     return null;
   }
 
-  const row: Partial<Record<HistoryField, string>> = {};
+  const id = readStringField(value, PLATFORM_HISTORY_COLUMNS.id);
+  const createdAt = readStringField(value, PLATFORM_HISTORY_COLUMNS.createdAt);
+  const action = readStringField(value, PLATFORM_HISTORY_COLUMNS.action);
+  const result = readStringField(value, PLATFORM_HISTORY_COLUMNS.result);
 
-  for (const field of HISTORY_FIELDS) {
-    const text = record[PLATFORM_HISTORY_COLUMNS[field]];
+  const identityMode = readStringField(
+    value,
+    PLATFORM_HISTORY_COLUMNS.identityMode,
+  );
 
-    if (typeof text === "string") {
-      row[field] = text;
-    }
+  const actorId = readStringField(value, PLATFORM_HISTORY_COLUMNS.actorId);
+  const policyId = readStringField(value, PLATFORM_HISTORY_COLUMNS.policyId);
+
+  const changeSummary = readStringField(
+    value,
+    PLATFORM_HISTORY_COLUMNS.changeSummary,
+  );
+
+  const decisionSummary = readStringField(
+    value,
+    PLATFORM_HISTORY_COLUMNS.decisionSummary,
+  );
+
+  if (
+    id === null ||
+    createdAt === null ||
+    action === null ||
+    result === null ||
+    identityMode === null ||
+    actorId === null ||
+    policyId === null ||
+    changeSummary === null ||
+    decisionSummary === null
+  ) {
+    return null;
   }
 
-  return isWholeRow(row) ? row : null;
+  return {
+    id,
+    createdAt,
+    action,
+    result,
+    identityMode,
+    actorId,
+    policyId,
+    changeSummary,
+    decisionSummary,
+  };
 }
 
 export async function readPlatformHistory(
-  client: Pick<OperatorMfaClient, "rpc">,
+  client: SupabaseClient<Database> | Pick<OperatorMfaClient, "rpc">,
   limit = 50,
 ): Promise<PlatformHistory> {
   try {
-    const { data, error } = await client.rpc("platform_eve_history", {
-      p_limit: limit,
-    });
+    const { data, error } =
+      "from" in client
+        ? await client.rpc("platform_eve_history", { p_limit: limit })
+        : await client.rpc("platform_eve_history", { p_limit: limit });
 
     if (error) {
       return error.code === "42501" ? { kind: "refused" } : { kind: "failed" };
@@ -313,7 +374,7 @@ export async function readPlatformHistory(
     const rows: PlatformHistoryRow[] = [];
 
     for (const value of data) {
-      const row = historyRow(value);
+      const row = parsePlatformHistoryRow(value);
 
       if (!row) {
         return { kind: "failed" };

@@ -2,6 +2,7 @@ import { getAuthContext, requireRoleClass } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { isE2EAuthBypassEnabled } from "@asym/auth/e2e-auth";
 import { custodyImagePath } from "@asym/database/media-address";
+import { toJsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
@@ -243,8 +244,8 @@ export const PATCH = withOperation(
     ) {
       const { error } = await rpcClient.rpc("update_donor_portal_profile", {
         p_tenant_id: ctx.tenantId,
-        p_profile_patch: profileUpdate,
-        p_donor_patch: donorUpdate,
+        p_profile_patch: toJsonObject(profileUpdate),
+        p_donor_patch: toJsonObject(donorUpdate),
       });
 
       if (error) {

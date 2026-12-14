@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -61,7 +62,7 @@ export async function createMissionaryPost({
 }): Promise<CreatePostResult> {
   const { data, error } = await commandClient(supabase).rpc(
     "save_ministry_update",
-    {
+    rpcArgs("save_ministry_update", {
       p_tenant_id: auth.tenantId,
       p_post_id: null,
       p_title: input.title ?? null,
@@ -72,7 +73,7 @@ export async function createMissionaryPost({
       p_publish: input.status === "published",
       p_expected_updated_at: null,
       p_expected_draft: false,
-    },
+    }),
   );
 
   if (error) {

@@ -216,27 +216,30 @@ export function scheduleRpc(): MoneyScheduleRpc {
   };
 }
 
-function scheduleRuntime() {
-  return {
-    rpc: scheduleRpc(),
-    paymentAdapter: () => createStripePaymentAdapter({ secretKey: testKey() }),
-  };
-}
+const createSchedulePaymentAdapter = () =>
+  createStripePaymentAdapter({ secretKey: testKey() });
 
 async function runWithAdminClient() {
   return await runMoneySchedule({
-    ...scheduleRuntime(),
+    rpc: scheduleRpc(),
+    paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
   });
 }
 
 export async function sendFirstPayment(operationId: string) {
-  return await sendOneOperation(scheduleRuntime(), operationId);
+  return await sendOneOperation(
+    { rpc: scheduleRpc(), paymentAdapter: createSchedulePaymentAdapter },
+    operationId,
+  );
 }
 
 export async function sendCancelPayment(operationId: string) {
-  await sendOneOperation(scheduleRuntime(), operationId);
+  await sendOneOperation(
+    { rpc: scheduleRpc(), paymentAdapter: createSchedulePaymentAdapter },
+    operationId,
+  );
 }
 
 export const REPEAT_READ_DEADLINE_MS = 5000;

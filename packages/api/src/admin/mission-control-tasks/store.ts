@@ -15,6 +15,7 @@ import type {
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
@@ -114,7 +115,7 @@ export async function createMissionControlTaskInSupabase(input: {
               record_type: record.type,
               record_id: record.id,
               relationship: record.relationship ?? null,
-              metadata: record.metadata ?? {},
+              metadata: toJsonObject(record.metadata ?? {}),
             })),
           );
 
@@ -130,7 +131,7 @@ export async function createMissionControlTaskInSupabase(input: {
             task_id: taskId,
             actor_profile_id: input.actorProfileId,
             event_type: String(event.type ?? "created"),
-            details: event,
+            details: toJsonObject(event),
           });
 
         if (error) {

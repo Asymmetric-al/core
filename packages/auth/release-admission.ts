@@ -1,10 +1,12 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { hasValidStampKey } from "./front-stamp";
 import { VERIFIED_NAME_TIMEOUT_MS } from "./verified-name";
 
-import type { SiteFunctions } from "@asym/database/types";
+import { rpcArgs } from "@asym/database/types";
+import type { Database, SiteFunctions } from "@asym/database/types";
 
 type AdmissionFunction = SiteFunctions["admit_public_request_v2"];
 
@@ -212,18 +214,16 @@ export function isPublicReleaseAdmissionOn(
   return env.PUBLIC_RELEASES_ENABLED === "true";
 }
 
-function createPublicAdmissionClient(): PublicAdmissionClient | null {
+function createPublicAdmissionClient(): SupabaseClient<Database> | null {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
     return null;
   }
 
-  const client: PublicAdmissionClient = createClient(url, key, {
+  return createClient<Database>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-
-  return client;
 }
 
 export async function withinPublicReadDeadline<T>(
@@ -325,7 +325,7 @@ function admittedRow(raw: unknown, path: string | null): PublicAdmission {
 export async function admitPublicRequest(
   host: string,
   path: string | null,
-  client?: PublicAdmissionClient,
+  client?: SupabaseClient<Database> | PublicAdmissionClient,
 ): Promise<PublicAdmission> {
   let answer: Answer | null;
 
@@ -337,9 +337,16 @@ export async function admitPublicRequest(
     }
 
     answer = await withinPublicReadDeadline((signal) =>
-      admissionClient
-        .rpc("admit_public_request_v2", { p_host: host, p_path: path })
-        .abortSignal(signal),
+      ("from" in admissionClient
+        ? admissionClient.rpc(
+            "admit_public_request_v2",
+            rpcArgs("admit_public_request_v2", { p_host: host, p_path: path }),
+          )
+        : admissionClient.rpc("admit_public_request_v2", {
+            p_host: host,
+            p_path: path,
+          })
+      ).abortSignal(signal),
     );
   } catch {
     return UNAVAILABLE;

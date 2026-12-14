@@ -49,15 +49,60 @@ async function rowsOf<T>(query: QueryResult<T>): Promise<T[]> {
 }
 
 async function hasGivingHistory(supabase: AdminClient, userId: string) {
-  const named = async (table: string, column: string, values: string[]) => {
+  const named = async (
+    table: (typeof MONEY_TABLES)[number],
+    column: "missionary_id" | "donor_id",
+    values: string[],
+  ) => {
     if (values.length === 0) {
       return false;
     }
 
-    const { count, error } = await supabase
-      .from(table)
-      .select("id", { count: "exact", head: true })
-      .in(column, values);
+    let query;
+
+    switch (table) {
+      case "donations": {
+        query = supabase
+          .from("donations")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "donor_pledges": {
+        query = supabase
+          .from("donor_pledges")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "staged_gifts": {
+        query = supabase
+          .from("staged_gifts")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "staged_gift_allocations": {
+        query = supabase
+          .from("staged_gift_allocations")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+
+      case "donation_saga_outbox": {
+        query = supabase
+          .from("donation_saga_outbox")
+          .select("id", { count: "exact", head: true })
+          .in(column, values);
+        break;
+      }
+    }
+
+    const { count, error } = await query;
 
     if (error) {
       throw new Error(error.message);

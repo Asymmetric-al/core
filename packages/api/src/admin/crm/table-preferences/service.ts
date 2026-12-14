@@ -9,6 +9,7 @@ import { ApiHttpError } from "../../../shared/http-errors";
 import { isRecord } from "../../../shared/json-coerce";
 
 import type { RequestSessionClient } from "../../../shared/request-session-client";
+import { rpcArgs, toJson } from "@asym/database/types";
 import type {
   CrmTablePreferencesResponse,
   CrmTableRowActionPreference,
@@ -165,14 +166,14 @@ export async function saveCrmUserTablePreference(
 
   const { data, error } = await input.sessionClient.rpc(
     "save_crm_user_table_preference",
-    {
+    rpcArgs("save_crm_user_table_preference", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_pinned_action_id: pinnedActionId,
       p_pinned_action_id_is_set: input.pinnedActionId !== undefined,
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
-      p_settings_patch: input.settingsPatch ?? {},
-    },
+      p_settings_patch: toJson(input.settingsPatch ?? {}),
+    }),
   );
 
   if (isNoDataFoundError(error)) {
@@ -217,14 +218,14 @@ export async function saveCrmTenantTableDefault(
 
   const { data, error } = await input.sessionClient.rpc(
     "save_crm_tenant_table_default",
-    {
+    rpcArgs("save_crm_tenant_table_default", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_pinned_action_id: pinnedActionId,
       p_pinned_action_id_is_set: input.pinnedActionId !== undefined,
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
-      p_settings_patch: input.settingsPatch ?? {},
-    },
+      p_settings_patch: toJson(input.settingsPatch ?? {}),
+    }),
   );
 
   if (isInsufficientPrivilegeError(error)) {

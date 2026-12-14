@@ -1,4 +1,11 @@
 import { EMPTY_SUPPORT_CONTACT_REF } from "@asym/database/collections/support-hub.schema";
+import {
+  rpcArgs,
+  toJson,
+  toJsonArray,
+  toJsonObject,
+} from "@asym/database/types";
+import type { TablesInsert, TablesUpdate } from "@asym/database/types";
 import { z } from "zod";
 
 import { SupportCannedResponseError } from "../canned-response-error";
@@ -184,80 +191,467 @@ function assertDb(
   );
 }
 
-async function allRows(
-  table: string,
-  columns = "*",
-  order?: { column: string; ascending?: boolean },
-): Promise<SupabaseRow[]> {
+type SupportListTable =
+  | "support_labels"
+  | "support_agents"
+  | "support_teams"
+  | "support_conversation_labels"
+  | "support_macros"
+  | "support_canned_responses"
+  | "support_saved_views"
+  | "support_inboxes"
+  | "support_inbox_settings"
+  | "support_business_hours"
+  | "support_sla_policies"
+  | "support_signatures"
+  | "support_automation_rules"
+  | "support_notification_preferences";
+
+type SupportReadTable = "support_conversations" | "support_signatures";
+
+type SupportDeleteTable =
+  | "support_labels"
+  | "support_macros"
+  | "support_canned_responses"
+  | "support_saved_views"
+  | "support_teams"
+  | "support_business_hours"
+  | "support_sla_policies"
+  | "support_signatures"
+  | "support_automation_rules";
+
+type SupportUpsertMap = {
+  support_labels: TablesInsert<"support_labels">;
+  support_macros: TablesInsert<"support_macros">;
+  support_canned_responses: TablesInsert<"support_canned_responses">;
+  support_saved_views: TablesInsert<"support_saved_views">;
+  support_inbox_settings: TablesInsert<"support_inbox_settings">;
+  support_teams: TablesInsert<"support_teams">;
+  support_business_hours: TablesInsert<"support_business_hours">;
+  support_sla_policies: TablesInsert<"support_sla_policies">;
+  support_signatures: TablesInsert<"support_signatures">;
+  support_automation_rules: TablesInsert<"support_automation_rules">;
+  support_notification_preferences: TablesInsert<"support_notification_preferences">;
+};
+
+type SupportUpdateMap = {
+  support_conversations: TablesUpdate<"support_conversations">;
+  support_sla_policies: TablesUpdate<"support_sla_policies">;
+  support_signatures: TablesUpdate<"support_signatures">;
+  support_automation_rules: TablesUpdate<"support_automation_rules">;
+};
+
+async function allRows(table: SupportListTable): Promise<SupabaseRow[]> {
   const scope = tenantId();
-  let query = client().from(table).select(columns).eq("tenant_id", scope);
 
-  if (order) {
-    query = query.order(order.column, { ascending: order.ascending ?? true });
-  }
+  const read = async () => {
+    switch (table) {
+      case "support_labels": {
+        return await client()
+          .from("support_labels")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
 
-  const { data, error } = await query;
+      case "support_agents": {
+        return await client()
+          .from("support_agents")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_teams": {
+        return await client()
+          .from("support_teams")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_conversation_labels": {
+        return await client()
+          .from("support_conversation_labels")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_macros": {
+        return await client()
+          .from("support_macros")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_canned_responses": {
+        return await client()
+          .from("support_canned_responses")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_saved_views": {
+        return await client()
+          .from("support_saved_views")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_inboxes": {
+        return await client()
+          .from("support_inboxes")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_inbox_settings": {
+        return await client()
+          .from("support_inbox_settings")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_business_hours": {
+        return await client()
+          .from("support_business_hours")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_sla_policies": {
+        return await client()
+          .from("support_sla_policies")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_signatures": {
+        return await client()
+          .from("support_signatures")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_automation_rules": {
+        return await client()
+          .from("support_automation_rules")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+
+      case "support_notification_preferences": {
+        return await client()
+          .from("support_notification_preferences")
+          .select("*")
+          .eq("tenant_id", scope);
+      }
+    }
+  };
+
+  const { data, error } = await read();
   assertDb(error, `${table}.select`);
 
-  return (data ?? []) as unknown as SupabaseRow[];
+  return (data ?? []) as SupabaseRow[];
 }
 
 async function oneRow(
-  table: string,
+  table: SupportReadTable,
   id: string,
-  columns = "*",
 ): Promise<SupabaseRow | null> {
-  const { data, error } = await client()
-    .from(table)
-    .select(columns)
-    .eq("tenant_id", tenantId())
-    .eq("id", id)
-    .maybeSingle();
+  const { data, error } = await (table === "support_conversations"
+    ? client()
+        .from("support_conversations")
+        .select("*")
+        .eq("tenant_id", tenantId())
+        .eq("id", id)
+        .maybeSingle()
+    : client()
+        .from("support_signatures")
+        .select("*")
+        .eq("tenant_id", tenantId())
+        .eq("id", id)
+        .maybeSingle());
 
   assertDb(error, `${table}.select`);
 
   return (data as SupabaseRow | null) ?? null;
 }
 
-async function upsertRow(
-  table: string,
-  payload: JsonRecord,
+async function upsertRow<T extends keyof SupportUpsertMap>(
+  table: T,
+  payload: SupportUpsertMap[T],
 ): Promise<SupabaseRow> {
-  const { data, error } = await client()
-    .from(table)
-    .upsert(payload, { onConflict: "tenant_id,id" })
-    .select()
-    .single();
+  const write = async () => {
+    switch (table) {
+      case "support_labels": {
+        return await client()
+          .from("support_labels")
+          .upsert(payload as SupportUpsertMap["support_labels"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_macros": {
+        return await client()
+          .from("support_macros")
+          .upsert(payload as SupportUpsertMap["support_macros"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_canned_responses": {
+        return await client()
+          .from("support_canned_responses")
+          .upsert(payload as SupportUpsertMap["support_canned_responses"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_saved_views": {
+        return await client()
+          .from("support_saved_views")
+          .upsert(payload as SupportUpsertMap["support_saved_views"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_inbox_settings": {
+        return await client()
+          .from("support_inbox_settings")
+          .upsert(payload as SupportUpsertMap["support_inbox_settings"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_teams": {
+        return await client()
+          .from("support_teams")
+          .upsert(payload as SupportUpsertMap["support_teams"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_business_hours": {
+        return await client()
+          .from("support_business_hours")
+          .upsert(payload as SupportUpsertMap["support_business_hours"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_sla_policies": {
+        return await client()
+          .from("support_sla_policies")
+          .upsert(payload as SupportUpsertMap["support_sla_policies"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_signatures": {
+        return await client()
+          .from("support_signatures")
+          .upsert(payload as SupportUpsertMap["support_signatures"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_automation_rules": {
+        return await client()
+          .from("support_automation_rules")
+          .upsert(payload as SupportUpsertMap["support_automation_rules"], {
+            onConflict: "tenant_id,id",
+          })
+          .select()
+          .single();
+      }
+
+      case "support_notification_preferences": {
+        return await client()
+          .from("support_notification_preferences")
+          .upsert(
+            payload as SupportUpsertMap["support_notification_preferences"],
+            { onConflict: "tenant_id,id" },
+          )
+          .select()
+          .single();
+      }
+    }
+  };
+
+  const { data, error } = await write();
 
   assertDb(error, `${table}.upsert`);
 
   return data as SupabaseRow;
 }
 
-async function updateById(
-  table: string,
+async function updateById<T extends keyof SupportUpdateMap>(
+  table: T,
   id: string,
-  patch: JsonRecord,
+  patch: SupportUpdateMap[T],
 ): Promise<SupabaseRow> {
-  const { data, error } = await client()
-    .from(table)
-    .update({ ...patch, updated_at: nowIso() })
-    .eq("tenant_id", tenantId())
-    .eq("id", id)
-    .select()
-    .single();
+  const stamp = nowIso();
+
+  const write = async () => {
+    switch (table) {
+      case "support_conversations": {
+        return await client()
+          .from("support_conversations")
+          .update({
+            ...(patch as SupportUpdateMap["support_conversations"]),
+            updated_at: stamp,
+          })
+          .eq("tenant_id", tenantId())
+          .eq("id", id)
+          .select()
+          .single();
+      }
+
+      case "support_sla_policies": {
+        return await client()
+          .from("support_sla_policies")
+          .update({
+            ...(patch as SupportUpdateMap["support_sla_policies"]),
+            updated_at: stamp,
+          })
+          .eq("tenant_id", tenantId())
+          .eq("id", id)
+          .select()
+          .single();
+      }
+
+      case "support_signatures": {
+        return await client()
+          .from("support_signatures")
+          .update({
+            ...(patch as SupportUpdateMap["support_signatures"]),
+            updated_at: stamp,
+          })
+          .eq("tenant_id", tenantId())
+          .eq("id", id)
+          .select()
+          .single();
+      }
+
+      case "support_automation_rules": {
+        return await client()
+          .from("support_automation_rules")
+          .update({
+            ...(patch as SupportUpdateMap["support_automation_rules"]),
+            updated_at: stamp,
+          })
+          .eq("tenant_id", tenantId())
+          .eq("id", id)
+          .select()
+          .single();
+      }
+    }
+  };
+
+  const { data, error } = await write();
 
   assertDb(error, `${table}.update`);
 
   return data as SupabaseRow;
 }
 
-async function deleteById(table: string, id: string): Promise<void> {
-  const { error } = await client()
-    .from(table)
-    .delete()
-    .eq("tenant_id", tenantId())
-    .eq("id", id);
+async function deleteById(
+  table: SupportDeleteTable,
+  id: string,
+): Promise<void> {
+  const remove = async () => {
+    switch (table) {
+      case "support_labels": {
+        return await client()
+          .from("support_labels")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_macros": {
+        return await client()
+          .from("support_macros")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_canned_responses": {
+        return await client()
+          .from("support_canned_responses")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_saved_views": {
+        return await client()
+          .from("support_saved_views")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_teams": {
+        return await client()
+          .from("support_teams")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_business_hours": {
+        return await client()
+          .from("support_business_hours")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_sla_policies": {
+        return await client()
+          .from("support_sla_policies")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_signatures": {
+        return await client()
+          .from("support_signatures")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+
+      case "support_automation_rules": {
+        return await client()
+          .from("support_automation_rules")
+          .delete()
+          .eq("tenant_id", tenantId())
+          .eq("id", id);
+      }
+    }
+  };
+
+  const { error } = await remove();
 
   assertDb(error, `${table}.delete`);
 }
@@ -810,7 +1204,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
       });
     },
     async assign(input: AssignConversationInput) {
-      const patch: JsonRecord = {
+      const patch: TablesUpdate<"support_conversations"> = {
         assignee_agent_id: input.assigneeAgentId,
       };
 
@@ -837,7 +1231,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async setStatus(input: SetConversationStatusInput) {
       const stamp = nowIso();
 
-      const patch: JsonRecord = {
+      const patch: TablesUpdate<"support_conversations"> = {
         status: input.status,
         snoozed_until:
           input.status === "snoozed" ? (input.snoozedUntil ?? null) : null,
@@ -913,27 +1307,33 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
   },
   messages: {
     async sendReply(input: SendReplyInput) {
-      const { data, error } = await client().rpc("support_send_reply", {
-        p_tenant_id: tenantId(),
-        p_conversation_id: input.conversationId,
-        p_mode: input.mode,
-        p_body_json: input.payload.json ?? null,
-        p_body_html: input.payload.html,
-        p_body_text: input.payload.text,
-        p_attachments: input.payload.attachments ?? [],
-      });
+      const { data, error } = await client().rpc(
+        "support_send_reply",
+        rpcArgs("support_send_reply", {
+          p_tenant_id: tenantId(),
+          p_conversation_id: input.conversationId,
+          p_mode: input.mode,
+          p_body_json: toJson(input.payload.json ?? null),
+          p_body_html: input.payload.html,
+          p_body_text: input.payload.text,
+          p_attachments: toJson(input.payload.attachments ?? []),
+        }),
+      );
 
       assertDb(error, "support_send_reply");
 
       return toCommandMessage(data);
     },
     async addPrivateNote(input: AddPrivateNoteInput) {
-      const { data, error } = await client().rpc("support_add_private_note", {
-        p_tenant_id: tenantId(),
-        p_conversation_id: input.conversationId,
-        p_body_text: input.bodyText,
-        p_body_html: input.bodyHtml ?? null,
-      });
+      const { data, error } = await client().rpc(
+        "support_add_private_note",
+        rpcArgs("support_add_private_note", {
+          p_tenant_id: tenantId(),
+          p_conversation_id: input.conversationId,
+          p_body_text: input.bodyText,
+          p_body_html: input.bodyHtml ?? null,
+        }),
+      );
 
       assertDb(error, "support_add_private_note");
 
@@ -973,7 +1373,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           owner_agent_id: input.ownerAgentId,
           name: input.name,
           description: input.description,
-          actions: input.actions,
+          actions: toJsonArray(input.actions),
           updated_at: nowIso(),
         }),
       );
@@ -1033,7 +1433,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           name: input.name,
           slug: input.slug,
           scope: input.scope,
-          filter: input.filter,
+          filter: toJsonObject(input.filter),
           updated_at: nowIso(),
         }),
       );
@@ -1049,7 +1449,7 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           name: input.name,
           slug: input.slug,
           scope: input.scope,
-          filter: input.filter,
+          filter: toJsonObject(input.filter),
           updated_at: nowIso(),
         })
         .eq("tenant_id", tenantId())
@@ -1162,8 +1562,8 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           id: input.id ?? genId("biz-hours"),
           name: input.name,
           timezone: input.timezone,
-          weekly_schedule: input.weeklySchedule,
-          holidays: input.holidays,
+          weekly_schedule: toJsonArray(input.weeklySchedule),
+          holidays: toJsonArray(input.holidays),
           is_default: input.isDefault,
           updated_at: nowIso(),
         }),
@@ -1277,8 +1677,8 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           description: input.description,
           enabled: input.enabled,
           trigger: input.trigger,
-          conditions: input.conditions,
-          actions: input.actions,
+          conditions: toJsonArray(input.conditions),
+          actions: toJsonArray(input.actions),
           updated_at: nowIso(),
         }),
       );

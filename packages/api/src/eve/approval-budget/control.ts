@@ -17,6 +17,7 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveSessionIdentity } from "../session-ownership/types";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 function identityParams(auth: AuthenticatedContext) {
   return verifiedIdentityParams(
@@ -34,7 +35,7 @@ function verifiedIdentityParams(identity: EveVerifiedAuditIdentity) {
   return {
     p_actor_id: identity.actorId,
     p_actor_profile_id: identity.actorProfileId,
-    p_actor_role: identity.actorRole,
+    p_actor_role: identity.actorRole ?? null,
     p_tenant_id: identity.tenantId,
     p_initiator_type: identity.initiatorType,
     p_initiator_id: identity.initiatorId,
@@ -165,14 +166,14 @@ export async function executeEvePolicyTracer(input: {
   if (input.sessionClient) {
     const { data, error } = await commandClient(input.sessionClient).rpc(
       "consult_eve_policy_for_session",
-      {
+      rpcArgs("consult_eve_policy_for_session", {
         p_tenant_id: input.auth.tenantId,
         p_action_id: input.actionId,
         p_target_key: input.targetKey,
         p_approval_id: input.approvalId ?? null,
         p_decision_id: crypto.randomUUID(),
         p_audit_id: crypto.randomUUID(),
-      },
+      }),
     );
 
     if (error || !data) {
@@ -206,14 +207,14 @@ export async function executeEvePolicyTracerAsIdentity(input: {
 }): Promise<EvePolicyConsultResult> {
   const { data, error } = await input.supabaseAdmin.rpc(
     "consult_eve_approval_budget_policy",
-    {
+    rpcArgs("consult_eve_approval_budget_policy", {
       p_action_id: input.actionId,
       p_target_key: input.targetKey,
       p_approval_id: input.approvalId ?? null,
       p_decision_id: crypto.randomUUID(),
       p_audit_id: crypto.randomUUID(),
       ...verifiedIdentityParams(input.identity),
-    },
+    }),
   );
 
   if (error || !data) {
@@ -254,12 +255,12 @@ export async function requestEvePolicyApproval(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "request_eve_policy_approval",
-    {
+    rpcArgs("request_eve_policy_approval", {
       p_action_id: input.actionId,
       p_target_key: input.targetKey,
       p_audit_id: crypto.randomUUID(),
       ...identityParams(input.auth),
-    },
+    }),
   );
 
   if (error || typeof data !== "string") {
@@ -323,13 +324,13 @@ export async function decideEvePolicyApproval(input: {
 
   const { error } = await input.supabaseAdmin!.rpc(
     "decide_eve_policy_approval",
-    {
+    rpcArgs("decide_eve_policy_approval", {
       p_approval_id: input.approvalId,
       p_approved: input.approved,
       p_reason: input.reason,
       p_audit_id: crypto.randomUUID(),
       ...identityParams(input.auth),
-    },
+    }),
   );
 
   if (error) {

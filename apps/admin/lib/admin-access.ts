@@ -16,13 +16,12 @@ import type { MCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { z } from "zod";
 
 import type { DocumentScope } from "@asym/database/document-scope";
+import type { Tables } from "@asym/database/types";
 
-type AdminShellProfile = {
-  avatar_url: string | null;
-  email: string;
-  first_name: string | null;
-  last_name: string | null;
-};
+type AdminShellProfile = Pick<
+  Tables<"profiles">,
+  "avatar_url" | "email" | "first_name" | "last_name"
+>;
 
 const adminShellTenantRowSchema = z.object({
   id: z.guid(),
@@ -192,7 +191,7 @@ async function loadShellState(
         .from("profiles")
         .select("email, first_name, last_name, avatar_url")
         .eq("user_id", userId)
-        .maybeSingle<AdminShellProfile>(),
+        .maybeSingle(),
       serverClient.rpc("current_tenant_shell"),
     ]);
 

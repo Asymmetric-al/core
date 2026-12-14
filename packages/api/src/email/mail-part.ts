@@ -5,7 +5,7 @@ import {
   withholdMail,
   withoutAddress,
 } from "./gateway";
-import type { MailDependencies } from "./gateway";
+import type { MailClient, MailDependencies } from "./gateway";
 import {
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,
@@ -70,11 +70,14 @@ function sweptRecord(value: unknown): SweptRecord | null {
 }
 
 export async function runMailPart(input: {
-  supabaseAdmin: unknown;
+  supabaseAdmin: MailClient;
   deps: MailDependencies;
   limit?: number;
 }): Promise<MailPartResult> {
-  const client = mailClient(input.supabaseAdmin);
+  const client =
+    "from" in input.supabaseAdmin
+      ? mailClient(input.supabaseAdmin)
+      : input.supabaseAdmin;
 
   const result: MailPartResult = {
     expired: 0,

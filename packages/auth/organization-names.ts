@@ -1,3 +1,6 @@
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 export interface OrganizationNamesRpcClient {
   rpc(
     fn: "current_user_organizations",
@@ -14,10 +17,38 @@ export class OrganizationNamesReadError extends Error {
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function parseOrganizationNameRow(
+  value: unknown,
+): { tenantId: string; name: string } | null {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+
+  const tenantId = value.tenant_id;
+  const name = value.name;
+
+  if (
+    typeof tenantId !== "string" ||
+    !CANONICAL_UUID.test(tenantId) ||
+    typeof name !== "string"
+  ) {
+    return null;
+  }
+
+  return { tenantId, name };
+}
+
 export async function readOrganizationNames(
-  client: OrganizationNamesRpcClient,
+  client: SupabaseClient<Database> | OrganizationNamesRpcClient,
 ): Promise<ReadonlyMap<string, string>> {
-  const { data, error } = await client.rpc("current_user_organizations");
+  const { data, error } =
+    "from" in client
+      ? await client.rpc("current_user_organizations")
+      : await client.rpc("current_user_organizations");
 
   if (error) {
     throw new OrganizationNamesReadError("current_user_organizations failed", {
@@ -33,23 +64,16 @@ export async function readOrganizationNames(
 
   const names = new Map<string, string>();
 
-  for (const row of data as unknown[]) {
-    const { tenant_id: tenantId, name } = (row ?? {}) as Record<
-      string,
-      unknown
-    >;
+  for (const row of data) {
+    const parsed = parseOrganizationNameRow(row);
 
-    if (
-      typeof tenantId !== "string" ||
-      !CANONICAL_UUID.test(tenantId) ||
-      typeof name !== "string"
-    ) {
+    if (!parsed) {
       throw new OrganizationNamesReadError(
         "current_user_organizations returned a malformed row",
       );
     }
 
-    names.set(tenantId, name);
+    names.set(parsed.tenantId, parsed.name);
   }
 
   return names;

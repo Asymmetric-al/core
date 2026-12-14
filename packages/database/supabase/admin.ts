@@ -1,15 +1,16 @@
 import { serverEnv } from "@asym/env";
 import { createClient } from "@supabase/supabase-js";
 
+import type { Database } from "../types/supabase.generated";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type AdminSupabaseClient = SupabaseClient;
+export type AdminSupabaseClient = SupabaseClient<Database>;
 
 type AdminClientResult =
-  | { client: SupabaseClient; error: null }
+  | { client: AdminSupabaseClient; error: null }
   | { client: null; error: string };
 
-let cachedClient: SupabaseClient | null | undefined;
+let cachedClient: AdminSupabaseClient | null | undefined;
 let cachedError: string | null = null;
 
 const missingServiceKey = "SUPABASE_SERVICE_ROLE_KEY is not configured";
@@ -51,7 +52,7 @@ export function getAdminClient(): AdminClientResult {
     return { client: null, error: cachedError };
   }
 
-  cachedClient = createClient(url, serviceRoleKey, {
+  cachedClient = createClient<Database>(url, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,

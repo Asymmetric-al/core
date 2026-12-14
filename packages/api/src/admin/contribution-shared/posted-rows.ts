@@ -15,18 +15,18 @@ export interface PostedContributionRowsClient {
   }>;
 }
 
-export type PostedContributionRowsSourceClient =
-  | PostedContributionRowsClient
-  | Pick<RequestSessionClient, "rpc">;
+export type PostedContributionRowsReader = (args: {
+  p_tenant_id: string;
+  p_donation_ids: string[];
+}) => PromiseLike<{
+  data: unknown;
+  error: { message?: string | null } | null;
+}>;
 
-export function asPostedContributionRowsClient(
-  client: PostedContributionRowsSourceClient,
-): PostedContributionRowsClient {
-  return {
-    rpc: (fn, args) =>
-      (client as unknown as PostedContributionRowsClient).rpc(fn, args),
-  };
-}
+export type PostedContributionRowsSourceClient =
+  | RequestSessionClient
+  | PostedContributionRowsClient
+  | PostedContributionRowsReader;
 
 export interface StaffPostedContributionRow {
   donationId: string;
@@ -220,7 +220,11 @@ export function parseStaffPostedContributionRows(
 }
 
 export async function loadStaffPostedContributionRows(
-  client: Partial<PostedContributionRowsClient> | null | undefined,
+  client:
+    | PostedContributionRowsSourceClient
+    | Partial<PostedContributionRowsClient>
+    | null
+    | undefined,
   tenantId: string,
   donationIds: readonly string[],
 ): Promise<Map<string, StaffPostedContributionRow>> {
@@ -237,14 +241,27 @@ export async function loadStaffPostedContributionRows(
     );
   }
 
-  if (!client || typeof client.rpc !== "function") {
+  const args = {
+    p_tenant_id: tenantId,
+    p_donation_ids: uniqueIds,
+  };
+
+  let result: {
+    data: unknown;
+    error: { message?: string | null } | null;
+  };
+
+  if (typeof client === "function") {
+    result = await client(args);
+  } else if (client && "from" in client) {
+    result = await client.rpc("staff_posted_contribution_rows", args);
+  } else if (client && typeof client.rpc === "function") {
+    result = await client.rpc("staff_posted_contribution_rows", args);
+  } else {
     throw new ApiHttpError(500, "Posted contribution row reader unavailable.");
   }
 
-  const { data, error } = await client.rpc("staff_posted_contribution_rows", {
-    p_tenant_id: tenantId,
-    p_donation_ids: uniqueIds,
-  });
+  const { data, error } = result;
 
   if (error) {
     throw new ApiHttpError(

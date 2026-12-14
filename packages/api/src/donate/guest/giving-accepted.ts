@@ -43,8 +43,8 @@ export async function acceptedGivingTargets(
       const config = await askGivingConfig(
         {
           ...open,
-          rpc: async (...call: Parameters<GivingConfigRpc>) => {
-            const answer = await open.rpc(...call);
+          call: async (...call: Parameters<GivingConfigRpc>) => {
+            const answer = await open.call(...call);
             refused =
               !answer.error &&
               Array.isArray(answer.data) &&
