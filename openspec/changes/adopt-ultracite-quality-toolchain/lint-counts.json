@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "058820fc89dc7ae7536b53f33521d5a041a036b5",
+  "revision": "8edd827df95e8052e3242a7cd82ca05d149c8b10",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -1920,7 +1920,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 14
+      "count": 15
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
