@@ -16,8 +16,37 @@ export function overflows(extent: ScrollExtent) {
   );
 }
 
+function observeChildren(observer: ResizeObserver, element: HTMLElement) {
+  for (const child of element.children) {
+    observer.observe(child);
+  }
+}
+
 function watchContent(element: HTMLElement, notify: () => void) {
-  const changes = new MutationObserver(notify);
+  let sizes: ResizeObserver | null = null;
+
+  if ("ResizeObserver" in globalThis) {
+    sizes = new ResizeObserver(() => {
+      notify();
+    });
+    sizes.observe(element);
+    observeChildren(sizes, element);
+  }
+
+  const changes = new MutationObserver((records) => {
+    if (
+      sizes !== null &&
+      records.some(
+        (record) => record.type === "childList" && record.target === element,
+      )
+    ) {
+      sizes.disconnect();
+      sizes.observe(element);
+      observeChildren(sizes, element);
+    }
+
+    notify();
+  });
 
   changes.observe(element, {
     childList: true,
@@ -27,6 +56,7 @@ function watchContent(element: HTMLElement, notify: () => void) {
   window.addEventListener("resize", notify);
 
   return () => {
+    sizes?.disconnect();
     changes.disconnect();
     window.removeEventListener("resize", notify);
   };

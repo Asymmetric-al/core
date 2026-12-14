@@ -236,7 +236,9 @@ function NodeTable({ detail }: { detail: RunDetailView }) {
       </TableHeader>
       <TableBody>
         {nodes.map((node) => {
-          const timing = node.node_id in timings ? timings[node.node_id] : null;
+          const timing = Object.hasOwn(timings, node.node_id)
+            ? timings[node.node_id]
+            : null;
 
           return (
             <TableRow key={node.node_id}>
