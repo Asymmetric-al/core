@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import pg from "pg";
+import { Client } from "pg";
 
 import {
   createGivingWorld,
@@ -19,21 +19,49 @@ import {
 } from "./helpers/public-release";
 import type { FrameWorld } from "./helpers/public-release";
 
+declare global {
+  interface Window {
+    __frameMarkup?: number;
+  }
+}
+
 const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const GIVE_ADDRESS = new RegExp(`^/checkout\\?(fund_id|missionary_id)=${ID}$`);
 
-let db: pg.Client;
-let giving: GivingWorld;
-let world: FrameWorld;
+let db: Client | null = null;
+let giving: GivingWorld | null = null;
+let world: FrameWorld | null = null;
 
-const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
+function requireDb(): Client {
+  if (!db) {
+    throw new Error("Expected public-site-frames database client");
+  }
 
-async function giveAddresses(scope: Locator) {
-  return await scope
-    .locator('a[href*="/checkout"]')
-    .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+  return db;
+}
+
+function requireWorld(): FrameWorld {
+  if (!world) {
+    throw new Error("Expected public-site-frames fixture world");
+  }
+
+  return world;
+}
+
+const at = (path: string) => `${releaseOrigin(requireWorld().host)}${path}`;
+
+async function giveAddresses(scope: Locator): Promise<string[]> {
+  return await scope.locator('a[href*="/checkout"]').evaluateAll((links) => {
+    const readHref = (element: Element) => element.getAttribute("href");
+
+    return links.flatMap((link) => {
+      const href = readHref(link);
+
+      return href === null ? [] : [href];
+    });
+  });
 }
 
 async function expectNoLegalName(page: Page) {
@@ -49,18 +77,20 @@ test.beforeAll(async () => {
     );
   }
 
-  db = new pg.Client({ connectionString: DB_URL });
-  await db.connect();
-  giving = await createGivingWorld(db, journeyAccounts());
-  world = await seedFrameWorld(db, giving);
+  const client = new Client({ connectionString: DB_URL });
+  await client.connect();
+  db = client;
+  const seededGiving = await createGivingWorld(client, journeyAccounts());
+  giving = seededGiving;
+  world = await seedFrameWorld(client, seededGiving);
 });
 
 test.afterAll(async () => {
-  if (giving) {
+  if (db && giving) {
     await removeGivingWorld(db, giving);
   }
 
-  if (world) {
+  if (db && world) {
     await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
   }
 
@@ -70,10 +100,15 @@ test.afterAll(async () => {
 test("a worker's page shows the worker's frame by the alias, with the approved tagline, story and public update as text, and Give to the worker by its ID where checkout takes the gift", async ({
   page,
 }) => {
+  const activeDb = requireDb();
+  const activeWorld = requireWorld();
+
   expect(
-    await checkoutTakes(db, world.host, [{ missionary_id: world.worker }]),
+    await checkoutTakes(activeDb, activeWorld.host, [
+      { missionary_id: activeWorld.worker },
+    ]),
   ).toBe(true);
-  const response = await page.goto(at(world.paths.worker));
+  const response = await page.goto(at(activeWorld.paths.worker));
   expect(response?.status()).toBe(200);
   const frame = page.getByRole("region", { name: FRAME_WORDS.alias });
   await expect(
@@ -96,13 +131,9 @@ test("a worker's page shows the worker's frame by the alias, with the approved t
   await expect(frame.locator("img, iframe, video, embed, object")).toHaveCount(
     0,
   );
-  expect(
-    await page.evaluate(
-      () => (window as { __frameMarkup?: number }).__frameMarkup,
-    ),
-  ).toBeUndefined();
+  expect(await page.evaluate(() => window.__frameMarkup)).toBeUndefined();
   expect(await giveAddresses(frame)).toEqual([
-    `/checkout?missionary_id=${world.worker}`,
+    `/checkout?missionary_id=${activeWorld.worker}`,
   ]);
   await expect(frame.getByRole("link")).toHaveCount(1);
   await expect(
@@ -118,16 +149,21 @@ test("a worker's page shows the worker's frame by the alias, with the approved t
 test("a worker's project page names the fund by the worker's published name, never by the fund's staff-written name or note, with Give to the fund by its ID, and once checkout would refuse the fund, the next request keeps the frame and drops Give", async ({
   page,
 }) => {
+  const activeDb = requireDb();
+  const activeWorld = requireWorld();
+
   expect(
-    await checkoutTakes(db, world.host, [{ fund_id: world.funds.project }]),
+    await checkoutTakes(activeDb, activeWorld.host, [
+      { fund_id: activeWorld.funds.project },
+    ]),
   ).toBe(true);
-  expect((await page.goto(at(world.paths.project)))?.status()).toBe(200);
+  expect((await page.goto(at(activeWorld.paths.project)))?.status()).toBe(200);
   const frame = page.getByRole("region", { name: FRAME_WORDS.alias });
   await expect(
     frame.getByRole("heading", { level: 2, name: FRAME_WORDS.alias }),
   ).toBeVisible();
   expect(await giveAddresses(frame)).toEqual([
-    `/checkout?fund_id=${world.funds.project}`,
+    `/checkout?fund_id=${activeWorld.funds.project}`,
   ]);
   await expect(
     frame.getByRole("link", { name: `Give to ${FRAME_WORDS.alias}` }),
@@ -137,11 +173,13 @@ test("a worker's project page names the fund by the worker's published name, nev
   expect(html).not.toContain(FRAME_WORDS.projectNote);
   await expectNoLegalName(page);
 
-  await closeFund(db, world, world.funds.project);
+  await closeFund(activeDb, activeWorld, activeWorld.funds.project);
   expect(
-    await checkoutTakes(db, world.host, [{ fund_id: world.funds.project }]),
+    await checkoutTakes(activeDb, activeWorld.host, [
+      { fund_id: activeWorld.funds.project },
+    ]),
   ).toBe(false);
-  expect((await page.goto(at(world.paths.project)))?.status()).toBe(200);
+  expect((await page.goto(at(activeWorld.paths.project)))?.status()).toBe(200);
   await expect(
     page.getByRole("region", { name: FRAME_WORDS.alias }),
   ).toBeVisible();
@@ -153,7 +191,9 @@ test("a worker's project page names the fund by the worker's published name, nev
 test("a restricted worker's link-only page names the worker by the alias only, with no update", async ({
   page,
 }) => {
-  const response = await page.goto(at(world.paths.restricted));
+  const activeDb = requireDb();
+  const activeWorld = requireWorld();
+  const response = await page.goto(at(activeWorld.paths.restricted));
   expect(response?.status()).toBe(200);
   expect(response?.headers()["x-robots-tag"]).toBe("noindex");
   const frame = page.getByRole("region", { name: FRAME_WORDS.restrictedAlias });
@@ -162,12 +202,12 @@ test("a restricted worker's link-only page names the worker by the alias only, w
   ).toBeVisible();
   await expect(page.getByText(FRAME_WORDS.restrictedUpdate)).toHaveCount(0);
   expect(
-    await checkoutTakes(db, world.host, [
-      { missionary_id: world.restrictedWorker },
+    await checkoutTakes(activeDb, activeWorld.host, [
+      { missionary_id: activeWorld.restrictedWorker },
     ]),
   ).toBe(true);
   expect(await giveAddresses(frame)).toEqual([
-    `/checkout?missionary_id=${world.restrictedWorker}`,
+    `/checkout?missionary_id=${activeWorld.restrictedWorker}`,
   ]);
   await expect(
     frame.getByRole("link", { name: `Give to ${FRAME_WORDS.restrictedAlias}` }),
@@ -178,15 +218,20 @@ test("a restricted worker's link-only page names the worker by the alias only, w
 test("restricting a worker removes the worker's listed page and its frame on the next request, with the caches warm", async ({
   page,
 }) => {
+  const activeDb = requireDb();
+  const activeWorld = requireWorld();
+
   for (let warm = 0; warm < 2; warm += 1) {
-    expect((await page.goto(at(world.paths.restrict)))?.status()).toBe(200);
+    expect((await page.goto(at(activeWorld.paths.restrict)))?.status()).toBe(
+      200,
+    );
     await expect(
       page.getByRole("region", { name: FRAME_WORDS.restrictAlias }),
     ).toBeVisible();
   }
 
-  await restrictFrameWorker(db, world);
-  expect((await page.goto(at(world.paths.restrict)))?.status()).toBe(404);
+  await restrictFrameWorker(activeDb, activeWorld);
+  expect((await page.goto(at(activeWorld.paths.restrict)))?.status()).toBe(404);
   await expect(
     page.getByRole("region", { name: FRAME_WORDS.restrictAlias }),
   ).toHaveCount(0);
@@ -195,11 +240,18 @@ test("restricting a worker removes the worker's listed page and its frame on the
 test("the home page lists the organization's own funds checkout takes a gift to, each with Give by its ID, and leaves out the fund checkout refuses", async ({
   page,
 }) => {
+  const activeDb = requireDb();
+  const activeWorld = requireWorld();
+
   expect(
-    await checkoutTakes(db, world.host, [{ fund_id: world.funds.org }]),
+    await checkoutTakes(activeDb, activeWorld.host, [
+      { fund_id: activeWorld.funds.org },
+    ]),
   ).toBe(true);
   expect(
-    await checkoutTakes(db, world.host, [{ fund_id: world.funds.unbound }]),
+    await checkoutTakes(activeDb, activeWorld.host, [
+      { fund_id: activeWorld.funds.unbound },
+    ]),
   ).toBe(false);
   const response = await page.goto(at("/"));
   expect(response?.status()).toBe(200);
@@ -218,7 +270,7 @@ test("the home page lists the organization's own funds checkout takes a gift to,
   await expect(list.getByText(FRAME_WORDS.orgNote)).toBeVisible();
   await expect(list.getByText(FRAME_WORDS.unboundFund)).toHaveCount(0);
   expect(await giveAddresses(list)).toEqual([
-    `/checkout?fund_id=${world.funds.org}`,
+    `/checkout?fund_id=${activeWorld.funds.org}`,
   ]);
   await expect(
     list.getByRole("link", { name: `Give to ${FRAME_WORDS.orgFund}` }),
@@ -252,13 +304,18 @@ test("a link to the home page's Support our ministry lands on the list, though t
 test("every call to give the frames and the home page's list draw addresses checkout by a fund's or worker's ID, and none names a fund", async ({
   page,
 }) => {
+  const activeWorld = requireWorld();
   const seen: string[] = [];
 
-  for (const path of ["/", world.paths.worker, world.paths.restricted]) {
+  for (const path of [
+    "/",
+    activeWorld.paths.worker,
+    activeWorld.paths.restricted,
+  ]) {
     expect((await page.goto(at(path)))?.status(), path).toBe(200);
     const drawn = page.locator("section[aria-labelledby]");
     await expect(drawn.first()).toBeVisible();
-    seen.push(...((await giveAddresses(drawn)) as string[]));
+    seen.push(...(await giveAddresses(drawn)));
   }
 
   expect(seen.length).toBeGreaterThanOrEqual(3);

@@ -1,28 +1,25 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(
+  bundleState.temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-dialog-dismissal-"),
   );
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -37,20 +34,10 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
-  const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
-});
-
-test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
-  }
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.css = await compileTailwindCss(
+    path.join(root, "packages/ui/styles/globals.css"),
+  );
 });
 
 test.beforeEach(async ({ page }) => {
@@ -59,8 +46,14 @@ test.beforeEach(async ({ page }) => {
   await page.setContent(
     '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Dialog dismissal</title></head><body><div id="root"></div></body></html>',
   );
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: javascript });
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
+});
+
+test.afterAll(async () => {
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 for (const replacement of [false, true]) {
@@ -103,9 +96,13 @@ for (const replacement of [false, true]) {
           });
           // Register the real CSS exit before canceling it, as happens when a
           // transition's dependent property changes during dismissal.
-          await new Promise<void>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-          );
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                resolve();
+              });
+            });
+          });
 
           const animations = element
             .getAnimations()

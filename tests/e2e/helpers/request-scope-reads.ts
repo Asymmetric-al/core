@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import pg from "pg";
+import type { Page, Response } from "@playwright/test";
+import { Client } from "pg";
+import { z } from "zod";
 
 import {
   AUTH_MAIL_SECOND_TENANT_ID,
@@ -24,10 +25,10 @@ export const DEMO = AUTH_MAIL_TENANT_ID;
 export const SECOND = AUTH_MAIL_SECOND_TENANT_ID;
 
 /** The organizations' names, as the choosers and the shell show them (supabase/seed.sql). */
-export const ORGANIZATION_NAME: Record<string, string> = {
+export const ORGANIZATION_NAME = {
   [DEMO]: "GiveHope Demo Organization",
   [SECOND]: "Harbor Light Mission",
-};
+} as const;
 
 /** The seed's people; every seeded login uses the demo password. */
 export const SEEDED_PASSWORD = "demo-password";
@@ -54,7 +55,7 @@ export const SEEDED = {
 
 export async function withOwner<T>(
   env: AuthMailEnv,
-  run: (db: pg.Client) => Promise<T>,
+  run: (db: Client) => Promise<T>,
 ): Promise<T> {
   if (!env.dbUrl) {
     throw new Error(
@@ -62,7 +63,7 @@ export async function withOwner<T>(
     );
   }
 
-  const db = new pg.Client({ connectionString: env.dbUrl });
+  const db = new Client({ connectionString: env.dbUrl });
   await db.connect();
 
   try {
@@ -79,7 +80,12 @@ export async function ownerIds(
   params: unknown[],
 ): Promise<string[]> {
   return await withOwner(env, async (db) =>
-    (await db.query(sql, params)).rows
+    (
+      await db.query<Record<string, string | number | boolean | null>>(
+        sql,
+        params,
+      )
+    ).rows
       .map((row) => String(Object.values(row)[0]))
       .sort(),
   );
@@ -134,7 +140,10 @@ export async function createPerson(
   });
 
   expect(response.status, await response.clone().text()).toBe(200);
-  const { id: userId } = (await response.json()) as { id: string };
+
+  const { id: userId } = z
+    .object({ id: z.string() })
+    .parse(await response.json());
 
   const ids = await withOwner(env, async (db) => {
     await db.query("delete from authz.memberships where user_id = $1", [
@@ -155,11 +164,17 @@ export async function createPerson(
         ],
       );
 
-      created[`${row.tenantId}:${row.role}`] = inserted[0]!.id;
+      const insertedRow = inserted[0];
+
+      if (!insertedRow) {
+        throw new Error("Expected membership insert to return a row id.");
+      }
+
+      created[`${row.tenantId}:${row.role}`] = insertedRow.id;
 
       if (row.role === "staff") {
         created[`${row.tenantId}:${row.role}:${row.staffRole}`] =
-          inserted[0]!.id;
+          insertedRow.id;
       }
     }
 
@@ -215,9 +230,9 @@ export interface Fixtures {
   missionaryInDemo: string;
   missionaryInSecond: string;
   partnerInDemo: string;
-  partnersInSecond: string[];
+  partnersInSecond: [string, string];
   secondDonor: string;
-  secondGifts: string[];
+  secondGifts: [string, string];
   secondFund: string;
   secondFeedPreferences: string;
 }
@@ -228,15 +243,17 @@ export async function addFixtures(
 ): Promise<Fixtures> {
   const tag = randomUUID().slice(0, 6);
   const id = () => randomUUID();
+  const partnersInSecond: [string, string] = [id(), id()];
+  const secondGifts: [string, string] = [id(), id()];
 
   const f: Fixtures = {
     tag,
     missionaryInDemo: id(),
     missionaryInSecond: id(),
     partnerInDemo: id(),
-    partnersInSecond: [id(), id()],
+    partnersInSecond,
     secondDonor: id(),
-    secondGifts: [id(), id()],
+    secondGifts,
     secondFund: id(),
     secondFeedPreferences: id(),
   };
@@ -269,8 +286,8 @@ export async function addFixtures(
 
     for (const [partner, tenant, name] of [
       [f.partnerInDemo, DEMO, `Demo partner ${tag}`],
-      [f.partnersInSecond[0]!, SECOND, `Harbor partner A ${tag}`],
-      [f.partnersInSecond[1]!, SECOND, `Harbor partner B ${tag}`],
+      [f.partnersInSecond[0], SECOND, `Harbor partner A ${tag}`],
+      [f.partnersInSecond[1], SECOND, `Harbor partner B ${tag}`],
     ] as const)
     // Named to the missionary, so the partners list shows the name rather
     // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
@@ -304,8 +321,8 @@ export async function addFixtures(
     );
 
     for (const [gift, amount] of [
-      [f.secondGifts[0]!, 40],
-      [f.secondGifts[1]!, 60],
+      [f.secondGifts[0], 40],
+      [f.secondGifts[1], 60],
     ] as const) {
       await db.query(
         `insert into public.donations (id, tenant_id, donor_id, fund_id, amount)
@@ -459,10 +476,14 @@ export function collectReads(
  * could be read. A read the previous page started is answered after that
  * page is gone, with a body no longer available, so it does not count.
  */
+export interface RequestCounter {
+  count: number;
+}
+
 export async function nextRead(
   page: Page,
   path: RegExp,
-  action: () => Promise<unknown>,
+  action: () => Promise<Response | null> | Promise<void>,
 ): Promise<PageRead> {
   const reads = collectReads(page, path);
   await action();
@@ -473,7 +494,15 @@ export async function nextRead(
     })
     .toBe(true);
 
-  return reads.filter((read) => read.json !== null).at(-1)!;
+  for (let index = reads.length - 1; index >= 0; index -= 1) {
+    const candidate = reads[index];
+
+    if (candidate && candidate.json !== null) {
+      return candidate;
+    }
+  }
+
+  throw new Error(`Expected a readable answer to ${path}.`);
 }
 
 /** The tenant and assignment the page was rendered for (its document scope). */
@@ -493,9 +522,7 @@ export async function documentScopeHeaders(page: Page) {
  * Removes the two scope headers from every request the page makes, as a
  * stale tab would send them. Returns how many requests had one to remove.
  */
-export async function stripScopeHeaders(
-  page: Page,
-): Promise<{ count: number }> {
+export async function stripScopeHeaders(page: Page): Promise<RequestCounter> {
   const stripped = { count: 0 };
   await page.route("**/*", async (route) => {
     const headers = { ...route.request().headers() };
@@ -513,7 +540,7 @@ export async function stripScopeHeaders(
 }
 
 /** Counts the documents the page loads (main-frame navigations that reach the server). */
-export function countDocumentLoads(page: Page): { count: number } {
+export function countDocumentLoads(page: Page): RequestCounter {
   const loads = { count: 0 };
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {

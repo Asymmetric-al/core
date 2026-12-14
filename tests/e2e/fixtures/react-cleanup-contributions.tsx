@@ -24,7 +24,10 @@ function Fixture() {
   const opener = React.useRef<HTMLElement | null>(null);
 
   const handleOpen = (source: typeof surface) => {
-    opener.current = document.activeElement as HTMLElement;
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setSurface(source);
     setOpen(true);
   };
@@ -80,7 +83,13 @@ const client = new QueryClient({
   },
 });
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <MotionProvider>
       <TooltipProvider>

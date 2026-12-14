@@ -1,29 +1,93 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
 
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
+async function openMobileSearchIfNeeded(toolbar: Locator, width: number) {
+  if (width < 640) {
+    await toolbar
+      .getByRole("button", { name: "Open search", exact: true })
+      .click();
+  }
+}
+
+async function verifyMobileSearchToggleIfNeeded(
+  page: Page,
+  toolbar: Locator,
+  search: Locator,
+  width: number,
+) {
+  if (width >= 640) {
+    return;
+  }
+
+  const toggle = toolbar.getByRole("button", {
+    name: "Close search",
+    exact: true,
+  });
+
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(search).toHaveCount(0);
+
+  const openSearch = toolbar.getByRole("button", {
+    name: "Open search",
+    exact: true,
+  });
+
+  await expect(openSearch).toHaveAttribute("aria-expanded", "false");
+  await expect(openSearch).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(search).toBeFocused();
+}
+
+async function verifyDesktopExportIfNeeded(
+  page: Page,
+  toolbar: Locator,
+  width: number,
+) {
+  if (width < 640) {
+    return;
+  }
+
+  await toolbar
+    .getByRole("button", { name: "Export table", exact: true })
+    .focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("exports")).toHaveText("1");
+}
+
+async function verifyMobileCloseDisabledIfNeeded(
+  toolbar: Locator,
+  width: number,
+) {
+  if (width < 640) {
+    await expect(
+      toolbar.getByRole("button", { name: "Close search", exact: true }),
+    ).toBeDisabled();
+  }
+}
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(
+  bundleState.temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-data-table-accessibility-"),
   );
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -39,19 +103,17 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
+  bundleState.javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
@@ -68,8 +130,8 @@ for (const theme of ["light", "dark"]) {
       await page.setContent(
         `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Table accessibility</title></head><body><div id="root"></div></body></html>`,
       );
-      await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: javascript });
+      await page.addStyleTag({ content: bundleState.css });
+      await page.addScriptTag({ content: bundleState.javascript });
       const toolbar = page.getByTestId("toolbar");
       const pagination = page.getByTestId("pagination");
       await expect(
@@ -96,11 +158,7 @@ for (const theme of ["light", "dark"]) {
         ])
         .analyze();
 
-      if (width < 640) {
-        await toolbar
-          .getByRole("button", { name: "Open search", exact: true })
-          .click();
-      }
+      await openMobileSearchIfNeeded(toolbar, width);
 
       const search = toolbar.getByRole("textbox", { name: "Search people" });
       await search.fill("Alice");
@@ -145,27 +203,7 @@ for (const theme of ["light", "dark"]) {
           .getByRole("listitem"),
       ).toHaveText(["Alice", "Bob"]);
 
-      if (width < 640) {
-        const toggle = toolbar.getByRole("button", {
-          name: "Close search",
-          exact: true,
-        });
-
-        await expect(toggle).toHaveAttribute("aria-expanded", "true");
-        await toggle.focus();
-        await page.keyboard.press("Enter");
-        await expect(search).toHaveCount(0);
-
-        const openSearch = toolbar.getByRole("button", {
-          name: "Open search",
-          exact: true,
-        });
-
-        await expect(openSearch).toHaveAttribute("aria-expanded", "false");
-        await expect(openSearch).toBeFocused();
-        await page.keyboard.press("Space");
-        await expect(search).toBeFocused();
-      }
+      await verifyMobileSearchToggleIfNeeded(page, toolbar, search, width);
 
       const columnTrigger = toolbar.getByRole("button", {
         name: "Toggle columns",
@@ -203,16 +241,21 @@ for (const theme of ["light", "dark"]) {
 
       await expect(sizes).toHaveCount(2);
 
-      const labels = await sizes.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const id = node.getAttribute("aria-labelledby");
+      const labels = await sizes.evaluateAll((nodes) => {
+        const readAttr = (node: Element, attr: string) =>
+          node.getAttribute(attr);
+
+        return nodes.map((node) => {
+          const id = readAttr(node, "aria-labelledby");
 
           return {
             id,
-            text: id ? document.getElementById(id)?.textContent : null,
+            text: id
+              ? document.querySelector(`#${CSS.escape(id)}`)?.textContent
+              : null,
           };
-        }),
-      );
+        });
+      });
 
       expect(labels.every((label) => label.text === "Rows per page")).toBe(
         true,
@@ -255,13 +298,7 @@ for (const theme of ["light", "dark"]) {
       await page.keyboard.press("Space");
       await expect(page.getByTestId("refreshes")).toHaveText("1");
 
-      if (width >= 640) {
-        await toolbar
-          .getByRole("button", { name: "Export table", exact: true })
-          .focus();
-        await page.keyboard.press("Enter");
-        await expect(page.getByTestId("exports")).toHaveText("1");
-      }
+      await verifyDesktopExportIfNeeded(page, toolbar, width);
 
       await page.getByRole("button", { name: "Toggle pending" }).click();
       await expect(size).toBeDisabled();
@@ -269,11 +306,7 @@ for (const theme of ["light", "dark"]) {
       await expect(search).toBeDisabled();
       await expect(refresh).toBeDisabled();
 
-      if (width < 640) {
-        await expect(
-          toolbar.getByRole("button", { name: "Close search", exact: true }),
-        ).toBeDisabled();
-      }
+      await verifyMobileCloseDisabledIfNeeded(toolbar, width);
 
       expect(errors).toEqual([]);
     });

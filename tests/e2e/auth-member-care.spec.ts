@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import {
@@ -23,6 +24,26 @@ let subjectPerson: Person | null = null;
 let careWorker: Person | null = null;
 let dualStaff: Person | null = null;
 
+const directoryResponseSchema = z.array(z.looseObject({ id: z.string() }));
+
+function requirePerson(person: Person | null, label: string): Person {
+  if (!person) {
+    throw new Error(`Expected ${label} fixture person`);
+  }
+
+  return person;
+}
+
+function requireBaseURL(): string {
+  const baseURL = test.info().project.use.baseURL;
+
+  if (!baseURL) {
+    throw new Error("Member Care journeys require a project baseURL");
+  }
+
+  return baseURL;
+}
+
 test.describe("Member Care on the caller's session (D-18, AL-2678: the subject missionary names its own Party, its login is linked to it as the migration's backfill links it, and the link and Party are removed before the login)", () => {
   test.beforeAll(async () => {
     test.skip(
@@ -36,10 +57,12 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       );
     }
 
-    subjectPerson = await createPerson(env, `mc-subject-${runTag}`, [
+    const createdSubject = await createPerson(env, `mc-subject-${runTag}`, [
       { role: "missionary", tenantId: DEMO },
     ]);
-    subjectFullName = subjectPerson.name;
+
+    subjectPerson = createdSubject;
+    subjectFullName = createdSubject.name;
     await withOwner(env, async (db) => {
       await db.query(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
@@ -50,11 +73,11 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
          select $1, tenant_id, $2, $3, id, 'healthy', false, $1
            from public.legal_entities
           where tenant_id = $4`,
-        [subjectId, subjectPerson!.userId, `Nairobi ${runTag}`, DEMO],
+        [subjectId, createdSubject.userId, `Nairobi ${runTag}`, DEMO],
       );
       await db.query(
         "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
-        [DEMO, subjectPerson!.userId, subjectId],
+        [DEMO, createdSubject.userId, subjectId],
       );
     });
 
@@ -82,7 +105,7 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       },
     ]);
 
-    const baseURL = test.info().project.use.baseURL!;
+    const baseURL = requireBaseURL();
     await warmUpRoutes(baseURL, [
       "/login",
       "/choose-organization",
@@ -93,6 +116,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       "/api/admin/member-care/dashboard",
       "/api/admin/member-care/directory",
     ]);
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
   });
 
   test.afterAll(async () => {
@@ -132,10 +159,6 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
     await deletePerson(env, careWorker);
     await deletePerson(env, dualStaff);
     await deletePerson(env, subjectPerson);
-  });
-
-  test.beforeEach(async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 900 });
   });
 
   test("backfilled development administrator sees no Care nav and receives no-access state on Care routes", async ({
@@ -184,7 +207,8 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
   test("non-admin member_care worker sees Care nav, reads dashboard and directory, executes all six writes, and passes direct directory API check", async ({
     page,
   }) => {
-    await signIn(page, careWorker!.email, careWorker!.password);
+    const activeCareWorker = requirePerson(careWorker, "member care worker");
+    await signIn(page, activeCareWorker.email, activeCareWorker.password);
     await page.goto(`/${DEMO}`);
     await page.waitForLoadState("domcontentloaded");
 
@@ -222,9 +246,9 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
       0,
     );
 
-    const directoryJson = (await directDirectory.json()) as {
-      id: string;
-    }[];
+    const directoryJson = directoryResponseSchema.parse(
+      await directDirectory.json(),
+    );
 
     expect(directoryJson.some((row) => row.id === subjectId)).toBe(true);
 
@@ -358,7 +382,8 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
   test("dual-role finance and member_care user sees Care nav and rows under member_care and loses both under finance", async ({
     page,
   }) => {
-    await signIn(page, dualStaff!.email, dualStaff!.password);
+    const activeDualStaff = requirePerson(dualStaff, "dual staff");
+    await signIn(page, activeDualStaff.email, activeDualStaff.password);
     await expect(page).toHaveURL(/\/choose-organization/);
 
     await page.getByRole("link", { name: /Member care/i }).click();

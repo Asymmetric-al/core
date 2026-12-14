@@ -1,8 +1,13 @@
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { z } from "zod";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { TENANTS } from "./helpers/tenant-address";
+
+const portalSnapshotSchema = z.looseObject({
+  donations: z.array(z.unknown()).optional(),
+});
 
 /**
  * The donor portal's document scope (plan 12, WP2, "Interim rules until WP3";
@@ -36,9 +41,13 @@ async function waitForHydrated(page: Page, control: Locator) {
     .toBe(true);
   await page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 }
 
@@ -134,10 +143,10 @@ test("the donor portal renders in the donor membership's scope and its own-API c
 
   const marker = page.locator("[data-tenant-assignment]");
   await expect(marker).toHaveCount(1);
+  await expect(marker).toHaveAttribute("data-tenant-scope", TENANTS.demo);
+  await expect(marker).toHaveAttribute("data-tenant-assignment", /.+/);
   const tenant = await marker.getAttribute("data-tenant-scope");
   const assignment = await marker.getAttribute("data-tenant-assignment");
-  expect(tenant).toBe(TENANTS.demo);
-  expect(assignment).toBeTruthy();
 
   const headers = (await call).headers();
   expect(headers["x-asym-tenant"]).toBe(tenant);
@@ -176,11 +185,13 @@ test("leaving the portal for the public checkout loads one new document, whose o
 
   await page.route("**/api/donor/portal", async (route) => {
     if (route.request().method() !== "GET") {
-      return await route.continue();
+      await route.continue();
+
+      return;
     }
 
     const response = await route.fetch();
-    const snapshot = (await response.json()) as { donations?: unknown[] };
+    const snapshot = portalSnapshotSchema.parse(await response.json());
     snapshot.donations = [
       {
         id: "e2e-paid-gift",
@@ -215,7 +226,9 @@ test("leaving the portal for the public checkout loads one new document, whose o
   const configHeaders: Record<string, string>[] = [];
   await page.route("**/api/checkout/config", async (route) => {
     if (route.request().method() !== "POST") {
-      return await route.continue();
+      await route.continue();
+
+      return;
     }
 
     configHeaders.push(await route.request().allHeaders());
@@ -260,7 +273,7 @@ test("leaving the portal for the public checkout loads one new document, whose o
     (call) => call.path === "/api/donor/portal",
   );
 
-  const portalRead = portalReads[portalReads.length - 1];
+  const portalRead = portalReads.at(-1);
   expect(portalRead?.headers["x-asym-tenant"]).toBe(TENANTS.demo);
   expect(portalRead?.headers["x-asym-assignment"]).toBeTruthy();
   // A mark that lives exactly as long as this document.
@@ -364,6 +377,10 @@ test("entering the portal from the public footer loads it as one new document", 
   });
   const log = logRequests(page, ["/donor-dashboard"]);
 
+  const portalRead = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/donor/portal",
+  );
+
   await portalLink.click();
 
   await page.waitForURL(/\/donor-dashboard$/);
@@ -373,7 +390,11 @@ test("entering the portal from the public footer loads it as one new document", 
     undefined,
     { timeout: 60_000 },
   );
-  await page.waitForLoadState("networkidle");
+  await portalRead;
+  await waitForHydrated(
+    page,
+    page.getByRole("button", { name: /^Account menu for / }),
+  );
   // Once, as a document that did not fail: no router request for the portal
   // from the public page's document first.
   expect(log).toEqual([

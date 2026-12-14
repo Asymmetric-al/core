@@ -17,16 +17,36 @@ import {
   feeFund,
   guardIntake,
   inTx,
-  removeTwoTenants,
   role,
   seedTwoTenants,
+  staff,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side } from "./wp8a-rest1-harness";
+import { removeRest2aTenants } from "./wp8a-rest2a-harness";
+
+import { postingKit } from "./donor-giving-posting-harness";
 
 const SCRIPT = "scripts/db/backfill-donor-giving.mjs";
 
 const MIGRATION =
   "supabase/migrations/20270196010000_al2681_donor_giving_backfill.sql";
+
+const ZERO_ROWS =
+  "supabase/migrations/20270197010000_al2681_donor_giving_zero_rows.sql";
+
+const NET_POSTING =
+  "supabase/migrations/20270181010000_al2681_net_initial_receipt_posting.sql";
+
+const RETURNED_GIFT =
+  "supabase/migrations/20270202010000_al2681_returned_gift_closing_state.sql";
+
+const RETURNED_GIFT_ROLLBACK =
+  "supabase/migrations/rollback_20270202010000_al2681_returned_gift_closing_state.sql";
+
+const FINISHERS = [
+  "staged_gifts_finish_disputes",
+  "staged_gifts_finish_preposted_refunds",
+];
 
 const CHECK = "private.check_donor_giving_coverage(uuid)";
 const TYPE = "private.donor_giving_change";
@@ -157,9 +177,11 @@ describe.skipIf(!ADMIN_URL)(
         imported?: boolean;
         id?: string;
         donation?: string;
+        q?: pg.Client;
       } = {},
     ): Promise<Gift> {
-      await role(db, null);
+      const q = options.q ?? db;
+      await role(q, null);
       const id = options.id ?? randomUUID();
       const amount = list.reduce((sum, l) => sum + l.amount, 0);
 
@@ -167,7 +189,7 @@ describe.skipIf(!ADMIN_URL)(
         .filter((l) => l.fee)
         .reduce((sum, l) => sum + l.amount, 0);
 
-      await db.query(
+      await q.query(
         `INSERT INTO public.posted_gifts(id,tenant_id,donation_id,source_occurrence_key,posting_kind,donor_id,
            legal_entity_id,amount,fee_cover_amount_cents,currency,gift_date,is_anonymous,recorded_outside_asym,
            import_batch_id,receipt_eligibility,receipt_ineligibility_reason,posted_by_mode)
@@ -191,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      const { rows } = await db.query(
+      const { rows } = await q.query(
         `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,
            fund_id,amount,is_fee_cover)
          SELECT $1,$2,$3,$4,a.n,a.fund,a.amount,a.fee
@@ -213,8 +235,8 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
-      await db.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
+      await q.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
+      await q.query(`SET CONSTRAINTS ${BALANCE} DEFERRED`);
 
       return {
         id,
@@ -298,7 +320,15 @@ describe.skipIf(!ADMIN_URL)(
       } while (after !== null);
     }
 
-    async function backfill(argv: string[], stopAfter?: number) {
+    async function backfill(
+      argv: string[],
+      stopAfter?: number,
+      hooks: {
+        before?: (call: number) => Promise<void>;
+        after?: (call: number) => Promise<void>;
+        sleep?: () => Promise<void>;
+      } = {},
+    ) {
       const signals = new EventEmitter();
       const lines: string[] = [];
       const real = databaseRunner(ADMIN_URL, process.env);
@@ -309,21 +339,28 @@ describe.skipIf(!ADMIN_URL)(
         {},
         {
           run: async (sql: string) => {
+            const rebuilds = sql.includes("rebuild_donor_giving(");
+
+            if (rebuilds) {
+              batches += 1;
+              await hooks.before?.(batches);
+            }
+
             const out = await real(sql);
 
-            if (sql.includes("rebuild_donor_giving(")) {
-              batches += 1;
-
+            if (rebuilds) {
               if (batches === stopAfter) {
                 signals.emit("SIGINT");
               }
+
+              await hooks.after?.(batches);
             }
 
             return out;
           },
           log: (l: string) => lines.push(l),
           error: (l: string) => lines.push(l),
-          sleep: async () => undefined,
+          sleep: hooks.sleep ?? (async () => undefined),
           signals,
         },
       );
@@ -374,13 +411,41 @@ describe.skipIf(!ADMIN_URL)(
     async function committedWorld() {
       return await committed(async () => {
         const fx = await seedTwoTenants(db);
+        const A = await organization(fx.A);
+        const B = await organization(fx.B);
 
-        return {
-          fx,
-          A: await organization(fx.A),
-          B: await organization(fx.B),
-        };
+        const predating = await db.query(
+          "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[]) AND ready AND gift_count = 0",
+          [[fx.A.tenant, fx.B.tenant]],
+        );
+
+        expect(predating.rowCount).toBe(6);
+
+        return { fx, A, B };
       });
+    }
+
+    async function lateDonor(side: Side, id: string = randomUUID()) {
+      return await committed(() => donor(side, id));
+    }
+
+    const behind = () => `00000000-${randomUUID().slice(9)}`;
+
+    async function previousRelease() {
+      await role(db, null);
+
+      return (
+        await db.query(
+          `SELECT (SELECT count(*)::int FROM pg_trigger
+                    WHERE tgrelid = 'public.staged_gifts'::regclass AND tgname = ANY($1)) AS finishers,
+                  (SELECT string_agg(pg_get_functiondef(p.oid) || COALESCE(p.proacl::text, ''), E'\n' ORDER BY p.proname)
+                     FROM pg_proc AS p
+                    WHERE p.pronamespace = 'tenant_guard'::regnamespace
+                      AND p.proname IN ('auto_post_staged_gift', 'approve_and_post_staged_gift')) AS bodies,
+                  (SELECT nspacl::text FROM pg_namespace WHERE nspname = 'tenant_guard') AS schema_acl`,
+          [FINISHERS],
+        )
+      ).rows[0] as { finishers: number; bodies: string; schema_acl: string };
     }
 
     async function cleanup(fx: Fixture | undefined) {
@@ -393,10 +458,10 @@ describe.skipIf(!ADMIN_URL)(
         "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
         [[fx.A.tenant, fx.B.tenant]],
       );
-      await removeTwoTenants(db, fx);
+      await removeRest2aTenants(db, fx);
     }
 
-    it("runs twice with exit 0 and complete coverage in both organizations, and the second pass changes nothing", async () => {
+    it("runs twice with exit 0 and complete coverage in both organizations, the other organization untouched by each run, covers a donor created after a run with no second run, and the second pass changes nothing (D-18, AL-2681: the world's rows at zero are removed to model donors created before donor creation wrote them)", async () => {
       let w: Awaited<ReturnType<typeof committedWorld>> | undefined;
 
       try {
@@ -409,6 +474,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const first: Record<string, unknown[]> = {};
+        const untouched = await figures(w.B.side.tenant);
 
         for (const org of [w.A, w.B]) {
           const run = cli(org.side.tenant);
@@ -424,12 +490,32 @@ describe.skipIf(!ADMIN_URL)(
             expected_keys: 6,
             stored_keys: 6,
           });
+
+          if (org === w.A) {
+            expect(await figures(w.B.side.tenant)).toEqual(untouched);
+            expect(await coverage(w.B.side.tenant)).toMatchObject({
+              complete: false,
+              missing_keys: 3,
+            });
+          }
+        }
+
+        for (const org of [w.A, w.B]) {
+          await lateDonor(org.side);
+          expect(await coverage(org.side.tenant)).toMatchObject({
+            complete: true,
+            expected_keys: 7,
+            stored_keys: 7,
+          });
           first[org.side.tenant] = await figures(org.side.tenant);
         }
 
         for (const org of [w.A, w.B]) {
           const again = cli(org.side.tenant);
           expect(again.status, again.stdout + again.stderr).toBe(0);
+          expect(await figures(w.B.side.tenant)).toEqual(
+            first[w.B.side.tenant],
+          );
           expect(await coverage(org.side.tenant)).toMatchObject({
             complete: true,
           });
@@ -442,7 +528,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("stops after the first batch with the cursor printed and the organization incomplete, then finishes from that cursor", async () => {
+    it("stops after the first batch with the cursor printed and the organization incomplete, covers a donor created after the stop with no further run, then finishes from that cursor (D-18, AL-2681: the world's rows at zero are removed to model donors created before donor creation wrote them)", async () => {
       let w: Awaited<ReturnType<typeof committedWorld>> | undefined;
 
       try {
@@ -475,6 +561,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const org of [w.A, w.B]) {
           const t = org.side.tenant;
+          const late = await lateDonor(org.side, behind());
+          expect(late < org.donors[1]!).toBe(true);
+          expect(gaps(await coverage(t))).toEqual({
+            missing: 2,
+            extra: 0,
+            unready: 0,
+            mismatched: 0,
+          });
 
           const resumed = await backfill([
             "--tenant-id",
@@ -489,7 +583,8 @@ describe.skipIf(!ADMIN_URL)(
           expect(resumed.batches).toBe(3);
           expect(await coverage(t)).toMatchObject({
             complete: true,
-            expected_keys: 6,
+            expected_keys: 7,
+            stored_keys: 7,
           });
         }
       } finally {
@@ -497,7 +592,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("leaves a zero-gift donor created behind the watermark as one missing key, fills a gifted one on first touch, and heals on the next run", async () => {
+    it("covers a zero-gift donor created behind the watermark at its creation and fills a gifted one on first touch, so the run that finishes is complete with no second run, and a currency added later stays missing until a rebuild fills it (D-18, AL-2681: donor creation now writes the zero-gift donor's row; a new currency still needs the job again)", async () => {
       let w: Awaited<ReturnType<typeof committedWorld>> | undefined;
 
       try {
@@ -512,7 +607,6 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(stopped.cursor).toBe(A.donors[1]);
 
-        const behind = () => `00000000-${randomUUID().slice(9)}`;
         const gifted = behind();
         const empty = behind();
 
@@ -536,19 +630,24 @@ describe.skipIf(!ADMIN_URL)(
           "2",
         ]);
 
-        expect(finished.status).toBe(1);
+        expect(finished.status, finished.lines.join("\n")).toBe(0);
         expect(finished.lines).toContain(
-          `organization ${t}: complete=false expected=8 stored=7 missing=1 extra=0 unready=0 mismatched=0`,
+          `organization ${t}: complete=true expected=8 stored=8 missing=0 extra=0 unready=0 mismatched=0`,
         );
-        expect(finished.lines.at(-1)).toBe("coverage: NOT complete");
+        expect(finished.lines.at(-1)).toBe("coverage: complete");
         expect(
           (
             await db.query(
-              "SELECT donor_id::text FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = ANY($2::uuid[])",
+              "SELECT donor_id::text, gift_count::text FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = ANY($2::uuid[]) ORDER BY donor_id",
               [t, [gifted, empty]],
             )
           ).rows,
-        ).toEqual([{ donor_id: gifted }]);
+        ).toEqual(
+          [
+            { donor_id: gifted, gift_count: "1" },
+            { donor_id: empty, gift_count: "0" },
+          ].sort((x, y) => x.donor_id.localeCompare(y.donor_id)),
+        );
 
         const other = await backfill(["--tenant-id", w.B.side.tenant]);
         expect(other.status).toBe(0);
@@ -557,12 +656,32 @@ describe.skipIf(!ADMIN_URL)(
           expected_keys: 6,
         });
 
-        const healed = await backfill(["--tenant-id", t, "--batch-size", "2"]);
-        expect(healed.status, healed.lines.join("\n")).toBe(0);
-        expect(await coverage(t)).toMatchObject({
-          complete: true,
-          expected_keys: 8,
-          stored_keys: 8,
+        await inTx(db, async () => {
+          await role(db, null);
+          await db.query(
+            "ALTER TABLE public.legal_entities DROP CONSTRAINT IF EXISTS legal_entities_currency_check",
+          );
+          await db.query(
+            `INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name)
+             VALUES ($1, $2, 'Canadian entity', 'US', 'cad', 'Canadian Legal Inc.')`,
+            [randomUUID(), t],
+          );
+
+          expect(await coverage(t)).toMatchObject({
+            complete: false,
+            expected_keys: 16,
+            missing_keys: 8,
+          });
+          expect(await coverage(w!.B.side.tenant)).toMatchObject({
+            complete: true,
+          });
+
+          await rebuildAll(t);
+          expect(await coverage(t)).toMatchObject({
+            complete: true,
+            expected_keys: 16,
+            stored_keys: 16,
+          });
         });
       } finally {
         await cleanup(w?.fx);
@@ -622,13 +741,266 @@ describe.skipIf(!ADMIN_URL)(
         { amount: 4000 },
         { amount: 150, fee: true },
       ]);
-      await donor(fx.B);
+      const otherZero = await donor(fx.B);
 
       await rebuildAll(fx.A.tenant);
       await rebuildAll(fx.B.tenant);
 
-      return { fx, A, split, low, high, tied, historic, old, linked, zero };
+      return {
+        fx,
+        A,
+        split,
+        low,
+        high,
+        tied,
+        historic,
+        old,
+        linked,
+        zero,
+        otherZero,
+      };
     }
+
+    it("keeps the previous release's approve path working while the job runs: a refund before posting, an automatic posting and corrections between its batches leave it no error, exit 0 and both organizations complete, and the current posting bodies are restored after it", async () => {
+      const kit = postingKit(db);
+      const current = await previousRelease();
+
+      expect(current.finishers).toBe(0);
+
+      const { w, s, auto } = await committed(async () => {
+        const w = await kit.world();
+        const A = await organization(w.A);
+        await organization(w.B);
+        const s = await kit.stage(w.A, w.admin);
+        await kit.event(s, "refund", "succeeded", 3000);
+        const auto = await kit.stage(w.A, w.admin, { giver: s.giver });
+
+        const unfilled = await db.query(
+          "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = ANY($2::uuid[])",
+          [w.A.tenant, A.donors],
+        );
+
+        expect(unfilled.rowCount).toBe(6);
+
+        return { w, s, auto };
+      });
+
+      let returnedDowned = false;
+      let downed = false;
+
+      try {
+        await committed(() => db.query(upOf(RETURNED_GIFT_ROLLBACK)));
+        returnedDowned = true;
+        await committed(() => db.query(downOf(NET_POSTING)));
+        downed = true;
+
+        expect(
+          (await previousRelease()).finishers,
+          "the previous release's finishing triggers are back on staged gifts",
+        ).toBe(2);
+
+        let gift = "";
+
+        const run = await backfill(
+          ["--tenant-id", w.A.tenant, "--batch-size", "2"],
+          undefined,
+          {
+            after: async (call) => {
+              if (call === 1) {
+                gift = await committed(
+                  async () => (await kit.approve(s)).posted_gift_id,
+                );
+              } else if (call === 2) {
+                await committed(() => kit.autoPost(auto));
+              } else if (call === 3) {
+                await committed(async () => {
+                  await kit.directCorrections(w.admin);
+                  await kit.correct(w.admin, gift, "amount_correction", {
+                    amountCents: 5000,
+                  });
+                  await kit.correct(w.admin, gift, "anonymity_correction", {
+                    anonymous: true,
+                  });
+                });
+              }
+            },
+          },
+        );
+
+        expect(run.status, run.lines.join("\n")).toBe(0);
+        expect(run.batches).toBeGreaterThan(3);
+        expect(
+          run.lines.filter((l) => /error|SQLSTATE|stopped/i.test(l)),
+        ).toEqual([]);
+        expect(run.lines).toContain("coverage: complete");
+        expect(gaps(await coverage(w.A.tenant))).toEqual({
+          missing: 0,
+          extra: 0,
+          unready: 0,
+          mismatched: 0,
+        });
+        expect(await coverage(w.B.tenant)).toMatchObject({ complete: true });
+        expect(
+          (await figures(w.A.tenant)).find((r) => r.donor_id === s.giver.id),
+        ).toMatchObject({
+          gift_count: "2",
+          named_gift_count: "1",
+          ready: true,
+        });
+      } finally {
+        if (downed) {
+          await committed(() => db.query(upOf(NET_POSTING)));
+        }
+
+        if (returnedDowned) {
+          await committed(() => db.query(upOf(RETURNED_GIFT)));
+        }
+
+        await cleanup(w);
+      }
+
+      expect(await previousRelease()).toEqual(current);
+    });
+
+    it("runs beside posting, refund and correction on donors it has rebuilt and donors it has not: an open posting holds a batch's row until the batch meets 55P03, the retry after that posting commits succeeds, every write is counted once, the other organization is untouched and nothing deadlocks", async () => {
+      const kit = postingKit(db);
+      const w = await committedWorld();
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+
+      try {
+        const { fx, A } = w;
+
+        const { first, ahead, aheadGift, admin } = await committed(async () => {
+          const first = await donor(fx.A, behind());
+          const ahead = A.donors.at(-1)!;
+
+          const aheadGift = await post(fx.A, A.books, ahead, "2026-05-01", [
+            { amount: 4000 },
+          ]);
+
+          return {
+            first,
+            ahead,
+            aheadGift,
+            admin: await staff(db, fx.A, "admin"),
+          };
+        });
+
+        const otherBefore = {
+          coverage: await coverage(fx.B.tenant),
+          figures: await figures(fx.B.tenant),
+        };
+
+        let held: Gift | undefined;
+        let released = false;
+
+        const run = await backfill(
+          [
+            "--tenant-id",
+            fx.A.tenant,
+            "--batch-size",
+            "2",
+            "--lock-timeout",
+            "300",
+          ],
+          undefined,
+          {
+            before: async (call) => {
+              if (call === 1) {
+                await holder.query("BEGIN");
+                held = await post(
+                  fx.A,
+                  A.books,
+                  first,
+                  "2026-05-02",
+                  [{ amount: 1000 }],
+                  { q: holder },
+                );
+              }
+            },
+            sleep: async () => {
+              if (!released) {
+                released = true;
+                await holder.query("COMMIT");
+              }
+            },
+            after: async (call) => {
+              if (call === 2) {
+                await committed(async () => {
+                  await post(fx.A, A.books, first, "2026-05-03", [
+                    { amount: 700 },
+                  ]);
+                  await entry(
+                    fx.A,
+                    A.books,
+                    aheadGift.id,
+                    aheadGift.lines[0]!,
+                    -1500,
+                  );
+                  await kit.directCorrections(admin);
+                  await kit.correct(admin, held!.id, "amount_correction", {
+                    amountCents: 600,
+                  });
+                  await kit.correct(
+                    admin,
+                    aheadGift.id,
+                    "anonymity_correction",
+                    { anonymous: true },
+                  );
+                });
+              }
+            },
+          },
+        );
+
+        expect(run.status, run.lines.join("\n")).toBe(0);
+        expect(
+          released,
+          "the open posting was released by the retry wait",
+        ).toBe(true);
+        expect(run.lines).toContain(
+          `organization ${fx.A.tenant}: batch after the start met SQLSTATE 55P03; retry 1 of 5.`,
+        );
+        expect(run.lines.filter((l) => /40P01|40001|error/.test(l))).toEqual(
+          [],
+        );
+        expect(run.lines).toContain("coverage: complete");
+        expect(gaps(await coverage(fx.A.tenant))).toEqual({
+          missing: 0,
+          extra: 0,
+          unready: 0,
+          mismatched: 0,
+        });
+
+        const rows = await figures(fx.A.tenant);
+
+        expect(
+          rows.find((r) => r.donor_id === first),
+          "the held posting, corrected to 600, and the later 700 are each counted once",
+        ).toMatchObject({
+          designated_cents: "1300",
+          gift_count: "2",
+          named_gift_count: "2",
+          ready: true,
+        });
+        expect(
+          rows.find((r) => r.donor_id === ahead),
+          "the refund of 1500 from 4000 and the anonymity correction both land on a donor the job had not reached",
+        ).toMatchObject({
+          designated_cents: "2500",
+          gift_count: "1",
+          named_gift_count: "0",
+          ready: true,
+        });
+        expect(await coverage(fx.B.tenant)).toEqual(otherBefore.coverage);
+        expect(await figures(fx.B.tenant)).toEqual(otherBefore.figures);
+      } finally {
+        await holder.query("ROLLBACK").catch(() => undefined);
+        await holder.end();
+        await cleanup(w.fx);
+      }
+    });
 
     it("calibrates the check: a cent off, a swapped tied winner, a dropped history exclusion, a fee repeated per split, a dropped named filter and a linked header counted twice each fail it, and so do one missing, one extra and one unready key", () =>
       inTx(db, async () => {
@@ -816,34 +1188,40 @@ describe.skipIf(!ADMIN_URL)(
         const mine = await coverage(a);
         const theirs = await coverage(b);
 
-        await db.query(
+        const removed = await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id <> $2",
-          [b, c.zero],
+          [b, c.otherZero],
         );
-        await db.query(
+
+        const changed = await db.query(
           "UPDATE private.donor_giving SET designated_cents = designated_cents + 1 WHERE tenant_id = $1",
           [b],
         );
 
+        expect([removed.rowCount, changed.rowCount]).toEqual([1, 1]);
         expect(await coverage(a)).toEqual(mine);
-        expect(await coverage(b)).toMatchObject({
+
+        const broken = {
           complete: false,
           expected_keys: theirs.expected_keys,
-          stored_keys: 0,
-          missing_keys: 2,
-        });
+          stored_keys: 1,
+          missing_keys: 1,
+          extra_keys: 0,
+          unready_keys: 0,
+          mismatched_keys: 1,
+        };
+
+        expect(theirs.expected_keys).toBe(2);
+        expect(await coverage(b)).toEqual(broken);
 
         await db.query(
           "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2",
           [a, c.zero],
         );
-        expect(await coverage(b)).toMatchObject({
-          missing_keys: 2,
-          stored_keys: 0,
-        });
+        expect(await coverage(b)).toEqual(broken);
       }));
 
-    it("closes the row type to PUBLIC and the four request roles, and its Down restores the catalog and every effective type privilege", () =>
+    it("closes the row type to PUBLIC and the four request roles, and its Down restores the catalog and every effective type privilege (D-18, AL-2681: the zero-rows migration's Down runs first and its Up last, newest outermost)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -884,7 +1262,17 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].objects as string[];
 
+        const full = await catalog();
+        await db.query(downOf(ZERO_ROWS));
         const live = await catalog();
+        expect(live).toEqual(
+          full.filter(
+            (x) =>
+              !x.startsWith("proc private.donor_giving_after_donors(") &&
+              !x.startsWith("proc private.donor_giving_before_donor_delete("),
+          ),
+        );
+        expect(full.length - live.length).toBe(2);
         expect(
           live.filter((x) =>
             x.startsWith(`proc ${CHECK.replace("(uuid)", "(")}`),
@@ -907,6 +1295,8 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upOf(MIGRATION));
         expect(await catalog()).toEqual(live);
         expect(await usage()).toEqual(closed);
+        await db.query(upOf(ZERO_ROWS));
+        expect(await catalog()).toEqual(full);
       }));
   },
 );

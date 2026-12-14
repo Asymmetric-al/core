@@ -634,6 +634,8 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]!.n;
 
+      const runIds: string[] = [];
+
       try {
         const before = await countRuns();
 
@@ -660,16 +662,20 @@ describe.skipIf(!ADMIN_URL)(
         const [first, other] = pages.map((rows) => rows[0]!.page);
         const { runId: firstRun, ...firstPage } = first;
         const { runId: otherRun, ...otherPage } = other;
+        runIds.push(firstRun, otherRun);
 
         expect(firstPage).toEqual(otherPage);
         expect(firstRun).not.toBe(otherRun);
         await expect(countRuns()).resolves.toBe(before + 2);
       } finally {
-        await db.query(
-          "DELETE FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
-          [fx.A.tenant],
-        );
-        await second.end();
+        try {
+          await db.query(
+            "DELETE FROM public.giving_reconciliation_runs WHERE tenant_id=$1 AND id = ANY($2::uuid[])",
+            [fx.A.tenant, runIds],
+          );
+        } finally {
+          await second.end();
+        }
       }
     });
   },

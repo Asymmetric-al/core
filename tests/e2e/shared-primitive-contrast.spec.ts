@@ -1,24 +1,21 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
 
 async function waitForFixtureAnimations(fixture: Locator) {
   return await fixture.evaluate(async (element) => {
@@ -47,35 +44,47 @@ async function measureTextContrast(
   page: Page,
   selector = '[data-slot="alert-title"], [data-slot="alert-description"], [data-slot="avatar-fallback"], [data-slot="avatar-group-count"], [data-slot="field-label"], [data-slot="field-error"], [data-slot="field-description"], [data-slot="field"] input',
 ) {
-  return await page.evaluate((selector) => {
-    const context = document.createElement("canvas").getContext("2d")!;
+  return await page.evaluate((targetSelector) => {
+    const context = document.createElement("canvas").getContext("2d");
+
+    if (!context) {
+      throw new Error("Expected 2d canvas context.");
+    }
+
+    const readAttr = (node: Element, attr: string) => node.getAttribute(attr);
 
     const channels = (color: string) => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
 
-      return Array.from(context.getImageData(0, 0, 1, 1).data);
+      return [...context.getImageData(0, 0, 1, 1).data];
     };
 
     const composite = (foreground: number[], background: number[]) =>
       foreground.slice(0, 3).map((value, index) => {
-        const alpha = foreground[3]! / 255;
+        const alpha = (foreground[3] ?? 0) / 255;
 
-        return value * alpha + background[index]! * (1 - alpha);
+        return value * alpha + (background[index] ?? 0) * (1 - alpha);
       });
 
-    const luminance = (rgb: number[]) =>
-      rgb.reduce((sum, value, index) => {
-        const channel = value / 255;
+    const luminance = (rgb: number[]) => {
+      const weights = [0.2126, 0.7152, 0.0722];
+      let total = 0;
+
+      for (let index = 0; index < rgb.length; index += 1) {
+        const channel = (rgb[index] ?? 0) / 255;
 
         const linear =
           channel <= 0.04045
             ? channel / 12.92
             : ((channel + 0.055) / 1.055) ** 2.4;
 
-        return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
-      }, 0);
+        total += linear * (weights[index] ?? 0);
+      }
+
+      return total;
+    };
 
     const measure = (element: Element) => {
       const backgrounds: number[][] = [];
@@ -86,9 +95,15 @@ async function measureTextContrast(
         ancestor = ancestor.parentElement;
       }
 
-      const background = backgrounds
-        .reverse()
-        .reduce((under, over) => composite(over, under), [255, 255, 255]);
+      let background = [255, 255, 255];
+
+      for (let index = backgrounds.length - 1; index >= 0; index -= 1) {
+        const layer = backgrounds[index];
+
+        if (layer) {
+          background = composite(layer, background);
+        }
+      }
 
       const foreground = composite(
         channels(getComputedStyle(element).color),
@@ -105,24 +120,34 @@ async function measureTextContrast(
       };
     };
 
-    const samples = Array.from(document.querySelectorAll(selector))
-      .filter((element) => element.getClientRects().length > 0)
-      .map((element) => ({
-        slot: element.getAttribute("data-slot"),
-        fixture: element.closest("[data-testid]")?.getAttribute("data-testid"),
-        selected: element.getAttribute("aria-selected"),
-        ...measure(element),
-      }));
+    const samples = [...document.querySelectorAll(targetSelector)].flatMap(
+      (element) => {
+        if (element.getClientRects().length === 0) {
+          return [];
+        }
+
+        const host = element.closest("[data-testid]");
+
+        return [
+          {
+            slot: readAttr(element, "data-slot"),
+            fixture: host ? readAttr(host, "data-testid") : undefined,
+            selected: readAttr(element, "aria-selected"),
+            ...measure(element),
+          },
+        ];
+      },
+    );
 
     return samples;
   }, selector);
 }
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(
+  bundleState.temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-primitive-contrast-"),
   );
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -138,19 +163,17 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 30_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
+  bundleState.javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
@@ -164,8 +187,8 @@ for (const theme of ["light", "dark"] as const) {
       await page.setContent(
         `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><title>Menu contrast</title></head><body><div id="root"></div></body></html>`,
       );
-      await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: javascript });
+      await page.addStyleTag({ content: bundleState.css });
+      await page.addScriptTag({ content: bundleState.javascript });
 
       const trigger = page.getByRole("button", {
         name: "Open actions",
@@ -222,10 +245,18 @@ for (const theme of ["light", "dark"] as const) {
         }
       }
 
-      const colors = await remove.evaluate((element) => ({
-        text: getComputedStyle(element).color,
-        icon: getComputedStyle(element.querySelector("svg")!).color,
-      }));
+      const colors = await remove.evaluate((element) => {
+        const icon = element.querySelector("svg");
+
+        if (!icon) {
+          throw new Error("Expected remove menu item SVG icon.");
+        }
+
+        return {
+          text: getComputedStyle(element).color,
+          icon: getComputedStyle(icon).color,
+        };
+      });
 
       expect(colors.icon).not.toBe(colors.text);
 
@@ -261,8 +292,8 @@ for (const theme of ["light", "dark"] as const) {
       await page.setContent(
         `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shared primitive contrast</title></head><body><div id="root"></div></body></html>`,
       );
-      await page.addStyleTag({ content: css });
-      await page.addScriptTag({ content: javascript });
+      await page.addStyleTag({ content: bundleState.css });
+      await page.addScriptTag({ content: bundleState.javascript });
       await expect(page.getByTestId("contrast-fixtures")).toBeVisible();
       await expect(page.getByRole("alert")).toHaveCount(6);
       await expect(
@@ -377,8 +408,8 @@ for (const variant of ["default", "line"] as const) {
         await page.setContent(
           `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><title>Shared tabs contrast</title></head><body><div id="root"></div></body></html>`,
         );
-        await page.addStyleTag({ content: css });
-        await page.addScriptTag({ content: javascript });
+        await page.addStyleTag({ content: bundleState.css });
+        await page.addScriptTag({ content: bundleState.javascript });
         const fixture = page.getByTestId(`tabs-contrast-${variant}`);
 
         const overview = fixture.getByRole("tab", {
