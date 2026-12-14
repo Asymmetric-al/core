@@ -3,16 +3,15 @@
 // The fake mirrors the documented control.mjs contract (one JSON result with
 // `ok`, request-id idempotency, refusal codes); it is not the pack and makes
 // no claim about the real VM.
-import { StateUnavailable } from "../../src/server/state";
-import type { StateDocument, StateReader } from "../../src/server/state";
+import { z } from "zod";
 
+import { RefusalError } from "./refusal-error";
+import { FixtureState, fixtureDocument } from "./state-fixture";
+import type { FixtureDocument } from "./state-fixture";
+import { controlResultSchema } from "../../src/server/control";
 import type { ControlRun, ControlRunner } from "../../src/server/control";
 
-type Stored = {
-  revision: number;
-  value: unknown;
-  lease: { runId: string; live: boolean } | null;
-};
+export type { FixtureDocument, FixtureState } from "./state-fixture";
 
 export const RUN = {
   repair: "a1a1a1a1-0000-4000-8000-000000000101",
@@ -24,66 +23,6 @@ export const RUN = {
   select: "abababab-0000-4000-8000-00000000000a",
   analysis: "cdcdcdcd-0000-4000-8000-00000000000c",
 } as const;
-
-export class FixtureState implements StateReader {
-  docs = new Map<string, Stored>();
-  reads: string[] = [];
-  failure: string | null = null;
-
-  constructor(seed: Record<string, unknown> = {}) {
-    for (const [name, value] of Object.entries(seed)) {
-      this.set(name, value);
-    }
-  }
-
-  set(name: string, value: unknown, lease: Stored["lease"] = null) {
-    const previous = this.docs.get(name);
-    this.docs.set(name, {
-      revision: (previous?.revision ?? 0) + 1,
-      value: structuredClone(value),
-      lease: lease ?? previous?.lease ?? null,
-    });
-  }
-
-  value<T = Record<string, unknown>>(name: string) {
-    return (this.docs.get(name)?.value ?? null) as T | null;
-  }
-
-  async get(name: string): Promise<StateDocument> {
-    this.reads.push(`get ${name}`);
-
-    if (this.failure) {
-      throw new StateUnavailable(this.failure);
-    }
-
-    const stored = this.docs.get(name);
-
-    return {
-      name,
-      revision: stored?.revision ?? 0,
-      value: stored ? structuredClone(stored.value) : null,
-      lease: stored?.lease ?? null,
-    };
-  }
-
-  async list(prefix: string): Promise<StateDocument[]> {
-    this.reads.push(`list ${prefix}`);
-
-    if (this.failure) {
-      throw new StateUnavailable(this.failure);
-    }
-
-    return [...this.docs.entries()]
-      .filter(([name]) => name.startsWith(prefix))
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([name, stored]) => ({
-        name,
-        revision: stored.revision,
-        value: structuredClone(stored.value),
-        lease: stored.lease,
-      }));
-  }
-}
 
 export type FireHook = (
   workflow: "answer" | "analyze",
@@ -104,11 +43,17 @@ export type CancelHook = (runId: string) => {
 
 const requestPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 
-class Refusal extends Error {
-  constructor(public code: string) {
-    super(code);
-  }
-}
+const UNCHANGED = Symbol("unchanged");
+
+const jsonList = z.array(z.json());
+
+const requestLog = z
+  .array(z.object({ id: z.string() }).catchall(z.json()))
+  .optional();
+
+const runIdentity = z.object({ id: z.string() });
+
+const roundRun = z.object({ id: z.string(), route: z.string() });
 
 function parseArgs(argv: readonly string[]) {
   const positional: string[] = [];
@@ -128,7 +73,13 @@ function parseArgs(argv: readonly string[]) {
   return { positional, flags };
 }
 
-type Rec = Record<string, unknown> & { requests?: { id: string }[] };
+function missing(value: FixtureDocument[string] | undefined) {
+  return value === null || value === undefined;
+}
+
+function requests(value: FixtureDocument | null) {
+  return requestLog.parse(value?.requests) ?? [];
+}
 
 /** executor.mjs removeLabeledContainers plus control.mjs's `removed`. */
 export type ContainerHook = (runId: string) => {
@@ -139,6 +90,14 @@ export type ContainerHook = (runId: string) => {
   error?: string;
 };
 
+type RawRun = Omit<ControlRun, "json"> & { json: FixtureDocument | null };
+
+type ControlHooks = {
+  fire?: FireHook;
+  cancel?: CancelHook;
+  now?: () => string;
+};
+
 export class FixtureControl implements ControlRunner {
   calls: string[][] = [];
   mode: "normal" | "timeout" | "crash" | "killed" | "garbage" = "normal";
@@ -146,17 +105,24 @@ export class FixtureControl implements ControlRunner {
   containers: ContainerHook | undefined;
   private readonly deliveries = new Map<string, string>();
   private readonly removedContainers = new Set<string>();
+  private readonly state: FixtureState;
+  private readonly hooks: ControlHooks;
 
-  constructor(
-    private readonly state: FixtureState,
-    private readonly hooks: {
-      fire?: FireHook;
-      cancel?: CancelHook;
-      now?: () => string;
-    } = {},
-  ) {}
+  constructor(state: FixtureState, hooks: ControlHooks = {}) {
+    this.state = state;
+    this.hooks = hooks;
+  }
 
   async run(args: readonly string[]): Promise<ControlRun> {
+    const raw = this.invoke(args);
+
+    return {
+      ...raw,
+      json: raw.json === null ? null : controlResultSchema.parse(raw.json),
+    };
+  }
+
+  invoke(args: readonly string[]): RawRun {
     this.calls.push([...args]);
 
     if (this.mode === "timeout") {
@@ -191,13 +157,22 @@ export class FixtureControl implements ControlRunner {
     try {
       const json = this.execute(args);
 
-      return { exit: json.ok ? 0 : 2, json, timedOut: false, overflow: false };
+      return {
+        exit: json.ok === true ? 0 : 2,
+        json,
+        timedOut: false,
+        overflow: false,
+      };
     } catch (error) {
-      const code = error instanceof Refusal ? error.code : "error";
+      const code = error instanceof RefusalError ? error.code : "error";
 
       return {
         exit: 1,
-        json: { ok: false, code, message: String((error as Error).message) },
+        json: {
+          ok: false,
+          code,
+          message: error instanceof Error ? error.message : String(error),
+        },
         timedOut: false,
         overflow: false,
       };
@@ -210,39 +185,35 @@ export class FixtureControl implements ControlRunner {
 
   private write(
     name: string,
-    plan: (value: Rec | null) => Rec | { noop: true; value: Rec },
-  ) {
-    const current = this.state.value<Rec>(name);
+    plan: (value: FixtureDocument | null) => FixtureDocument | typeof UNCHANGED,
+  ): FixtureDocument {
+    const current = this.state.value(name);
     const planned = plan(current);
 
-    if ("noop" in planned) {
-      return { ok: true, noop: true, value: planned.value };
+    if (planned === UNCHANGED) {
+      return { ok: true, noop: true, value: current };
     }
 
-    this.state.set(name, planned);
+    const revision = this.state.set(name, planned);
 
-    return {
-      ok: true,
-      revision: this.state.docs.get(name)?.revision,
-      value: planned,
-    };
+    return { ok: true, revision, value: planned };
   }
 
-  execute(argv: readonly string[]): Record<string, unknown> {
+  execute(argv: readonly string[]): FixtureDocument {
     const { positional, flags } = parseArgs(argv);
     const [command, ...rest] = positional;
     const request = flags.request ?? "";
-    const by = String(flags.by ?? "operator").slice(0, 80);
+    const by = (flags.by ?? "operator").slice(0, 80);
     const reason = flags.reason ? flags.reason.slice(0, 600) : null;
 
     const needRequest = () => {
       if (!requestPattern.test(request)) {
-        throw new Refusal("request-id-required");
+        throw new RefusalError("request-id-required");
       }
     };
 
-    const seen = (value: Rec | null) =>
-      (value?.requests ?? []).some((entry) => entry.id === request);
+    const seen = (value: FixtureDocument | null) =>
+      requests(value).some((entry) => entry.id === request);
 
     const stamp = this.now();
 
@@ -252,16 +223,16 @@ export class FixtureControl implements ControlRunner {
         const action = rest[0];
 
         return this.write("core/factory", (value) => {
-          const doc = (value ?? {
+          const doc = value ?? {
             v: 1,
             intake: "paused",
             mode: "run",
             mergeHold: false,
             requests: [],
-          }) as Rec;
+          };
 
           if (seen(doc)) {
-            return { noop: true, value: doc };
+            return UNCHANGED;
           }
 
           const next = structuredClone(doc);
@@ -270,7 +241,7 @@ export class FixtureControl implements ControlRunner {
             next.intake = "paused";
           } else if (action === "resume-intake") {
             if (doc.mode === "stop") {
-              throw new Refusal("factory-stopped");
+              throw new RefusalError("factory-stopped");
             }
 
             next.intake = "open";
@@ -285,14 +256,14 @@ export class FixtureControl implements ControlRunner {
           } else if (action === "release-merge") {
             next.mergeHold = false;
           } else {
-            throw new Refusal("unknown-action");
+            throw new RefusalError("unknown-action");
           }
 
           next.reason = reason;
           next.updatedAt = stamp;
           next.updatedBy = by;
           next.requests = [
-            ...(doc.requests ?? []),
+            ...requests(doc),
             { id: request, action, by, at: stamp },
           ].slice(-20);
 
@@ -305,47 +276,47 @@ export class FixtureControl implements ControlRunner {
         const issue = Number(rest[0]);
 
         if (!Number.isSafeInteger(issue) || issue <= 0) {
-          throw new Refusal("invalid-issue");
+          throw new RefusalError("invalid-issue");
         }
 
         const action = rest[1];
 
         return this.write(`core/issues/${issue}`, (value) => {
           if (!value) {
-            throw new Refusal("no-assignment");
+            throw new RefusalError("no-assignment");
           }
 
           if (seen(value)) {
-            return { noop: true, value };
+            return UNCHANGED;
           }
 
-          const next = structuredClone(value) as Rec & Record<string, unknown>;
+          const next = structuredClone(value);
 
           if (action === "hold") {
             if (value.control === "stop") {
-              throw new Refusal("stopped");
+              throw new RefusalError("stopped");
             }
 
             next.control = "hold";
           } else if (action === "release") {
             if (value.control !== "hold") {
-              throw new Refusal("not-held");
+              throw new RefusalError("not-held");
             }
 
             next.control = "run";
           } else if (action === "stop") {
             next.control = "stop";
 
-            if (!value.run) {
+            if (missing(value.run)) {
               next.status = "stopped";
             }
           } else if (action === "retry") {
             if (value.control !== "run") {
-              throw new Refusal("not-running");
+              throw new RefusalError("not-running");
             }
 
             if (value.status !== "BLOCKED") {
-              throw new Refusal("not-blocked");
+              throw new RefusalError("not-blocked");
             }
 
             Object.assign(next, {
@@ -355,17 +326,17 @@ export class FixtureControl implements ControlRunner {
             });
           } else if (action === "reopen") {
             if (value.control === "hold") {
-              throw new Refusal("not-running");
+              throw new RefusalError("not-running");
             }
 
-            if (!["PR_READY", "stopped"].includes(String(value.status))) {
-              throw new Refusal("not-reopenable");
+            if (value.status !== "PR_READY" && value.status !== "stopped") {
+              throw new RefusalError("not-reopenable");
             }
 
             Object.assign(next, {
               control: "run",
               status: "pending",
-              route: value.pr ? "feedback" : "initial",
+              route: missing(value.pr) ? "initial" : "feedback",
             });
           } else if (action === "reconcile") {
             // Settles an item a run left active once its lease has ended; on
@@ -374,13 +345,13 @@ export class FixtureControl implements ControlRunner {
               const lease = this.state.docs.get(`core/issues/${issue}`)?.lease;
 
               if (lease?.live) {
-                throw new Refusal("lease-live");
+                throw new RefusalError("lease-live");
               }
 
-              const run = value.run as { id: string; route: string } | null;
+              const run = roundRun.safeParse(value.run).data;
 
               if (!run || lease?.runId !== run.id) {
-                throw new Refusal("run-unconfirmed");
+                throw new RefusalError("run-unconfirmed");
               }
 
               Object.assign(next, {
@@ -388,9 +359,9 @@ export class FixtureControl implements ControlRunner {
                 route: run.route,
                 run: null,
                 history: [
-                  ...((value.history as unknown[]) ?? []),
+                  ...(jsonList.optional().parse(value.history) ?? []),
                   {
-                    round: value.round,
+                    round: z.number().parse(value.round),
                     run: run.id,
                     route: run.route,
                     outcome: "reconciled",
@@ -400,17 +371,20 @@ export class FixtureControl implements ControlRunner {
                   },
                 ].slice(-12),
               });
-            } else if (!["pending", "waiting"].includes(String(value.status))) {
-              throw new Refusal("not-active");
+            } else if (
+              value.status !== "pending" &&
+              value.status !== "waiting"
+            ) {
+              throw new RefusalError("not-active");
             }
           } else {
-            throw new Refusal("unknown-action");
+            throw new RefusalError("unknown-action");
           }
 
           next.controlReason = reason;
           next.updatedAt = stamp;
           next.requests = [
-            ...(value.requests ?? []),
+            ...requests(value),
             { id: request, action, by, at: stamp },
           ].slice(-20);
 
@@ -421,46 +395,54 @@ export class FixtureControl implements ControlRunner {
       case "scope": {
         needRequest();
 
-        const issues = String(flags.issues ?? "")
+        const issues = (flags.issues ?? "")
           .split(",")
           .map(Number)
           .filter((value) => Number.isSafeInteger(value) && value > 0);
 
         if (!issues.length) {
-          throw new Refusal("scope-issues-required");
+          throw new RefusalError("scope-issues-required");
         }
 
-        if (!["PR_READY", "MERGED"].includes(String(flags["end-state"]))) {
-          throw new Refusal("end-state-required");
+        const endState = flags["end-state"];
+
+        if (endState !== "PR_READY" && endState !== "MERGED") {
+          throw new RefusalError("end-state-required");
         }
 
-        if (flags.owner !== "conrad") {
-          throw new Refusal("unknown-owner");
+        const owner = flags.owner;
+
+        if (owner !== "conrad") {
+          throw new RefusalError("unknown-owner");
         }
 
         return this.write("core/scope", (value) => {
-          if (seen(value)) {
-            return { noop: true, value: value as Rec };
+          if (value && seen(value)) {
+            return UNCHANGED;
           }
 
           return {
             v: 1,
             issues: [...new Set(issues)].sort((a, b) => a - b),
-            endState: flags["end-state"],
-            owner: flags.owner,
+            endState,
+            owner,
             approvedBy: by,
             approvedAt: stamp,
             note: flags.note ?? null,
             // Like control.mjs: the map is replaced by what --end-states names.
             endStates: Object.fromEntries(
-              String(flags["end-states"] ?? "")
+              (flags["end-states"] ?? "")
                 .split(",")
                 .filter(Boolean)
-                .map((pair) => pair.split("=")),
+                .map((pair): [string, string] => {
+                  const [issue, end] = pair.split("=");
+
+                  return [issue, end];
+                }),
             ),
-            priorities: (value?.priorities as Record<string, number>) ?? {},
+            priorities: value?.priorities ?? {},
             requests: [
-              ...(value?.requests ?? []),
+              ...requests(value),
               { id: request, by, at: stamp },
             ].slice(-20),
           };
@@ -478,26 +460,26 @@ export class FixtureControl implements ControlRunner {
           priority < 0 ||
           priority > 100
         ) {
-          throw new Refusal("invalid-priority");
+          throw new RefusalError("invalid-priority");
         }
 
         return this.write("core/scope", (value) => {
           if (!value) {
-            throw new Refusal("no-scope");
+            throw new RefusalError("no-scope");
           }
 
-          if (!(value.issues as number[]).includes(issue)) {
-            throw new Refusal("not-in-scope");
+          if (!jsonList.parse(value.issues).includes(issue)) {
+            throw new RefusalError("not-in-scope");
           }
 
           return {
             ...value,
             priorities: {
-              ...(value.priorities as Record<string, number>),
+              ...fixtureDocument.optional().parse(value.priorities),
               [issue]: priority,
             },
             requests: [
-              ...(value.requests ?? []),
+              ...requests(value),
               { id: request, by, at: stamp },
             ].slice(-20),
           };
@@ -509,7 +491,7 @@ export class FixtureControl implements ControlRunner {
         const runId = rest[0] ?? "";
 
         if (!/^[a-f0-9-]{36}$/.test(runId)) {
-          throw new Refusal("invalid-run");
+          throw new RefusalError("invalid-run");
         }
 
         // Hold the issue whose round this run is first, so the cancelled
@@ -517,8 +499,7 @@ export class FixtureControl implements ControlRunner {
         const owner = [...this.state.docs.entries()].find(
           ([name, stored]) =>
             /^core\/issues\/\d+$/.test(name) &&
-            (stored.value as { run?: { id?: string } } | null)?.run?.id ===
-              runId,
+            runIdentity.safeParse(stored.value.run).data?.id === runId,
         );
 
         let held: { issue: number; ok: boolean; code: string | null } | null =
@@ -545,7 +526,7 @@ export class FixtureControl implements ControlRunner {
             held = {
               issue,
               ok: false,
-              code: error instanceof Refusal ? error.code : "error",
+              code: error instanceof RefusalError ? error.code : "error",
             };
           }
         }
@@ -572,7 +553,7 @@ export class FixtureControl implements ControlRunner {
         const ended =
           result.observed === "cancelled" || result.observed === "completed";
 
-        return {
+        const cancelled = {
           ok:
             result.status === 200 &&
             ended &&
@@ -581,36 +562,37 @@ export class FixtureControl implements ControlRunner {
           status: result.status,
           detail: result.detail,
           observed: result.observed,
-          containers,
-          ...(held ? { held } : {}),
+          containers: fixtureDocument.parse(containers),
         };
+
+        return held ? { ...cancelled, held } : cancelled;
       }
 
       case "ask":
       case "analyze": {
         needRequest();
 
-        const inputs =
-          command === "ask"
-            ? {
-                question: String(flags.question ?? "").slice(0, 2000),
-                conversation: String(flags.conversation ?? ""),
-                request,
-              }
-            : {
-                scope: String(flags.scope ?? "factory"),
-                trigger: String(flags.trigger ?? "operator"),
-                request,
-              };
+        const question = {
+          question: (flags.question ?? "").slice(0, 2000),
+          conversation: flags.conversation ?? "",
+          request,
+        };
+
+        const analysis = {
+          scope: flags.scope ?? "factory",
+          trigger: flags.trigger ?? "operator",
+          request,
+        };
 
         if (
           command === "ask" &&
-          (!inputs.question?.trim() ||
-            !/^[a-z0-9-]{8,64}$/.test(String(inputs.conversation)))
+          (!question.question.trim() ||
+            !/^[a-z0-9-]{8,64}$/.test(question.conversation))
         ) {
-          throw new Refusal("invalid-question");
+          throw new RefusalError("invalid-question");
         }
 
+        const inputs = command === "ask" ? question : analysis;
         const deliveryId = `${command}:${request}`;
         const body = JSON.stringify(inputs);
         const previous = this.deliveries.get(deliveryId);
@@ -639,7 +621,7 @@ export class FixtureControl implements ControlRunner {
 
         const fired = this.hooks.fire?.(
           command === "ask" ? "answer" : "analyze",
-          inputs as unknown as Record<string, string>,
+          inputs,
           deliveryId,
         ) ?? {
           ok: true,
@@ -652,7 +634,7 @@ export class FixtureControl implements ControlRunner {
       }
 
       default: {
-        throw new Refusal("unknown-command");
+        throw new RefusalError("unknown-command");
       }
     }
   }
@@ -715,7 +697,7 @@ export function seedFactory(base = Date.now()) {
     run: RUN.history101,
   });
 
-  const item = (issue: number, extra: Record<string, unknown>) => ({
+  const item = (issue: number, extra: FixtureDocument) => ({
     v: 1,
     issue,
     assignment: assignment(issue, 120),
@@ -1145,12 +1127,16 @@ export function seedFactory(base = Date.now()) {
         },
       ],
     },
-  } as Record<string, unknown>;
+  };
 }
 
 /** The seeded store with the two live round leases the engine fixture reports. */
 export function createFixtureState(base = Date.now()) {
-  const state = new FixtureState(seedFactory(base));
+  const state = new FixtureState();
+
+  for (const [name, value] of Object.entries(seedFactory(base))) {
+    state.set(name, value);
+  }
 
   for (const [issue, runId] of [
     [101, RUN.repair],

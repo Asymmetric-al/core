@@ -194,18 +194,23 @@ async function organizationName(request: NextRequest) {
     return frontNotFound();
   }
 
+  const passThroughOptions: NonNullable<
+    Parameters<typeof anonymousPassThrough>[3]
+  > = {};
+
+  if (onPaths) {
+    passThroughOptions.nameTenantId = name.tenantId;
+
+    if (carriesNameGeneration(resolved.pathname)) {
+      passThroughOptions.nameGeneration = name.generation;
+    }
+  }
+
   return await anonymousPassThrough(
     cleaned,
     resolved.pathname,
     "donor",
-    onPaths
-      ? {
-          nameTenantId: name.tenantId,
-          ...(carriesNameGeneration(resolved.pathname)
-            ? { nameGeneration: name.generation }
-            : {}),
-        }
-      : {},
+    passThroughOptions,
   );
 }
 
@@ -257,7 +262,7 @@ const SAFE_NEXT_PATH =
 const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
 
 function extractRawPathname(url: string | undefined): string | null {
-  if (typeof url !== "string" || !url) {
+  if (!url) {
     return null;
   }
 

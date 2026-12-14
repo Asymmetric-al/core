@@ -11,7 +11,7 @@ export function useWithinViewTransitionRouteLayer(): boolean {
   return use(ViewTransitionRouteLayerContext);
 }
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => undefined;
 const getServerSupportSnapshot = () => false;
 
 /**

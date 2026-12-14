@@ -1,7 +1,8 @@
 import { z } from "zod";
 
-import { BackendError, readLimited } from "./archon";
-import { StateUnavailable } from "./state";
+import { readLimited } from "./archon";
+import { BackendError } from "./backend-error";
+import { StateUnavailableError } from "./state";
 import { controlActionSchema, CONVERSATION_PATTERN } from "../lib/factory";
 import {
   EVIDENCE_CATEGORIES,
@@ -64,8 +65,10 @@ const ledgerQuery = z.discriminatedUnion("view", [
     .strict(),
 ]);
 
-const json = (value: unknown, status = 200) =>
-  Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+const noStore = (status = 200): ResponseInit => ({
+  status,
+  headers: { "Cache-Control": "no-store" },
+});
 
 async function body(request: Request) {
   if (Number(request.headers.get("content-length") ?? 0) > 40_000) {
@@ -108,7 +111,7 @@ export async function dispatch(
           throw new BackendError("Invalid page offset", 400);
         }
 
-        return json(await factory.snapshot(offset));
+        return Response.json(await factory.snapshot(offset), noStore());
       }
 
       if (path.length === 2 && head === "issues") {
@@ -118,39 +121,43 @@ export async function dispatch(
           throw new BackendError("Invalid issue number", 400);
         }
 
-        return json(await factory.issue(issue));
+        return Response.json(await factory.issue(issue), noStore());
       }
 
       if (path.length === 2 && head === "runs") {
-        return json(await factory.runDetail(second ?? ""));
+        return Response.json(await factory.runDetail(second ?? ""), noStore());
       }
 
       if (path.length === 3 && head === "runs" && third === "artifacts") {
-        return json(await factory.runArtifacts(second ?? ""));
+        return Response.json(
+          await factory.runArtifacts(second ?? ""),
+          noStore(),
+        );
       }
 
       if (path.length === 1 && head === "chat") {
-        return json(await factory.chat());
+        return Response.json(await factory.chat(), noStore());
       }
 
       if (path.length === 2 && head === "chat") {
-        return json(await factory.conversation(second));
+        return Response.json(await factory.conversation(second), noStore());
       }
 
       if (path.length === 1 && head === "ledger") {
-        return json(
+        return Response.json(
           await factory.ledger(
             ledgerQuery.parse(Object.fromEntries(url.searchParams)),
           ),
+          noStore(),
         );
       }
 
       if (path.length === 1 && head === "performance") {
-        return json(await factory.performance());
+        return Response.json(await factory.performance(), noStore());
       }
 
       if (path.length === 2 && head === "analysis") {
-        return json(await factory.report(second));
+        return Response.json(await factory.report(second), noStore());
       }
 
       throw new BackendError("Unavailable Console capability", 404);
@@ -158,7 +165,7 @@ export async function dispatch(
 
     if (request.method === "POST") {
       if (path.length === 1 && head === "request-ids") {
-        return json({ requestId: factory.mintRequestId() });
+        return Response.json({ requestId: factory.mintRequestId() }, noStore());
       }
 
       const parsed = await body(request);
@@ -166,35 +173,38 @@ export async function dispatch(
       if (path.length === 1 && head === "controls") {
         const input = bodies.control.parse(parsed);
 
-        return json(
+        return Response.json(
           await factory.execute(input.action, input.requestId, {
             confirmed: input.confirmed === true,
           }),
+          noStore(),
         );
       }
 
       if (path.length === 2 && head === "chat" && second === "ask") {
         const input = bodies.ask.parse(parsed);
 
-        return json(
+        return Response.json(
           await factory.ask(
             input.requestId,
             input.conversation,
             input.question,
           ),
+          noStore(),
         );
       }
 
       if (path.length === 2 && head === "chat" && second === "apply") {
         const input = bodies.apply.parse(parsed);
 
-        return json(
+        return Response.json(
           await factory.apply(
             input.conversation,
             input.message,
             { priority: input.priority, endState: input.endState },
             input.confirmed === true,
           ),
+          noStore(),
         );
       }
 
@@ -207,23 +217,23 @@ export async function dispatch(
     throw new BackendError("Method not allowed", 405);
   } catch (error) {
     if (error instanceof BackendError) {
-      return json({ error: error.message }, error.status);
+      return Response.json({ error: error.message }, noStore(error.status));
     }
 
-    if (error instanceof StateUnavailable) {
-      return json({ error: error.message }, 503);
+    if (error instanceof StateUnavailableError) {
+      return Response.json({ error: error.message }, noStore(503));
     }
 
     if (error instanceof z.ZodError) {
-      return json({ error: "Invalid Console request" }, 400);
+      return Response.json({ error: "Invalid Console request" }, noStore(400));
     }
 
-    return json(
+    return Response.json(
       {
         error:
           "Console unavailable. Reconcile configuration and backend health.",
       },
-      503,
+      noStore(503),
     );
   }
 }

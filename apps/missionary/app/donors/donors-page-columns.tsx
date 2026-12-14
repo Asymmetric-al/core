@@ -88,7 +88,7 @@ function PartnerSummary({
 export const RosterOpenPartnerContext = React.createContext<{
   openId: string | null;
   open: (id: string) => void;
-}>({ openId: null, open: () => {} });
+}>({ openId: null, open: () => undefined });
 
 /**
  * A partner in the wide roster. The button gives keyboard users a tab stop

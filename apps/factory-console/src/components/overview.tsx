@@ -79,81 +79,6 @@ function Observed({ what, at }: { what: string; at: string }) {
   );
 }
 
-export function Overview({ loading }: { loading: boolean }) {
-  const { snapshot } = useConsole();
-  const factory = snapshot?.factory;
-  const engine = snapshot?.engine;
-  const responsesId = useId();
-
-  const [feedbackTarget, setFeedbackTarget] = useState<HTMLDivElement | null>(
-    null,
-  );
-
-  const awaitingSnapshot = loading && !snapshot;
-  const hasControls = factory?.state === "available" && factory.data.factory;
-
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      <Counts factory={factory} loading={loading} />
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="min-w-0">
-          <FactoryPanel
-            factory={factory}
-            loading={loading}
-            feedbackTarget={feedbackTarget}
-            responsesId={responsesId}
-          />
-        </div>
-        {awaitingSnapshot ? null : (
-          <>
-            <div className="min-w-0">
-              <NeedsYou factory={factory} engine={engine} loading={loading} />
-            </div>
-            <div className="min-w-0 lg:col-span-2">
-              <RunningNow factory={factory} engine={engine} loading={loading} />
-            </div>
-            <div className="min-w-0">
-              <NextPanel factory={factory} loading={loading} />
-            </div>
-            <div className="min-w-0">
-              <BlockedPanel factory={factory} loading={loading} />
-            </div>
-            <div className="min-w-0">
-              <CompletedPanel factory={factory} loading={loading} />
-            </div>
-            <div className="min-w-0">
-              <SelectionPanel factory={factory} loading={loading} />
-            </div>
-          </>
-        )}
-      </div>
-      {hasControls ? (
-        <section
-          id={responsesId}
-          tabIndex={-1}
-          aria-label="Factory control responses"
-        >
-          <h2 className="text-base font-semibold">Factory control responses</h2>
-          <div ref={setFeedbackTarget} className="space-y-2" />
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Counts
-// ---------------------------------------------------------------------------
-
-const COUNTS: { label: string; status: IssueSummary["status"] }[] = [
-  { label: "Active", status: "active" },
-  { label: "Waiting", status: "waiting" },
-  { label: "Blocked", status: "BLOCKED" },
-  { label: "PR ready", status: "PR_READY" },
-  { label: "Merged", status: "MERGED" },
-  { label: "Not admitted (queued)", status: "queued" },
-];
-
 function CountCards({ issues }: { issues: readonly IssueSummary[] | null }) {
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -177,6 +102,19 @@ function CountCards({ issues }: { issues: readonly IssueSummary[] | null }) {
     </ul>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Counts
+// ---------------------------------------------------------------------------
+
+const COUNTS: { label: string; status: IssueSummary["status"] }[] = [
+  { label: "Active", status: "active" },
+  { label: "Waiting", status: "waiting" },
+  { label: "Blocked", status: "BLOCKED" },
+  { label: "PR ready", status: "PR_READY" },
+  { label: "Merged", status: "MERGED" },
+  { label: "Not admitted (queued)", status: "queued" },
+];
 
 function Counts({
   factory,
@@ -214,71 +152,6 @@ function Counts({
         </Section>
       )}
     </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Factory mode, intake and merge hold
-// ---------------------------------------------------------------------------
-
-const MODE_TEXT: Record<
-  FactoryDoc["mode"],
-  { label: string; meaning: string }
-> = {
-  run: {
-    label: "run",
-    meaning:
-      "Admits new issues while intake is open and continues admitted work.",
-  },
-  drain: {
-    label: "drain",
-    meaning:
-      "Admitted issues continue round by round; nothing new is admitted and nothing merges (a ready pull request ends as PR ready).",
-  },
-  stop: {
-    label: "stop",
-    meaning:
-      "Nothing is admitted and no new round starts. A round that reaches its claim or context check ends its issue as stopped (Reopen brings it back); a round already past that check runs to its end but does not merge.",
-  },
-};
-
-function FactoryPanel({
-  factory,
-  loading,
-  feedbackTarget,
-  responsesId,
-}: {
-  factory: FactoryValue;
-  loading: boolean;
-  feedbackTarget: HTMLDivElement | null;
-  responsesId: string;
-}) {
-  return (
-    <Panel
-      title="Factory"
-      description="Mode, intake and the merge hold, as the factory document records them."
-    >
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) =>
-          data.factory ? (
-            <FactoryControls
-              doc={data.factory}
-              observedAt={observedAt}
-              feedbackTarget={feedbackTarget}
-              responsesId={responsesId}
-            />
-          ) : (
-            <Unavailable title="Factory document unavailable">
-              <p>The factory document is not installed yet.</p>
-              <p className="mt-1 text-xs">
-                Observed <When value={observedAt} />. No factory control can be
-                confirmed until it exists.
-              </p>
-            </Unavailable>
-          )
-        }
-      </Section>
-    </Panel>
   );
 }
 
@@ -398,85 +271,163 @@ function FactoryControls({
 }
 
 // ---------------------------------------------------------------------------
-// Running now
+// Factory mode, intake and merge hold
 // ---------------------------------------------------------------------------
 
-function RunningNow({
+const MODE_TEXT: Record<
+  FactoryDoc["mode"],
+  { label: string; meaning: string }
+> = {
+  run: {
+    label: "run",
+    meaning:
+      "Admits new issues while intake is open and continues admitted work.",
+  },
+  drain: {
+    label: "drain",
+    meaning:
+      "Admitted issues continue round by round; nothing new is admitted and nothing merges (a ready pull request ends as PR ready).",
+  },
+  stop: {
+    label: "stop",
+    meaning:
+      "Nothing is admitted and no new round starts. A round that reaches its claim or context check ends its issue as stopped (Reopen brings it back); a round already past that check runs to its end but does not merge.",
+  },
+};
+
+function FactoryPanel({
   factory,
-  engine,
   loading,
+  feedbackTarget,
+  responsesId,
 }: {
   factory: FactoryValue;
-  engine: EngineValue;
   loading: boolean;
+  feedbackTarget: HTMLDivElement | null;
+  responsesId: string;
 }) {
   return (
     <Panel
-      title="Running now"
-      description="Delivery rounds with a recorded run or a live lease. Step progress comes only from the engine's node states."
+      title="Factory"
+      description="Mode, intake and the merge hold, as the factory document records them."
     >
       <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => (
-          <Lanes issues={data.issues} observedAt={observedAt} engine={engine} />
-        )}
+        {(data, observedAt) =>
+          data.factory ? (
+            <FactoryControls
+              doc={data.factory}
+              observedAt={observedAt}
+              feedbackTarget={feedbackTarget}
+              responsesId={responsesId}
+            />
+          ) : (
+            <Unavailable title="Factory document unavailable">
+              <p>The factory document is not installed yet.</p>
+              <p className="mt-1 text-xs">
+                Observed <When value={observedAt} />. No factory control can be
+                confirmed until it exists.
+              </p>
+            </Unavailable>
+          )
+        }
       </Section>
     </Panel>
   );
 }
 
-function Lanes({
-  issues,
-  observedAt,
-  engine,
-}: {
-  issues: IssueSummary[];
-  observedAt: string;
-  engine: EngineValue;
-}) {
-  const engineData = engine?.state === "available" ? engine.data : null;
+// ---------------------------------------------------------------------------
+// Running now
+// ---------------------------------------------------------------------------
 
-  const lanes = deriveLanes(
-    issues,
-    engineData?.details ?? {},
-    engineData?.detailErrors ?? {},
-  ).filter((lane) => lane.runId !== null);
+function RoleLine({ role }: { role: StepRole }) {
+  const timing = role.timing;
 
-  if (!lanes.length) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <StatusBadge value={role.state} />
+      <span className="font-medium">{role.name}</span>
+      <Mono>{role.node}</Mono>
+      {timing?.startedAt ? (
+        <span className="text-muted-foreground">
+          since <Ago value={timing.startedAt} />
+        </span>
+      ) : (
+        <span className="text-muted-foreground">start not reported</span>
+      )}
+      {timing?.model ? (
+        <span className="min-w-0 text-muted-foreground">
+          model <Mono>{timing.model}</Mono>
+          {timing.effort ? ` · ${timing.effort} effort` : ""}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function RunningStep({ step }: { step: RoundStep }) {
+  // Parallel steps show every role so a finished sibling is visible too.
+  const members = step.parallel
+    ? step.roles
+    : [...step.roles, ...step.scripts].filter(
+        (member) => member.state === "running",
+      );
+
+  return (
+    <li className="flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm">
+      <p className="font-medium">
+        {step.label}
+        {step.parallel ? " (parallel)" : ""}
+      </p>
+      {step.note ? (
+        <p className="text-xs text-muted-foreground">{step.note}</p>
+      ) : null}
+      {members.length ? (
+        <ul className="flex min-w-0 flex-col gap-1">
+          {members.map((member) => (
+            <li key={member.node} className="min-w-0">
+              <RoleLine role={member} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Between nodes; no node of this step is running right now.
+        </p>
+      )}
+    </li>
+  );
+}
+
+function RunningSteps({ lane }: { lane: Lane }) {
+  if (!lane.detail) {
     return (
-      <>
-        <EmptyNote>No delivery round is running.</EmptyNote>
-        <Observed what="Work items" at={observedAt} />
-      </>
+      <p className="break-words text-sm text-muted-foreground">
+        {lane.detailError
+          ? `Step progress unavailable: ${lane.detailError}`
+          : "Step progress was not read for this run in this observation."}
+      </p>
+    );
+  }
+
+  const running = lane.steps.filter((step) => step.state === "running");
+
+  if (!running.length) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        The engine reports no step running at this instant.
+      </p>
     );
   }
 
   return (
-    <>
-      {engine?.state === "unavailable" ? (
-        <Unavailable title="Step progress unavailable">
-          <p>{engine.reason}</p>
-          <p className="mt-1 text-xs">
-            Observed <When value={engine.observedAt} />. Steps are not guessed
-            while the engine is unavailable.
-          </p>
-        </Unavailable>
-      ) : null}
-      <div className="flex flex-col gap-1">
-        <Observed what="Work items" at={observedAt} />
-        {engine?.state === "available" ? (
-          <Observed what="Engine runs" at={engine.observedAt} />
-        ) : null}
-      </div>
-      <ul className="flex min-w-0 flex-col gap-3">
-        {lanes.map((lane) => (
-          <LaneItem
-            key={lane.issue.issue}
-            lane={lane}
-            engineUp={Boolean(engineData)}
-          />
-        ))}
-      </ul>
-    </>
+    <ul
+      aria-label={`Running steps for issue #${lane.issue.issue}`}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      {running.map((step) => (
+        <RunningStep key={step.id} step={step} />
+      ))}
+    </ul>
   );
 }
 
@@ -536,95 +487,82 @@ function LaneItem({ lane, engineUp }: { lane: Lane; engineUp: boolean }) {
   );
 }
 
-function RunningSteps({ lane }: { lane: Lane }) {
-  if (!lane.detail) {
-    return (
-      <p className="break-words text-sm text-muted-foreground">
-        {lane.detailError
-          ? `Step progress unavailable: ${lane.detailError}`
-          : "Step progress was not read for this run in this observation."}
-      </p>
-    );
-  }
+function Lanes({
+  issues,
+  observedAt,
+  engine,
+}: {
+  issues: IssueSummary[];
+  observedAt: string;
+  engine: EngineValue;
+}) {
+  const engineData = engine?.state === "available" ? engine.data : null;
 
-  const running = lane.steps.filter((step) => step.state === "running");
+  const lanes = deriveLanes(
+    issues,
+    engineData?.details ?? {},
+    engineData?.detailErrors ?? {},
+  ).filter((lane) => lane.runId !== null);
 
-  if (!running.length) {
+  if (!lanes.length) {
     return (
-      <p className="text-sm text-muted-foreground">
-        The engine reports no step running at this instant.
-      </p>
+      <>
+        <EmptyNote>No delivery round is running.</EmptyNote>
+        <Observed what="Work items" at={observedAt} />
+      </>
     );
   }
 
   return (
-    <ul
-      aria-label={`Running steps for issue #${lane.issue.issue}`}
-      className="flex min-w-0 flex-col gap-2"
+    <>
+      {engine?.state === "unavailable" ? (
+        <Unavailable title="Step progress unavailable">
+          <p>{engine.reason}</p>
+          <p className="mt-1 text-xs">
+            Observed <When value={engine.observedAt} />. Steps are not guessed
+            while the engine is unavailable.
+          </p>
+        </Unavailable>
+      ) : null}
+      <div className="flex flex-col gap-1">
+        <Observed what="Work items" at={observedAt} />
+        {engine?.state === "available" ? (
+          <Observed what="Engine runs" at={engine.observedAt} />
+        ) : null}
+      </div>
+      <ul className="flex min-w-0 flex-col gap-3">
+        {lanes.map((lane) => (
+          <LaneItem
+            key={lane.issue.issue}
+            lane={lane}
+            engineUp={Boolean(engineData)}
+          />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function RunningNow({
+  factory,
+  engine,
+  loading,
+}: {
+  factory: FactoryValue;
+  engine: EngineValue;
+  loading: boolean;
+}) {
+  return (
+    <Panel
+      title="Running now"
+      description="Delivery rounds with a recorded run or a live lease. Step progress comes only from the engine's node states."
     >
-      {running.map((step) => (
-        <RunningStep key={step.id} step={step} />
-      ))}
-    </ul>
-  );
-}
-
-function RunningStep({ step }: { step: RoundStep }) {
-  // Parallel steps show every role so a finished sibling is visible too.
-  const members = step.parallel
-    ? step.roles
-    : [...step.roles, ...step.scripts].filter(
-        (member) => member.state === "running",
-      );
-
-  return (
-    <li className="flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm">
-      <p className="font-medium">
-        {step.label}
-        {step.parallel ? " (parallel)" : ""}
-      </p>
-      {step.note ? (
-        <p className="text-xs text-muted-foreground">{step.note}</p>
-      ) : null}
-      {members.length ? (
-        <ul className="flex min-w-0 flex-col gap-1">
-          {members.map((member) => (
-            <li key={member.node} className="min-w-0">
-              <RoleLine role={member} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          Between nodes; no node of this step is running right now.
-        </p>
-      )}
-    </li>
-  );
-}
-
-function RoleLine({ role }: { role: StepRole }) {
-  const timing = role.timing;
-
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <StatusBadge value={role.state} />
-      <span className="font-medium">{role.name}</span>
-      <Mono>{role.node}</Mono>
-      {timing?.startedAt ? (
-        <span className="text-muted-foreground">
-          since <Ago value={timing.startedAt} />
-        </span>
-      ) : (
-        <span className="text-muted-foreground">start not reported</span>
-      )}
-      {timing?.model ? (
-        <span className="min-w-0 text-muted-foreground">
-          model <Mono>{timing.model}</Mono>
-          {timing.effort ? ` · ${timing.effort} effort` : ""}
-        </span>
-      ) : null}
-    </span>
+      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+        {(data, observedAt) => (
+          <Lanes issues={data.issues} observedAt={observedAt} engine={engine} />
+        )}
+      </Section>
+    </Panel>
   );
 }
 
@@ -648,25 +586,6 @@ function isNext(issue: IssueSummary) {
 function byPriority(left: IssueSummary, right: IssueSummary) {
   return (
     (right.priority ?? -1) - (left.priority ?? -1) || left.issue - right.issue
-  );
-}
-
-function NextPanel({
-  factory,
-  loading,
-}: {
-  factory: FactoryValue;
-  loading: boolean;
-}) {
-  return (
-    <Panel
-      title="Next"
-      description="Samson ranks the eligible frontier at admission, so this is the scope's priority order, not a promise of what runs next."
-    >
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => <NextList data={data} observedAt={observedAt} />}
-      </Section>
-    </Panel>
   );
 }
 
@@ -742,11 +661,7 @@ function NextList({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Blocked
-// ---------------------------------------------------------------------------
-
-function BlockedPanel({
+function NextPanel({
   factory,
   loading,
 }: {
@@ -755,34 +670,19 @@ function BlockedPanel({
 }) {
   return (
     <Panel
-      title="Blocked"
-      description="Issues the round could not move forward, with the recorded recovery."
+      title="Next"
+      description="Samson ranks the eligible frontier at admission, so this is the scope's priority order, not a promise of what runs next."
     >
       <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data, observedAt) => {
-          const blocked = data.issues.filter(
-            (issue) => issue.status === "BLOCKED",
-          );
-
-          return (
-            <>
-              {blocked.length ? (
-                <ul className="flex min-w-0 flex-col gap-3">
-                  {blocked.map((issue) => (
-                    <BlockedItem key={issue.issue} issue={issue} />
-                  ))}
-                </ul>
-              ) : (
-                <EmptyNote>No issue is blocked.</EmptyNote>
-              )}
-              <Observed what="Work items" at={observedAt} />
-            </>
-          );
-        }}
+        {(data, observedAt) => <NextList data={data} observedAt={observedAt} />}
       </Section>
     </Panel>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Blocked
+// ---------------------------------------------------------------------------
 
 function BlockedItem({ issue }: { issue: IssueSummary }) {
   const { blocker } = issue;
@@ -834,17 +734,43 @@ function BlockedItem({ issue }: { issue: IssueSummary }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Needs you
-// ---------------------------------------------------------------------------
+function BlockedPanel({
+  factory,
+  loading,
+}: {
+  factory: FactoryValue;
+  loading: boolean;
+}) {
+  return (
+    <Panel
+      title="Blocked"
+      description="Issues the round could not move forward, with the recorded recovery."
+    >
+      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+        {(data, observedAt) => {
+          const blocked = data.issues.filter(
+            (issue) => issue.status === "BLOCKED",
+          );
 
-type Need = {
-  key: string;
-  badge: { value: string; label: string };
-  text: React.ReactNode;
-  todo: React.ReactNode;
-  action: React.ReactNode;
-};
+          return (
+            <>
+              {blocked.length ? (
+                <ul className="flex min-w-0 flex-col gap-3">
+                  {blocked.map((issue) => (
+                    <BlockedItem key={issue.issue} issue={issue} />
+                  ))}
+                </ul>
+              ) : (
+                <EmptyNote>No issue is blocked.</EmptyNote>
+              )}
+              <Observed what="Work items" at={observedAt} />
+            </>
+          );
+        }}
+      </Section>
+    </Panel>
+  );
+}
 
 function issueNeeds(issues: IssueSummary[]): Need[] {
   const needs: Need[] = [];
@@ -888,6 +814,74 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
   }
 
   return needs;
+}
+
+// ---------------------------------------------------------------------------
+// Needs you
+// ---------------------------------------------------------------------------
+
+type Need = {
+  key: string;
+  badge: { value: string; label: string };
+  text: React.ReactNode;
+  todo: React.ReactNode;
+  action: React.ReactElement | null;
+};
+
+function runNeeds(runs: Run[]): Need[] {
+  const needs: Need[] = [];
+
+  for (const run of runs) {
+    const failed = run.status === "failed";
+
+    if (!run.needs_attention && !failed) {
+      continue;
+    }
+
+    const at = run.completed_at ?? run.last_activity_at ?? run.started_at;
+
+    needs.push({
+      key: `run-${run.id}`,
+      badge: failed
+        ? { value: "failed", label: "run failed" }
+        : { value: "waiting", label: "needs attention" },
+      text: (
+        <>
+          {run.workflow_name} run {failed ? "failed" : "needs attention"}
+          {failed && run.needs_attention
+            ? " and is flagged for attention"
+            : ""}{" "}
+          · <Ago value={at} />
+        </>
+      ),
+      todo: failed
+        ? "Open the run to see which node failed and why."
+        : "Open the run to see what the engine flagged.",
+      action: <RunButton run={run.id} />,
+    });
+  }
+
+  return needs;
+}
+
+function NothingNeeded({
+  factoryRead,
+  engineRead,
+}: {
+  factoryRead: boolean;
+  engineRead: boolean;
+}) {
+  if (!factoryRead && !engineRead) {
+    return null;
+  }
+
+  return (
+    <EmptyNote>
+      {factoryRead && engineRead
+        ? "Nothing needs you right now."
+        : "Nothing needs you in the part of the factory that could be read."}
+    </EmptyNote>
+  );
 }
 
 function NeedsYou({
@@ -991,19 +985,18 @@ function NeedsYou({
               <p className="break-words text-sm text-muted-foreground">
                 {need.todo}
               </p>
-              {need.action ? (
+              {need.action === null ? null : (
                 <div className="min-w-0">{need.action}</div>
-              ) : null}
+              )}
             </li>
           ))}
         </ul>
-      ) : factoryData || engineData ? (
-        <EmptyNote>
-          {factoryData && engineData
-            ? "Nothing needs you right now."
-            : "Nothing needs you in the part of the factory that could be read."}
-        </EmptyNote>
-      ) : null}
+      ) : (
+        <NothingNeeded
+          factoryRead={factoryData !== null}
+          engineRead={engineData !== null}
+        />
+      )}
       {factoryData && factory?.state === "available" ? (
         <Observed what="Factory state" at={factory.observedAt} />
       ) : null}
@@ -1015,35 +1008,6 @@ function NeedsYou({
       ) : null}
     </Panel>
   );
-}
-
-function runNeeds(runs: Run[]): Need[] {
-  return runs
-    .filter((run) => run.needs_attention || run.status === "failed")
-    .map((run) => {
-      const failed = run.status === "failed";
-      const at = run.completed_at ?? run.last_activity_at ?? run.started_at;
-
-      return {
-        key: `run-${run.id}`,
-        badge: failed
-          ? { value: "failed", label: "run failed" }
-          : { value: "waiting", label: "needs attention" },
-        text: (
-          <>
-            {run.workflow_name} run {failed ? "failed" : "needs attention"}
-            {failed && run.needs_attention
-              ? " and is flagged for attention"
-              : ""}{" "}
-            · <Ago value={at} />
-          </>
-        ),
-        todo: failed
-          ? "Open the run to see which node failed and why."
-          : "Open the run to see what the engine flagged.",
-        action: <RunButton run={run.id} />,
-      };
-    });
 }
 
 // ---------------------------------------------------------------------------
@@ -1122,68 +1086,6 @@ function CompletedPanel({
 // Samson's last selection
 // ---------------------------------------------------------------------------
 
-function SelectionPanel({
-  factory,
-  loading,
-}: {
-  factory: FactoryValue;
-  loading: boolean;
-}) {
-  return (
-    <Panel
-      title="Samson's last selection"
-      description="The selector's most recent admission decision, as recorded."
-    >
-      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
-        {(data) => <Selection decisions={data.selection} />}
-      </Section>
-    </Panel>
-  );
-}
-
-function Selection({ decisions }: { decisions: SelectionDecision[] }) {
-  const last = decisions.at(-1);
-
-  if (!last) {
-    return <EmptyNote>No selection decision has been recorded yet.</EmptyNote>;
-  }
-
-  const earlier = decisions.slice(0, -1).slice(-5).reverse();
-
-  return (
-    <>
-      <Decision decision={last} />
-      {earlier.length ? (
-        <Collapsible className="flex min-w-0 flex-col items-start gap-3">
-          <CollapsibleTrigger
-            render={
-              <Button variant="outline" size="sm">
-                <ChevronDown aria-hidden="true" />
-                Earlier selection decisions
-              </Button>
-            }
-          />
-          <CollapsibleContent className="w-full min-w-0">
-            <ol
-              aria-label="Earlier selection decisions, newest first"
-              className="flex min-w-0 flex-col gap-3"
-            >
-              {earlier.map((decision) => (
-                <li
-                  key={`${decision.at}-${decision.issue}`}
-                  className="min-w-0 rounded-lg border p-3"
-                >
-                  <Decision decision={decision} />
-                </li>
-              ))}
-            </ol>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
-    </>
-  );
-}
-
 function Frontier({ items }: { items: string[] }) {
   if (!items.length) {
     return <>Not recorded</>;
@@ -1256,5 +1158,131 @@ function Decision({ decision }: { decision: SelectionDecision }) {
         <RunButton run={decision.run} />
       </Fact>
     </Facts>
+  );
+}
+
+function Selection({ decisions }: { decisions: SelectionDecision[] }) {
+  const last = decisions.at(-1);
+
+  if (!last) {
+    return <EmptyNote>No selection decision has been recorded yet.</EmptyNote>;
+  }
+
+  const earlier = decisions.slice(0, -1).slice(-5).reverse();
+
+  return (
+    <>
+      <Decision decision={last} />
+      {earlier.length ? (
+        <Collapsible className="flex min-w-0 flex-col items-start gap-3">
+          <CollapsibleTrigger
+            render={
+              <Button variant="outline" size="sm">
+                <ChevronDown aria-hidden="true" />
+                Earlier selection decisions
+              </Button>
+            }
+          />
+          <CollapsibleContent className="w-full min-w-0">
+            <ol
+              aria-label="Earlier selection decisions, newest first"
+              className="flex min-w-0 flex-col gap-3"
+            >
+              {earlier.map((decision) => (
+                <li
+                  key={`${decision.at}-${decision.issue}`}
+                  className="min-w-0 rounded-lg border p-3"
+                >
+                  <Decision decision={decision} />
+                </li>
+              ))}
+            </ol>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+    </>
+  );
+}
+
+function SelectionPanel({
+  factory,
+  loading,
+}: {
+  factory: FactoryValue;
+  loading: boolean;
+}) {
+  return (
+    <Panel
+      title="Samson's last selection"
+      description="The selector's most recent admission decision, as recorded."
+    >
+      <Section value={factory} loading={loading} label={FACTORY_LABEL}>
+        {(data) => <Selection decisions={data.selection} />}
+      </Section>
+    </Panel>
+  );
+}
+
+export function Overview({ loading }: { loading: boolean }) {
+  const { snapshot } = useConsole();
+  const factory = snapshot?.factory;
+  const engine = snapshot?.engine;
+  const responsesId = useId();
+
+  const [feedbackTarget, setFeedbackTarget] = useState<HTMLDivElement | null>(
+    null,
+  );
+
+  const awaitingSnapshot = loading && !snapshot;
+
+  const hasControls =
+    factory?.state === "available" && factory.data.factory !== null;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <Counts factory={factory} loading={loading} />
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="min-w-0">
+          <FactoryPanel
+            factory={factory}
+            loading={loading}
+            feedbackTarget={feedbackTarget}
+            responsesId={responsesId}
+          />
+        </div>
+        {awaitingSnapshot ? null : (
+          <>
+            <div className="min-w-0">
+              <NeedsYou factory={factory} engine={engine} loading={loading} />
+            </div>
+            <div className="min-w-0 lg:col-span-2">
+              <RunningNow factory={factory} engine={engine} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <NextPanel factory={factory} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <BlockedPanel factory={factory} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <CompletedPanel factory={factory} loading={loading} />
+            </div>
+            <div className="min-w-0">
+              <SelectionPanel factory={factory} loading={loading} />
+            </div>
+          </>
+        )}
+      </div>
+      {hasControls ? (
+        <section
+          id={responsesId}
+          tabIndex={-1}
+          aria-label="Factory control responses"
+        >
+          <h2 className="text-base font-semibold">Factory control responses</h2>
+          <div ref={setFeedbackTarget} className="space-y-2" />
+        </section>
+      ) : null}
+    </div>
   );
 }

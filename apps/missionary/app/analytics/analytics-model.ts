@@ -13,8 +13,8 @@ export type AnalyticsGift = {
   date: string;
   /** Null for gifts that can't be tied to a partner. */
   donorId: string | null;
-  type: "recurring" | "one_time" | "offline";
-  status: string;
+  type: string | null;
+  status: string | null;
 };
 
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short" });
@@ -66,6 +66,30 @@ function sum(gifts: AnalyticsGift[]) {
   return gifts.reduce((total, gift) => total + gift.amountCents, 0);
 }
 
+function median(values: number[]): number | null {
+  if (values.length === 0) {
+    return null;
+  }
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const middleValue = sorted[middle];
+
+  if (middleValue === undefined) {
+    return null;
+  }
+
+  if (sorted.length % 2 === 1) {
+    return middleValue;
+  }
+
+  const previousValue = sorted[middle - 1];
+
+  return previousValue === undefined
+    ? null
+    : Math.round((previousValue + middleValue) / 2);
+}
+
 /** The last 12 months of giving against the 12 months before. */
 export function givingYear(gifts: AnalyticsGift[], now: Date) {
   const done = completed(gifts);
@@ -94,19 +118,6 @@ export function givingYear(gifts: AnalyticsGift[], now: Date) {
       ? median(last.map((gift) => gift.amountCents))
       : null,
   };
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) {
-    return null;
-  }
-
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-
-  return sorted.length % 2 === 1
-    ? sorted[middle]!
-    : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
 }
 
 /**
@@ -207,7 +218,7 @@ export function givingMix(gifts: AnalyticsGift[], now: Date) {
   const last = between(completed(gifts), lastStart, end);
   const { currency } = summarizeMoney(last);
 
-  const byType = (type: AnalyticsGift["type"]) =>
+  const byType = (type: "recurring" | "one_time" | "offline") =>
     currency ? sum(last.filter((gift) => gift.type === type)) : null;
 
   return {

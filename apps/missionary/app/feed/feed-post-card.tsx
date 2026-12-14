@@ -99,12 +99,11 @@ function PostMedia({ post, name }: { post: Post; name: string }) {
   }
 
   const alt = post.title?.trim() || "Photo from this update";
+  const singleMedia = media.length === 1 ? media[0] : undefined;
 
   return (
     <div className="overflow-hidden rounded-xl border border-border">
-      {media.length === 1 ? (
-        <MediaImage url={media[0]!} alt={alt} />
-      ) : (
+      {singleMedia === undefined ? (
         <Carousel aria-label={`Photos from ${name}`}>
           <CarouselContent>
             {media.map((src, index) => (
@@ -119,6 +118,8 @@ function PostMedia({ post, name }: { post: Post; name: string }) {
           <CarouselPrevious placement="inside" />
           <CarouselNext placement="inside" />
         </Carousel>
+      ) : (
+        <MediaImage url={singleMedia} alt={alt} />
       )}
     </div>
   );

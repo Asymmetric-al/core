@@ -79,9 +79,7 @@ function createInitialMCState(initialState?: MCBootstrapState | null): MCState {
     user: initialState.user,
     tenant: initialState.tenant ?? null,
     role: initialState.role,
-    capabilities: initialState.capabilities
-      ? [...initialState.capabilities]
-      : [],
+    capabilities: [...initialState.capabilities],
     canManageMembers:
       initialState.canManageMembers ?? initialState.role === "admin",
     currentMembershipId: initialState.currentMembershipId ?? null,

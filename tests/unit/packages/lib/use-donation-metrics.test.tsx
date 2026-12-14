@@ -684,4 +684,75 @@ describe("donation metrics currency", () => {
     expect(result.current.currency).toBeNull();
     expect(result.current.thisMonth.total).toBeNull();
   });
+
+  it("tolerates pledge, in_kind, mixed-case, or null donation types and null statuses without failing", async () => {
+    const now = new Date();
+
+    const today = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      1,
+      12,
+    ).toISOString();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          currency: "USD",
+          donations: [
+            {
+              id: "g-pledge",
+              amount: 2500,
+              currency: "USD",
+              donation_type: "pledge",
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-in-kind",
+              amount: 1500,
+              currency: "USD",
+              donation_type: "in_kind",
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-null-type",
+              amount: 1000,
+              currency: "USD",
+              donation_type: null,
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-mixed-case",
+              amount: 500,
+              currency: "USD",
+              donation_type: "Recurring",
+              created_at: today,
+              status: "completed",
+            },
+            {
+              id: "g-null-status",
+              amount: 9999,
+              currency: "USD",
+              donation_type: "one_time",
+              created_at: today,
+              status: null,
+            },
+          ],
+        }),
+      }),
+    );
+
+    const { result } = renderHook(() => useDonationMetrics(MISSIONARY_A));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.currency).toBe("USD");
+    expect(result.current.thisMonth.total).toBe(5500);
+    expect(result.current.gifts).toHaveLength(5);
+  });
 });

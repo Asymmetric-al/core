@@ -41,9 +41,18 @@ export function clearUserContext() {
   Sentry.setUser(null);
 }
 
+export type SentryContextValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly SentryContextValue[]
+  | { readonly [key: string]: SentryContextValue };
+
 export function captureError(
   error: Error,
-  context?: Record<string, unknown>,
+  context?: Record<string, SentryContextValue>,
   tags?: Record<string, string>,
 ) {
   Sentry.captureException(error, {

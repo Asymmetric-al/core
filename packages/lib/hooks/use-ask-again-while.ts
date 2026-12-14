@@ -16,7 +16,7 @@ export function useAskAgainWhile<Answer>(
   }, [ask]);
   useEffect(() => {
     if (!active) {
-      return;
+      return () => undefined;
     }
 
     const again = () => {
@@ -32,7 +32,7 @@ export function useAskAgainWhile<Answer>(
 
       try {
         // oxlint-disable-next-line promise/no-callback-in-promise -- done only clears the in-flight flag and cannot throw, so it never runs twice (AL-2728)
-        void Promise.resolve(askRef.current()).then(done, done);
+        void Promise.resolve(askRef.current()).then(done).catch(done);
       } catch {
         done();
       }

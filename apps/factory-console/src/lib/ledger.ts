@@ -3,6 +3,9 @@
 // dispositions, selection, factory and scope requests, chat proposals,
 // attention and analysis) and sent to the browser one page at a time. Nothing
 // here is inferred: a fact the pack does not record is labeled as such.
+import { z } from "zod";
+
+import { isNonZero } from "./contracts";
 import { unverifiedReason } from "./performance";
 
 import type {
@@ -57,6 +60,8 @@ function capitalize(value: string) {
   return value ? `${value[0].toUpperCase()}${value.slice(1)}` : value;
 }
 
+const admissionSchema = z.object({ summary: z.string() });
+
 /** The pack records the admission reason as JSON; keep its summary. */
 function admission(raw: string | null | undefined): string | null {
   if (!raw) {
@@ -64,14 +69,10 @@ function admission(raw: string | null | undefined): string | null {
   }
 
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = admissionSchema.safeParse(JSON.parse(raw));
 
-    if (parsed && typeof parsed === "object" && "summary" in parsed) {
-      const { summary } = parsed as { summary: unknown };
-
-      if (typeof summary === "string" && summary.trim()) {
-        return summary;
-      }
+    if (parsed.success && parsed.data.summary.trim()) {
+      return parsed.data.summary;
     }
   } catch {
     // A plain-text reason.
@@ -176,16 +177,16 @@ export type HistoryEvent = {
   link: string | null;
 };
 
-const OPERATION_TEXT: Record<string, string> = {
-  "pause-intake": "pause intake",
-  "resume-intake": "resume intake",
-  drain: "drain the factory",
-  stop: "stop the factory",
-  resume: "resume the factory",
-  "hold-merge": "hold merges",
-  "release-merge": "release the merge hold",
-  "assign-scope": "assign a scope",
-};
+const OPERATION_TEXT = new Map([
+  ["pause-intake", "pause intake"],
+  ["resume-intake", "resume intake"],
+  ["drain", "drain the factory"],
+  ["stop", "stop the factory"],
+  ["resume", "resume the factory"],
+  ["hold-merge", "hold merges"],
+  ["release-merge", "release the merge hold"],
+  ["assign-scope", "assign a scope"],
+]);
 
 function proposalText(
   operation: NonNullable<ChatDoc["messages"][number]["operation"]>,
@@ -202,7 +203,7 @@ function proposalText(
     return `assign a scope of ${operation.issues.map((issue) => `#${issue}`).join(", ") || "no issues"}`;
   }
 
-  return OPERATION_TEXT[operation.kind] ?? operation.kind;
+  return OPERATION_TEXT.get(operation.kind) ?? operation.kind;
 }
 
 /** The policy and profile re-binding a retry, reopen or release recorded. */
@@ -239,13 +240,20 @@ export function dispositionResult(disposition: Disposition) {
   return disposition.action;
 }
 
+function fixState(disposition: Disposition) {
+  if (disposition.status === "fixed") {
+    return `Fixed in ${disposition.fixedIn ? disposition.fixedIn.slice(0, 12) : "an unrecorded head"}`;
+  }
+
+  if (disposition.status === "fix-pending") {
+    return "Fix pending: no fixing head has been published yet";
+  }
+
+  return null;
+}
+
 function dispositionDetail(disposition: Disposition) {
-  const state =
-    disposition.status === "fixed"
-      ? `Fixed in ${disposition.fixedIn ? disposition.fixedIn.slice(0, 12) : "an unrecorded head"}`
-      : disposition.status === "fix-pending"
-        ? "Fix pending: no fixing head has been published yet"
-        : null;
+  const state = fixState(disposition);
 
   return [disposition.reason, state].filter(Boolean).join("\n") || null;
 }
@@ -258,6 +266,22 @@ function verification(item: WorkItem) {
   return reason
     ? `Not verified: ${reason}`
     : "Verified: CLEAR reviews and PASS final acceptance bound to the published head";
+}
+
+function roundKind(outcome: string): HistoryKind {
+  if (outcome === "PR_READY" || outcome === "MERGED") {
+    return "delivery";
+  }
+
+  return outcome === "BLOCKED" ? "blocked" : "round";
+}
+
+function appliedText(applied: boolean | null | undefined) {
+  if (applied === true) {
+    return "applied";
+  }
+
+  return applied === false ? "not applied" : "unknown";
 }
 
 export function historyEvents(input: LedgerInput): HistoryEvent[] {
@@ -313,12 +337,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
     const last = item.history.at(-1);
 
     for (const entry of item.history) {
-      const kind: HistoryKind =
-        entry.outcome === "PR_READY" || entry.outcome === "MERGED"
-          ? "delivery"
-          : entry.outcome === "BLOCKED"
-            ? "blocked"
-            : "round";
+      const kind = roundKind(entry.outcome);
 
       const blocker =
         kind === "blocked" && entry === last && item.blocker
@@ -446,12 +465,7 @@ export function historyEvents(input: LedgerInput): HistoryEvent[] {
           detail: clip(message.operation.reason, 600),
           sources: message.sources ?? [],
           actor: "Samson (chat)",
-          outcome:
-            applied === true
-              ? "applied"
-              : applied === false
-                ? "not applied"
-                : "unknown",
+          outcome: appliedText(applied),
           run: message.run ?? null,
         });
       }
@@ -528,16 +542,16 @@ export type EvidenceRow = {
   link: string | null;
 };
 
-const REVIEWER_NAMES: Record<string, string> = {
-  micaiah: "Micaiah",
-  luke: "Luke",
-};
+const REVIEWER_NAMES = new Map([
+  ["micaiah", "Micaiah"],
+  ["luke", "Luke"],
+]);
 
-const RETURNS: Record<string, string> = {
-  repair: "Bezalel (repair)",
-  oracle: "Ezra (acceptance correction)",
-  review: "Micaiah and Luke (review only)",
-};
+const RETURNS = new Map([
+  ["repair", "Bezalel (repair)"],
+  ["oracle", "Ezra (acceptance correction)"],
+  ["review", "Micaiah and Luke (review only)"],
+]);
 
 const TERMINAL = new Set(["PR_READY", "MERGED", "BLOCKED", "stopped"]);
 
@@ -570,7 +584,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
         issue,
         at: review.sealedAt,
         category: "internal-review",
-        source: REVIEWER_NAMES[name] ?? capitalize(name),
+        source: REVIEWER_NAMES.get(name) ?? capitalize(name),
         result:
           review.cleared && review.decision === "CLEAR"
             ? "CLEAR (findings cleared by assessment)"
@@ -624,7 +638,7 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
       });
     }
 
-    if (item.acceptance?.checks.length) {
+    if (item.acceptance && item.acceptance.checks.length > 0) {
       rows.push({
         id: `prescribed:${issue}`,
         issue,
@@ -739,13 +753,15 @@ export function evidenceRows(input: LedgerInput): EvidenceRow[] {
     for (const entry of item.history) {
       const isLatest = entry === latest;
 
-      if (entry.outcome === "continue" && entry.next && RETURNS[entry.next]) {
+      const returnedTo = entry.next ? RETURNS.get(entry.next) : undefined;
+
+      if (entry.outcome === "continue" && returnedTo) {
         rows.push({
           id: `return:${issue}:${entry.round}:${entry.run}`,
           issue,
           at: entry.at,
           category: "repair",
-          source: `Round ${entry.round} returned to ${RETURNS[entry.next]}`,
+          source: `Round ${entry.round} returned to ${returnedTo}`,
           result: "returned",
           candidate: null,
           current: isLatest && !TERMINAL.has(item.status),
@@ -823,9 +839,18 @@ export function queryHistory(
     limit,
   }: { q?: string; kind?: HistoryKind; offset: number; limit: number },
 ) {
-  const counts = Object.fromEntries(
-    HISTORY_KINDS.map((entry) => [entry, 0]),
-  ) as Record<HistoryKind, number>;
+  const counts = {
+    selection: 0,
+    assignment: 0,
+    round: 0,
+    delivery: 0,
+    blocked: 0,
+    direction: 0,
+    proposal: 0,
+    disposition: 0,
+    recommendation: 0,
+    analysis: 0,
+  } satisfies Record<HistoryKind, number>;
 
   for (const event of events) {
     counts[event.kind] += 1;
@@ -841,7 +866,7 @@ export function queryHistory(
           event.actor,
           event.outcome,
           event.kind,
-          event.issue ? `#${event.issue}` : null,
+          isNonZero(event.issue) ? `#${event.issue}` : null,
           event.run,
           ...event.sources,
         ],
@@ -874,9 +899,15 @@ export function queryEvidence(
     limit: number;
   },
 ) {
-  const counts = Object.fromEntries(
-    EVIDENCE_CATEGORIES.map((entry) => [entry, { current: 0, superseded: 0 }]),
-  ) as Record<EvidenceCategory, { current: number; superseded: number }>;
+  const counts = {
+    "internal-review": { current: 0, superseded: 0 },
+    acceptance: { current: 0, superseded: 0 },
+    "local-check": { current: 0, superseded: 0 },
+    "github-check": { current: 0, superseded: 0 },
+    "external-review": { current: 0, superseded: 0 },
+    repair: { current: 0, superseded: 0 },
+    failure: { current: 0, superseded: 0 },
+  } satisfies Record<EvidenceCategory, { current: number; superseded: number }>;
 
   for (const row of rows) {
     if (row.current === false) {

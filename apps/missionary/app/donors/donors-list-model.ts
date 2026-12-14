@@ -60,6 +60,12 @@ function matchesPledge(donor: Donor, pledgeFilter: string): boolean {
   return pledgeFilter === "Inactive" && !donor.has_active_pledge;
 }
 
+function numericTotal(value: number | null | undefined): number {
+  return value !== null && value !== undefined && !Number.isNaN(value)
+    ? value
+    : 0;
+}
+
 function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
   switch (sortBy) {
     case "name": {
@@ -79,7 +85,7 @@ function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
     }
 
     case "total_given": {
-      return (a.total_given || 0) - (b.total_given || 0);
+      return numericTotal(a.total_given) - numericTotal(b.total_given);
     }
 
     case "joined_date": {

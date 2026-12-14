@@ -108,7 +108,6 @@ export const NON_PAGE_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
 
 const RELATIVE_BASE = "https://core-relative.invalid";
 const LINK_TAB_OR_NEWLINE_RE = /[\t\n\r]+/g;
-const LINK_EDGE_CONTROL_RE = /^[\u0000- ]+|[\u0000- ]+$/g;
 const LINK_SCHEME_RE = /^([A-Za-z][A-Za-z0-9+.-]*):/;
 const PLAIN_AUTHORITY_RE = /^[A-Za-z0-9.-]+(?::([0-9]{1,5}))?$/;
 
@@ -116,8 +115,42 @@ type LinkForm = "relative" | "absolute" | "skip" | "unreadable";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function isStringValue(
+  value: number | string | null | undefined,
+): value is string {
+  return typeof value === "string";
+}
+
+function isNumberValue(
+  value: number | string | null | undefined,
+): value is number {
+  return typeof value === "number";
+}
+
+function stripLinkControls(href: string): string {
+  const withoutTabsOrNewlines = href.replaceAll(LINK_TAB_OR_NEWLINE_RE, "");
+  let start = 0;
+  let end = withoutTabsOrNewlines.length;
+
+  while (
+    start < end &&
+    (withoutTabsOrNewlines.codePointAt(start) ?? 0x21) <= 0x20
+  ) {
+    start += 1;
+  }
+
+  while (
+    end > start &&
+    (withoutTabsOrNewlines.codePointAt(end - 1) ?? 0x21) <= 0x20
+  ) {
+    end -= 1;
+  }
+
+  return withoutTabsOrNewlines.slice(start, end);
+}
+
 const trimToNull = (value: string | null | undefined): string | null => {
-  if (typeof value !== "string") {
+  if (!isStringValue(value)) {
     return null;
   }
 
@@ -299,26 +332,6 @@ function collectPathSegmentRefsWithPrefixes(
   }
 }
 
-function extractInternalPagePaths(segments: readonly string[]): string[] {
-  const active = segments.map((segment) => segment.toLowerCase());
-  const paths = new Set<string>();
-  const asWritten = readInternalPagePath(active);
-
-  if (asWritten) {
-    paths.add(asWritten);
-  }
-
-  if (active.length >= 1 && LOCALE_SEGMENT_RE.test(active[0] ?? "")) {
-    const withoutLanguage = readInternalPagePath(active.slice(1));
-
-    if (withoutLanguage) {
-      paths.add(withoutLanguage);
-    }
-  }
-
-  return [...paths].sort();
-}
-
 function readInternalPagePath(active: readonly string[]): string | null {
   if (active.length === 0) {
     return "/";
@@ -351,6 +364,26 @@ function readInternalPagePath(active: readonly string[]): string | null {
   const joined = `/${active.join("/")}`;
 
   return joined.length <= 201 ? joined : null;
+}
+
+function extractInternalPagePaths(segments: readonly string[]): string[] {
+  const active = segments.map((segment) => segment.toLowerCase());
+  const paths = new Set<string>();
+  const asWritten = readInternalPagePath(active);
+
+  if (asWritten) {
+    paths.add(asWritten);
+  }
+
+  if (active.length >= 1 && LOCALE_SEGMENT_RE.test(active[0] ?? "")) {
+    const withoutLanguage = readInternalPagePath(active.slice(1));
+
+    if (withoutLanguage) {
+      paths.add(withoutLanguage);
+    }
+  }
+
+  return [...paths].sort();
 }
 
 function readLinkForm(link: string): LinkForm {
@@ -399,7 +432,7 @@ export function inspectCoreAddressCandidate(
     unreadable: false,
   };
 
-  const link = typeof href === "string" ? stripLinkControls(href) : "";
+  const link = isStringValue(href) ? stripLinkControls(href) : "";
 
   if (!link || link.startsWith("#")) {
     return empty;
@@ -494,12 +527,6 @@ export function inspectCoreAddressCandidate(
   };
 }
 
-function stripLinkControls(href: string): string {
-  return href
-    .replaceAll(LINK_TAB_OR_NEWLINE_RE, "")
-    .replaceAll(LINK_EDGE_CONTROL_RE, "");
-}
-
 export function readPublicLinkAddress(value: unknown): string | null {
   const href = sanitizePublicCmsHref(value);
 
@@ -590,7 +617,7 @@ const appendParam = (
   key: string,
   value: number | string | null | undefined,
 ) => {
-  if (typeof value === "number") {
+  if (isNumberValue(value)) {
     if (Number.isFinite(value)) {
       params.set(key, String(value));
     }

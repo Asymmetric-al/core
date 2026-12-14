@@ -69,19 +69,62 @@ export const initialProfile: ProfileData = {
   coverUrl: "",
 };
 
-type JsonObject = Record<string, unknown>;
+export type ProfileJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ProfileJsonValue[]
+  | { readonly [key: string]: ProfileJsonValue };
 
-export function asObject(value: unknown): JsonObject | null {
-  return typeof value === "object" && value !== null
-    ? (value as JsonObject)
-    : null;
+export type ProfileJsonObject = {
+  readonly [key: string]: ProfileJsonValue;
+};
+
+export function isProfileJsonValue(value: unknown): value is ProfileJsonValue {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isProfileJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isProfileJsonValue);
+  }
+
+  return false;
 }
 
-export function asString(value: unknown) {
-  return typeof value === "string" ? value : "";
+function isProfileJsonObject(
+  value: ProfileJsonValue,
+): value is ProfileJsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export function mapApiProfileToProfileData(apiProfile: unknown): ProfileData {
+function isProfileString(value: ProfileJsonValue): value is string {
+  return typeof value === "string";
+}
+
+export function asObject(value: ProfileJsonValue): ProfileJsonObject | null {
+  return isProfileJsonObject(value) ? value : null;
+}
+
+export function asString(value: ProfileJsonValue) {
+  return isProfileString(value) ? value : "";
+}
+
+export function mapApiProfileToProfileData(
+  apiProfile: ProfileJsonValue,
+): ProfileData {
   const profile = asObject(apiProfile);
   const missionary = asObject(profile?.missionary);
   const revision = asObject(profile?.public_revision);

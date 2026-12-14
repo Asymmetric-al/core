@@ -1060,4 +1060,141 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces rules newly cleared from pending.json in RS-* Wave 3 Batch 1 (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+      writeProgram(directory, "packages/probe");
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      type Seed = {
+        rule: string;
+        file: string;
+        fail: string;
+        clean: string;
+        typed?: boolean;
+      };
+
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/media-has-caption",
+          file: "packages/probe/media-caption.tsx",
+          fail: 'export function Clip() {\n  return <video src="/clip.mp4" />;\n}\n',
+          clean:
+            'export function Clip() {\n  return (\n    <video src="/clip.mp4">\n      <track kind="captions" src="/clip.vtt" />\n    </video>\n  );\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-default-parameters",
+          file: "packages/probe/default-parameters.ts",
+          fail: 'export function greet(name?: string): string {\n  const resolved = name || "friend";\n\n  return resolved;\n}\n',
+          clean:
+            'export function greet(name = "friend"): string {\n  return name;\n}\n',
+        },
+      ];
+
+      const runBatch = (
+        batch: readonly Seed[],
+        mode: "fail" | "clean",
+        typed: boolean,
+      ) => {
+        for (const item of batch) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          [
+            ...(typed ? ["--typed"] : []),
+            "--format",
+            "json",
+            ...batch.map((item) => item.file),
+          ],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const untypedFail = runBatch(seeds, "fail", false);
+
+      for (const item of seeds) {
+        const rules = untypedFail.findings
+          .filter((entry) => entry.file === item.file)
+          .map((entry) => entry.rule);
+
+        expect(rules).toContain(item.rule);
+      }
+
+      const untypedClean = runBatch(seeds, "clean", false);
+
+      expect(untypedClean.findings).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
+    "enforces the 2 rules RS-factory-console cleared from pending.json (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      const seeds = [
+        {
+          rule: "playwright/prefer-to-have-length",
+          file: "apps/factory-console/tests/e2e/have-length.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows.length).toBe(2);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows).toHaveLength(2);\n});\n',
+        },
+        {
+          rule: "react/memo-dependencies",
+          file: "packages/probe/memo-dependencies.tsx",
+          fail: 'import { useCallback } from "react";\n\nexport function useSave(save: () => Promise<number>, done: () => void) {\n  return useCallback(async () => {\n    try {\n      return await save();\n    } finally {\n      done();\n    }\n  }, [save, done]);\n}\n',
+          clean:
+            'import { useCallback } from "react";\n\nexport function useSave(save: () => Promise<number>, done: () => void) {\n  return useCallback(async () => {\n    const value = await save();\n\n    done();\n\n    return value;\n  }, [save, done]);\n}\n',
+        },
+      ];
+
+      const run = (mode: "fail" | "clean") => {
+        for (const item of seeds) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          ["--format", "json", ...seeds.map((item) => item.file)],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const failed = run("fail");
+
+      expect(
+        seeds.map((item) => ({
+          file: item.file,
+          rules: failed.findings
+            .filter((diagnostic) => diagnostic.file === item.file)
+            .map((diagnostic) => diagnostic.rule),
+        })),
+      ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
+      expect(failed.status).toBe(1);
+      expect(run("clean")).toEqual({ status: 0, files: 2, findings: [] });
+    },
+    2 * timeout,
+  );
 });

@@ -185,6 +185,12 @@ type ComposerDraft = Pick<
   | "selectedMedia"
 >;
 
+function isStateUpdater<T>(
+  candidate: React.SetStateAction<T>,
+): candidate is (prevValue: T) => T {
+  return typeof candidate === "function";
+}
+
 const emptyComposer: ComposerDraft = {
   postType: "Update",
   postTitle: "",
@@ -393,14 +399,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       const next = {
         ...previous,
-        [key]:
-          typeof value === "function"
-            ? (
-                value as (
-                  prevValue: WorkerFeedUiState[K],
-                ) => WorkerFeedUiState[K]
-              )(previous[key])
-            : value,
+        [key]: isStateUpdater(value) ? value(previous[key]) : value,
       };
 
       uiStateRef.current = next;
@@ -533,13 +532,17 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     }
   }, []);
 
-  const receiveDrafts = useCallback(
-    (rows: Post[], read: number) =>
-      draftMovesRef.current
-        .filter((move) => move.read >= read)
-        .reduce((list, move) => move.apply(list), rows),
-    [],
-  );
+  const receiveDrafts = useCallback((rows: Post[], read: number) => {
+    let next = rows;
+
+    for (const move of draftMovesRef.current) {
+      if (move.read >= read) {
+        next = move.apply(next);
+      }
+    }
+
+    return next;
+  }, []);
 
   const [feedError, setFeedErrorState] = useState<string | null>(null);
   const feedErrorRef = useRef<string | null>(null);
@@ -640,10 +643,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       if (result.ok) {
         if (status === "published") {
-          setPosts(result.data.posts || []);
+          setPosts(result.data.posts ?? []);
           setFeedError(null);
         } else {
-          setDrafts(receiveDrafts(result.data.posts || [], requestSequence));
+          setDrafts(receiveDrafts(result.data.posts ?? [], requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -893,7 +896,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       setIsLoadingRequests(false);
 
       if (result.ok) {
-        setFollowerRequests(result.data.requests || []);
+        setFollowerRequests(result.data.requests ?? []);
         setRequestsError(false);
       } else {
         console.error(
@@ -999,10 +1002,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       if (result.ok) {
         if (status === "published") {
-          setPosts(result.data.posts || []);
+          setPosts(result.data.posts ?? []);
           setFeedError(null);
         } else {
-          setDrafts(receiveDrafts(result.data.posts || [], requestSequence));
+          setDrafts(receiveDrafts(result.data.posts ?? [], requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -1047,9 +1050,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
     };
 
-    void loadInitialPosts("published");
-    void loadInitialPosts("draft");
-    void loadInitialFollowerRequests();
+    loadInitialPosts("published").catch(() => undefined);
+    loadInitialPosts("draft").catch(() => undefined);
+    loadInitialFollowerRequests().catch(() => undefined);
 
     return () => {
       cancelled = true;
@@ -1089,10 +1092,13 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         return;
       }
 
-      setHold(
-        postId,
-        holdOf(postId) ?? { words, changed, ...(refresh ? { refresh } : {}) },
-      );
+      const nextHold: Hold = { words, changed };
+
+      if (refresh) {
+        nextHold.refresh = refresh;
+      }
+
+      setHold(postId, holdOf(postId) ?? nextHold);
 
       if (changed) {
         setHold(postId, { words, changed: true });
@@ -1207,8 +1213,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           return;
         }
 
-        const hold = holdOf(post.id);
-        const held = hold !== undefined;
+        const savedHold = holdOf(post.id);
+        const held = savedHold !== undefined;
 
         const matched = finishSave(
           save,
@@ -1217,7 +1223,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           held ? { retain: true } : undefined,
         );
 
-        if (hold?.changed) {
+        if (savedHold?.changed) {
           markComposerUnsaved(post.id);
         }
 
@@ -1274,9 +1280,9 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           refusedWrite();
         } else if (isHeldSave(result.error)) {
           if (heldId && !isGone(heldId)) {
-            const hold = holdOf(heldId);
+            const existingHold = holdOf(heldId);
             holdWords(heldId, words, false);
-            toast.error(hold ? holdNotice(hold) : HOLD_NOTICE);
+            toast.error(existingHold ? holdNotice(existingHold) : HOLD_NOTICE);
           }
         } else if (isConflict(result.error) && heldId) {
           holdWords(heldId, words, true);
@@ -1291,7 +1297,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           );
         } else if (isUnconfirmed(result.error)) {
           toast.error(UNCONFIRMED_NOTICE);
-        } else if (result.error.kind !== "network" || result.error.cause) {
+        } else if (
+          result.error.kind !== "network" ||
+          (result.error.cause !== null &&
+            result.error.cause !== undefined &&
+            result.error.cause !== false &&
+            result.error.cause !== "" &&
+            result.error.cause !== 0)
+        ) {
           toast.error(SAVE_FAILED);
         }
       }
@@ -1449,7 +1462,21 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     setLastSaved,
   ]);
 
+  const autosaveInputsRef = useRef({
+    postTitle,
+    postType,
+    postPrivacy,
+    selectedMedia,
+  });
+
   useEffect(() => {
+    autosaveInputsRef.current = {
+      postTitle,
+      postType,
+      postPrivacy,
+      selectedMedia,
+    };
+
     if (
       isPostContentEmpty(postContent) ||
       isSaving ||
@@ -1458,11 +1485,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       !isEditingDraft ||
       !canAutosave
     ) {
-      return;
+      return () => undefined;
     }
 
     const timer = setTimeout(() => {
-      void autosaveDraft();
+      autosaveDraft().catch(() => undefined);
     }, 30_000);
 
     return () => clearTimeout(timer);
@@ -1741,7 +1768,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       return;
     }
 
-    void refreshPendingFollowRequestCount();
+    Promise.resolve(refreshPendingFollowRequestCount()).catch(() => undefined);
     const name = request?.name ?? "They";
     toast.success(
       approved ? `${name} can now follow your updates` : "Request declined",

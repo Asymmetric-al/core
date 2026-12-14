@@ -59,7 +59,7 @@ export function getSlowRoutes(threshold = SSR_TIME_THRESHOLD_MS) {
   const routeTimes = new Map<string, number[]>();
 
   for (const metric of metricsBuffer) {
-    const times = routeTimes.get(metric.route) || [];
+    const times = routeTimes.get(metric.route) ?? [];
     times.push(metric.duration);
     routeTimes.set(metric.route, times);
   }
