@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it.each(CASES)(
-      "two sessions: %s while %s and commits is refused 42501 worker_record_not_set_up, and nothing is written: at commit the row's key is the placed worker's and the caller is still its login (C1; D-18, AL-2678 WP5-Expand: each re-link is an account link write, whose key trigger takes the key lock of every login linked to the Parties it touches; red: written with no key or another worker's)",
+      "two sessions: %s while %s under the ministry_assignment_key lock and commits is refused 42501 worker_record_not_set_up, and nothing is written (C1; D-18, AL-2678 worker-keys expand: derivation triggers ended per docs/security/tenant-guard.md so the test holder takes ministry_assignment_key explicitly to prove the commands still wait on that lock before reading placement)",
       async (command, relink) => {
         const id: Record<string, string> = fixtureIds();
         const holder = new pg.Client({ connectionString: ADMIN_URL });
@@ -293,6 +293,10 @@ describe.skipIf(!ADMIN_URL)(
           const holderPid = await backendPid(holder);
           const callerPid = await backendPid(callerClient);
           await holder.query("begin");
+          await holder.query(
+            "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ministry_assignment_key'), pg_catalog.hashtext($1::text || ':' || $2::text))",
+            [id.TA, id.UM],
+          );
           await RELINKS[relink]!(holder, id);
           await callerClient.query("begin");
           await callerClient.query("set local role authenticated");

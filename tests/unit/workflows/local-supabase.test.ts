@@ -338,22 +338,17 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     }
   });
 
-  it("requires the assignment-key proof through PostgREST on the fingerprinted stack, started by the CRM readers and response types it drives (AL-2678 r3)", () => {
+  it("requires the assignment-key and CRM proof through PostgREST on the fingerprinted stack, started by the CRM readers and response types it drives (AL-2678 r3; D-18: retired derive-family suites replaced by worker-keys-expand.realstack while crm-pages.postgrest keeps the identity shard CRM proof)", () => {
     expect(
       suites.get(
-        "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
+        "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
       ),
     ).toBe("identity");
 
-    const suite =
-      "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts";
-
     for (const file of [
-      suite,
-      "tests/unit/acceptance/issue-2678/assignment-keys.realstack.acceptance.test.ts",
-      "tests/unit/acceptance/issue-2678/assignment-keys-race.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
+      "tests/unit/acceptance/issue-2678/worker-keys-expand.realstack.acceptance.test.ts",
       "tests/unit/acceptance/issue-2678/assignment-keys-migration.realstack.acceptance.test.ts",
-      "tests/unit/acceptance/issue-2678/assignment-keys.helpers.ts",
       "packages/api/src/admin/crm/**",
       "packages/database/types/crm-detail.ts",
       "packages/database/types/crm-grid.ts",

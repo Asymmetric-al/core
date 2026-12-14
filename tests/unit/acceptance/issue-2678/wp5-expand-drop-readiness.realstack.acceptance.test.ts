@@ -878,7 +878,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, every surviving routine called with NULL arguments, private.login_party for every linked or member account (its profile_backfill branch included) and a DELETE of a fixture row and a fresh row on each of the three tables, each success removing exactly one row while a DELETE that matches none is no success (thread 4879256189), answer as they did before the drop but for planted readers (review of T-A4), and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
+    it("in one rolled-back transaction: no trigger column list names missionaries.profile_id, the 16 retired signatures and then the four columns drop without CASCADE, every SQL routine but a planted hidden reader still compiles, every surviving routine called with NULL arguments, private.login_party for every linked or member account (its profile_backfill branch included) and a DELETE of a fixture row and a fresh row on each of the three tables, each success removing exactly one row while a DELETE that matches none is no success (thread 4879256189), answer as they did before the drop but for planted readers (review of T-A4), and a new login, a restricted worker's post, donor_is_restricted_party, a signed-in gift through tenant_guard.money_apply_payment_event, private.accept_worker_invitation (D-18, AL-2678 worker-keys expand: derivation ended so accepting a worker link leaves unkeyed posts null while keyed posts remain constrained by posts_assignment_fkey) and a claim redemption all still work (red: the drop fails on the missionaries triggers)", () =>
       inTx(db, async () => {
         const tgattr = await db.query(
           `SELECT t.tgname
@@ -1253,9 +1253,14 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, invited],
         );
 
-        expect(written.rows).toEqual([
-          { links: ["invitation"], keys: [workerRow] },
-        ]);
+        expect(written.rows).toEqual([{ links: ["invitation"], keys: [null] }]);
+
+        const keyedPost = await db.query(
+          "INSERT INTO public.posts (tenant_id, ministry_assignment_id, content, visibility, status) VALUES ($1, $2, 'written after', 'public', 'published') RETURNING ministry_assignment_id",
+          [id.TA, workerRow],
+        );
+
+        expect(keyedPost.rows).toEqual([{ ministry_assignment_id: workerRow }]);
 
         const claimant = randomUUID();
         const claimEmail = `wp5-expand-claim-${claimant}@example.test`;
