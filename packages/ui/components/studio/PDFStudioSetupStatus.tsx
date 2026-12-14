@@ -83,98 +83,6 @@ interface PDFStudioSetupStatusProps {
   className?: string;
 }
 
-export function PDFStudioSetupStatus({
-  variant = "badge",
-  showSetupButton = true,
-  className,
-}: PDFStudioSetupStatusProps) {
-  const status = useMemo(() => getPDFStudioSetupStatus(), []);
-  const config = useMemo(() => getUnlayerAccountConfig(), []);
-
-  const currentStatus = pdfStudioStatusConfig[status.status];
-  const Icon = currentStatus.icon;
-
-  if (variant === "badge") {
-    return (
-      <Dialog>
-        <DialogTrigger
-          render={
-            <button
-              type="button"
-              aria-label={`${currentStatus.label}: open PDF Studio setup`}
-              className={cn(
-                badgeVariants({ variant: currentStatus.tone }),
-                "cursor-pointer",
-                className,
-              )}
-            >
-              <Icon aria-hidden="true" className="size-3" />
-              {currentStatus.label}
-            </button>
-          }
-        />
-        <DialogContent scrollable className="sm:max-w-125">
-          <DialogHeader>
-            <DialogTitle>PDF Studio setup</DialogTitle>
-            <DialogDescription>{status.message}</DialogDescription>
-          </DialogHeader>
-          <PDFStudioSetupPanel config={config} status={status} />
-        </DialogContent>
-      </Dialog>
-    );
-  }
-
-  if (variant === "banner") {
-    return (
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
-          BANNER_TONES[currentStatus.tone],
-          className,
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <Icon className={cn("size-4", ICON_TONES[currentStatus.tone])} />
-          <span className="text-sm font-medium">{status.message}</span>
-        </div>
-        {showSetupButton && status.status !== "white_label" && (
-          <Dialog>
-            <DialogTrigger
-              render={
-                <Button variant="outline" size="sm">
-                  <Settings className="size-3.5 mr-1.5" />
-                  Setup
-                </Button>
-              }
-            />
-            <DialogContent scrollable className="sm:max-w-125">
-              <DialogHeader>
-                <DialogTitle>PDF Studio setup</DialogTitle>
-                <DialogDescription>
-                  Configure your Unlayer account for full functionality.
-                </DialogDescription>
-              </DialogHeader>
-              <PDFStudioSetupPanel config={config} status={status} />
-            </DialogContent>
-          </Dialog>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className={cn("flex items-center gap-2", className)}>
-      <Icon className="size-4" />
-      <span className="text-sm">{currentStatus.label}</span>
-    </div>
-  );
-}
-
-interface PDFStudioSetupPanelProps {
-  config: UnlayerAccountConfig;
-  status: ReturnType<typeof getPDFStudioSetupStatus>;
-}
-
 function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
   const [isSetupOpen, setIsSetupOpen] = useState(
     status.status === "not_configured",
@@ -478,6 +386,98 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
       </div>
     </div>
   );
+}
+
+export function PDFStudioSetupStatus({
+  variant = "badge",
+  showSetupButton = true,
+  className,
+}: PDFStudioSetupStatusProps) {
+  const status = useMemo(() => getPDFStudioSetupStatus(), []);
+  const config = useMemo(() => getUnlayerAccountConfig(), []);
+
+  const currentStatus = pdfStudioStatusConfig[status.status];
+  const Icon = currentStatus.icon;
+
+  if (variant === "badge") {
+    return (
+      <Dialog>
+        <DialogTrigger
+          render={
+            <button
+              type="button"
+              aria-label={`${currentStatus.label}: open PDF Studio setup`}
+              className={cn(
+                badgeVariants({ variant: currentStatus.tone }),
+                "cursor-pointer",
+                className,
+              )}
+            >
+              <Icon aria-hidden="true" className="size-3" />
+              {currentStatus.label}
+            </button>
+          }
+        />
+        <DialogContent scrollable className="sm:max-w-125">
+          <DialogHeader>
+            <DialogTitle>PDF Studio setup</DialogTitle>
+            <DialogDescription>{status.message}</DialogDescription>
+          </DialogHeader>
+          <PDFStudioSetupPanel config={config} status={status} />
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  if (variant === "banner") {
+    return (
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
+          BANNER_TONES[currentStatus.tone],
+          className,
+        )}
+      >
+        <div className="flex items-center gap-2">
+          <Icon className={cn("size-4", ICON_TONES[currentStatus.tone])} />
+          <span className="text-sm font-medium">{status.message}</span>
+        </div>
+        {showSetupButton && status.status !== "white_label" && (
+          <Dialog>
+            <DialogTrigger
+              render={
+                <Button variant="outline" size="sm">
+                  <Settings className="size-3.5 mr-1.5" />
+                  Setup
+                </Button>
+              }
+            />
+            <DialogContent scrollable className="sm:max-w-125">
+              <DialogHeader>
+                <DialogTitle>PDF Studio setup</DialogTitle>
+                <DialogDescription>
+                  Configure your Unlayer account for full functionality.
+                </DialogDescription>
+              </DialogHeader>
+              <PDFStudioSetupPanel config={config} status={status} />
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <Icon className="size-4" />
+      <span className="text-sm">{currentStatus.label}</span>
+    </div>
+  );
+}
+
+interface PDFStudioSetupPanelProps {
+  config: UnlayerAccountConfig;
+  status: ReturnType<typeof getPDFStudioSetupStatus>;
 }
 
 export function PDFStudioConfigBadge({ className }: { className?: string }) {

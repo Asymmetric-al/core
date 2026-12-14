@@ -552,6 +552,106 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
   return cols;
 }
 
+function useDataGridHistory<TData extends Record<string, unknown>>({
+  enableUndo,
+  gridData,
+  setGridData,
+}: {
+  enableUndo: boolean;
+  gridData: TData[];
+  setGridData: React.Dispatch<React.SetStateAction<TData[]>>;
+}) {
+  const [undoStack, setUndoStack] = React.useState<TData[][]>([]);
+  const [redoStack, setRedoStack] = React.useState<TData[][]>([]);
+
+  const saveToUndo = React.useCallback(() => {
+    if (enableUndo) {
+      setUndoStack((prev) => [...prev.slice(-19), [...gridData]]);
+      setRedoStack([]);
+    }
+  }, [gridData, enableUndo]);
+
+  const handleUndo = React.useCallback(() => {
+    if (undoStack.length > 0) {
+      const previousState = undoStack.at(-1);
+
+      if (previousState) {
+        setRedoStack((prev) => [...prev, [...gridData]]);
+        setUndoStack((prev) => prev.slice(0, -1));
+        setGridData(previousState);
+      }
+    }
+  }, [undoStack, setGridData, gridData]);
+
+  const handleRedo = React.useCallback(() => {
+    if (redoStack.length > 0) {
+      const nextState = redoStack.at(-1);
+
+      if (nextState) {
+        setUndoStack((prev) => [...prev, [...gridData]]);
+        setRedoStack((prev) => prev.slice(0, -1));
+        setGridData(nextState);
+      }
+    }
+  }, [redoStack, setGridData, gridData]);
+
+  return { saveToUndo, handleUndo, handleRedo, undoStack, redoStack };
+}
+
+function useDataGridKeyboardCommands({
+  enableCopy,
+  handleCopy,
+  enablePaste,
+  handlePaste,
+  enableUndo,
+  handleRedo,
+  handleUndo,
+  enableRowDelete,
+  selectedRows,
+  handleDeleteRows,
+}: {
+  enableCopy: boolean;
+  handleCopy: () => void;
+  enablePaste: boolean;
+  handlePaste: () => Promise<void>;
+  enableUndo: boolean;
+  handleRedo: () => void;
+  handleUndo: () => void;
+  enableRowDelete: boolean;
+  selectedRows: Set<number>;
+  handleDeleteRows: () => void;
+}) {
+  const handleKeyDown = React.useCallback(
+    (e: React.KeyboardEvent) =>
+      handleDataGridKeyboardCommand(e, {
+        enableCopy,
+        handleCopy,
+        enablePaste,
+        handlePaste,
+        enableUndo,
+        handleRedo,
+        handleUndo,
+        enableRowDelete,
+        selectedRows,
+        handleDeleteRows,
+      }),
+    [
+      enableCopy,
+      enablePaste,
+      enableUndo,
+      enableRowDelete,
+      handleCopy,
+      handlePaste,
+      handleUndo,
+      handleRedo,
+      handleDeleteRows,
+      selectedRows,
+    ],
+  );
+
+  return { handleKeyDown };
+}
+
 export function DataGrid<TData extends Record<string, unknown>>({
   data,
   columns,
@@ -859,104 +959,4 @@ export function DataGrid<TData extends Record<string, unknown>>({
       />
     </div>
   );
-}
-
-function useDataGridHistory<TData extends Record<string, unknown>>({
-  enableUndo,
-  gridData,
-  setGridData,
-}: {
-  enableUndo: boolean;
-  gridData: TData[];
-  setGridData: React.Dispatch<React.SetStateAction<TData[]>>;
-}) {
-  const [undoStack, setUndoStack] = React.useState<TData[][]>([]);
-  const [redoStack, setRedoStack] = React.useState<TData[][]>([]);
-
-  const saveToUndo = React.useCallback(() => {
-    if (enableUndo) {
-      setUndoStack((prev) => [...prev.slice(-19), [...gridData]]);
-      setRedoStack([]);
-    }
-  }, [gridData, enableUndo]);
-
-  const handleUndo = React.useCallback(() => {
-    if (undoStack.length > 0) {
-      const previousState = undoStack.at(-1);
-
-      if (previousState) {
-        setRedoStack((prev) => [...prev, [...gridData]]);
-        setUndoStack((prev) => prev.slice(0, -1));
-        setGridData(previousState);
-      }
-    }
-  }, [undoStack, setGridData, gridData]);
-
-  const handleRedo = React.useCallback(() => {
-    if (redoStack.length > 0) {
-      const nextState = redoStack.at(-1);
-
-      if (nextState) {
-        setUndoStack((prev) => [...prev, [...gridData]]);
-        setRedoStack((prev) => prev.slice(0, -1));
-        setGridData(nextState);
-      }
-    }
-  }, [redoStack, setGridData, gridData]);
-
-  return { saveToUndo, handleUndo, handleRedo, undoStack, redoStack };
-}
-
-function useDataGridKeyboardCommands({
-  enableCopy,
-  handleCopy,
-  enablePaste,
-  handlePaste,
-  enableUndo,
-  handleRedo,
-  handleUndo,
-  enableRowDelete,
-  selectedRows,
-  handleDeleteRows,
-}: {
-  enableCopy: boolean;
-  handleCopy: () => void;
-  enablePaste: boolean;
-  handlePaste: () => Promise<void>;
-  enableUndo: boolean;
-  handleRedo: () => void;
-  handleUndo: () => void;
-  enableRowDelete: boolean;
-  selectedRows: Set<number>;
-  handleDeleteRows: () => void;
-}) {
-  const handleKeyDown = React.useCallback(
-    (e: React.KeyboardEvent) =>
-      handleDataGridKeyboardCommand(e, {
-        enableCopy,
-        handleCopy,
-        enablePaste,
-        handlePaste,
-        enableUndo,
-        handleRedo,
-        handleUndo,
-        enableRowDelete,
-        selectedRows,
-        handleDeleteRows,
-      }),
-    [
-      enableCopy,
-      enablePaste,
-      enableUndo,
-      enableRowDelete,
-      handleCopy,
-      handlePaste,
-      handleUndo,
-      handleRedo,
-      handleDeleteRows,
-      selectedRows,
-    ],
-  );
-
-  return { handleKeyDown };
 }

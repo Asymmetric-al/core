@@ -1,7 +1,32 @@
 import { CSV_UTF8_BOM, csvSafeCell } from "@asym/lib/csv";
 import { format } from "date-fns";
 
+import { isBigInteger, isObjectValue, isText } from "../../../../lib/guards";
+import { isRowFieldValue } from "../row-field";
+import type { RowFieldValue } from "../row-field";
 import type { Table, Row, RowData, Column } from "../tanstack";
+
+export interface ExportRecord {
+  readonly [key: string]: ExportCellValue;
+}
+
+export type ExportCellValue =
+  | RowFieldValue
+  | bigint
+  | ExportRecord
+  | ExportCellValue[];
+
+function isExportCellValue(value: unknown): value is ExportCellValue {
+  if (isRowFieldValue(value) || isBigInteger(value)) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isExportCellValue);
+  }
+
+  return isObjectValue(value) && Object.values(value).every(isExportCellValue);
+}
 
 export interface ExportOptions<TData> {
   filename?: string;
@@ -9,7 +34,7 @@ export interface ExportOptions<TData> {
   delimiter?: string;
   columns?: string[];
   excludeColumns?: string[];
-  formatters?: Record<string, (value: unknown, row: TData) => string>;
+  formatters?: Record<string, (value: ExportCellValue, row: TData) => string>;
   onlySelected?: boolean;
   onlyFiltered?: boolean;
 }
@@ -22,7 +47,7 @@ export interface ExportColumn {
 function getColumnHeader<TData extends RowData>(column: Column<TData>): string {
   const columnDef = column.columnDef;
 
-  if (typeof columnDef.header === "string") {
+  if (isText(columnDef.header)) {
     return columnDef.header;
   }
 
@@ -36,17 +61,23 @@ function getColumnHeader<TData extends RowData>(column: Column<TData>): string {
 function getCellValue<TData extends RowData>(
   row: Row<TData>,
   columnId: string,
-): unknown {
+): ExportCellValue {
   const cell = row.getAllCells().find((c) => c.column.id === columnId);
 
   if (!cell) {
     return "";
   }
 
-  return cell.getValue();
+  const value = cell.getValue();
+
+  if (isExportCellValue(value)) {
+    return value;
+  }
+
+  return isObjectValue(value) ? JSON.stringify(value) : "";
 }
 
-function formatValue(value: unknown): string {
+function formatValue(value: ExportCellValue): string {
   if (value === null || value === undefined) {
     return "";
   }
@@ -55,7 +86,7 @@ function formatValue(value: unknown): string {
     return format(value, "yyyy-MM-dd HH:mm:ss");
   }
 
-  if (typeof value === "object") {
+  if (isObjectValue(value)) {
     return JSON.stringify(value);
   }
 
@@ -134,10 +165,7 @@ export function exportToCSV<TData extends RowData>(
   return lines.join("\n");
 }
 
-export function downloadCSV(
-  csv: string,
-  filename: string = "export.csv",
-): void {
+export function downloadCSV(csv: string, filename = "export.csv"): void {
   const blob = new Blob([CSV_UTF8_BOM + csv], {
     type: "text/csv;charset=utf-8;",
   });
@@ -152,7 +180,7 @@ export function downloadCSV(
   link.style.visibility = "hidden";
   document.body.append(link);
   link.click();
-  document.body.removeChild(link);
+  link.remove();
   URL.revokeObjectURL(url);
 }
 

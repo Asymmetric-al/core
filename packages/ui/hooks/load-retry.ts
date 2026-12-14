@@ -83,9 +83,9 @@ export function useFocusHandoff(land: (from: HTMLElement) => boolean) {
     removedFrom.current = null;
   });
 
-  return useCallback((view: HTMLElement | null) => {
+  return useCallback((view: HTMLElement | null): (() => void) | undefined => {
     if (!view) {
-      return;
+      return undefined;
     }
 
     // React detaches the ref before it removes the view, so focus is still
@@ -337,22 +337,25 @@ export function useLoadRetry<E>({
     [attempt, failure, onRetry, retryRef],
   );
 
-  const failureView = useCallback((view: HTMLElement | null) => {
-    if (!view) {
-      return;
-    }
-
-    // React detaches the ref before it removes the view, so focus is still
-    // inside it here.
-    return () => {
-      if (!view.contains(document.activeElement)) {
-        return;
+  const failureView = useCallback(
+    (view: HTMLElement | null): (() => void) | undefined => {
+      if (!view) {
+        return undefined;
       }
 
-      landFrom.current = { from: view.parentElement };
-      removed();
-    };
-  }, []);
+      // React detaches the ref before it removes the view, so focus is still
+      // inside it here.
+      return () => {
+        if (!view.contains(document.activeElement)) {
+          return;
+        }
+
+        landFrom.current = { from: view.parentElement };
+        removed();
+      };
+    },
+    [],
+  );
 
   return {
     error: attempt ? attempt.press.error : failure,

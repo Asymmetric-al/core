@@ -3,6 +3,8 @@
 import { documentStorageKey } from "@asym/database/document-storage";
 import { useCallback, useReducer, useState, useEffect } from "react";
 
+import { isNumeric, isObjectValue } from "../../../../lib/guards";
+
 import type { ColumnSizingState, RowData, Header } from "../tanstack";
 import type { ColumnResizingOptions } from "./column-resizing-options";
 
@@ -33,6 +35,14 @@ function storageKeyFor(persistKey: string): string | null {
   return documentStorageKey(STORAGE_PREFIX + persistKey);
 }
 
+function isColumnSizing(value: unknown): value is ColumnSizingState {
+  return (
+    isObjectValue(value) &&
+    !Array.isArray(value) &&
+    Object.values(value).every(isNumeric)
+  );
+}
+
 function loadFromStorage(persistKey: string): ColumnSizingState | null {
   const key = storageKeyFor(persistKey);
 
@@ -42,35 +52,52 @@ function loadFromStorage(persistKey: string): ColumnSizingState | null {
 
   try {
     const stored = localStorage.getItem(key);
+    const parsed: unknown = stored ? JSON.parse(stored) : null;
 
-    return stored ? JSON.parse(stored) : null;
+    return isColumnSizing(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
-function saveToStorage(persistKey: string, sizing: ColumnSizingState) {
+function saveToStorage(persistKey: string, sizing: ColumnSizingState): boolean {
   const key = storageKeyFor(persistKey);
 
   if (!key) {
-    return;
+    return false;
   }
 
   try {
     localStorage.setItem(key, JSON.stringify(sizing));
-  } catch {}
+
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-function removeFromStorage(persistKey: string) {
+function removeFromStorage(persistKey: string): boolean {
   const key = storageKeyFor(persistKey);
 
   if (!key) {
-    return;
+    return false;
   }
 
   try {
     localStorage.removeItem(key);
-  } catch {}
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+type PointerSample =
+  | { clientX: number }
+  | { touches: ArrayLike<{ clientX: number }> };
+
+function pointerClientX(event: PointerSample): number {
+  return "touches" in event ? (event.touches[0]?.clientX ?? 0) : event.clientX;
 }
 
 type SizingChange =
@@ -140,7 +167,7 @@ export function useColumnResizing(
   const getResizeHandler = useCallback(
     (header: Header<RowData>) => {
       if (!enabled) {
-        return () => {};
+        return () => undefined;
       }
 
       return (e: React.MouseEvent | React.TouchEvent) => {
@@ -149,19 +176,13 @@ export function useColumnResizing(
 
         setIsResizing(true);
 
-        const startX =
-          "touches" in e && e.touches.length > 0
-            ? (e.touches[0]?.clientX ?? 0)
-            : (e as React.MouseEvent).clientX;
+        const startX = pointerClientX(e);
 
         const startSize = header.getSize();
         const columnId = header.column.id;
 
         const handleMove = (moveEvent: MouseEvent | TouchEvent) => {
-          const currentX =
-            "touches" in moveEvent && moveEvent.touches.length > 0
-              ? (moveEvent.touches[0]?.clientX ?? 0)
-              : (moveEvent as MouseEvent).clientX;
+          const currentX = pointerClientX(moveEvent);
 
           const delta = currentX - startX;
 

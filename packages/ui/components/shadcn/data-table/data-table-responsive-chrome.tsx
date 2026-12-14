@@ -149,289 +149,27 @@ export function DataTableResponsiveToolbar<TData extends RowData>({
   );
 }
 
-export function DataTableResponsiveTableView<TData extends RowData>({
-  table,
-  label = "Data table",
-  tableColumnsLength,
-  keyboard,
-  keyboardStyles,
-  onRowClick,
-  tableClassName,
-  emptyState,
-  defaultEmptyState,
-  virtualization,
-  enableVirtualization,
-  virtualRowHeight,
-  virtualOverscan,
-  virtualContainerHeight,
-  rowActions,
-  infiniteScroll,
-  stickyHeader = false,
-}: {
-  table: TanStackTable<TData>;
-  label?: string;
-  tableColumnsLength: number;
-  keyboard: UseDataTableKeyboardReturn;
-  keyboardStyles: ReturnType<typeof getKeyboardNavigationStyles>;
-  onRowClick?: (row: Row<TData>) => void;
-  tableClassName?: string;
-  emptyState?: React.ReactNode;
-  defaultEmptyState: React.ReactNode;
-  virtualization?: DataTableConfig["virtualization"];
-  enableVirtualization?: boolean;
-  virtualRowHeight?: number;
-  virtualOverscan?: number;
-  virtualContainerHeight?: number | string;
-  rowActions?: DataTableInteractiveRowAction<TData>[];
-  infiniteScroll?: DataTableResponsiveProps<TData, unknown>["infiniteScroll"];
-  stickyHeader?: boolean;
-}) {
-  const tableContainerRef = React.useRef<HTMLDivElement>(null);
-  const lastLoadTriggerRef = React.useRef<string | null>(null);
-  const rows = table.getRowModel().rows;
+function stickyRowTone(isSelected: boolean, isRowFocused: boolean): string {
+  if (isSelected) {
+    return "bg-muted/50";
+  }
 
-  const getVirtualRowKey = React.useCallback(
-    (index: number) => rows[index]?.id ?? index,
-    [rows],
-  );
+  return isRowFocused ? "bg-muted/30" : "bg-card group-hover:bg-muted/30";
+}
 
-  const tableVirtualizationConfig = React.useMemo(
-    () => ({
-      ...virtualization,
-      getItemKey: virtualization?.getItemKey ?? getVirtualRowKey,
-    }),
-    [virtualization, getVirtualRowKey],
-  );
+function headerAriaSort(
+  sortDirection: false | "asc" | "desc",
+  canSort: boolean,
+): "ascending" | "descending" | "none" | undefined {
+  if (sortDirection === "asc") {
+    return "ascending";
+  }
 
-  const {
-    config: resolvedVirtualization,
-    virtualItems: virtualRows,
-    paddingTop: virtualPaddingTop,
-    paddingBottom: virtualPaddingBottom,
-    isEnabled: isVirtualized,
-  } = useDataTableVirtualization({
-    count: rows.length,
-    scrollElementRef: tableContainerRef,
-    virtualization: tableVirtualizationConfig,
-    legacy: {
-      enabled: enableVirtualization,
-      estimateSize: virtualRowHeight,
-      overscan: virtualOverscan,
-      containerHeight: virtualContainerHeight,
-    },
-    defaults: {
-      enabled: false,
-      estimateSize: 56,
-      overscan: 8,
-      containerHeight: 640,
-    },
-  });
+  if (sortDirection === "desc") {
+    return "descending";
+  }
 
-  const infiniteThreshold = infiniteScroll?.threshold ?? 8;
-
-  React.useEffect(() => {
-    if (
-      !infiniteScroll ||
-      !infiniteScroll.hasMore ||
-      infiniteScroll.isFetchingMore ||
-      rows.length === 0
-    ) {
-      return;
-    }
-
-    if (isVirtualized) {
-      const lastVisibleIndex = virtualRows.at(-1)?.index ?? -1;
-
-      if (lastVisibleIndex < rows.length - 1 - infiniteThreshold) {
-        return;
-      }
-
-      const triggerKey = `${rows.length}:${lastVisibleIndex}`;
-
-      if (lastLoadTriggerRef.current === triggerKey) {
-        return;
-      }
-
-      lastLoadTriggerRef.current = triggerKey;
-      infiniteScroll.onLoadMore();
-    }
-  }, [
-    infiniteScroll,
-    infiniteThreshold,
-    isVirtualized,
-    rows.length,
-    virtualRows,
-  ]);
-
-  React.useEffect(() => {
-    if (
-      !infiniteScroll ||
-      !infiniteScroll.hasMore ||
-      infiniteScroll.isFetchingMore ||
-      rows.length === 0 ||
-      isVirtualized
-    ) {
-      return;
-    }
-
-    const el = tableContainerRef.current;
-
-    if (!el) {
-      return;
-    }
-
-    const onScroll = () => {
-      if (
-        !infiniteScroll?.hasMore ||
-        infiniteScroll.isFetchingMore ||
-        rows.length === 0
-      ) {
-        return;
-      }
-
-      const { scrollTop, scrollHeight, clientHeight } = el;
-      const nearBottom = scrollHeight - scrollTop - clientHeight < 120;
-
-      if (!nearBottom) {
-        return;
-      }
-
-      const triggerKey = `ns:${rows.length}:${Math.round(scrollTop)}`;
-
-      if (lastLoadTriggerRef.current === triggerKey) {
-        return;
-      }
-
-      lastLoadTriggerRef.current = triggerKey;
-      infiniteScroll.onLoadMore();
-    };
-
-    onScroll();
-    el.addEventListener("scroll", onScroll, { passive: true });
-
-    return () => el.removeEventListener("scroll", onScroll);
-  }, [infiniteScroll, isVirtualized, rows.length]);
-
-  const actionsColumnCount = rowActions && rowActions.length > 0 ? 1 : 0;
-  // A grid promises arrow-key navigation. Without it this is a plain table.
-  const gridRole = keyboard.enabled ? "grid" : undefined;
-  const gridCellRole = keyboard.enabled ? "gridcell" : undefined;
-
-  // A virtualized body can unmount the row that holds the tab stop. The first
-  // mounted row then stands in, so Tab still reaches the rows.
-  const standInTabStopIndex =
-    isVirtualized &&
-    keyboard.tabStopRowIndex !== null &&
-    !virtualRows.some((item) => item.index === keyboard.tabStopRowIndex)
-      ? virtualRows[0]?.index
-      : undefined;
-
-  const renderDataRow = (row: Row<TData>, rowIndex: number) => {
-    const keyboardRowProps = keyboard.getRowProps(rowIndex);
-
-    const rowProps =
-      rowIndex === standInTabStopIndex
-        ? { ...keyboardRowProps, tabIndex: 0 }
-        : keyboardRowProps;
-
-    const isSelected = row.getIsSelected();
-    const isRowFocused = Boolean(rowProps["data-focused"]);
-
-    return (
-      <ResponsiveTableDataRow
-        key={row.id}
-        row={row}
-        onRowClick={onRowClick}
-        rowProps={rowProps}
-        keyboardStyles={keyboardStyles}
-        isSelected={isSelected}
-        isRowFocused={isRowFocused}
-        keyboard={keyboard}
-        rowIndex={rowIndex}
-        rowActions={rowActions}
-      />
-    );
-  };
-
-  return (
-    <div
-      ref={keyboard.containerRef}
-      className={cn(
-        "rounded-2xl border border-border bg-card overflow-hidden shadow-sm",
-        tableClassName,
-      )}
-      role="region"
-      aria-label={label}
-    >
-      <div
-        ref={tableContainerRef}
-        className={cn("overflow-x-auto", isVirtualized && "overflow-y-auto")}
-        style={
-          isVirtualized
-            ? { maxHeight: resolvedVirtualization.containerHeight }
-            : undefined
-        }
-      >
-        <Table role={gridRole} aria-label={label}>
-          <ResponsiveTableHeader
-            table={table}
-            stickyHeader={stickyHeader}
-            rowActions={rowActions}
-          />
-          <TableBody role="rowgroup">
-            {rows.length ? (
-              isVirtualized ? (
-                <>
-                  {virtualPaddingTop > 0 && (
-                    <TableRow>
-                      <TableCell
-                        colSpan={tableColumnsLength + actionsColumnCount}
-                        className="p-0"
-                        style={{ height: virtualPaddingTop }}
-                      />
-                    </TableRow>
-                  )}
-                  {virtualRows.map((virtualRow) => {
-                    const row = rows[virtualRow.index];
-
-                    return renderDataRow(row as Row<TData>, virtualRow.index);
-                  })}
-                  {virtualPaddingBottom > 0 && (
-                    <TableRow>
-                      <TableCell
-                        colSpan={tableColumnsLength + actionsColumnCount}
-                        className="p-0"
-                        style={{ height: virtualPaddingBottom }}
-                      />
-                    </TableRow>
-                  )}
-                </>
-              ) : (
-                rows.map((row, rowIndex) =>
-                  renderDataRow(row as Row<TData>, rowIndex),
-                )
-              )
-            ) : (
-              <TableRow role="row">
-                <TableCell
-                  colSpan={tableColumnsLength + actionsColumnCount}
-                  className="h-64"
-                  role={gridCellRole}
-                >
-                  {emptyState ?? defaultEmptyState}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-      {infiniteScroll?.isFetchingMore ? (
-        <div className="flex items-center justify-center border-t border-border/60 bg-card px-4 py-3 text-xs font-medium text-muted-foreground">
-          {infiniteScroll.loadingContent ?? "Loading more..."}
-        </div>
-      ) : null}
-    </div>
-  );
+  return canSort ? "none" : undefined;
 }
 
 function ResponsiveTableDataRow<TData extends RowData>({
@@ -482,11 +220,7 @@ function ResponsiveTableDataRow<TData extends RowData>({
         const stickyStateClass = isSticky
           ? cn(
               "relative transition-colors",
-              isSelected
-                ? "bg-muted/50"
-                : isRowFocused
-                  ? "bg-muted/30"
-                  : "bg-card group-hover:bg-muted/30",
+              stickyRowTone(isSelected, isRowFocused),
               isSticky === "left" &&
                 "sticky left-0 z-10 shadow-[1px_0_0_0_var(--color-border)]",
               isSticky === "right" &&
@@ -589,13 +323,7 @@ function ResponsiveTableHeader<TData extends RowData>({
                 aria-sort={
                   header.isPlaceholder
                     ? undefined
-                    : sortDirection === "asc"
-                      ? "ascending"
-                      : sortDirection === "desc"
-                        ? "descending"
-                        : header.column.getCanSort()
-                          ? "none"
-                          : undefined
+                    : headerAriaSort(sortDirection, header.column.getCanSort())
                 }
               >
                 {header.isPlaceholder
@@ -618,5 +346,290 @@ function ResponsiveTableHeader<TData extends RowData>({
         </TableRow>
       ))}
     </TableHeader>
+  );
+}
+
+export function DataTableResponsiveTableView<TData extends RowData>({
+  table,
+  label = "Data table",
+  tableColumnsLength,
+  keyboard,
+  keyboardStyles,
+  onRowClick,
+  tableClassName,
+  emptyState,
+  defaultEmptyState,
+  virtualization,
+  enableVirtualization,
+  virtualRowHeight,
+  virtualOverscan,
+  virtualContainerHeight,
+  rowActions,
+  infiniteScroll,
+  stickyHeader = false,
+}: {
+  table: TanStackTable<TData>;
+  label?: string;
+  tableColumnsLength: number;
+  keyboard: UseDataTableKeyboardReturn;
+  keyboardStyles: ReturnType<typeof getKeyboardNavigationStyles>;
+  onRowClick?: (row: Row<TData>) => void;
+  tableClassName?: string;
+  emptyState?: React.ReactNode;
+  defaultEmptyState: React.ReactNode;
+  virtualization?: DataTableConfig["virtualization"];
+  enableVirtualization?: boolean;
+  virtualRowHeight?: number;
+  virtualOverscan?: number;
+  virtualContainerHeight?: number | string;
+  rowActions?: DataTableInteractiveRowAction<TData>[];
+  infiniteScroll?: DataTableResponsiveProps<TData>["infiniteScroll"];
+  stickyHeader?: boolean;
+}) {
+  const tableContainerRef = React.useRef<HTMLDivElement>(null);
+  const lastLoadTriggerRef = React.useRef<string | null>(null);
+  const rows = table.getRowModel().rows;
+
+  const getVirtualRowKey = React.useCallback(
+    (index: number) => rows[index]?.id ?? index,
+    [rows],
+  );
+
+  const tableVirtualizationConfig = React.useMemo(
+    () => ({
+      ...virtualization,
+      getItemKey: virtualization?.getItemKey ?? getVirtualRowKey,
+    }),
+    [virtualization, getVirtualRowKey],
+  );
+
+  const {
+    config: resolvedVirtualization,
+    virtualItems: virtualRows,
+    paddingTop: virtualPaddingTop,
+    paddingBottom: virtualPaddingBottom,
+    isEnabled: isVirtualized,
+  } = useDataTableVirtualization({
+    count: rows.length,
+    scrollElementRef: tableContainerRef,
+    virtualization: tableVirtualizationConfig,
+    legacy: {
+      enabled: enableVirtualization,
+      estimateSize: virtualRowHeight,
+      overscan: virtualOverscan,
+      containerHeight: virtualContainerHeight,
+    },
+    defaults: {
+      enabled: false,
+      estimateSize: 56,
+      overscan: 8,
+      containerHeight: 640,
+    },
+  });
+
+  const infiniteThreshold = infiniteScroll?.threshold ?? 8;
+
+  React.useEffect(() => {
+    if (
+      !infiniteScroll ||
+      !infiniteScroll.hasMore ||
+      infiniteScroll.isFetchingMore ||
+      rows.length === 0
+    ) {
+      return;
+    }
+
+    if (isVirtualized) {
+      const lastVisibleIndex = virtualRows.at(-1)?.index ?? -1;
+
+      if (lastVisibleIndex < rows.length - 1 - infiniteThreshold) {
+        return;
+      }
+
+      const triggerKey = `${rows.length}:${lastVisibleIndex}`;
+
+      if (lastLoadTriggerRef.current === triggerKey) {
+        return;
+      }
+
+      lastLoadTriggerRef.current = triggerKey;
+      infiniteScroll.onLoadMore();
+    }
+  }, [
+    infiniteScroll,
+    infiniteThreshold,
+    isVirtualized,
+    rows.length,
+    virtualRows,
+  ]);
+
+  React.useEffect((): (() => void) | undefined => {
+    if (
+      !infiniteScroll ||
+      !infiniteScroll.hasMore ||
+      infiniteScroll.isFetchingMore ||
+      rows.length === 0 ||
+      isVirtualized
+    ) {
+      return undefined;
+    }
+
+    const el = tableContainerRef.current;
+
+    if (!el) {
+      return undefined;
+    }
+
+    const onScroll = () => {
+      if (
+        !infiniteScroll?.hasMore ||
+        infiniteScroll.isFetchingMore ||
+        rows.length === 0
+      ) {
+        return;
+      }
+
+      const { scrollTop, scrollHeight, clientHeight } = el;
+      const nearBottom = scrollHeight - scrollTop - clientHeight < 120;
+
+      if (!nearBottom) {
+        return;
+      }
+
+      const triggerKey = `ns:${rows.length}:${Math.round(scrollTop)}`;
+
+      if (lastLoadTriggerRef.current === triggerKey) {
+        return;
+      }
+
+      lastLoadTriggerRef.current = triggerKey;
+      infiniteScroll.onLoadMore();
+    };
+
+    onScroll();
+    el.addEventListener("scroll", onScroll, { passive: true });
+
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [infiniteScroll, isVirtualized, rows.length]);
+
+  const actionsColumnCount = rowActions && rowActions.length > 0 ? 1 : 0;
+  // A grid promises arrow-key navigation. Without it this is a plain table.
+  const gridRole = keyboard.enabled ? "grid" : undefined;
+  const gridCellRole = keyboard.enabled ? "gridcell" : undefined;
+
+  // A virtualized body can unmount the row that holds the tab stop. The first
+  // mounted row then stands in, so Tab still reaches the rows.
+  const standInTabStopIndex =
+    isVirtualized &&
+    keyboard.tabStopRowIndex !== null &&
+    !virtualRows.some((item) => item.index === keyboard.tabStopRowIndex)
+      ? virtualRows[0]?.index
+      : undefined;
+
+  const renderDataRow = (row: Row<TData>, rowIndex: number) => {
+    const keyboardRowProps = keyboard.getRowProps(rowIndex);
+
+    const rowProps =
+      rowIndex === standInTabStopIndex
+        ? { ...keyboardRowProps, tabIndex: 0 }
+        : keyboardRowProps;
+
+    const isSelected = row.getIsSelected();
+    const isRowFocused = rowProps["data-focused"];
+
+    return (
+      <ResponsiveTableDataRow
+        key={row.id}
+        row={row}
+        onRowClick={onRowClick}
+        rowProps={rowProps}
+        keyboardStyles={keyboardStyles}
+        isSelected={isSelected}
+        isRowFocused={isRowFocused}
+        keyboard={keyboard}
+        rowIndex={rowIndex}
+        rowActions={rowActions}
+      />
+    );
+  };
+
+  const populatedRows = isVirtualized ? (
+    <>
+      {virtualPaddingTop > 0 && (
+        <TableRow>
+          <TableCell
+            colSpan={tableColumnsLength + actionsColumnCount}
+            className="p-0"
+            style={{ height: virtualPaddingTop }}
+          />
+        </TableRow>
+      )}
+      {virtualRows.map((virtualRow) => {
+        const row = rows[virtualRow.index];
+
+        return row === undefined ? null : renderDataRow(row, virtualRow.index);
+      })}
+      {virtualPaddingBottom > 0 && (
+        <TableRow>
+          <TableCell
+            colSpan={tableColumnsLength + actionsColumnCount}
+            className="p-0"
+            style={{ height: virtualPaddingBottom }}
+          />
+        </TableRow>
+      )}
+    </>
+  ) : (
+    rows.map((row, rowIndex) => renderDataRow(row, rowIndex))
+  );
+
+  return (
+    <div
+      ref={keyboard.containerRef}
+      className={cn(
+        "rounded-2xl border border-border bg-card overflow-hidden shadow-sm",
+        tableClassName,
+      )}
+      role="region"
+      aria-label={label}
+    >
+      <div
+        ref={tableContainerRef}
+        className={cn("overflow-x-auto", isVirtualized && "overflow-y-auto")}
+        style={
+          isVirtualized
+            ? { maxHeight: resolvedVirtualization.containerHeight }
+            : undefined
+        }
+      >
+        <Table role={gridRole} aria-label={label}>
+          <ResponsiveTableHeader
+            table={table}
+            stickyHeader={stickyHeader}
+            rowActions={rowActions}
+          />
+          <TableBody role="rowgroup">
+            {rows.length > 0 ? (
+              populatedRows
+            ) : (
+              <TableRow role="row">
+                <TableCell
+                  colSpan={tableColumnsLength + actionsColumnCount}
+                  className="h-64"
+                  role={gridCellRole}
+                >
+                  {emptyState ?? defaultEmptyState}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      {infiniteScroll?.isFetchingMore ? (
+        <div className="flex items-center justify-center border-t border-border/60 bg-card px-4 py-3 text-xs font-medium text-muted-foreground">
+          {infiniteScroll.loadingContent ?? "Loading more..."}
+        </div>
+      ) : null}
+    </div>
   );
 }

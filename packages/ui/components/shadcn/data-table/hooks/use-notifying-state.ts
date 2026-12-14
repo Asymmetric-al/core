@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { functionalUpdate } from "../tanstack";
+
 /**
  * `useState` whose setter also notifies the parent with the next value from
  * the event that produced it, instead of an effect that pushes state back up
@@ -21,10 +23,7 @@ export function useNotifyingState<T>(
 
   const update = React.useCallback<React.Dispatch<React.SetStateAction<T>>>(
     (action) => {
-      const next =
-        typeof action === "function"
-          ? (action as (prev: T) => T)(valueRef.current)
-          : action;
+      const next = functionalUpdate(action, valueRef.current);
 
       valueRef.current = next;
       setValue(next);

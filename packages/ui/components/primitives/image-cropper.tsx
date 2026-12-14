@@ -195,9 +195,9 @@ export function ImageCropper({
     dispatch({ type: "setImageError", imageError: false });
   }, []);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!open || !image) {
-      return;
+      return undefined;
     }
 
     let isActive = true;

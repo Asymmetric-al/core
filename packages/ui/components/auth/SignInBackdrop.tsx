@@ -37,12 +37,12 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
     media: WIDE_STILL_QUERY,
   });
 
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     const layer = layerRef.current;
     const canvas = canvasRef.current;
 
     if (!layer || !canvas) {
-      return;
+      return undefined;
     }
 
     const motionQuery = window.matchMedia(REDUCED_MOTION_QUERY);

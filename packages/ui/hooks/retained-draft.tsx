@@ -284,7 +284,6 @@ function OwnedDraftProvider({
 
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = "";
     };
 
     let listening = false;

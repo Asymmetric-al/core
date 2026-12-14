@@ -145,7 +145,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
     }
   }, [isSaving]);
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (isSaving) {

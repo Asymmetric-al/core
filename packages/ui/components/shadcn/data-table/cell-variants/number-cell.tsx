@@ -50,7 +50,7 @@ function NumberCellEditor<TData extends RowData>({
         const numValue =
           localValue === "" ? null : Number.parseFloat(localValue);
 
-        if (numValue !== null && !isNaN(numValue)) {
+        if (numValue !== null && !Number.isNaN(numValue)) {
           const clampedValue = Math.max(
             min ?? -Infinity,
             Math.min(max ?? Infinity, numValue),
@@ -83,7 +83,7 @@ function NumberCellEditor<TData extends RowData>({
   const handleCommitNumberDraft = useCallback(() => {
     const numValue = localValue === "" ? null : Number.parseFloat(localValue);
 
-    if (numValue !== null && !isNaN(numValue)) {
+    if (numValue !== null && !Number.isNaN(numValue)) {
       const clampedValue = Math.max(
         min ?? -Infinity,
         Math.min(max ?? Infinity, numValue),
@@ -156,34 +156,21 @@ export function NumberCell<TData extends RowData>({
       return null;
     }
 
-    const options: Intl.NumberFormatOptions = {};
+    const optionsByFormat: Record<
+      NonNullable<NumberCellProps<TData>["format"]>,
+      Intl.NumberFormatOptions
+    > = {
+      currency: { style: "currency", currency },
+      percent: {
+        style: "percent",
+        minimumFractionDigits: minimumFractionDigits ?? 0,
+        maximumFractionDigits: maximumFractionDigits ?? 2,
+      },
+      integer: { maximumFractionDigits: 0 },
+      decimal: { minimumFractionDigits, maximumFractionDigits },
+    };
 
-    switch (format) {
-      case "currency": {
-        options.style = "currency";
-        options.currency = currency;
-        break;
-      }
-
-      case "percent": {
-        options.style = "percent";
-        options.minimumFractionDigits = minimumFractionDigits ?? 0;
-        options.maximumFractionDigits = maximumFractionDigits ?? 2;
-        break;
-      }
-
-      case "integer": {
-        options.maximumFractionDigits = 0;
-        break;
-      }
-
-      case "decimal":
-      default: {
-        options.minimumFractionDigits = minimumFractionDigits;
-        options.maximumFractionDigits = maximumFractionDigits;
-        break;
-      }
-    }
+    const options = optionsByFormat[format];
 
     try {
       const formatter = new Intl.NumberFormat(locale, options);

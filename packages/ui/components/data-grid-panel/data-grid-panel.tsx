@@ -157,11 +157,11 @@ function usePanelWidth<T extends HTMLElement>(
   enabled: boolean,
 ) {
   const [width, setWidth] = useState<number | null>(null);
-  useIsomorphicLayoutEffect(() => {
+  useIsomorphicLayoutEffect((): (() => void) | undefined => {
     const element = ref.current;
 
     if (!enabled || !element) {
-      return;
+      return undefined;
     }
 
     const update = (next: number) => {
@@ -173,7 +173,7 @@ function usePanelWidth<T extends HTMLElement>(
     update(element.getBoundingClientRect().width);
 
     if (typeof ResizeObserver === "undefined") {
-      return;
+      return undefined;
     }
 
     const observer = new ResizeObserver((entries) => {

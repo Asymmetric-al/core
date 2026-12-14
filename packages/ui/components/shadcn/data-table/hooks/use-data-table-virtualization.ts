@@ -49,26 +49,32 @@ function getOverlappingVirtualizationOptions(
 
   const overlaps: string[] = [];
 
-  if (virtualization.enabled != null && legacy.enabled != null) {
+  if (virtualization.enabled !== undefined && legacy.enabled !== undefined) {
     overlaps.push("enabled");
   }
 
-  if (virtualization.estimateSize != null && legacy.estimateSize != null) {
+  if (
+    virtualization.estimateSize !== undefined &&
+    legacy.estimateSize !== undefined
+  ) {
     overlaps.push("estimateSize");
   }
 
-  if (virtualization.overscan != null && legacy.overscan != null) {
+  if (virtualization.overscan !== undefined && legacy.overscan !== undefined) {
     overlaps.push("overscan");
   }
 
   if (
-    virtualization.containerHeight != null &&
-    legacy.containerHeight != null
+    virtualization.containerHeight !== undefined &&
+    legacy.containerHeight !== undefined
   ) {
     overlaps.push("containerHeight");
   }
 
-  if (virtualization.getItemKey != null && legacy.getItemKey != null) {
+  if (
+    virtualization.getItemKey !== undefined &&
+    legacy.getItemKey !== undefined
+  ) {
     overlaps.push("getItemKey");
   }
 

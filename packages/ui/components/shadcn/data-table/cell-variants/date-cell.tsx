@@ -28,22 +28,18 @@ export function DateCell<TData extends RowData>({
 }: DateCellProps<TData>) {
   const [open, setOpen] = useState(false);
 
-  const dateValue = useMemo(() => {
-    if (!value) {
-      return;
+  const dateValue = useMemo((): Date | undefined => {
+    if (value === null || value === "") {
+      return undefined;
     }
 
     if (value instanceof Date) {
       return value;
     }
 
-    if (typeof value === "string") {
-      const parsed = new Date(value);
+    const parsed = new Date(value);
 
-      return isValid(parsed) ? parsed : undefined;
-    }
-
-    return;
+    return isValid(parsed) ? parsed : undefined;
   }, [value]);
 
   const displayFormat = showTime ? "MMM d, yyyy h:mm a" : format;

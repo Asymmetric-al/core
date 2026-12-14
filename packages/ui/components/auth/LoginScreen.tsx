@@ -264,7 +264,7 @@ export function LoginScreen({
   }, [demoRole, refresh, replace, targetPath]);
 
   const handleFullLogin = React.useCallback(
-    async (event: React.FormEvent<HTMLFormElement>) => {
+    async (event: React.SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
 
       if (submissionInFlight.current) {

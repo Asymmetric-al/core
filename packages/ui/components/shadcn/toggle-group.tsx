@@ -63,9 +63,9 @@ function ToggleGroup({
   const placedFor = React.useRef(activeValue);
   const pressed = React.useRef<string | undefined>(undefined);
   const [placement, setPlacement] = React.useState(0);
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     if (placedFor.current === activeValue) {
-      return;
+      return undefined;
     }
 
     placedFor.current = activeValue;
@@ -73,7 +73,7 @@ function ToggleGroup({
     pressed.current = undefined;
 
     if (fromPress || activeValue === undefined) {
-      return;
+      return undefined;
     }
 
     const timer = window.setTimeout(() => {

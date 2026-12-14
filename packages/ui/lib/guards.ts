@@ -8,6 +8,10 @@ export function isNumeric(value: unknown): value is number {
   return typeof value === "number";
 }
 
+export function isBigInteger(value: unknown): value is bigint {
+  return typeof value === "bigint";
+}
+
 export function isTruthValue(value: unknown): value is boolean {
   return typeof value === "boolean";
 }
@@ -18,4 +22,8 @@ export function isObjectValue(value: unknown): value is object {
 
 export function isCallable<T>(value: T): value is Extract<T, Callable> {
   return typeof value === "function";
+}
+
+export function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isText);
 }

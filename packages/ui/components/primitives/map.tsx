@@ -16,7 +16,7 @@ import {
   useReducer,
   useCallback,
 } from "react";
-import type { MutableRefObject, ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -200,9 +200,9 @@ export function Map({
     onClickRef.current = onClick;
   }, [onClick]);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (hasInitializedRef.current || !containerRef.current) {
-      return;
+      return undefined;
     }
 
     const currentTheme = resolvedTheme === "dark" ? "dark" : "light";
@@ -329,7 +329,7 @@ export function Map({
 }
 
 type MarkerContextValue = {
-  markerRef: MutableRefObject<maplibregl.Marker | null>;
+  markerRef: RefObject<maplibregl.Marker | null>;
   element: HTMLDivElement | null;
 };
 
@@ -394,9 +394,9 @@ export function MapMarker({
 
   // Keyboard reach: a labelled, clickable marker is a button in the tab order.
   const keyboardLabel = onClick ? label : undefined;
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!markerElement) {
-      return;
+      return undefined;
     }
 
     if (!keyboardLabel) {
@@ -404,7 +404,7 @@ export function MapMarker({
       markerElement.removeAttribute("tabindex");
       markerElement.removeAttribute("aria-label");
 
-      return;
+      return undefined;
     }
 
     markerElement.setAttribute("role", "button");
@@ -426,9 +426,9 @@ export function MapMarker({
     return () => markerElement.removeEventListener("keydown", handleKeyDown);
   }, [keyboardLabel, markerElement]);
 
-  useLayoutEffect(() => {
+  useLayoutEffect((): (() => void) | undefined => {
     if (!isLoaded || !map || !markerElement) {
-      return;
+      return undefined;
     }
 
     const handleMarkerClick = (event: MouseEvent) => {
@@ -529,11 +529,11 @@ export function MarkerPopup({
     return document.createElement("div");
   }, []);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     const marker = markerRef.current;
 
     if (!marker || !container) {
-      return;
+      return undefined;
     }
 
     const popup = new maplibregl.Popup({

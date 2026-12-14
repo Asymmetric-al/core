@@ -4,9 +4,9 @@ import { useCallback, useRef, useState, useMemo } from "react";
 
 import type { RowData, Table, Row } from "../tanstack";
 
-export interface KeyboardNavigationOptions {
+export interface KeyboardNavigationOptions<TData extends RowData = RowData> {
   enabled?: boolean;
-  onEnterRow?: (row: Row<RowData>) => void;
+  onEnterRow?: (row: Row<TData>) => void;
   onEscapeRow?: () => void;
   enableRowSelection?: boolean;
   enableCellNavigation?: boolean;
@@ -68,13 +68,13 @@ const ROW_CONTROL_SELECTOR = [
 // or dialog that control opened in a portal. Those keys belong to the control.
 function isRowKey(event: React.KeyboardEvent) {
   const row = event.currentTarget;
-  const target = event.target as Element | null;
+  const { target } = event;
 
   if (target === row) {
     return true;
   }
 
-  if (typeof target?.closest !== "function" || !row.contains(target)) {
+  if (!(target instanceof Element) || !row.contains(target)) {
     return false;
   }
 
@@ -85,7 +85,7 @@ function isRowKey(event: React.KeyboardEvent) {
 
 export function useDataTableKeyboard<TData extends RowData>(
   table: Table<TData>,
-  options: KeyboardNavigationOptions = {},
+  options: KeyboardNavigationOptions<TData> = {},
 ): UseDataTableKeyboardReturn {
   const {
     enabled = true,
@@ -211,7 +211,7 @@ export function useDataTableKeyboard<TData extends RowData>(
           e.preventDefault();
 
           if (onEnterRow) {
-            onEnterRow(currentRow as Row<RowData>);
+            onEnterRow(currentRow);
           }
 
           break;
@@ -291,6 +291,10 @@ export function useDataTableKeyboard<TData extends RowData>(
             table.toggleAllRowsSelected();
           }
 
+          break;
+        }
+
+        default: {
           break;
         }
       }

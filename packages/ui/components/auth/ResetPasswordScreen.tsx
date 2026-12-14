@@ -127,38 +127,6 @@ async function saveRecoveredPassword(
   }
 }
 
-/**
- * The last step of password recovery: the person chooses a new password and
- * continues to the app signed in. Offered only to a session that a recovery
- * link created; anything else gets an explanation and a way to ask for a new
- * link.
- */
-export function ResetPasswordScreen({
-  appId,
-  recovery,
-  requestHref = PASSWORD_RECOVERY_PATHS.request,
-  loginHref = "/login",
-}: ResetPasswordScreenProps) {
-  if (recovery === "unavailable") {
-    return <RecoveryUnavailable loginHref={loginHref} />;
-  }
-
-  if (!recovery) {
-    return (
-      <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
-    );
-  }
-
-  return (
-    <NewPasswordForm
-      appId={appId}
-      email={recovery.email}
-      secondsLeft={recovery.secondsLeft}
-      requestHref={requestHref}
-    />
-  );
-}
-
 function RecoveryUnavailable({ loginHref }: { loginHref: string }) {
   return (
     <AuthShell>
@@ -262,7 +230,7 @@ function NewPasswordForm({
   const hintId = React.useId();
   const errorId = React.useId();
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (submissionInFlight.current) {
@@ -389,5 +357,37 @@ function NewPasswordForm({
         </AuthCardContent>
       </AuthCard>
     </AuthShell>
+  );
+}
+
+/**
+ * The last step of password recovery: the person chooses a new password and
+ * continues to the app signed in. Offered only to a session that a recovery
+ * link created; anything else gets an explanation and a way to ask for a new
+ * link.
+ */
+export function ResetPasswordScreen({
+  appId,
+  recovery,
+  requestHref = PASSWORD_RECOVERY_PATHS.request,
+  loginHref = "/login",
+}: ResetPasswordScreenProps) {
+  if (recovery === "unavailable") {
+    return <RecoveryUnavailable loginHref={loginHref} />;
+  }
+
+  if (!recovery) {
+    return (
+      <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
+    );
+  }
+
+  return (
+    <NewPasswordForm
+      appId={appId}
+      email={recovery.email}
+      secondsLeft={recovery.secondsLeft}
+      requestHref={requestHref}
+    />
   );
 }

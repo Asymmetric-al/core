@@ -40,7 +40,7 @@ export interface FullLoginCardProps {
   accountNote?: React.ReactNode;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void | Promise<void>;
+  onSubmit: (event: React.SubmitEvent<HTMLFormElement>) => void | Promise<void>;
   onDemoLogin?: () => void | Promise<void>;
 }
 

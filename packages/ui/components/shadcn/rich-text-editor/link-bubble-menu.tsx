@@ -18,6 +18,62 @@ const DEFAULT_LINK_BUBBLE_STATE = {
   isLink: false,
 };
 
+function PreviewView({
+  href,
+  onEdit,
+  onRemove,
+}: {
+  href: string;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const safeHref = normalizePostLinkHref(href);
+
+  return (
+    <>
+      {safeHref ? (
+        <a
+          href={safeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-primary hover:bg-muted truncate max-w-55"
+          title={safeHref}
+        >
+          <ExternalLink className="size-3.5 shrink-0" />
+          <span className="truncate">{safeHref}</span>
+        </a>
+      ) : (
+        <div
+          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground truncate max-w-55"
+          title={href}
+        >
+          <ExternalLink className="size-3.5 shrink-0" />
+          <span className="truncate">{href}</span>
+        </div>
+      )}
+      <div className="h-4 w-px bg-border" />
+      <Button
+        aria-label="Edit link"
+        variant="ghost"
+        size="icon-xs"
+        onClick={onEdit}
+        className="size-6 text-muted-foreground hover:text-foreground"
+      >
+        <Pencil className="size-3.5" />
+      </Button>
+      <Button
+        aria-label="Remove link"
+        variant="ghost"
+        size="icon-xs"
+        onClick={onRemove}
+        className="size-6 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+      >
+        <Trash2 className="size-3.5" />
+      </Button>
+    </>
+  );
+}
+
 export function LinkBubbleMenu() {
   const { editor } = useEditorContext();
   const [isEditing, setIsEditing] = React.useState(false);
@@ -118,62 +174,6 @@ export function LinkBubbleMenu() {
         />
       )}
     </BubbleMenu>
-  );
-}
-
-function PreviewView({
-  href,
-  onEdit,
-  onRemove,
-}: {
-  href: string;
-  onEdit: () => void;
-  onRemove: () => void;
-}) {
-  const safeHref = normalizePostLinkHref(href);
-
-  return (
-    <>
-      {safeHref ? (
-        <a
-          href={safeHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-primary hover:bg-muted truncate max-w-55"
-          title={safeHref}
-        >
-          <ExternalLink className="size-3.5 shrink-0" />
-          <span className="truncate">{safeHref}</span>
-        </a>
-      ) : (
-        <div
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground truncate max-w-55"
-          title={href}
-        >
-          <ExternalLink className="size-3.5 shrink-0" />
-          <span className="truncate">{href}</span>
-        </div>
-      )}
-      <div className="h-4 w-px bg-border" />
-      <Button
-        aria-label="Edit link"
-        variant="ghost"
-        size="icon-xs"
-        onClick={onEdit}
-        className="size-6 text-muted-foreground hover:text-foreground"
-      >
-        <Pencil className="size-3.5" />
-      </Button>
-      <Button
-        aria-label="Remove link"
-        variant="ghost"
-        size="icon-xs"
-        onClick={onRemove}
-        className="size-6 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
-    </>
   );
 }
 

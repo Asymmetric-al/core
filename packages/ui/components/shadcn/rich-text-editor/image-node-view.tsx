@@ -161,9 +161,9 @@ export function ResizableImageView({
     updateAttributes({ width: `${newWidth}px` });
   }
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!resizing) {
-      return;
+      return undefined;
     }
 
     const parentWidth =

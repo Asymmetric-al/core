@@ -215,7 +215,7 @@ export function CommentsDialog({
     (addComment.isError ? target : inputRef.current)?.focus();
   }, [addComment.isPending, addComment.isError]);
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (addComment.isPending) {

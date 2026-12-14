@@ -71,6 +71,18 @@ export function parseContent(value: string): JSONContent | string {
   return value;
 }
 
+function extractTextFromNode(node: JSONContent): string {
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
+
+  if (!node.content) {
+    return "";
+  }
+
+  return node.content.map(extractTextFromNode).join("");
+}
+
 /**
  * Extract plain text from a stored rich-text string.
  * Useful for search indexing, previews, or truncation.
@@ -91,18 +103,6 @@ export function extractPlainText(value: string): string {
   } catch {
     return value;
   }
-}
-
-function extractTextFromNode(node: JSONContent): string {
-  if (node.type === "text") {
-    return node.text ?? "";
-  }
-
-  if (!node.content) {
-    return "";
-  }
-
-  return node.content.map(extractTextFromNode).join("");
 }
 
 function docHasImage(node: JSONContent): boolean {

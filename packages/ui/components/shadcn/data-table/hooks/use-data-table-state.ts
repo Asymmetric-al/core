@@ -7,10 +7,13 @@ import {
   splitSearchColumnFilter,
 } from "../data-table-search-column-bridge";
 import { useDataTableUrlState } from "./use-data-table-url-state";
+import { isNumeric, isText } from "../../../../lib/guards";
+import { functionalUpdate } from "../tanstack";
 
 import type {
   ColumnFiltersState,
   PaginationState,
+  RowData,
   RowSelectionState,
   SortingState,
   Updater,
@@ -32,8 +35,6 @@ export interface DataTableInitialState {
 export interface UseDataTableStateOptions {
   initialState?: DataTableInitialState;
   state?: DataTableControlledState;
-  /** @deprecated Prefer `state`; same shape. */
-  controlledState?: DataTableControlledState;
   onPaginationChange?: (pagination: PaginationState) => void;
   onSortingChange?: (sorting: SortingState) => void;
   onFiltersChange?: (filters: ColumnFiltersState) => void;
@@ -41,12 +42,7 @@ export interface UseDataTableStateOptions {
   onRowSelectionChange?: (selection: RowSelectionState) => void;
   /** When set, URL sync runs only if you use `useDataTableStateWithUrl` (nuqs). */
   urlState?: DataTableUrlStateConfig;
-  /**
-   * Column id used with the search/filter toolbar (TanStack column id).
-   * @deprecated Use `searchColumnId` instead.
-   */
-  searchKey?: string;
-  /** Column id for toolbar search / URL↔filter bridge (preferred over `searchKey`). */
+  /** Column id for toolbar search / URL↔filter bridge. */
   searchColumnId?: string;
 }
 
@@ -75,13 +71,13 @@ export interface UseDataTableStateReturn {
     onRowSelectionChange: (updater: Updater<RowSelectionState>) => void;
     onPaginationChange: (updater: Updater<PaginationState>) => void;
   };
-  getRowId: <TData>(originalRow: TData, index: number) => string;
+  getRowId: (originalRow: RowData, index: number) => string;
   isUrlStatePending: boolean;
 }
 
 export type UseDataTableStateCoreOptions = Omit<
   UseDataTableStateOptions,
-  "urlState" | "searchKey" | "searchColumnId"
+  "urlState" | "searchColumnId"
 >;
 
 export type UseDataTableStateWithUrlOptions = Omit<
@@ -91,41 +87,30 @@ export type UseDataTableStateWithUrlOptions = Omit<
   urlState: DataTableUrlStateConfig;
 };
 
-function resolveUpdater<T>(updater: Updater<T>, currentValue: T): T {
-  return typeof updater === "function"
-    ? (updater as (value: T) => T)(currentValue)
-    : updater;
-}
-
 function useEffectiveSearchColumnKey(
   urlState: DataTableUrlStateConfig | undefined,
   searchColumnId: string | undefined,
-  searchKey: string | undefined,
 ): string | undefined {
-  return urlState?.searchColumnKey ?? searchColumnId ?? searchKey;
+  return urlState?.searchColumnKey ?? searchColumnId;
 }
 
 /** Shared default row id when consumers do not pass `getRowId` to the table. */
-export function getDefaultDataTableRowId<TData>(
-  originalRow: TData,
+export function getDefaultDataTableRowId(
+  originalRow: RowData,
   index: number,
 ): string {
-  if (typeof originalRow === "object" && originalRow !== null) {
-    const candidate = originalRow as Record<string, unknown>;
-
-    const id =
-      candidate.id ??
-      candidate.uuid ??
-      candidate._id ??
-      candidate.key ??
-      candidate.slug;
-
-    if (typeof id === "string" || typeof id === "number") {
-      return String(id);
-    }
+  if (Array.isArray(originalRow)) {
+    return String(index);
   }
 
-  return String(index);
+  const id: unknown =
+    originalRow.id ??
+    originalRow.uuid ??
+    originalRow._id ??
+    originalRow.key ??
+    originalRow.slug;
+
+  return isText(id) || isNumeric(id) ? String(id) : String(index);
 }
 
 type TableStateSlices = {
@@ -147,7 +132,7 @@ type TableStateSetters = {
 function buildUseDataTableStateReturn(
   slices: TableStateSlices,
   setters: TableStateSetters,
-  getRowId: <TData>(originalRow: TData, index: number) => string,
+  getRowId: (originalRow: RowData, index: number) => string,
   isUrlStatePending: boolean,
 ): UseDataTableStateReturn {
   const { sorting, columnFilters, columnVisibility, rowSelection, pagination } =
@@ -198,14 +183,13 @@ function buildUseDataTableStateReturn(
 export function useDataTableStateCore({
   initialState,
   state,
-  controlledState,
   onPaginationChange,
   onSortingChange,
   onFiltersChange,
   onColumnVisibilityChange,
   onRowSelectionChange,
 }: UseDataTableStateCoreOptions): UseDataTableStateReturn {
-  const resolvedControlledState = state ?? controlledState;
+  const resolvedControlledState = state;
 
   const [internalRowSelection, setInternalRowSelection] =
     React.useState<RowSelectionState>(initialState?.rowSelection ?? {});
@@ -242,7 +226,7 @@ export function useDataTableStateCore({
 
   const setSorting = React.useCallback(
     (updater: Updater<SortingState>) => {
-      const nextSorting = resolveUpdater(updater, sorting);
+      const nextSorting = functionalUpdate(updater, sorting);
 
       if (resolvedControlledState?.sorting === undefined) {
         setInternalSorting(nextSorting);
@@ -255,7 +239,7 @@ export function useDataTableStateCore({
 
   const setPagination = React.useCallback(
     (updater: Updater<PaginationState>) => {
-      const nextPagination = resolveUpdater(updater, pagination);
+      const nextPagination = functionalUpdate(updater, pagination);
 
       if (resolvedControlledState?.pagination === undefined) {
         setInternalPagination(nextPagination);
@@ -268,7 +252,7 @@ export function useDataTableStateCore({
 
   const setColumnFilters = React.useCallback(
     (updater: Updater<ColumnFiltersState>) => {
-      const nextFilters = resolveUpdater(updater, columnFilters);
+      const nextFilters = functionalUpdate(updater, columnFilters);
 
       if (resolvedControlledState?.columnFilters === undefined) {
         setInternalColumnFilters(nextFilters);
@@ -281,7 +265,7 @@ export function useDataTableStateCore({
 
   const setColumnVisibility = React.useCallback(
     (updater: Updater<VisibilityState>) => {
-      const nextVisibility = resolveUpdater(updater, columnVisibility);
+      const nextVisibility = functionalUpdate(updater, columnVisibility);
 
       if (resolvedControlledState?.columnVisibility === undefined) {
         setInternalColumnVisibility(nextVisibility);
@@ -298,7 +282,7 @@ export function useDataTableStateCore({
 
   const setRowSelection = React.useCallback(
     (updater: Updater<RowSelectionState>) => {
-      const nextSelection = resolveUpdater(updater, rowSelection);
+      const nextSelection = functionalUpdate(updater, rowSelection);
 
       if (resolvedControlledState?.rowSelection === undefined) {
         setInternalRowSelection(nextSelection);
@@ -336,22 +320,19 @@ export function useDataTableStateCore({
 export function useDataTableStateWithUrl({
   initialState,
   state,
-  controlledState,
   onPaginationChange,
   onSortingChange,
   onFiltersChange,
   onColumnVisibilityChange,
   onRowSelectionChange,
   urlState,
-  searchKey,
   searchColumnId,
 }: UseDataTableStateWithUrlOptions): UseDataTableStateReturn {
-  const resolvedControlledState = state ?? controlledState;
+  const resolvedControlledState = state;
 
   const effectiveSearchColumnKey = useEffectiveSearchColumnKey(
     urlState,
     searchColumnId,
-    searchKey,
   );
 
   const [internalRowSelection, setInternalRowSelection] =
@@ -394,7 +375,7 @@ export function useDataTableStateWithUrl({
 
   const setSorting = React.useCallback(
     (updater: Updater<SortingState>) => {
-      const nextSorting = resolveUpdater(updater, sorting);
+      const nextSorting = functionalUpdate(updater, sorting);
       urlTableState.setSorting(nextSorting);
       onSortingChange?.(nextSorting);
     },
@@ -403,7 +384,7 @@ export function useDataTableStateWithUrl({
 
   const setPagination = React.useCallback(
     (updater: Updater<PaginationState>) => {
-      const nextPagination = resolveUpdater(updater, pagination);
+      const nextPagination = functionalUpdate(updater, pagination);
       urlTableState.setPagination(nextPagination);
       onPaginationChange?.(nextPagination);
     },
@@ -412,7 +393,7 @@ export function useDataTableStateWithUrl({
 
   const setColumnFilters = React.useCallback(
     (updater: Updater<ColumnFiltersState>) => {
-      const nextFilters = resolveUpdater(updater, columnFilters);
+      const nextFilters = functionalUpdate(updater, columnFilters);
 
       const { searchValue, remainingFilters } = splitSearchColumnFilter(
         nextFilters,
@@ -428,7 +409,7 @@ export function useDataTableStateWithUrl({
 
   const setColumnVisibility = React.useCallback(
     (updater: Updater<VisibilityState>) => {
-      const nextVisibility = resolveUpdater(updater, columnVisibility);
+      const nextVisibility = functionalUpdate(updater, columnVisibility);
       urlTableState.setColumnVisibility(nextVisibility);
       onColumnVisibilityChange?.(nextVisibility);
     },
@@ -437,7 +418,7 @@ export function useDataTableStateWithUrl({
 
   const setRowSelection = React.useCallback(
     (updater: Updater<RowSelectionState>) => {
-      const nextSelection = resolveUpdater(updater, rowSelection);
+      const nextSelection = functionalUpdate(updater, rowSelection);
 
       if (resolvedControlledState?.rowSelection === undefined) {
         setInternalRowSelection(nextSelection);
@@ -466,16 +447,4 @@ export function useDataTableStateWithUrl({
     getDefaultDataTableRowId,
     urlTableState.isPending,
   );
-}
-
-/**
- * @deprecated Prefer `useDataTableStateCore` (no URL) or `useDataTableStateWithUrl`
- * (nuqs). A single hook cannot safely branch on `urlState` without violating the
- * Rules of Hooks; URL sync must use `useDataTableStateWithUrl` from a dedicated
- * component (as `DataTable` / `DataTableResponsive` do).
- */
-export function useDataTableState(
-  options: UseDataTableStateCoreOptions,
-): UseDataTableStateReturn {
-  return useDataTableStateCore(options);
 }

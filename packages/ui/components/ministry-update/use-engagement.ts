@@ -211,25 +211,6 @@ function reportError(
   }
 }
 
-function launchIfNeeded(
-  updateId: string,
-  entry: StoreEntry,
-  kind: ReactionKind,
-): void {
-  const op = nextReactionOp(entry.state.kinds[kind]);
-
-  if (op === null) {
-    return;
-  }
-
-  dispatchEvent(updateId, entry, {
-    type: "operationStarted",
-    kind,
-    active: op.active,
-  });
-  void runReactionOp(updateId, entry, kind, op.active);
-}
-
 async function runReactionOp(
   updateId: string,
   entry: StoreEntry,
@@ -257,6 +238,25 @@ async function runReactionOp(
   // Coalescing (I2): at most ONE follow-up per settle, and only when the
   // desired state still differs from what the server just confirmed.
   launchIfNeeded(updateId, entry, kind);
+}
+
+function launchIfNeeded(
+  updateId: string,
+  entry: StoreEntry,
+  kind: ReactionKind,
+): void {
+  const op = nextReactionOp(entry.state.kinds[kind]);
+
+  if (op === null) {
+    return;
+  }
+
+  dispatchEvent(updateId, entry, {
+    type: "operationStarted",
+    kind,
+    active: op.active,
+  });
+  void runReactionOp(updateId, entry, kind, op.active);
 }
 
 /**

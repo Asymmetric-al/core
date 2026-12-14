@@ -9,6 +9,51 @@ import { cn } from "@asym/ui/lib/utils";
 import { navigationMenuTriggerStyle } from "./navigation-menu-variants";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 
+function NavigationMenuViewport({
+  className,
+  ...props
+}: React.ComponentPropsWithRef<typeof NavigationMenuPrimitive.Viewport>) {
+  return (
+    <NavigationMenuPrimitive.Viewport
+      data-slot="navigation-menu-viewport"
+      className={mergeBaseUIClassName(
+        "relative size-full overflow-hidden",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+function NavigationMenuPositioner({
+  className,
+  side = "bottom",
+  sideOffset = 8,
+  align = "start",
+  alignOffset = 0,
+  ...props
+}: NavigationMenuPrimitive.Positioner.Props) {
+  return (
+    <NavigationMenuPrimitive.Portal>
+      <NavigationMenuPrimitive.Positioner
+        side={side}
+        sideOffset={sideOffset}
+        align={align}
+        alignOffset={alignOffset}
+        className={mergeBaseUIClassName(
+          "isolate z-50 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom] duration-[var(--duration-standard)] data-instant:transition-none data-[side=bottom]:before:top-[-10px] data-[side=bottom]:before:right-0 data-[side=bottom]:before:left-0",
+          className,
+        )}
+        {...props}
+      >
+        <NavigationMenuPrimitive.Popup className="relative h-(--popup-height) w-(--popup-width) origin-(--transform-origin) rounded-md border bg-popover text-popover-foreground shadow transition-[opacity,transform,width,height,scale,translate] duration-[var(--duration-standard)] outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
+          <NavigationMenuViewport />
+        </NavigationMenuPrimitive.Popup>
+      </NavigationMenuPrimitive.Positioner>
+    </NavigationMenuPrimitive.Portal>
+  );
+}
+
 function NavigationMenu({
   align = "start",
   className,
@@ -92,51 +137,6 @@ function NavigationMenuContent({
       data-slot="navigation-menu-content"
       className={mergeBaseUIClassName(
         "isolate z-50 h-full w-auto p-2 pr-2.5 transition-[opacity,transform,translate] duration-[var(--duration-standard)] data-starting-style:opacity-0 data-ending-style:opacity-0 data-[activation-direction=right]:slide-in-from-right-52 data-[activation-direction=left]:slide-in-from-left-52 data-ending-style:data-[activation-direction=right]:slide-out-to-right-52 data-ending-style:data-[activation-direction=left]:slide-out-to-left-52 data-[activation-direction]:animate-in data-[activation-direction]:fade-in data-ending-style:data-[activation-direction]:animate-out data-ending-style:data-[activation-direction]:fade-out **:data-[slot=navigation-menu-link]:focus:ring-0 **:data-[slot=navigation-menu-link]:focus:outline-none",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-function NavigationMenuPositioner({
-  className,
-  side = "bottom",
-  sideOffset = 8,
-  align = "start",
-  alignOffset = 0,
-  ...props
-}: NavigationMenuPrimitive.Positioner.Props) {
-  return (
-    <NavigationMenuPrimitive.Portal>
-      <NavigationMenuPrimitive.Positioner
-        side={side}
-        sideOffset={sideOffset}
-        align={align}
-        alignOffset={alignOffset}
-        className={mergeBaseUIClassName(
-          "isolate z-50 h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom] duration-[var(--duration-standard)] data-instant:transition-none data-[side=bottom]:before:top-[-10px] data-[side=bottom]:before:right-0 data-[side=bottom]:before:left-0",
-          className,
-        )}
-        {...props}
-      >
-        <NavigationMenuPrimitive.Popup className="relative h-(--popup-height) w-(--popup-width) origin-(--transform-origin) rounded-md border bg-popover text-popover-foreground shadow transition-[opacity,transform,width,height,scale,translate] duration-[var(--duration-standard)] outline-none data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
-          <NavigationMenuViewport />
-        </NavigationMenuPrimitive.Popup>
-      </NavigationMenuPrimitive.Positioner>
-    </NavigationMenuPrimitive.Portal>
-  );
-}
-
-function NavigationMenuViewport({
-  className,
-  ...props
-}: React.ComponentPropsWithRef<typeof NavigationMenuPrimitive.Viewport>) {
-  return (
-    <NavigationMenuPrimitive.Viewport
-      data-slot="navigation-menu-viewport"
-      className={mergeBaseUIClassName(
-        "relative size-full overflow-hidden",
         className,
       )}
       {...props}

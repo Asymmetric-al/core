@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   createEmptyFilterState,
+  isFilterDateRange,
+  isFilterNumberRange,
   serializeFilter,
   deserializeFilter,
 } from "./types";
@@ -15,6 +17,28 @@ import type {
 } from "./types";
 
 import type { ColumnFiltersState } from "../tanstack";
+
+import { isNumeric, isText } from "../../../../lib/guards";
+import { rowFieldText } from "../row-field";
+import type { RowFieldValue } from "../row-field";
+
+function filterNeedle(value: FilterValue): string {
+  return isFilterNumberRange(value) || isFilterDateRange(value)
+    ? ""
+    : rowFieldText(value).toLowerCase();
+}
+
+function filterDate(value: RowFieldValue | FilterValue): Date {
+  if (value instanceof Date || isText(value) || isNumeric(value)) {
+    return new Date(value);
+  }
+
+  if (Array.isArray(value)) {
+    return new Date(rowFieldText(value));
+  }
+
+  return new Date(Number(value));
+}
 
 export interface UseAdvancedFilterOptions {
   fields: FilterFieldDefinition[];
@@ -168,7 +192,7 @@ export function useAdvancedFilter({
 }
 
 export function advancedFilterFn(
-  row: { getValue: (columnId: string) => unknown },
+  row: { getValue: (columnId: string) => RowFieldValue },
   columnId: string,
   filterValue: { operator: string; value: FilterValue },
 ): boolean {
@@ -185,27 +209,27 @@ export function advancedFilterFn(
     }
 
     case "contains": {
-      return String(cellValue ?? "")
+      return rowFieldText(cellValue)
         .toLowerCase()
-        .includes(String(value ?? "").toLowerCase());
+        .includes(filterNeedle(value));
     }
 
     case "not_contains": {
-      return !String(cellValue ?? "")
+      return !rowFieldText(cellValue)
         .toLowerCase()
-        .includes(String(value ?? "").toLowerCase());
+        .includes(filterNeedle(value));
     }
 
     case "starts_with": {
-      return String(cellValue ?? "")
+      return rowFieldText(cellValue)
         .toLowerCase()
-        .startsWith(String(value ?? "").toLowerCase());
+        .startsWith(filterNeedle(value));
     }
 
     case "ends_with": {
-      return String(cellValue ?? "")
+      return rowFieldText(cellValue)
         .toLowerCase()
-        .endsWith(String(value ?? "").toLowerCase());
+        .endsWith(filterNeedle(value));
     }
 
     case "is_empty": {
@@ -233,57 +257,49 @@ export function advancedFilterFn(
     }
 
     case "between": {
-      const range = value as { min: number | null; max: number | null } | null;
-
-      if (!range) {
-        return true;
+      if (!isFilterNumberRange(value)) {
+        return (
+          value === null ||
+          value === "" ||
+          value === 0 ||
+          value === false ||
+          Number.isNaN(value)
+        );
       }
 
       const num = Number(cellValue);
-      const minOk = range.min === null || num >= range.min;
-      const maxOk = range.max === null || num <= range.max;
+      const minOk = value.min === null || num >= value.min;
+      const maxOk = value.max === null || num <= value.max;
 
       return minOk && maxOk;
     }
 
     case "in": {
-      const arr = value as string[] | undefined;
+      const cellString = String(cellValue);
 
-      return Array.isArray(arr) && arr.includes(String(cellValue));
+      return Array.isArray(value) && value.some((item) => item === cellString);
     }
 
     case "not_in": {
-      const arr = value as string[] | undefined;
+      const cellString = String(cellValue);
 
-      return Array.isArray(arr) && !arr.includes(String(cellValue));
+      return Array.isArray(value) && !value.some((item) => item === cellString);
     }
 
     case "before": {
-      const cellDate = new Date(cellValue as string | Date);
-      const filterDate = new Date(value as string | Date);
-
-      return cellDate < filterDate;
+      return filterDate(cellValue) < filterDate(value);
     }
 
     case "after": {
-      const cellDate = new Date(cellValue as string | Date);
-      const filterDate = new Date(value as string | Date);
-
-      return cellDate > filterDate;
+      return filterDate(cellValue) > filterDate(value);
     }
 
     case "on_or_before": {
-      const cellDate = new Date(cellValue as string | Date);
-      const filterDate = new Date(value as string | Date);
-
-      return cellDate <= filterDate;
+      return filterDate(cellValue) <= filterDate(value);
     }
 
     case "on_or_after": {
-      const cellDate = new Date(cellValue as string | Date);
-      const filterDate = new Date(value as string | Date);
-
-      return cellDate >= filterDate;
+      return filterDate(cellValue) >= filterDate(value);
     }
 
     case "is_true": {
@@ -304,7 +320,7 @@ export function createAdvancedFilterFn<TData>(
   filter: AdvancedFilterState,
 ): (
   row: TData,
-  getRowValue: (row: TData, columnId: string) => unknown,
+  getRowValue: (row: TData, columnId: string) => RowFieldValue,
 ) => boolean {
   return (row, getRowValue) => {
     if (filter.conditions.length === 0) {

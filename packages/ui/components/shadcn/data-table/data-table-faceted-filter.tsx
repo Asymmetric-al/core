@@ -18,6 +18,7 @@ import {
 } from "../combobox";
 import { InputGroup, InputGroupAddon } from "../input-group";
 import { Separator } from "../separator";
+import { isTextList } from "../../../lib/guards";
 
 import type { Column, RowData } from "./tanstack";
 import type { DataTableFilterOption } from "./types";
@@ -37,7 +38,8 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
 }: DataTableFacetedFilterProps<TData, TValue>) {
   const searchRef = useRef<HTMLInputElement>(null);
   const facets = column?.getFacetedUniqueValues();
-  const selectedValues = new Set(column?.getFilterValue() as string[]);
+  const filterValue = column?.getFilterValue();
+  const selectedValues = new Set(isTextList(filterValue) ? filterValue : []);
 
   const items = useMemo(
     () =>
@@ -139,9 +141,9 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
                 <option.icon className="size-4 text-muted-foreground" />
               )}
               <span>{option.label}</span>
-              {facets?.get(option.value) && (
+              {(facets?.get(option.value) ?? 0) > 0 && (
                 <span className="ml-auto min-w-6 text-right font-mono text-xs font-medium text-muted-foreground/80">
-                  {facets.get(option.value)}
+                  {facets?.get(option.value)}
                 </span>
               )}
             </ComboboxItem>

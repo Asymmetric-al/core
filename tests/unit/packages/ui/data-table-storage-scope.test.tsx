@@ -3,6 +3,8 @@ import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { AdvancedFilterState } from "../../../../packages/ui/components/shadcn/data-table/filters/types";
+
 /**
  * The data table's two storage helpers, saved filters and column sizes, key
  * browser storage by the person and the tenant (plan 5.2, "The browser data
@@ -62,7 +64,11 @@ function storedKeys(): string[] {
   ).filter((key): key is string => key !== null);
 }
 
-const EMPTY_FILTER = { conditions: [], logic: "and" } as never;
+const EMPTY_FILTER: AdvancedFilterState = {
+  logic: "and",
+  conditions: [],
+  groups: [],
+};
 
 afterEach(() => {
   cleanup();

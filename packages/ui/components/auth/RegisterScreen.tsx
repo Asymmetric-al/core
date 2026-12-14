@@ -66,7 +66,7 @@ export function RegisterScreen({
   const emailId = React.useId();
 
   const handleSubmit = React.useCallback(
-    async (event: React.FormEvent<HTMLFormElement>) => {
+    async (event: React.SubmitEvent<HTMLFormElement>) => {
       event.preventDefault();
 
       if (!enabled || submissionInFlight.current) {

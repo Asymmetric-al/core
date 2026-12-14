@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { isText } from "../../../lib/guards";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Badge } from "../badge";
@@ -91,6 +92,9 @@ function DataTableToolbarSearch<TData extends RowData>({
     return null;
   }
 
+  const searchFilter = table.getColumn(searchKey)?.getFilterValue();
+  const searchText = isText(searchFilter) ? searchFilter : "";
+
   return (
     <>
       <div className="relative hidden sm:block flex-1 max-w-sm">
@@ -99,7 +103,7 @@ function DataTableToolbarSearch<TData extends RowData>({
           data-table-search=""
           aria-label={searchPlaceholder}
           placeholder={searchPlaceholder}
-          value={(table.getColumn(searchKey)?.getFilterValue() as string) ?? ""}
+          value={searchText}
           onChange={(event) =>
             table.getColumn(searchKey)?.setFilterValue(event.target.value)
           }
@@ -261,9 +265,9 @@ function DataTableToolbarActions<TData extends RowData>({
                     key={column.id}
                     className="capitalize rounded-lg"
                     checked={column.getIsVisible()}
-                    onCheckedChange={(value) =>
-                      column.toggleVisibility(!!value)
-                    }
+                    onCheckedChange={(value) => {
+                      column.toggleVisibility(value);
+                    }}
                   >
                     {columnMeta?.label ?? column.id}
                   </DropdownMenuCheckboxItem>
@@ -298,6 +302,9 @@ function DataTableToolbarMobileSearch<TData extends RowData>({
     return null;
   }
 
+  const searchFilter = table.getColumn(searchKey)?.getFilterValue();
+  const searchText = isText(searchFilter) ? searchFilter : "";
+
   return (
     <div className="sm:hidden">
       <div className="relative">
@@ -307,7 +314,7 @@ function DataTableToolbarMobileSearch<TData extends RowData>({
           aria-label={searchPlaceholder}
           ref={mobileSearchInputRef}
           placeholder={searchPlaceholder}
-          value={(table.getColumn(searchKey)?.getFilterValue() as string) ?? ""}
+          value={searchText}
           onChange={(event) =>
             table.getColumn(searchKey)?.setFilterValue(event.target.value)
           }
@@ -348,6 +355,152 @@ function DataTableToolbarActiveFilters({
         onChange={onChange}
       />
     </div>
+  );
+}
+
+function MobileFiltersDrawer<TData extends RowData>({
+  open,
+  onOpenChange,
+  table,
+  filterFields,
+  advancedFilterFields,
+  advancedFilter,
+  onAdvancedFilterChange,
+  activeFilterCount,
+  onReset,
+  enableAdvancedFilter,
+  urlStatePending = false,
+}: MobileFiltersDrawerProps<TData>) {
+  const [clearRequested, setClearRequested] = React.useState(false);
+  const [clearFocused, setClearFocused] = React.useState(false);
+  const urlStatePendingRef = React.useRef(urlStatePending);
+  const sawUrlStatePendingRef = React.useRef(false);
+  React.useLayoutEffect(() => {
+    urlStatePendingRef.current = urlStatePending;
+
+    if (urlStatePending && clearRequested) {
+      sawUrlStatePendingRef.current = true;
+    }
+  }, [urlStatePending, clearRequested]);
+  React.useEffect((): (() => void) | undefined => {
+    if (urlStatePending || !clearRequested) {
+      return undefined;
+    }
+
+    if (sawUrlStatePendingRef.current) {
+      sawUrlStatePendingRef.current = false;
+      setClearRequested(false);
+
+      return undefined;
+    }
+
+    // Give the parent URL transition one macrotask to publish pending.
+    const timeout = window.setTimeout(() => {
+      if (!urlStatePendingRef.current) {
+        setClearRequested(false);
+      }
+    }, 1);
+
+    return () => window.clearTimeout(timeout);
+  }, [urlStatePending, clearRequested]);
+
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      <DrawerVirtualKeyboardProvider>
+        <DrawerTrigger
+          render={
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-2 rounded-xl"
+              disabled={urlStatePending}
+            >
+              <SlidersHorizontal data-icon="inline-start" />
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="rounded-full px-1.5 py-0 text-xs font-normal"
+                >
+                  {activeFilterCount}
+                </Badge>
+              )}
+            </Button>
+          }
+        />
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>Filters</DrawerTitle>
+            <DrawerDescription>
+              Refine your results with filters
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="px-4 pb-4 space-y-4 max-h-[60vh] overflow-y-auto">
+            {filterFields.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-medium">Quick Filters</h3>
+                <div className="flex flex-wrap gap-2">
+                  {filterFields.map((field) => {
+                    const column = table.getColumn(String(field.id));
+
+                    if (!column || !field.options) {
+                      return null;
+                    }
+
+                    return (
+                      <DataTableFacetedFilter
+                        key={String(field.id)}
+                        column={column}
+                        title={field.label}
+                        options={field.options}
+                        disabled={urlStatePending}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {enableAdvancedFilter && advancedFilterFields.length > 0 && (
+              <>
+                {filterFields.length > 0 && <Separator />}
+                <div className="space-y-3">
+                  <h3 className="text-sm font-medium">Advanced Filters</h3>
+                  <FilterBuilder
+                    fields={advancedFilterFields}
+                    value={advancedFilter}
+                    onChange={onAdvancedFilterChange}
+                    variant="inline"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+          <DrawerFooter className="flex-row gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setClearRequested(true);
+                onReset();
+              }}
+              onFocus={() => setClearFocused(true)}
+              onBlur={() => setClearFocused(false)}
+              disabled={activeFilterCount === 0 || urlStatePending}
+              focusableWhenDisabled={clearRequested && clearFocused}
+              className="flex-1 rounded-xl"
+            >
+              Clear All
+            </Button>
+            <Button
+              onClick={() => onOpenChange(false)}
+              className="flex-1 rounded-xl"
+            >
+              Apply
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </DrawerVirtualKeyboardProvider>
+    </Drawer>
   );
 }
 
@@ -395,9 +548,9 @@ export function DataTableToolbarResponsive<TData extends RowData>({
       sawUrlStatePendingRef.current = true;
     }
   }, [urlStatePending, pendingAction]);
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     if (urlStatePending || !pendingAction) {
-      return;
+      return undefined;
     }
 
     const finish = () => {
@@ -428,7 +581,7 @@ export function DataTableToolbarResponsive<TData extends RowData>({
       sawUrlStatePendingRef.current = false;
       finish();
 
-      return;
+      return undefined;
     }
 
     // Give the parent URL transition one macrotask to publish pending.
@@ -443,7 +596,10 @@ export function DataTableToolbarResponsive<TData extends RowData>({
   const mobileSearchInputRef = React.useRef<HTMLInputElement>(null);
 
   const facetFields = filterFields.filter(
-    (field) => field.options?.length && table.getColumn(String(field.id)),
+    (field) =>
+      field.options !== undefined &&
+      field.options.length > 0 &&
+      table.getColumn(String(field.id)) !== undefined,
   );
 
   const hasFilterControls =
@@ -641,150 +797,4 @@ interface MobileFiltersDrawerProps<TData extends RowData> {
   onReset: () => void;
   enableAdvancedFilter: boolean;
   urlStatePending?: boolean;
-}
-
-function MobileFiltersDrawer<TData extends RowData>({
-  open,
-  onOpenChange,
-  table,
-  filterFields,
-  advancedFilterFields,
-  advancedFilter,
-  onAdvancedFilterChange,
-  activeFilterCount,
-  onReset,
-  enableAdvancedFilter,
-  urlStatePending = false,
-}: MobileFiltersDrawerProps<TData>) {
-  const [clearRequested, setClearRequested] = React.useState(false);
-  const [clearFocused, setClearFocused] = React.useState(false);
-  const urlStatePendingRef = React.useRef(urlStatePending);
-  const sawUrlStatePendingRef = React.useRef(false);
-  React.useLayoutEffect(() => {
-    urlStatePendingRef.current = urlStatePending;
-
-    if (urlStatePending && clearRequested) {
-      sawUrlStatePendingRef.current = true;
-    }
-  }, [urlStatePending, clearRequested]);
-  React.useEffect(() => {
-    if (urlStatePending || !clearRequested) {
-      return;
-    }
-
-    if (sawUrlStatePendingRef.current) {
-      sawUrlStatePendingRef.current = false;
-      setClearRequested(false);
-
-      return;
-    }
-
-    // Give the parent URL transition one macrotask to publish pending.
-    const timeout = window.setTimeout(() => {
-      if (!urlStatePendingRef.current) {
-        setClearRequested(false);
-      }
-    }, 1);
-
-    return () => window.clearTimeout(timeout);
-  }, [urlStatePending, clearRequested]);
-
-  return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerVirtualKeyboardProvider>
-        <DrawerTrigger
-          render={
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 gap-2 rounded-xl"
-              disabled={urlStatePending}
-            >
-              <SlidersHorizontal data-icon="inline-start" />
-              <span>Filters</span>
-              {activeFilterCount > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="rounded-full px-1.5 py-0 text-xs font-normal"
-                >
-                  {activeFilterCount}
-                </Badge>
-              )}
-            </Button>
-          }
-        />
-        <DrawerContent>
-          <DrawerHeader>
-            <DrawerTitle>Filters</DrawerTitle>
-            <DrawerDescription>
-              Refine your results with filters
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="px-4 pb-4 space-y-4 max-h-[60vh] overflow-y-auto">
-            {filterFields.length > 0 && (
-              <div className="space-y-3">
-                <h3 className="text-sm font-medium">Quick Filters</h3>
-                <div className="flex flex-wrap gap-2">
-                  {filterFields.map((field) => {
-                    const column = table.getColumn(String(field.id));
-
-                    if (!column || !field.options) {
-                      return null;
-                    }
-
-                    return (
-                      <DataTableFacetedFilter
-                        key={String(field.id)}
-                        column={column}
-                        title={field.label}
-                        options={field.options}
-                        disabled={urlStatePending}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {enableAdvancedFilter && advancedFilterFields.length > 0 && (
-              <>
-                {filterFields.length > 0 && <Separator />}
-                <div className="space-y-3">
-                  <h3 className="text-sm font-medium">Advanced Filters</h3>
-                  <FilterBuilder
-                    fields={advancedFilterFields}
-                    value={advancedFilter}
-                    onChange={onAdvancedFilterChange}
-                    variant="inline"
-                  />
-                </div>
-              </>
-            )}
-          </div>
-          <DrawerFooter className="flex-row gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setClearRequested(true);
-                onReset();
-              }}
-              onFocus={() => setClearFocused(true)}
-              onBlur={() => setClearFocused(false)}
-              disabled={activeFilterCount === 0 || urlStatePending}
-              focusableWhenDisabled={clearRequested && clearFocused}
-              className="flex-1 rounded-xl"
-            >
-              Clear All
-            </Button>
-            <Button
-              onClick={() => onOpenChange(false)}
-              className="flex-1 rounded-xl"
-            >
-              Apply
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </DrawerVirtualKeyboardProvider>
-    </Drawer>
-  );
 }

@@ -211,9 +211,9 @@ export function useShortcut(
     canRun(latest.current) &&
     (Boolean(latest.current.within) || !keys || !claimedByRegion(keysId(keys)));
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!claimKeys) {
-      return;
+      return undefined;
     }
 
     const claim = () => canRun(latest.current);
@@ -232,9 +232,9 @@ export function useShortcut(
   const { allowInInput, description } = options;
   // Registered again whenever UI SDK registers the shortcut again, so a held
   // key picks among same-key shortcuts in the order the first press did.
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!keys) {
-      return;
+      return undefined;
     }
 
     return holdKeys({

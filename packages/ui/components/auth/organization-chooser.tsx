@@ -98,6 +98,53 @@ function OptionName({
   );
 }
 
+function ChooserFrame({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle>
+            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          </CardTitle>
+          {description ? (
+            <CardDescription>{description}</CardDescription>
+          ) : null}
+        </CardHeader>
+        <CardContent>{children}</CardContent>
+      </Card>
+    </main>
+  );
+}
+
+/**
+ * The chooser when the person's organizations could not be read (council
+ * round 1, A9): an alert in the page, with a link that loads the chooser
+ * again for the same choice, instead of the app's error page.
+ */
+function ChoiceForm({
+  choose,
+  children,
+}: {
+  choose: NonNullable<OrganizationChooserProps["choose"]>;
+  children: ReactNode;
+}) {
+  return "loadAction" in choose ? (
+    <OrganizationChoiceForm action={choose.loadAction}>
+      {children}
+    </OrganizationChoiceForm>
+  ) : (
+    <form action={choose.action}>{children}</form>
+  );
+}
+
 /**
  * The organization and assignment chooser (plan 5.2): a person who belongs
  * to several organizations, or holds several staff roles in one, picks where
@@ -201,27 +248,6 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
   );
 }
 
-/**
- * The chooser when the person's organizations could not be read (council
- * round 1, A9): an alert in the page, with a link that loads the chooser
- * again for the same choice, instead of the app's error page.
- */
-function ChoiceForm({
-  choose,
-  children,
-}: {
-  choose: NonNullable<OrganizationChooserProps["choose"]>;
-  children: ReactNode;
-}) {
-  return "loadAction" in choose ? (
-    <OrganizationChoiceForm action={choose.loadAction}>
-      {children}
-    </OrganizationChoiceForm>
-  ) : (
-    <form action={choose.action}>{children}</form>
-  );
-}
-
 export function OrganizationChooserUnavailable({
   retryHref,
 }: {
@@ -245,31 +271,5 @@ export function OrganizationChooserUnavailable({
         </AlertDescription>
       </Alert>
     </ChooserFrame>
-  );
-}
-
-function ChooserFrame({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-}) {
-  return (
-    <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-          </CardTitle>
-          {description ? (
-            <CardDescription>{description}</CardDescription>
-          ) : null}
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </main>
   );
 }
