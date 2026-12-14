@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
   isError: true,
   isLoading: false,
   isReady: false,
-  refetch: vi.fn(),
+  refetch: vi.fn((): Promise<unknown> => Promise.resolve({ isError: false })),
 }));
 
 vi.mock(

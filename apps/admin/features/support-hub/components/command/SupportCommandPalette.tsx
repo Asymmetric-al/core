@@ -322,31 +322,59 @@ export function SupportCommandPalette({
             <CommandGroup
               heading={`Conversation — ${selectedConversation.subject ?? "Untitled"}`}
             >
-              <CommandItem onSelect={() => void handleStatus("resolved")}>
+              <CommandItem
+                onSelect={() => {
+                  handleStatus("resolved").catch(globalThis.reportError);
+                }}
+              >
                 <CheckCircle2 className="size-3.5 text-success" />
                 Resolve
               </CommandItem>
-              <CommandItem onSelect={() => void handleStatus("pending")}>
+              <CommandItem
+                onSelect={() => {
+                  handleStatus("pending").catch(globalThis.reportError);
+                }}
+              >
                 <Clock className="size-3.5 text-warning" />
                 Mark pending
               </CommandItem>
-              <CommandItem onSelect={() => void handleStatus("open")}>
+              <CommandItem
+                onSelect={() => {
+                  handleStatus("open").catch(globalThis.reportError);
+                }}
+              >
                 <ArrowUp className="size-3.5 text-muted-foreground" />
                 Reopen
               </CommandItem>
-              <CommandItem onSelect={() => void handleSnooze(24)}>
+              <CommandItem
+                onSelect={() => {
+                  handleSnooze(24).catch(globalThis.reportError);
+                }}
+              >
                 <ArrowDown className="size-3.5 text-muted-foreground" />
                 Snooze 24h
               </CommandItem>
-              <CommandItem onSelect={() => void handleAssignSelf()}>
+              <CommandItem
+                onSelect={() => {
+                  handleAssignSelf().catch(globalThis.reportError);
+                }}
+              >
                 <UserCheck className="size-3.5 text-muted-foreground" />
                 Assign to me
               </CommandItem>
-              <CommandItem onSelect={() => void handleUnassign()}>
+              <CommandItem
+                onSelect={() => {
+                  handleUnassign().catch(globalThis.reportError);
+                }}
+              >
                 <UserX className="size-3.5 text-muted-foreground" />
                 Unassign
               </CommandItem>
-              <CommandItem onSelect={() => void handleRoundRobin()}>
+              <CommandItem
+                onSelect={() => {
+                  handleRoundRobin().catch(globalThis.reportError);
+                }}
+              >
                 <Shuffle className="size-3.5 text-muted-foreground" />
                 Round-robin assign
               </CommandItem>
@@ -361,7 +389,9 @@ export function SupportCommandPalette({
               {macros.map((macro) => (
                 <CommandItem
                   key={macro.id}
-                  onSelect={() => void handleRunMacro(macro)}
+                  onSelect={() => {
+                    handleRunMacro(macro).catch(globalThis.reportError);
+                  }}
                 >
                   <Wand2 className="size-3.5 text-muted-foreground" />
                   {macro.name}

@@ -38,7 +38,11 @@ export function getWeeklyCareContacts(
       continue;
     }
 
-    buckets[3 - Math.floor(daysAgo / 7)]!.contacts += 1;
+    const bucket = buckets[3 - Math.floor(daysAgo / 7)];
+
+    if (bucket) {
+      bucket.contacts += 1;
+    }
   }
 
   return buckets;

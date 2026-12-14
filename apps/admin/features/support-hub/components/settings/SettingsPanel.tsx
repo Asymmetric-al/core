@@ -12,7 +12,7 @@ import * as React from "react";
 interface SettingsPanelProps {
   title: string;
   description?: string;
-  actions?: React.ReactNode;
+  actions?: React.ReactElement;
   children: React.ReactNode;
   className?: string;
 }

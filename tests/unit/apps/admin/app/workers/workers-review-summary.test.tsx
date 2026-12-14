@@ -8,7 +8,7 @@ const count = vi.hoisted(() => ({
   data: undefined as number | undefined,
   isPending: false,
   isError: false,
-  refetch: vi.fn(),
+  refetch: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock("@asym/database/hooks", () => ({

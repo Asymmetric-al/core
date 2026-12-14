@@ -22,10 +22,12 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  readRouteBody,
   RefusedWrite,
   UnknownOutcomeError,
   writeRouteWithRefusal,
 } from "../route-answer";
+import type { RouteBody } from "../route-answer";
 
 import type { z } from "zod";
 
@@ -74,17 +76,17 @@ export class WorkerRequestError extends Error {
   }
 }
 
-function workerRefusal(status: number, payload: unknown): WorkerRequestError {
+function workerRefusal(status: number, payload: RouteBody): WorkerRequestError {
   const parsed = workerRefusalSchema.safeParse(payload);
   const refusal = parsed.success ? parsed.data : null;
   const code = refusal && "code" in refusal ? refusal.code : null;
 
-  const message =
-    status === 403 && code !== "FRESH_PROOF_REQUIRED"
-      ? refusal && code === "NOT_PERMITTED"
-        ? refusal.error
-        : NOT_PERMITTED_TEXT
-      : (refusal?.error ?? FAILURE_TEXT);
+  let message = refusal?.error ?? FAILURE_TEXT;
+
+  if (status === 403 && code !== "FRESH_PROOF_REQUIRED") {
+    message =
+      refusal && code === "NOT_PERMITTED" ? refusal.error : NOT_PERMITTED_TEXT;
+  }
 
   return new WorkerRequestError(status, code, message);
 }
@@ -96,10 +98,7 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   });
 
   if (!response.ok) {
-    throw workerRefusal(
-      response.status,
-      await response.json().catch(() => null),
-    );
+    throw workerRefusal(response.status, await readRouteBody(response));
   }
 
   const parsed = schema.safeParse(await response.json().catch(() => null));
@@ -113,7 +112,7 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
 
 async function postJson<T>(
   path: string,
-  body: unknown,
+  body: RouteBody,
   schema: z.ZodType<T>,
   unknown: string = OUTCOME_UNKNOWN_TEXT,
 ): Promise<T> {
@@ -205,7 +204,9 @@ export function useWorkerCommand(assignmentId: string) {
       return worker;
     },
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
+      queryClient
+        .invalidateQueries({ queryKey: WORKERS_QUERY_KEY })
+        .catch(globalThis.reportError);
     },
   });
 }
@@ -246,7 +247,9 @@ export function useCreateWorker() {
     mutationFn: async (body: CreateWorkerBody) =>
       (await postJson("/api/admin/workers", body, workerEnvelopeSchema)).worker,
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
+      queryClient
+        .invalidateQueries({ queryKey: WORKERS_QUERY_KEY })
+        .catch(globalThis.reportError);
     },
   });
 }
@@ -273,7 +276,9 @@ export function useInviteWorker(assignmentId: string) {
         inviteEnvelopeSchema,
       ),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: WORKERS_QUERY_KEY });
+      queryClient
+        .invalidateQueries({ queryKey: WORKERS_QUERY_KEY })
+        .catch(globalThis.reportError);
     },
   });
 }

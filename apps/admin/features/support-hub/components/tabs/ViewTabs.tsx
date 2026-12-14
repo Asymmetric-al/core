@@ -53,7 +53,7 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
   const showCounts = !conversations.isError && !conversations.isLoading;
   const nowIso = useSupportNow();
 
-  const effectiveNow = (baseFilter?.now as string | Date | undefined) ?? nowIso;
+  const effectiveNow = baseFilter?.now ?? nowIso;
 
   const rows = baseFilter
     ? selectConversations(conversations.data, {
@@ -82,20 +82,23 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
 
   // Phones choose the view from a select (every view and count fits);
   // wider screens keep the tab strip.
-  const selectLabels = Object.fromEntries(
-    TABS.map((tab) => [
-      tab.view,
-      showCounts ? `${tab.label} (${counts[tab.view]})` : tab.label,
-    ]),
-  ) as Record<SupportInboxView, string>;
+  const selectLabel = (tab: TabDefinition) =>
+    showCounts ? `${tab.label} (${counts[tab.view]})` : tab.label;
 
   return (
     <>
       <div className="shrink-0 sm:hidden">
         <Select<SupportInboxView>
-          items={selectLabels}
+          items={TABS.map((tab) => ({
+            value: tab.view,
+            label: selectLabel(tab),
+          }))}
           value={value}
-          onValueChange={(next) => next && onValueChange(next)}
+          onValueChange={(next) => {
+            if (next !== null) {
+              onValueChange(next);
+            }
+          }}
         >
           <SelectTrigger aria-label="Inbox view">
             <SelectValue />
@@ -103,7 +106,7 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
           <SelectContent>
             {TABS.map((tab) => (
               <SelectItem key={tab.view} value={tab.view}>
-                {selectLabels[tab.view]}
+                {selectLabel(tab)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -113,7 +116,13 @@ export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
         <Tabs
           className="min-w-0"
           value={value}
-          onValueChange={(next) => onValueChange(next as SupportInboxView)}
+          onValueChange={(next) => {
+            const view = TABS.find((tab) => tab.view === next)?.view;
+
+            if (view !== undefined) {
+              onValueChange(view);
+            }
+          }}
         >
           <div className="max-w-full overflow-x-auto p-1">
             <TabsList aria-label="Inbox views">

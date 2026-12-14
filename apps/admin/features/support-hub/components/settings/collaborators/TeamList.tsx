@@ -123,7 +123,9 @@ export function TeamList() {
                     <SettingsIconButton
                       label={`Delete ${team.name}`}
                       tooltip="Delete"
-                      onClick={() => void handleDelete(team)}
+                      onClick={() => {
+                        handleDelete(team).catch(globalThis.reportError);
+                      }}
                     >
                       <Trash2 aria-hidden="true" />
                     </SettingsIconButton>

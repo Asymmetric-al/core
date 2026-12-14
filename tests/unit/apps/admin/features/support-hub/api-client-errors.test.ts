@@ -412,7 +412,7 @@ describe("Support Hub writes", () => {
       answerWith(status, { error: "Not allowed." });
       const error = await assign().catch((error_: unknown) => error_);
       expect(error).toMatchObject({
-        name: "RefusedWrite",
+        name: "RefusedWriteError",
         status,
         message: "Not allowed.",
       });
@@ -526,7 +526,7 @@ describe("Support Hub writes", () => {
     );
     const error = await assign().catch((error_: unknown) => error_);
     expect(error).toMatchObject({
-      name: "RefusedWrite",
+      name: "RefusedWriteError",
       status: 409,
       message: "This conversation is closed.",
     });

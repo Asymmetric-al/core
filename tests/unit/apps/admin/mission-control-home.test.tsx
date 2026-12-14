@@ -43,7 +43,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 const attention = vi.hoisted(() => ({
   isError: false,
   isLoading: false,
-  refetch: vi.fn(),
+  refetch: vi.fn(() => Promise.resolve()),
   data: undefined as
     | {
         groups: {
@@ -71,7 +71,7 @@ vi.mock("@asym/database/hooks", () => ({
     data: workerReview.count,
     isPending: false,
     isError: false,
-    refetch: vi.fn(),
+    refetch: vi.fn(() => Promise.resolve()),
   }),
 }));
 
@@ -564,7 +564,7 @@ describe("Mission Control overview", () => {
       "catalog trigger section heading",
     ).toBe("Your modules");
     expect(
-      section.querySelector('[role="list"][aria-label="Workspace modules"]'),
+      section.querySelector('ul[aria-label="Workspace modules"]'),
     ).toBeTruthy();
   });
 

@@ -125,6 +125,14 @@ export function SavedViewsList() {
                   ? agentName(view.ownerAgentId)
                   : undefined;
 
+              let scopeLabel = "Personal";
+
+              if (view.scope === "workspace") {
+                scopeLabel = "Workspace";
+              } else if (ownerName) {
+                scopeLabel = `Personal · ${ownerName}`;
+              }
+
               return (
                 <Item key={view.id} variant="outline" size="sm">
                   <ItemMedia variant="icon">
@@ -138,13 +146,7 @@ export function SavedViewsList() {
                       >
                         {view.name}
                       </Link>
-                      <Badge variant="outline">
-                        {view.scope === "workspace"
-                          ? "Workspace"
-                          : ownerName
-                            ? `Personal · ${ownerName}`
-                            : "Personal"}
-                      </Badge>
+                      <Badge variant="outline">{scopeLabel}</Badge>
                     </ItemTitle>
                     <ItemDescription>
                       {describeSavedViewFilter(view.filter, { agentName })}
@@ -156,7 +158,11 @@ export function SavedViewsList() {
                         <Inbox aria-hidden="true" />
                         Open in inbox
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => void copyLink(view)}>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          copyLink(view).catch(globalThis.reportError);
+                        }}
+                      >
                         <Copy aria-hidden="true" />
                         Copy link
                       </DropdownMenuItem>
@@ -165,7 +171,9 @@ export function SavedViewsList() {
                       <SettingsIconButton
                         label={`Delete ${view.name}`}
                         tooltip="Delete"
-                        onClick={() => void handleDelete(view)}
+                        onClick={() => {
+                          handleDelete(view).catch(globalThis.reportError);
+                        }}
                       >
                         <Trash2 aria-hidden="true" />
                       </SettingsIconButton>

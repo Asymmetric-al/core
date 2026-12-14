@@ -4,7 +4,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { ConversationTimeline } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationTimeline";
 
-const state = vi.hoisted(() => ({ isNotFound: false, refetch: vi.fn() }));
+const state = vi.hoisted(() => ({
+  isNotFound: false,
+  refetch: vi.fn(() => Promise.resolve()),
+}));
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",

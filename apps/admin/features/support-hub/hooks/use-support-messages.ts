@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportMessage } from "@asym/database/hooks";
@@ -19,7 +20,7 @@ interface UseSupportMessagesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome>;
 }
 
 /**
@@ -56,7 +57,7 @@ export function useSupportMessages(
       ? rows.filter((row) => !row.isPrivate)
       : rows;
 
-    return Array.from(filtered).sort((left, right) => {
+    return [...filtered].sort((left, right) => {
       if (left.postedAt === right.postedAt) {
         return left.id.localeCompare(right.id);
       }

@@ -8,6 +8,7 @@ import { useSupportTeams } from "./use-support-agents";
 import { useSupportBusinessHours } from "./use-support-inbox-settings";
 import { useSupportLabels } from "./use-support-labels";
 import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 import { buildReportSeries } from "../lib/report-aggregations";
 
@@ -18,7 +19,7 @@ interface UseSupportReportsReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<SupportReadOutcome[]>;
 }
 
 interface UseSupportReportOptions {

@@ -30,71 +30,6 @@ interface MacroPreviewLineProps {
   actions: SupportMacroAction[];
 }
 
-/**
- * Compact action chips rendered inside the macro popover. Gives the agent a
- * quick read of what a macro will do before running it.
- */
-export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
-  const agents = useSupportAgents();
-  const teams = useSupportTeams();
-  const labels = useSupportLabels();
-  const responses = useSupportCannedResponses();
-
-  const targetNames = {
-    agents: agents.data,
-    teams: teams.data,
-    labels: labels.data,
-    responses: responses.data.map((row) => ({ id: row.id, name: row.title })),
-  };
-
-  const isTargetLoading = (action: SupportMacroAction) => {
-    switch (action.kind) {
-      case "assign_agent": {
-        return agents.isLoading;
-      }
-
-      case "assign_team": {
-        return teams.isLoading;
-      }
-
-      case "add_label":
-      case "remove_label": {
-        return labels.isLoading;
-      }
-
-      case "send_canned_response": {
-        return responses.isLoading;
-      }
-
-      default: {
-        return false;
-      }
-    }
-  };
-
-  if (actions.length === 0) {
-    return null;
-  }
-
-  return (
-    <ul className="flex flex-wrap items-center gap-1">
-      {actions.map((action, index) => (
-        <li
-          key={`${action.kind}-${index}`}
-          className={cn(
-            "inline-flex h-5 items-center gap-1 rounded-md border border-border bg-card px-1.5 text-xs font-medium text-muted-foreground",
-          )}
-        >
-          {iconFor(action)}
-          {isTargetLoading(action)
-            ? MACRO_ACTION_LABELS[action.kind]
-            : labelFor(action, targetNames)}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function iconFor(action: SupportMacroAction) {
   switch (action.kind) {
     case "set_status": {
@@ -216,4 +151,76 @@ function labelFor(
       return "";
     }
   }
+}
+
+/**
+ * Compact action chips rendered inside the macro popover. Gives the agent a
+ * quick read of what a macro will do before running it.
+ */
+export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
+  const agents = useSupportAgents();
+  const teams = useSupportTeams();
+  const labels = useSupportLabels();
+  const responses = useSupportCannedResponses();
+
+  const targetNames = {
+    agents: agents.data,
+    teams: teams.data,
+    labels: labels.data,
+    responses: responses.data.map((row) => ({ id: row.id, name: row.title })),
+  };
+
+  const isTargetLoading = (action: SupportMacroAction) => {
+    switch (action.kind) {
+      case "assign_agent": {
+        return agents.isLoading;
+      }
+
+      case "assign_team": {
+        return teams.isLoading;
+      }
+
+      case "add_label":
+      case "remove_label": {
+        return labels.isLoading;
+      }
+
+      case "send_canned_response": {
+        return responses.isLoading;
+      }
+
+      case "add_private_note":
+      case "set_priority":
+      case "set_status":
+      case "snooze": {
+        return false;
+      }
+
+      default: {
+        return false;
+      }
+    }
+  };
+
+  if (actions.length === 0) {
+    return null;
+  }
+
+  return (
+    <ul className="flex flex-wrap items-center gap-1">
+      {actions.map((action, index) => (
+        <li
+          key={`${action.kind}-${index}`}
+          className={cn(
+            "inline-flex h-5 items-center gap-1 rounded-md border border-border bg-card px-1.5 text-xs font-medium text-muted-foreground",
+          )}
+        >
+          {iconFor(action)}
+          {isTargetLoading(action)
+            ? MACRO_ACTION_LABELS[action.kind]
+            : labelFor(action, targetNames)}
+        </li>
+      ))}
+    </ul>
+  );
 }

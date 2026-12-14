@@ -39,47 +39,49 @@ import type React from "react";
 export function isLucideIconComponent(
   name: string | LucideIcon,
 ): name is LucideIcon {
-  if (name == null) {
+  if (name === null || name === undefined) {
     return false;
   }
 
   return typeof name !== "string";
 }
 
-const iconMap: Record<string, React.ComponentType<LucideProps>> = {
-  LayoutDashboard,
-  Globe,
-  Users,
-  DollarSign,
-  Mail,
-  FileText,
-  PenTool,
-  Rocket,
-  BarChart3,
-  HelpCircle,
-  Zap,
-  Settings,
-  Heart,
-  CalendarDays,
-  Plus,
-  ChevronRight,
-  ChevronLeft,
-  ChevronDown,
-  Menu,
-  Bell,
-  Command,
-  LogOut,
-  Building2,
-  ChevronsUpDown,
-  Check,
-  Search,
-  User,
-  ArrowRight,
-  CheckSquare,
-  Compass,
-  Megaphone,
-  Send,
-};
+const iconMap = new Map<string, React.ComponentType<LucideProps>>(
+  Object.entries({
+    LayoutDashboard,
+    Globe,
+    Users,
+    DollarSign,
+    Mail,
+    FileText,
+    PenTool,
+    Rocket,
+    BarChart3,
+    HelpCircle,
+    Zap,
+    Settings,
+    Heart,
+    CalendarDays,
+    Plus,
+    ChevronRight,
+    ChevronLeft,
+    ChevronDown,
+    Menu,
+    Bell,
+    Command,
+    LogOut,
+    Building2,
+    ChevronsUpDown,
+    Check,
+    Search,
+    User,
+    ArrowRight,
+    CheckSquare,
+    Compass,
+    Megaphone,
+    Send,
+  }),
+);
 
 export function getIcon(
   name: string | LucideIcon,
@@ -88,5 +90,5 @@ export function getIcon(
     return name;
   }
 
-  return iconMap[name] || Settings;
+  return iconMap.get(name) ?? Settings;
 }

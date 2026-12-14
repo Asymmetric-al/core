@@ -405,6 +405,27 @@ describe("WorkflowSummariesTable on phones", () => {
     );
   });
 
+  it("says the copy failed when the clipboard refuses the record ID", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    const writeText = vi.fn().mockRejectedValue(new Error("denied"));
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const longId = "8f14e45f-ceea-467a-9575-1e2b3c4d5e6f";
+    render(
+      <WorkflowSummariesTable summaries={[summary({ subjectId: longId })]} />,
+    );
+    const card = screen.getByRole("list", { name: "Workflow runs" });
+
+    fireEvent.click(
+      within(card).getByRole("button", { name: `Copy record ID ${longId}` }),
+    );
+    await vi.waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith(
+        "Couldn't copy to the clipboard.",
+      ),
+    );
+    expect(toastMock.success).not.toHaveBeenCalledWith("Record ID copied");
+  });
+
   it("does not offer to copy a record ID shown in full", () => {
     vi.stubGlobal("innerWidth", 390);
     render(<WorkflowSummariesTable summaries={[summary()]} />);

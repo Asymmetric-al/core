@@ -83,11 +83,13 @@ export function ReportExportMenu({
   const reasonId = React.useId();
   const available = items.filter((item) => item.series.buckets.length > 0);
 
-  const reason = disabled
-    ? disabledReason
-    : available.length === 0
-      ? "No data to export for this range."
-      : null;
+  let reason: string | null = null;
+
+  if (disabled) {
+    reason = disabledReason;
+  } else if (available.length === 0) {
+    reason = "No data to export for this range.";
+  }
 
   const handle = (series: SupportReportSeries, format: "csv" | "json") => {
     if (reason) {
@@ -103,9 +105,7 @@ export function ReportExportMenu({
     const url = buildSupportReportExportUrl(series, format);
     const filename = `support-${series.slice}-${series.generatedAt.slice(0, 10)}.${format}`;
     void ownApiDownload(url, { fileName: filename })
-      .then(() => {
-        toast.success(`Export downloaded (${format.toUpperCase()}).`);
-      })
+      .then(() => toast.success(`Export downloaded (${format.toUpperCase()}).`))
       .catch(() => {
         toast.error("Couldn't export this report. Try again.");
       });
