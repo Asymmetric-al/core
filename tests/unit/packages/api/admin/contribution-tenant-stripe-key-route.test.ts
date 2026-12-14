@@ -62,7 +62,6 @@ vi.mock(
     })),
     appendContributionOperationAuditEvent: vi.fn(),
     createContributionCorrectionRecord: vi.fn(),
-    linkPendingContributionRefundAttemptToCorrection: vi.fn(),
   }),
 );
 

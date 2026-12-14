@@ -57,6 +57,31 @@ describe("admin/contribution-operations/approval-policy", () => {
     ).toBe(false);
   });
 
+  it("never requires approval for donor_relink under any approval policy", () => {
+    for (const policy of [
+      resolveCorrectionApprovalPolicy(null),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "one_approver",
+        suppressed_gates: [],
+        stronger_approval_categories: [],
+      }),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "no_approval_required",
+        suppressed_gates: [],
+        stronger_approval_categories: [],
+      }),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "separation_of_duties",
+        suppressed_gates: [],
+        stronger_approval_categories: ["donor_relink"],
+      }),
+    ]) {
+      expect(
+        correctionRequiresApproval({ actionType: "donor_relink", policy }),
+      ).toBe(false);
+    }
+  });
+
   it("ignores unknown configured action types", () => {
     const policy = resolveCorrectionApprovalPolicy({
       ownership_mode: "separation_of_duties",

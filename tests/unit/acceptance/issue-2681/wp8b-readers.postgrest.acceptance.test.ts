@@ -28,10 +28,10 @@ import {
 import { crmGivingByYear } from "../../../../apps/admin/app/(app)/crm/giving-by-year";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import { sweepAgedPendingContributionRefunds } from "../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep";
-import { refundContributionThroughStripe } from "../../../../packages/api/src/admin/contribution-operations/refunds";
 import {
   adoptLegacyRefundForReview,
-  claimContributionRefundAttempt,
+  advanceContributionRefundAttempt,
+  finalizeContributionRefundAttempt,
   listLegacyRefundsForReview,
   loadContributionRefundAttemptByProviderReference,
   loadContributionRefundAttempt,
@@ -560,10 +560,10 @@ describe.skipIf(!ready)(
       }
     });
 
-    it.each(["succeeded", "pending", "requires_action"] as const)(
-      "a legacy %s refund preserves settled effects or hands its unresolved reference to staff exactly once",
+    it.each(["pending", "requires_action"] as const)(
+      "a legacy %s refund hands its unresolved reference to staff exactly once",
       async (initialStatus) => {
-        const { donationId, pi } = await commit(async () => {
+        const { donationId } = await commit(async () => {
           const gift = await giftIntake(db, fx.A, {
             actor: {
               user: logins.donorA!.id,
@@ -578,158 +578,91 @@ describe.skipIf(!ready)(
             lines: [{ fund: fx.A.fund, amount: 10_000 }],
           });
 
-          const payment = await pay(db, gift);
+          await pay(db, gift);
 
-          return { donationId: gift.donationId, pi: payment.pi };
+          return { donationId: gift.donationId };
         });
 
-        const charge = {
-          id: `ch_${randomUUID()}`,
-          payment_intent: pi,
-          amount: 10_000,
-          amount_refunded: 0,
-        };
-
+        const key = randomUUID();
         const firstReference = `re_${randomUUID()}`;
+        const supabaseAdmin = admin() as never;
 
-        const create = vi.fn(async ({ amount }: { amount: number }) => {
-          if (amount === 4000 && initialStatus !== "succeeded") {
-            return { id: firstReference, status: initialStatus };
-          }
-
-          charge.amount_refunded += amount;
-
-          return {
-            id: `re_${randomUUID()}`,
-            status: "succeeded",
-            charge: { ...charge },
-          };
-        });
-
-        const readSettlement = vi
-          .fn()
-          .mockRejectedValueOnce(new Error("provider read unavailable"))
-          .mockImplementation(async () => ({
-            id: firstReference,
-            status: "succeeded",
-            charge: { ...charge },
-          }));
-
-        const stripe = {
-          charges: { retrieve: vi.fn(async () => ({ ...charge })) },
-          paymentIntents: {
-            retrieve: vi.fn(async () => ({ latest_charge: { ...charge } })),
-          },
-          refunds: {
-            create,
-            retrieve: (id: string) =>
-              id === firstReference
-                ? readSettlement()
-                : Promise.resolve({ id, status: "pending" }),
-          },
-        };
-
-        const refund = (amount: number) => {
-          const key = randomUUID();
-
-          return refundContributionThroughStripe({
-            supabaseAdmin: admin() as never,
-            tenantId: fx.A.tenant,
-            contributionId: donationId,
-            amount,
-            reason: "Partial refund",
-            idempotencyKey: key,
-            confirmationToken: key,
-            createStripe: () => stripe as never,
-          });
-        };
-
-        const first = await refund(4000);
-
-        if (initialStatus === "succeeded") {
-          expect(first.status).toBe("local_update_failed");
-        } else {
-          expect(first.status).toBe(initialStatus);
-          const correctionId = first.executionRecord!.correctionId;
-
-          const outcome = async () =>
-            (
-              await db.query(
-                `SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction,
-                        a.provider_outcome = c.provider_outcome AS outcomes_match, c.provider_outcome->>'referenceId' AS reference,
-                        c.id, c.status, c.audit_event_id AS audit, c.failed_at, c.applied_at,
-                        (SELECT count(*)::int FROM public.contribution_corrections WHERE tenant_id=$1 AND donation_id=$2) AS corrections
-                   FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id
-                  WHERE a.tenant_id=$1 AND a.donation_id=$2 AND a.provider_reference_id=$3`,
-                [fx.A.tenant, donationId, firstReference],
-              )
-            ).rows[0];
-
-          await db.query(
-            "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE tenant_id=$1 AND donation_id=$2 AND provider_reference_id=$3",
-            [fx.A.tenant, donationId, firstReference],
-          );
-          const before = await outcome();
-
-          const sweep = () =>
-            sweepAgedPendingContributionRefunds({
-              supabaseAdmin: admin() as never,
-            });
-
-          expect((await sweep()).adopted).toBeGreaterThan(0);
-          expect(
-            (
-              await db.query(
-                "SELECT recovery_context->>'needsPerson' AS review FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND donation_id=$2 AND provider_reference_id=$3",
-                [fx.A.tenant, donationId, firstReference],
-              )
-            ).rows,
-          ).toEqual([{ review: "true" }]);
-          await expect(outcome()).resolves.toEqual(before);
-          expect(before).toMatchObject({
-            attempt: initialStatus,
-            correction: initialStatus,
-            id: correctionId,
-            reference: firstReference,
-          });
-          expect((await sweep()).adopted).toBe(0);
-          expect(readSettlement).not.toHaveBeenCalled();
-          await expect(refund(6000)).rejects.toMatchObject({ status: 409 });
-          expect(create).toHaveBeenCalledOnce();
-
-          return;
-        }
-
-        const detail = await loadContributionDetailFromSupabase({
-          supabaseAdmin: admin() as never,
-          tenantId: fx.A.tenant,
-          contributionId: donationId,
-        });
-
-        expect(detail.refund.amount).toBe(0);
-        expect(detail.actionAvailability).toContainEqual(
-          expect.objectContaining({
-            actionType: "approve_staged_gift",
-            available: false,
-            blockedReason: expect.stringMatching(
-              /refunded, voided, or closed/i,
-            ),
-          }),
+        await db.query(
+          "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,NULL,NULL,NULL)",
+          [fx.A.tenant, donationId, 4000, key],
         );
-        expect(charge.amount_refunded).toBe(4000);
-        await expect(refund(6000)).resolves.toMatchObject({
-          status: "local_update_failed",
+
+        const claimed = (await loadContributionRefundAttempt({
+          supabaseAdmin,
+          tenantId: fx.A.tenant,
+          donationId,
+          idempotencyKey: key,
+          requestedAmount: 4000,
+        }))!;
+
+        const finalized = await finalizeContributionRefundAttempt({
+          supabaseAdmin,
+          attempt: claimed,
+          holderContext: {
+            sourceSurface: "api",
+            actorProfileId: null,
+            reason: "Partial refund",
+          },
+          providerOutcome: {
+            provider: "stripe",
+            status: initialStatus,
+            referenceId: firstReference,
+          },
         });
-        await expect(refund(100)).rejects.toMatchObject({
-          status: 409,
-          message: "Refund exceeds the unreserved balance.",
+
+        expect(finalized.applied).toBe(true);
+        const correctionId = finalized.attempt.correctionId!;
+
+        const outcome = async () =>
+          (
+            await db.query(
+              `SELECT a.provider_outcome->>'status' AS attempt, c.provider_outcome->>'status' AS correction,
+                      a.provider_outcome = c.provider_outcome AS outcomes_match, c.provider_outcome->>'referenceId' AS reference,
+                      c.id, c.status, c.audit_event_id AS audit, c.failed_at, c.applied_at,
+                      (SELECT count(*)::int FROM public.contribution_corrections WHERE tenant_id=$1 AND donation_id=$2) AS corrections
+                 FROM public.contribution_refund_attempts a JOIN public.contribution_corrections c ON c.id=a.correction_id
+                WHERE a.tenant_id=$1 AND a.donation_id=$2 AND a.provider_reference_id=$3`,
+              [fx.A.tenant, donationId, firstReference],
+            )
+          ).rows[0];
+
+        await db.query(
+          "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE tenant_id=$1 AND donation_id=$2 AND provider_reference_id=$3",
+          [fx.A.tenant, donationId, firstReference],
+        );
+        const before = await outcome();
+
+        const sweep = () =>
+          sweepAgedPendingContributionRefunds({
+            supabaseAdmin,
+          });
+
+        expect((await sweep()).adopted).toBeGreaterThan(0);
+        expect(
+          (
+            await db.query(
+              "SELECT recovery_context->>'needsPerson' AS review FROM public.contribution_refund_attempts WHERE tenant_id=$1 AND donation_id=$2 AND provider_reference_id=$3",
+              [fx.A.tenant, donationId, firstReference],
+            )
+          ).rows,
+        ).toEqual([{ review: "true" }]);
+        await expect(outcome()).resolves.toEqual(before);
+        expect(before).toMatchObject({
+          attempt: initialStatus,
+          correction: initialStatus,
+          id: correctionId,
+          reference: firstReference,
         });
-        expect(create).toHaveBeenCalledTimes(2);
-        expect(charge.amount_refunded).toBe(10_000);
+        expect((await sweep()).adopted).toBe(0);
       },
     );
 
-    it("T2: a dead pre-dispatch holder releases its approval after an empty provider read and the approval retry refunds once", async () => {
+    it("T2: a dead pre-dispatch holder releases its approval after an empty provider read", async () => {
       const requestId = randomUUID();
       const tenantId = fx.A.tenant;
       const donationId = ids.inReviewGift!;
@@ -737,27 +670,10 @@ describe.skipIf(!ready)(
       const idempotencyKey = `correction-request-apply/${tenantId}/${requestId}`;
       const supabaseAdmin = admin() as never;
 
-      const correctionRequestApproval = {
-        requestId,
-        deciderProfileId: null,
-        decisionReason: "Approved test refund",
-      };
-
-      const args = {
-        supabaseAdmin,
-        tenantId,
-        donationId,
-        idempotencyKey,
-        requestedAmount: 100,
-        correctionRequestApproval,
-      };
-
       const refunds = {
         list: vi.fn().mockResolvedValue({ data: [], has_more: false }),
         retrieve: vi.fn(),
-        create: vi
-          .fn()
-          .mockResolvedValue({ id: "re_recovered_fixture", status: "pending" }),
+        create: vi.fn(),
       };
 
       const stripe = {
@@ -782,7 +698,25 @@ describe.skipIf(!ready)(
           "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES ($1,$2,$3,'refund','{}','refund fixture','contribution_hub')",
           [requestId, tenantId, donationId],
         );
-        const { attempt } = await claimContributionRefundAttempt(args);
+        await db.query(
+          "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,$5,NULL,$6)",
+          [
+            tenantId,
+            donationId,
+            100,
+            idempotencyKey,
+            requestId,
+            "Approved test refund",
+          ],
+        );
+
+        const attempt = (await loadContributionRefundAttempt({
+          supabaseAdmin,
+          tenantId,
+          donationId,
+          idempotencyKey,
+          requestedAmount: 100,
+        }))!;
 
         const aged = await holder.query(
           "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '20 minutes',claimed_at=now()-interval '20 minutes' WHERE id=$1 RETURNING updated_at::text AS token,pg_backend_pid() AS pid",
@@ -827,23 +761,6 @@ describe.skipIf(!ready)(
             )
           ).rows[0].status,
         ).toBe("pending");
-
-        const retry = () =>
-          refundContributionThroughStripe({
-            ...args,
-            contributionId: donationId,
-            amount: 100,
-            reason: "Refund fixture",
-            confirmationToken: idempotencyKey,
-            createStripe: () => stripe,
-          });
-
-        await expect(retry()).resolves.toMatchObject({
-          status: "pending",
-          decisionRecorded: true,
-        });
-        await expect(retry()).resolves.toMatchObject({ status: "pending" });
-        expect(refunds.create).toHaveBeenCalledOnce();
       } finally {
         await holder.end();
         await db.query(
@@ -873,14 +790,11 @@ describe.skipIf(!ready)(
           amount_refunded: 0,
         };
 
-        const create = vi
-          .fn()
-          .mockRejectedValueOnce({ type: "StripeConnectionError" })
-          .mockRejectedValue({
-            type: "StripeInvalidRequestError",
-            statusCode: 400,
-            code: "charge_disputed",
-          });
+        const create = vi.fn().mockRejectedValue({
+          type: "StripeInvalidRequestError",
+          statusCode: 400,
+          code: "charge_disputed",
+        });
 
         const stripe = {
           charges: { retrieve: vi.fn(async () => ({ ...charge })) },
@@ -893,25 +807,6 @@ describe.skipIf(!ready)(
             retrieve: vi.fn(),
           },
         };
-
-        const approval = {
-          requestId,
-          deciderProfileId: null,
-          decisionReason: "Approved test refund",
-        };
-
-        const refund = (idempotencyKey: string) =>
-          refundContributionThroughStripe({
-            supabaseAdmin,
-            tenantId,
-            contributionId: donationId,
-            amount: 100,
-            idempotencyKey,
-            reason: "Refund request",
-            confirmationToken: idempotencyKey,
-            createStripe: () => stripe as never,
-            correctionRequestApproval: idempotencyKey === key ? approval : null,
-          });
 
         const read = () =>
           loadContributionRefundAttempt({
@@ -929,11 +824,31 @@ describe.skipIf(!ready)(
             "INSERT INTO public.contribution_correction_requests(id,tenant_id,donation_id,action_type,payload,reason,source_surface) VALUES ($1,$2,$3,'refund',$4,'Refund request','contribution_hub')",
             [requestId, tenantId, donationId, { amount: 100 }],
           );
-          await expect(refund(key)).rejects.toMatchObject({ status: 502 });
-          await expect(refund(randomUUID())).rejects.toMatchObject({
-            status: 409,
-            message: expect.stringMatching(/still being confirmed/i),
+          await db.query(
+            "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,$5,NULL,$6)",
+            [tenantId, donationId, 100, key, requestId, "Approved test refund"],
+          );
+          const claimed = (await read())!;
+
+          const advanced = await advanceContributionRefundAttempt({
+            supabaseAdmin,
+            attempt: claimed,
+            parameters: {
+              charge: charge.id,
+              amount: 100,
+              expand: ["charge"],
+              metadata: {
+                tenant_id: tenantId,
+                donation_id: donationId,
+                reason: "Refund request",
+                refund_attempt_id: claimed.id,
+                refund_idempotency_key: key,
+              },
+            },
+            charge: { id: charge.id, amountRefunded: 0 },
           });
+
+          expect(advanced).not.toBeNull();
           await db.query(
             "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE tenant_id=$1 AND idempotency_key=$2",
             [tenantId, key],
@@ -972,25 +887,18 @@ describe.skipIf(!ready)(
                 })
               ).some((row) => row.id === attempt!.id),
             ).toBe(false);
-            await expect(refund(key)).rejects.toMatchObject({
-              status: 409,
-              message: expect.stringMatching(/staff review.*refunded amount/i),
-            });
-            await expect(refund(randomUUID())).rejects.toMatchObject({
-              status: 409,
-              message: expect.stringMatching(/staff review.*refunded amount/i),
-            });
-            expect(create).toHaveBeenCalledOnce();
+            expect(stored?.recoveryContext?.needsPerson).toBe(true);
+            expect(stored?.recoveryContext?.reason).toMatch(/refunded amount/i);
+            expect(create).not.toHaveBeenCalled();
           } else {
             expect(outcome.action).toBe("refund_failed");
-            await expect(refund(key)).resolves.toMatchObject({
+            expect(stored?.providerOutcome).toMatchObject({
               status: "failed",
               errorCode: "charge_disputed",
-              executionRecord: {
-                correctionId,
-                auditEventId: expect.any(String),
-              },
             });
+            expect(stored?.recoveryContext?.executionAuditId).toEqual(
+              expect.any(String),
+            );
             expect(
               (
                 await db.query(
@@ -1015,7 +923,7 @@ describe.skipIf(!ready)(
                 )
               ).rows[0].status,
             ).toBe("approved");
-            expect(create).toHaveBeenCalledTimes(2);
+            expect(create).toHaveBeenCalledOnce();
           }
         } finally {
           await db.query(
@@ -1072,11 +980,6 @@ describe.skipIf(!ready)(
         };
 
         const create = vi.fn().mockResolvedValue(pending);
-
-        if (path !== "holder") {
-          create.mockRejectedValueOnce({ type: "StripeConnectionError" });
-        }
-
         const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
 
         const stripe = {
@@ -1115,22 +1018,48 @@ describe.skipIf(!ready)(
         let correctionId: string | null = null;
 
         try {
-          const submit = refundContributionThroughStripe({
+          await db.query(
+            "SELECT id FROM public.claim_contribution_refund_attempt_locked($1,$2,$3,$4,NULL,NULL,NULL)",
+            [tenantId, donationId, 100, key],
+          );
+          const claimed = (await read())!;
+
+          const advanced = (await advanceContributionRefundAttempt({
             supabaseAdmin,
-            tenantId,
-            contributionId: donationId,
-            amount: 100,
-            idempotencyKey: key,
-            confirmationToken: key,
-            reason: "Pending fixture",
-            createStripe: () => stripe as never,
-          });
+            attempt: claimed,
+            parameters: {
+              charge: charge.id,
+              amount: 100,
+              expand: ["charge"],
+              metadata: {
+                tenant_id: tenantId,
+                donation_id: donationId,
+                reason: "Pending fixture",
+                refund_attempt_id: claimed.id,
+                refund_idempotency_key: key,
+              },
+            },
+            charge: { id: charge.id, amountRefunded: 0 },
+          }))!;
 
           if (path === "holder") {
-            await expect(submit).resolves.toMatchObject({ status: "pending" });
+            const finalized = await finalizeContributionRefundAttempt({
+              supabaseAdmin,
+              attempt: advanced,
+              holderContext: {
+                sourceSurface: "api",
+                actorProfileId: null,
+                reason: "Pending fixture",
+              },
+              providerOutcome: {
+                provider: "stripe",
+                status: "pending",
+                referenceId: ref,
+              },
+            });
+
+            expect(finalized.applied).toBe(true);
           } else {
-            await expect(submit).rejects.toMatchObject({ status: 502 });
-            const claimed = (await read())!;
             await db.query(
               "UPDATE public.contribution_refund_attempts SET updated_at=now()-interval '16 minutes' WHERE id=$1",
               [claimed.id],
