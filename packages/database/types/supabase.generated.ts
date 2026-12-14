@@ -19706,6 +19706,27 @@ export type Database = {
         };
         Returns: Json;
       };
+      staff_giving_report_members: {
+        Args: {
+          p_after_gift_id?: string;
+          p_after_source?: string;
+          p_currency: string;
+          p_filters?: Json;
+          p_from: string;
+          p_group_id: string;
+          p_slice: string;
+          p_take?: number;
+          p_to_exclusive: string;
+        };
+        Returns: {
+          amount_cents: number;
+          canonical_date: string;
+          currency: string;
+          donation_id: string;
+          gift_id: string;
+          source: string;
+        }[];
+      };
       staff_post_authors: {
         Args: { p_post_ids: string[] };
         Returns: {
