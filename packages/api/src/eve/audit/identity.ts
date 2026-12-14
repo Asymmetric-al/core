@@ -1,4 +1,4 @@
-import { verifiedAuditIdentityBrand } from "./types";
+import { verifiedAuditIdentityBrand } from "./brand";
 import type { EveVerifiedAuditIdentity } from "./types";
 import type { EveSessionIdentity } from "../session-ownership/types";
 import type { AuthenticatedContext } from "@asym/auth/context";

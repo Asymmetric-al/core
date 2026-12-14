@@ -14,7 +14,7 @@ import { createBearerSessionClient } from "../../shared/request-session-client";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import { isString } from "../value-guards";
 
-import { verifiedEveSessionIdentityBrand } from "./types";
+import { verifiedEveSessionIdentityBrand } from "./brand";
 import type {
   EveAdminIdentityResolution,
   EveAdminSessionIdentity,

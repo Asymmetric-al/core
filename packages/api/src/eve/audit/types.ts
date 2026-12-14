@@ -1,3 +1,4 @@
+import type { verifiedAuditIdentityBrand } from "./brand";
 import type { Json, UserRole } from "@asym/database/types";
 
 export type EveAuditJsonValue =
@@ -32,8 +33,6 @@ export const EVE_AUDIT_RESULTS = [
 ] as const;
 
 export type EveAuditResult = (typeof EVE_AUDIT_RESULTS)[number];
-
-export const verifiedAuditIdentityBrand = Symbol("eve.verifiedAuditIdentity");
 
 /**
  * An identity constructed from an authenticated route, service configuration,

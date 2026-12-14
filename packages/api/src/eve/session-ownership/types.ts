@@ -1,9 +1,6 @@
+import type { verifiedEveSessionIdentityBrand } from "./brand";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { MembershipRole, UserRole } from "@asym/database/types";
-
-export const verifiedEveSessionIdentityBrand = Symbol(
-  "eve.verifiedSessionIdentity",
-);
 
 interface EveSessionIdentityBase {
   readonly [verifiedEveSessionIdentityBrand]: true;
