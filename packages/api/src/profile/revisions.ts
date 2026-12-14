@@ -1,6 +1,7 @@
 import { requestScopeOf } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
+import { rpcArgs } from "@asym/database/types";
 
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
@@ -135,13 +136,13 @@ export async function submitProfileChanges(
 
   const { data, error } = await commandClient(session).rpc(
     "submit_profile_revision",
-    {
+    rpcArgs("submit_profile_revision", {
       p_tenant_id: auth.tenantId,
       p_story: story,
       p_tagline: tagline,
       p_display_name: name,
       p_photo_asset_id: assetId,
-    },
+    }),
   );
 
   if (error) {

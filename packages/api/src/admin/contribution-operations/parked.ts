@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -150,11 +151,14 @@ export const parkedGET = withOperation(
 
       const page = cursor.parse(query);
 
-      const result = await sessionClient.rpc("parked_provider_work", {
-        p_before: page.before ?? null,
-        p_id: page.id ?? null,
-        p_limit: page.limit,
-      });
+      const result = await sessionClient.rpc(
+        "parked_provider_work",
+        rpcArgs("parked_provider_work", {
+          p_before: page.before ?? null,
+          p_id: page.id ?? null,
+          p_limit: page.limit,
+        }),
+      );
 
       return response(result.data, result.error);
     } catch (error) {
@@ -173,16 +177,19 @@ export const parkedPOST = withOperation(
     try {
       const body = decision.parse(await ensureJsonBody(request));
 
-      const result = await sessionClient.rpc("resolve_parked_provider_work", {
-        p_kind: body.kind,
-        p_id: body.id,
-        p_generation: body.generation,
-        p_action: body.action,
-        p_reason: body.reason,
-        p_confirmed: body.confirmed,
-        p_event: body.eventId ?? null,
-        p_lines: body.lines ?? null,
-      });
+      const result = await sessionClient.rpc(
+        "resolve_parked_provider_work",
+        rpcArgs("resolve_parked_provider_work", {
+          p_kind: body.kind,
+          p_id: body.id,
+          p_generation: body.generation,
+          p_action: body.action,
+          p_reason: body.reason,
+          p_confirmed: body.confirmed,
+          p_event: body.eventId ?? null,
+          p_lines: body.lines ?? null,
+        }),
+      );
 
       return response(result.data, result.error);
     } catch (error) {

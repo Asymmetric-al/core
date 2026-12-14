@@ -91,14 +91,14 @@ function compile(compiler: string, client: string) {
 describe.each(["typescript", "@typescript/native"])(
   "%s Supabase projection",
   (compiler) => {
-    it("exposes the untyped AdminSupabaseClient accepting all three mistakes before cutover", () => {
+    it("rejects both invalid IDs and the wrong row on AdminSupabaseClient after cutover", () => {
       const result = compile(
         compiler,
         'export type { AdminSupabaseClient as Client } from "@asym/database/supabase/admin";',
       );
 
-      expect(result.status).toBe(0);
-      expect(result.errors).toEqual([]);
+      expect([1, 2]).toContain(result.status);
+      expect(result.errors).toEqual(expected);
     });
 
     it(`rejects both invalid IDs and the wrong row with the ${generated === undefined ? "minimal control" : "supplied"} schema`, () => {

@@ -187,8 +187,8 @@ export async function upsertCareGoal(
     p_personnel_id: payload.personnelId,
     p_title: payload.title,
     p_status: payload.status,
-    p_target_date: payload.targetDate || null,
-    p_goal_id: payload.id ?? null,
+    p_target_date: payload.targetDate || undefined,
+    p_goal_id: payload.id ?? undefined,
   });
 
   if (error) {
@@ -233,8 +233,8 @@ export async function upsertCareRequirement(
     p_personnel_id: payload.personnelId,
     p_activity_type: toDbActivityType(payload.activityType),
     p_interval_days: payload.intervalDays,
-    p_notes: payload.notes ?? null,
-    p_requirement_id: payload.id ?? null,
+    p_notes: payload.notes ?? undefined,
+    p_requirement_id: payload.id ?? undefined,
   });
 
   if (error) {

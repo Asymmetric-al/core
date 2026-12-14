@@ -11,7 +11,7 @@ export const POST = withOperation(
 
       const { data, error } = await sessionClient.rpc(
         "run_local_giving_reconciliation",
-        { p_after: after },
+        after ? { p_after: after } : {},
       );
 
       if (error) {

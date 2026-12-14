@@ -1,4 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import type { Database } from "@asym/database/types";
 
 export interface SignInLimitKey {
   account: string;
@@ -12,13 +13,15 @@ export class SignInLimitsUnavailableError extends Error {
   }
 }
 
-async function callLimits(
-  name:
-    | "reserve_sign_in_attempt"
-    | "settle_sign_in_attempt"
-    | "clear_sign_in_account"
-    | "trim_sign_in_windows",
-  args: Record<string, string | boolean>,
+type SignInLimitRpcName =
+  | "reserve_sign_in_attempt"
+  | "settle_sign_in_attempt"
+  | "clear_sign_in_account"
+  | "trim_sign_in_windows";
+
+async function callLimits<FnName extends SignInLimitRpcName>(
+  name: FnName,
+  args: Database["public"]["Functions"][FnName]["Args"],
 ): Promise<unknown> {
   const { client } = getAdminClient();
 

@@ -1,4 +1,6 @@
+import { parseResendValidationSnapshot } from "@asym/email";
 import type { ResendValidationSnapshot } from "@asym/email/types";
+import { z } from "zod";
 
 import { commandHttpError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
@@ -35,6 +37,44 @@ export interface TenantEmailSettingsRow {
   webhook_url: string | null;
   validation_snapshot: ResendValidationSnapshot | null;
   updated_at: string;
+}
+
+const tenantEmailSettingsRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  is_connected: z.boolean(),
+  connection_verified_at: z.string().nullable(),
+  last_error: z.string().nullable(),
+  inbound_domain_proven: z.string().nullable(),
+  inbound_domain_proven_at: z.string().nullable(),
+  default_from_email: z.string().nullable(),
+  default_from_name: z.string().nullable(),
+  reply_to_email: z.string().nullable(),
+  resend_api_key_hint: z.string().nullable(),
+  domain_authenticated: z.boolean(),
+  dkim_verified: z.boolean(),
+  spf_verified: z.boolean(),
+  deliverability_score: z.number().nullable(),
+  webhook_url: z.string().nullable(),
+  validation_snapshot: z.unknown().optional(),
+  updated_at: z.string(),
+});
+
+export function parseTenantEmailSettingsRow(
+  value: unknown,
+): TenantEmailSettingsRow | null {
+  const parsed = tenantEmailSettingsRowSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    ...parsed.data,
+    validation_snapshot: parseResendValidationSnapshot(
+      parsed.data.validation_snapshot,
+    ),
+  };
 }
 
 const SETTINGS_COLUMNS = [
@@ -157,11 +197,13 @@ export async function upsertTenantEmailSettings(
     throw settingsError(error);
   }
 
-  if (!data || typeof data !== "object") {
+  const row = parseTenantEmailSettingsRow(data);
+
+  if (!row) {
     throw new ApiHttpError(500, "The Resend connection could not be saved.");
   }
 
-  return data as TenantEmailSettingsRow;
+  return row;
 }
 
 export async function disconnectTenantEmailSettings(
@@ -176,5 +218,5 @@ export async function disconnectTenantEmailSettings(
     throw settingsError(error);
   }
 
-  return (data as TenantEmailSettingsRow | null) ?? null;
+  return parseTenantEmailSettingsRow(data);
 }

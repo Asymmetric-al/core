@@ -5,6 +5,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import type { Database } from "@asym/database/types";
 import { parseOperationsNames } from "@asym/env/operations-names";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
@@ -265,7 +266,7 @@ function sessionFor(request: NextRequest, refresh: Refresh) {
   });
 
   return {
-    supabase: createServerClient(url, key, session.options),
+    supabase: createServerClient<Database>(url, key, session.options),
     settle: session.settle,
   };
 }

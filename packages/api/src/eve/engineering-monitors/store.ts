@@ -14,6 +14,7 @@ import { commandClient } from "../../posts/command-client";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
 
 const configRowSchema = z.object({
   id: z.string(),
@@ -193,14 +194,14 @@ export async function releaseEveEngineeringMonitorLease(input: {
 
   const { error } = await input.supabaseAdmin.rpc(
     "release_eve_engineering_monitor_lease",
-    {
+    rpcArgs("release_eve_engineering_monitor_lease", {
       p_tenant_id: input.config.tenantId,
       p_monitor_id: input.config.id,
       p_lease_token: input.config.leaseToken,
       p_next_run_at: input.nextRunAt,
       p_checkpoint: input.checkpoint ?? null,
       p_error_summary: input.errorSummary ?? null,
-    },
+    }),
   );
 
   if (error) {
@@ -298,7 +299,7 @@ export async function upsertEveEngineeringFinding(input: {
       p_status: value.status,
       p_dedupe_key: value.dedupeKey,
       p_policy_version: value.policyVersion,
-      p_safe_evidence: value.safeEvidence,
+      p_safe_evidence: toJsonObject(value.safeEvidence),
       p_decision_summary: value.decisionSummary,
     },
   );
@@ -319,7 +320,7 @@ export async function recordEveEngineeringFindingDownstreamOutcome(input: {
   const { error } = await input.supabaseAdmin
     .from("eve_engineering_findings")
     .update({
-      downstream_outcome: input.outcome,
+      downstream_outcome: toJsonObject(input.outcome),
       updated_at: new Date().toISOString(),
     })
     .eq("tenant_id", input.tenantId)
@@ -394,14 +395,14 @@ export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
 
   const { error } = await commandClient(input.supabaseAdmin).rpc(
     "release_eve_engineering_monitor_lease_for_worker",
-    {
+    rpcArgs("release_eve_engineering_monitor_lease_for_worker", {
       p_expected_tenant_id: input.config.tenantId,
       p_monitor_id: input.config.id,
       p_lease_token: input.config.leaseToken,
       p_next_run_at: input.nextRunAt,
       p_checkpoint: input.checkpoint ?? null,
       p_error_summary: input.errorSummary ?? null,
-    },
+    }),
   );
 
   if (error) {
@@ -443,13 +444,13 @@ export async function finishEveEngineeringMonitorRunForWorker(input: {
 }): Promise<void> {
   const { error } = await commandClient(input.supabaseAdmin).rpc(
     "finish_eve_engineering_monitor_run_for_worker",
-    {
+    rpcArgs("finish_eve_engineering_monitor_run_for_worker", {
       p_run_id: input.runId,
       p_status: input.status,
       p_finding_count: input.findingCount,
       p_completed_at: input.completedAt,
       p_reason: input.reason ?? null,
-    },
+    }),
   );
 
   if (error) {
@@ -466,7 +467,7 @@ export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(inpu
     "record_eve_engineering_finding_outcome_for_worker",
     {
       p_finding_id: input.findingId,
-      p_outcome: input.outcome,
+      p_outcome: toJsonObject(input.outcome),
     },
   );
 

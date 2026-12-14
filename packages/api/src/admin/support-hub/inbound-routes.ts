@@ -1,4 +1,5 @@
 import type { AuthenticatedContext } from "@asym/auth/context";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -20,24 +21,31 @@ const saveRouteSchema = z
   })
   .strict();
 
-interface DispatchRow {
-  id: string;
-  tenant_id: string;
-  workflow_name: string;
-  subject_type: string;
-  subject_id: string;
-  idempotency_key: string;
-  status: string;
-  context: Record<string, string | number | boolean | null> | null;
-}
+const dispatchRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  status: z.string(),
+  context: z
+    .record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean(), z.null()]),
+    )
+    .nullable(),
+});
 
-interface SaveRouteCommandPayload {
-  status: "saved" | "confirmation_required";
-  route_id: string | null;
-  primary_request: DispatchRow | null;
-  resumed_requests: DispatchRow[];
-  resumed_pending_reviews: number;
-}
+const saveRouteCommandPayloadSchema = z.object({
+  status: z.enum(["saved", "confirmation_required"]),
+  route_id: z.string().nullable().optional().default(null),
+  primary_request: dispatchRowSchema.nullable().optional().default(null),
+  resumed_requests: z.array(dispatchRowSchema).optional().default([]),
+  resumed_pending_reviews: z.number().optional().default(0),
+});
+
+type DispatchRow = z.infer<typeof dispatchRowSchema>;
 
 interface FinishDispatchPayload {
   outcome?: string;
@@ -100,7 +108,7 @@ async function sendAndFinish(
 
   const { data, error } = await sessionClient.rpc(
     "support_finish_inbound_dispatch",
-    {
+    rpcArgs("support_finish_inbound_dispatch", {
       p_tenant_id: tenantId,
       p_request_id: row.id,
       p_claim_id: null,
@@ -108,7 +116,7 @@ async function sendAndFinish(
       p_kind: null,
       p_error_code: errorCode,
       p_error_message: errorMessage,
-    },
+    }),
   );
 
   if (error) {
@@ -209,7 +217,13 @@ export const POST = withOperation(
       throw new ApiHttpError(500, "Failed to save inbound route.");
     }
 
-    const result = data as SaveRouteCommandPayload;
+    const parsedResult = saveRouteCommandPayloadSchema.safeParse(data);
+
+    if (!parsedResult.success) {
+      throw new ApiHttpError(500, "Failed to save inbound route.");
+    }
+
+    const result = parsedResult.data;
 
     if (result.status === "confirmation_required") {
       return NextResponse.json(

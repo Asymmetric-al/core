@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -119,17 +120,20 @@ export const POST = withOperation(
     const body = locationMutationSchema.parse(await ensureJsonBody(request));
 
     const location = await runCommand<Record<string, unknown>>(
-      sessionClient.rpc("upsert_admin_location", {
-        p_tenant_id: auth.tenantId,
-        p_location_id: body.id ?? null,
-        p_title: body.title,
-        p_lat: body.lat,
-        p_lng: body.lng,
-        p_type: body.type,
-        p_linked_id: body.linked_id ?? null,
-        p_summary: body.summary ?? null,
-        p_status: body.status,
-      }),
+      sessionClient.rpc(
+        "upsert_admin_location",
+        rpcArgs("upsert_admin_location", {
+          p_tenant_id: auth.tenantId,
+          p_location_id: body.id ?? null,
+          p_title: body.title,
+          p_lat: body.lat,
+          p_lng: body.lng,
+          p_type: body.type,
+          p_linked_id: body.linked_id ?? null,
+          p_summary: body.summary ?? null,
+          p_status: body.status,
+        }),
+      ),
       { notFound: "Location not found", fallback: "Location save failed" },
     );
 

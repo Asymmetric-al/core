@@ -1,6 +1,7 @@
 import { hasContextRoleClass } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -540,10 +541,10 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   if (donorAvatarAssetToSet !== undefined) {
     const { error: avatarError } = await commandClient(sessionClient).rpc(
       "set_donor_avatar",
-      {
+      rpcArgs("set_donor_avatar", {
         p_tenant_id: ctx.tenantId,
         p_asset_id: donorAvatarAssetToSet,
-      },
+      }),
     );
 
     if (avatarError) {
@@ -603,8 +604,8 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       sessionClient,
     ).rpc("update_own_profile", {
       p_tenant_id: ctx.tenantId,
-      p_profile_patch: profileUpdate,
-      p_missionary_patch: missionaryUpdate,
+      p_profile_patch: toJsonObject(profileUpdate),
+      p_missionary_patch: toJsonObject(missionaryUpdate),
     });
 
     if (error) {

@@ -1,4 +1,8 @@
-import { applyCrmViewSettingsPatch } from "@asym/database/types";
+import {
+  applyCrmViewSettingsPatch,
+  rpcArgs,
+  toJson,
+} from "@asym/database/types";
 import { z } from "zod";
 
 import {
@@ -176,15 +180,15 @@ export async function createCrmNamedView(
 
   const { data, error } = await input.sessionClient.rpc(
     "create_crm_table_named_view",
-    {
+    rpcArgs("create_crm_table_named_view", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_name: name,
       p_is_default: input.isDefault ?? false,
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
       p_pinned_action_id: pinnedActionId,
-      p_settings: settings,
-    },
+      p_settings: toJson(settings),
+    }),
   );
 
   if (isUniqueViolationError(error)) {
@@ -236,7 +240,7 @@ export async function updateCrmNamedView(
 
   const { data, error } = await input.sessionClient.rpc(
     "update_crm_table_named_view",
-    {
+    rpcArgs("update_crm_table_named_view", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_view_id: input.viewId,
@@ -247,9 +251,9 @@ export async function updateCrmNamedView(
       p_schema_version: CRM_ROW_ACTION_SCHEMA_VERSION,
       p_pinned_action_id: pinnedActionId,
       p_pinned_action_id_is_set: pinnedActionIdIsSet,
-      p_settings: settings,
+      p_settings: settings === null ? null : toJson(settings),
       p_settings_is_set: settingsIsSet,
-    },
+    }),
   );
 
   if (isUniqueViolationError(error)) {
@@ -282,12 +286,12 @@ export async function deleteCrmNamedView(
 ): Promise<void> {
   const { data, error } = await input.sessionClient.rpc(
     "delete_crm_table_named_view",
-    {
+    rpcArgs("delete_crm_table_named_view", {
       p_tenant_id: input.tenantId,
       p_table_id: input.tableId,
       p_view_id: input.viewId,
       p_next_default_view_id: input.nextDefaultViewId ?? null,
-    },
+    }),
   );
 
   if (error) {

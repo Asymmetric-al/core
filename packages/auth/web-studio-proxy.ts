@@ -23,6 +23,7 @@ import {
   WEB_STUDIO_FROM_PARAM,
   WEB_STUDIO_REFUSED_PARAM,
 } from "./web-studio";
+import type { Database } from "@asym/database/types";
 import type { WebStudioDecision } from "./web-studio";
 
 export async function refreshWebStudioApiSession(
@@ -89,7 +90,7 @@ export async function refreshWebStudioApiSession(
     },
   });
 
-  const supabase = createServerClient(url, key, session.options);
+  const supabase = createServerClient<Database>(url, key, session.options);
   await supabase.auth.getUser();
   await session.settle();
 

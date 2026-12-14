@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { supportHubReadModel } from "@asym/database/collections/support-workspace";
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/http-errors";
@@ -331,17 +332,20 @@ export async function createSupportTicket(
 
   const publicId = createSupportTicketPublicId();
 
-  const { data, error } = await supabase.rpc("support_create_ticket", {
-    p_tenant_id: tenantId,
-    p_public_id: publicId,
-    p_contact_id: input.contactId ?? null,
-    p_contact_name: input.contactName,
-    p_contact_email: input.contactEmail || null,
-    p_priority: input.priority,
-    p_queue_id: input.queueId,
-    p_subject: input.subject,
-    p_summary: input.summary,
-  });
+  const { data, error } = await supabase.rpc(
+    "support_create_ticket",
+    rpcArgs("support_create_ticket", {
+      p_tenant_id: tenantId,
+      p_public_id: publicId,
+      p_contact_id: input.contactId ?? null,
+      p_contact_name: input.contactName,
+      p_contact_email: input.contactEmail || null,
+      p_priority: input.priority,
+      p_queue_id: input.queueId,
+      p_subject: input.subject,
+      p_summary: input.summary,
+    }),
+  );
 
   if (error) {
     if (error.code === "22023") {

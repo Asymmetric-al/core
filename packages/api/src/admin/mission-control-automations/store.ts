@@ -1,4 +1,5 @@
 import { resolveMissionControlAutomationLifecycle } from "@asym/database/mission-control-automations";
+import { rpcArgs } from "@asym/database/types";
 
 import { getActivationReadinessFailure } from "./preview";
 import type { AutomationActivationReadiness } from "./preview";
@@ -422,7 +423,7 @@ export async function saveMissionControlAutomationRule(input: {
 
   const { data, error } = await input.client.rpc(
     "save_mission_control_automation_rule",
-    {
+    rpcArgs("save_mission_control_automation_rule", {
       p_tenant_id: input.tenantId,
       p_rule_id: rule.id ?? null,
       p_name: rule.name,
@@ -433,7 +434,7 @@ export async function saveMissionControlAutomationRule(input: {
       p_run_mode: rule.runMode,
       p_enabled: rule.enabled,
       p_activation_status: activationStatus ?? null,
-    },
+    }),
   );
 
   if (error) {

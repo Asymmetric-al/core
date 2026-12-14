@@ -21,6 +21,7 @@ import type {
   ContributionSourceSurface,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
@@ -129,7 +130,7 @@ export async function createContributionCorrectionRequestInSupabase(input: {
       tenant_id: input.request.tenantId,
       donation_id: input.request.contributionId,
       action_type: input.request.actionType,
-      payload: input.request.payload,
+      payload: toJsonObject(input.request.payload),
       reason: input.request.reason,
       requested_by_profile_id: input.request.requestedByProfileId,
       source_surface: input.request.sourceSurface,

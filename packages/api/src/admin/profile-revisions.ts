@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -8,10 +9,13 @@ import { provesRollback } from "../shared/command-outcome";
 import { readJsonBodyOrNull } from "../shared/http-errors";
 import { withOperation } from "../shared/with-operation";
 
+import { REVIEW_STATES } from "./moderation-answers";
 import type {
   ModerationReceipt,
   ProfileRevisionsAnswer,
 } from "./moderation-answers";
+
+const reviewStateSchema = z.enum(REVIEW_STATES);
 
 const pageSize = 20;
 
@@ -83,6 +87,7 @@ export const GET = withOperation(
 
     const revisions = page.map((revision) => ({
       ...revision,
+      review_state: reviewStateSchema.parse(revision.review_state),
       worker:
         workersByAssignment.get(
           revision.ministry_assignment_id.toLowerCase(),
@@ -119,12 +124,12 @@ export const POST = withOperation(
 
     const { error } = await commandClient(sessionClient).rpc(
       "review_profile_revision",
-      {
+      rpcArgs("review_profile_revision", {
         p_tenant_id: auth.tenantId,
         p_revision_id: revisionId,
         p_decision: decision,
         p_reason: reason ?? null,
-      },
+      }),
     );
 
     if (error?.code === "42501") {

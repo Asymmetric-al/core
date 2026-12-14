@@ -70,6 +70,17 @@ interface StubState {
   )[];
   missionaries?: string[];
   afterApply?: (state: StubState) => void;
+  interceptRpc?: (
+    name: string,
+    args: Record<string, unknown>,
+    fallback: () => Promise<{
+      data: unknown;
+      error: { code?: string; message: string } | null;
+    }>,
+  ) => Promise<{
+    data: unknown;
+    error: { code?: string; message: string } | null;
+  }>;
 }
 
 class QueryBuilder {
@@ -344,47 +355,88 @@ function createStub(state: StubState): AdminSupabaseClient {
       return new QueryBuilder(table, state);
     },
     async rpc(name: string, args: Record<string, unknown> = {}) {
-      const mail = await mailRpc(
-        {
-          logs: (state.emailSendLogs ??= []),
-          gift: (tenantId, giftId) =>
-            state.stagedGift &&
-            state.stagedGift.tenant_id === tenantId &&
-            state.stagedGift.id === giftId
-              ? state.stagedGift
-              : undefined,
-          gate: (table, _operation, payload) => {
-            if (table === "staged_gifts") {
-              (state.stagedGiftUpdates ??= []).push(payload);
-            }
+      const runDefault = async (): Promise<{
+        data: unknown;
+        error: { code?: string; message: string } | null;
+      }> => {
+        const mail = await mailRpc(
+          {
+            logs: (state.emailSendLogs ??= []),
+            gift: (tenantId, giftId) =>
+              state.stagedGift &&
+              state.stagedGift.tenant_id === tenantId &&
+              state.stagedGift.id === giftId
+                ? state.stagedGift
+                : undefined,
+            gate: (table, _operation, payload) => {
+              if (table === "staged_gifts") {
+                (state.stagedGiftUpdates ??= []).push(payload);
+              }
+            },
           },
-        },
-        name,
-        args,
-      );
+          name,
+          args,
+        );
 
-      if (mail) {
-        return mail;
-      }
+        if (mail) {
+          return mail;
+        }
 
-      if (name === "apply_contribution_adjustment_locked") {
-        const key = args.p_idempotency_key;
+        if (name === "apply_contribution_adjustment_locked") {
+          const key = args.p_idempotency_key;
 
-        const existing =
-          typeof key === "string"
-            ? state.adjustments.find((row) => row.idempotency_key === key)
-            : undefined;
+          const existing =
+            typeof key === "string"
+              ? state.adjustments.find((row) => row.idempotency_key === key)
+              : undefined;
 
-        if (existing) {
+          if (existing) {
+            return {
+              data: [
+                {
+                  adjustment_id: existing.id,
+                  reused: true,
+                  existing_donation_id: existing.donation_id,
+                  existing_adjustment_type: existing.adjustment_type,
+                  existing_effective_values: existing.effective_values,
+                  stored_receipt_decision: existing.receipt_decision,
+                  decision_recorded: Boolean(args.p_correction_request_id),
+                },
+              ],
+              error: null,
+            };
+          }
+
+          state.insertCount += 1;
+
+          const row = {
+            id: `adj-${state.insertCount}`,
+            tenant_id: args.p_tenant_id,
+            donation_id: args.p_donation_id,
+            adjustment_type: args.p_adjustment_type,
+            status: "applied",
+            effective_values: args.p_effective_values ?? {},
+            receipt_decision: args.p_expected_receipt_decision,
+            reason: args.p_reason,
+            actor_profile_id: args.p_actor_profile_id ?? null,
+            source_surface: args.p_source_surface,
+            base_revision: args.p_base_revision,
+            idempotency_key: args.p_idempotency_key ?? null,
+            created_at: `2026-06-0${state.insertCount}T00:00:00.000Z`,
+          };
+
+          state.adjustments.push(row);
+          state.afterApply?.(state);
+
           return {
             data: [
               {
-                adjustment_id: existing.id,
-                reused: true,
-                existing_donation_id: existing.donation_id,
-                existing_adjustment_type: existing.adjustment_type,
-                existing_effective_values: existing.effective_values,
-                stored_receipt_decision: existing.receipt_decision,
+                adjustment_id: row.id,
+                reused: false,
+                existing_donation_id: row.donation_id,
+                existing_adjustment_type: row.adjustment_type,
+                existing_effective_values: row.effective_values,
+                stored_receipt_decision: row.receipt_decision,
                 decision_recorded: Boolean(args.p_correction_request_id),
               },
             ],
@@ -392,78 +444,48 @@ function createStub(state: StubState): AdminSupabaseClient {
           };
         }
 
-        state.insertCount += 1;
+        if (name === "check_correction_receipt_claim_current") {
+          return { data: true, error: null };
+        }
+
+        if (name !== "claim_correction_receipt_snapshot") {
+          return { data: null, error: null };
+        }
+
+        state.snapshots ??= [];
 
         const row = {
-          id: `adj-${state.insertCount}`,
+          id: `snap-${state.snapshots.length + 1}`,
           tenant_id: args.p_tenant_id,
           donation_id: args.p_donation_id,
-          adjustment_type: args.p_adjustment_type,
-          status: "applied",
-          effective_values: args.p_effective_values ?? {},
-          receipt_decision: args.p_expected_receipt_decision,
-          reason: args.p_reason,
-          actor_profile_id: args.p_actor_profile_id ?? null,
-          source_surface: args.p_source_surface,
-          base_revision: args.p_base_revision,
-          idempotency_key: args.p_idempotency_key ?? null,
-          created_at: `2026-06-0${state.insertCount}T00:00:00.000Z`,
+          adjustment_id: args.p_adjustment_id ?? null,
+          kind: args.p_kind,
+          content: args.p_content ?? {},
+          created_at: new Date().toISOString(),
         };
 
-        state.adjustments.push(row);
-        state.afterApply?.(state);
+        state.snapshots.push(row);
 
         return {
           data: [
             {
-              adjustment_id: row.id,
-              reused: false,
-              existing_donation_id: row.donation_id,
-              existing_adjustment_type: row.adjustment_type,
-              existing_effective_values: row.effective_values,
-              stored_receipt_decision: row.receipt_decision,
-              decision_recorded: Boolean(args.p_correction_request_id),
+              outcome: "proceed",
+              snapshot_id: row.id,
+              snapshot_created_at: row.created_at,
+              snapshot_content: row.content,
+              last_send_status: null,
+              is_superseded: false,
             },
           ],
           error: null,
         };
-      }
-
-      if (name === "check_correction_receipt_claim_current") {
-        return { data: true, error: null };
-      }
-
-      if (name !== "claim_correction_receipt_snapshot") {
-        return { data: null, error: null };
-      }
-
-      state.snapshots ??= [];
-
-      const row = {
-        id: `snap-${state.snapshots.length + 1}`,
-        tenant_id: args.p_tenant_id,
-        donation_id: args.p_donation_id,
-        adjustment_id: args.p_adjustment_id ?? null,
-        kind: args.p_kind,
-        content: args.p_content ?? {},
-        created_at: new Date().toISOString(),
       };
 
-      state.snapshots.push(row);
+      if (state.interceptRpc) {
+        return await state.interceptRpc(name, args, runDefault);
+      }
 
-      return {
-        data: [
-          {
-            outcome: "proceed",
-            snapshot_id: row.id,
-            snapshot_created_at: row.created_at,
-            snapshot_content: row.content,
-            last_send_status: null,
-            is_superseded: false,
-          },
-        ],
-        error: null,
-      };
+      return await runDefault();
     },
   } as unknown as AdminSupabaseClient;
 }
@@ -1020,24 +1042,18 @@ describe("applyContributionCorrection", () => {
     it("answers 409 and leaves the approval unapplied when the original is accepted after preview", async () => {
       connected();
 
+      const rpc = vi.fn();
+
       const state: StubState = {
         adjustments: [],
         insertCount: 0,
         stagedGift: unsentGift("pending"),
         donor,
-      };
+        interceptRpc: async (name, args, fallback) => {
+          rpc(name, args);
 
-      const input = baseInput(state);
-      const previous = input.supabaseAdmin.rpc.bind(input.supabaseAdmin);
-
-      const rpc = vi
-        .spyOn(input.supabaseAdmin, "rpc")
-        .mockImplementation((async (
-          name: string,
-          args: Record<string, unknown>,
-        ) => {
           if (name !== "apply_contribution_adjustment_locked") {
-            return await previous(name as never, args as never);
+            return await fallback();
           }
 
           expect(args.p_expected_receipt_decision).toBe("replace_first");
@@ -1048,7 +1064,10 @@ describe("applyContributionCorrection", () => {
             data: null,
             error: { code: "40001", message: "receipt_decision_changed" },
           };
-        }) as never);
+        },
+      };
+
+      const input = baseInput(state);
 
       const error = await applyContributionCorrection({
         ...input,

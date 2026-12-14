@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { trustedMutationSource } from "@asym/auth/request-headers";
 import { crossAppHref } from "@asym/database/app-base-path";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -18,6 +19,7 @@ import {
   takeLinkIssuanceLease,
 } from "../identity/protected-links";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import { withOperatorOperation } from "../shared/with-operator-operation";
 
 const inputSchema = z.strictObject({
@@ -39,13 +41,6 @@ const issuedSchema = z.object({
   expires_at: z.string(),
 });
 
-interface HandoffClient {
-  rpc(
-    name: "operator_handoff_target" | "issue_operator_handoff",
-    args: Record<string, string | null>,
-  ): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
-}
-
 const fail = (status: number) =>
   NextResponse.json(
     { error: status === 403 ? "Handoff refused." : "Handoff unavailable." },
@@ -55,7 +50,7 @@ const fail = (status: number) =>
 const bytea = (value: Buffer) => `\\x${value.toString("hex")}`;
 
 async function issueHandoff(
-  client: HandoffClient,
+  client: RequestSessionClient,
   input: z.infer<typeof inputSchema>,
 ) {
   const args = {
@@ -141,14 +136,17 @@ async function issueHandoff(
       selector,
     });
 
-    const finish = await client.rpc("issue_operator_handoff", {
-      ...args,
-      p_user_id: userId,
-      p_selector: selector,
-      p_digest: bytea(verifierDigest(selector, verifier)),
-      p_sealed: bytea(sealed),
-      p_invite_digest: innerDigest,
-    });
+    const finish = await client.rpc(
+      "issue_operator_handoff",
+      rpcArgs("issue_operator_handoff", {
+        ...args,
+        p_user_id: userId,
+        p_selector: selector,
+        p_digest: bytea(verifierDigest(selector, verifier)),
+        p_sealed: bytea(sealed),
+        p_invite_digest: innerDigest,
+      }),
+    );
 
     if (finish.error) {
       return fail(finish.error.code === "42501" ? 403 : 503);

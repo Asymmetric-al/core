@@ -209,48 +209,11 @@ export type DonorAvatarState =
   | { state: "cleared"; url: null }
   | { state: "none"; url: null };
 
-type DonorOwnGiftPageRow = {
-  gift_key: string;
-  donation: DonorPortalDonationRow | null;
-  posted_lines: DonorPostedGiftLine[];
-  intakes_complete: boolean;
-};
-
-type PortalRpcClient = {
-  rpc(
-    fn: "donor_own_gift_page",
-    args: { p_after: string; p_limit: number },
-  ): PromiseLike<SupabaseResult<DonorOwnGiftPageRow[]>>;
-  rpc(fn: "donor_own_lifetime"): PromiseLike<SupabaseResult<unknown>>;
-  rpc(
-    fn: "donor_own_refund_entry_count",
-    args: { p_posted_gift_ids: string[] },
-  ): PromiseLike<SupabaseResult<unknown>>;
-  rpc(
-    fn: "donor_own_pledges",
-    args: { p_limit: number },
-  ): PromiseLike<SupabaseResult<DonorPortalPledgeRow[]>>;
-  rpc(
-    fn: "donor_own_avatar_state",
-  ): PromiseLike<
-    SupabaseResult<
-      | { state?: string | null; asset_id?: string | null }[]
-      | { state?: string | null; asset_id?: string | null }
-    >
-  >;
-};
-
-function portalReads(
-  client: Pick<RequestSessionClient, "rpc">,
-): PortalRpcClient {
-  return client as unknown as PortalRpcClient;
-}
-
 export async function readCurrentDonorAvatarState(
   sessionClient: Pick<RequestSessionClient, "rpc">,
   _input?: { tenantId?: string; donorId?: string; loginId?: string },
 ): Promise<DonorAvatarState> {
-  const result = await portalReads(sessionClient).rpc("donor_own_avatar_state");
+  const result = await sessionClient.rpc("donor_own_avatar_state");
 
   if (result.error) {
     throw toApiHttpError(result.error, "Unable to load donor avatar");
@@ -326,6 +289,101 @@ export async function resolveDonorPortalContext(
   return { profile, donor: lookup.donor, loginId };
 }
 
+const donorPortalWorkerSchema = z.object({
+  id: z.string(),
+  worker_public_name: z.string().nullable(),
+  worker_public_profile: z
+    .object({ photo_url: z.string().nullable() })
+    .nullable()
+    .optional(),
+});
+
+const donorPortalFundSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable(),
+});
+
+const lineBasedGiftLineSchema = z.object({
+  donation_id: z.string(),
+  line_number: z.number(),
+  fund_id: z.string().nullable(),
+  fund_name: z.string().nullable(),
+  missionary_id: z.string().nullable(),
+  worker_public_name: z.string().nullable(),
+  is_fee_cover: z.boolean(),
+  amount: z.number(),
+});
+
+const donorPortalDonationRowSchema: z.ZodType<DonorPortalDonationRow> =
+  z.object({
+    id: z.string(),
+    amount: z.number(),
+    refund_amount: z.number().nullable().optional(),
+    currency: z.string().nullable(),
+    status: z.string().nullable(),
+    donation_type: z.string().nullable(),
+    payment_method: z.string().nullable(),
+    is_recurring: z.boolean().nullable(),
+    recurring_interval: z.string().nullable(),
+    gift_date: z.string().nullable(),
+    created_at: z.string().nullable(),
+    completed_at: z.string().nullable(),
+    processed_at: z.string().nullable(),
+    stripe_payment_intent_id: z.string().nullable().optional(),
+    stripe_charge_id: z.string().nullable().optional(),
+    fund: donorPortalFundSchema.nullable(),
+    missionary: donorPortalWorkerSchema.nullable(),
+    intake_format: z.string().nullable().optional(),
+    staged_gift: z
+      .object({ status: z.string().nullable() })
+      .nullable()
+      .optional(),
+    lines: z.array(lineBasedGiftLineSchema).optional(),
+  });
+
+const donorPostedGiftLineSchema: z.ZodType<DonorPostedGiftLine> = z.object({
+  tenant_id: z.string(),
+  posted_gift_id: z.string(),
+  fund_id: z.string().nullable(),
+  missionary_id: z.string().nullable(),
+  legal_entity_id: z.string(),
+  donor_id: z.string(),
+  gift_date: z.string(),
+  currency: z.string(),
+  effective_amount_cents: z.number(),
+  recorded_outside_asym: z.boolean(),
+  donation_id: z.string().nullable(),
+  is_anonymous: z.boolean(),
+  fee_cover_amount_cents: z.number().optional(),
+  reversed_amount_cents: z.number().optional(),
+  posted_at: z.string(),
+  refundedAmountCents: z.number().optional(),
+  fund_name: z.string().nullable().optional(),
+  worker_public_name: z.string().nullable().optional(),
+});
+
+const donorPortalPledgeRowSchema: z.ZodType<DonorPortalPledgeRow> = z.object({
+  id: z.string(),
+  amount: z.number(),
+  currency: z.string().nullable(),
+  frequency: z.string().nullable(),
+  status: z.string().nullable(),
+  start_date: z.string().nullable(),
+  end_date: z.string().nullable(),
+  next_payment_date: z.string().nullable(),
+  next_charge_at: z.string().nullable(),
+  stripe_subscription_id: z.string().nullable().optional(),
+  stripe_payment_method_id: z.string().nullable().optional(),
+  has_stripe_subscription: z.boolean().optional(),
+  payment_method: z.string().nullable(),
+  total_paid: z.number().nullable(),
+  total_expected: z.number().nullable(),
+  payments_completed: z.number().nullable(),
+  payments_remaining: z.number().nullable(),
+  fund: donorPortalFundSchema.nullable(),
+  missionary: donorPortalWorkerSchema.nullable(),
+});
+
 async function readGiftHistory(client: RequestSessionClient) {
   const donations: DonorPortalDonationRow[] = [];
   const postedGiftLines: DonorPostedGiftLine[] = [];
@@ -334,7 +392,7 @@ async function readGiftHistory(client: RequestSessionClient) {
   let donationsComplete = true;
 
   for (;;) {
-    const result = await portalReads(client).rpc("donor_own_gift_page", {
+    const result = await client.rpc("donor_own_gift_page", {
       p_after: after,
       p_limit: pageSize,
     });
@@ -355,11 +413,27 @@ async function readGiftHistory(client: RequestSessionClient) {
       after = gift.gift_key;
 
       if (gift.donation) {
-        donations.push(gift.donation);
+        const parsedDonation = donorPortalDonationRowSchema.safeParse(
+          gift.donation,
+        );
+
+        if (!parsedDonation.success) {
+          throw new ApiHttpError(500, "Unable to load donor giving history");
+        }
+
+        donations.push(parsedDonation.data);
       }
 
-      for (const line of gift.posted_lines ?? []) {
-        postedGiftLines.push(line);
+      if (gift.posted_lines !== null && gift.posted_lines !== undefined) {
+        const parsedLines = z
+          .array(donorPostedGiftLineSchema)
+          .safeParse(gift.posted_lines);
+
+        if (!parsedLines.success) {
+          throw new ApiHttpError(500, "Unable to load donor giving history");
+        }
+
+        postedGiftLines.push(...parsedLines.data);
       }
 
       donationsComplete &&= gift.intakes_complete;
@@ -382,7 +456,7 @@ async function readGiftHistory(client: RequestSessionClient) {
 async function settledLifetime(
   client: RequestSessionClient,
 ): Promise<SettledLifetime> {
-  const { data, error } = await portalReads(client).rpc("donor_own_lifetime");
+  const { data, error } = await client.rpc("donor_own_lifetime");
 
   if (error) {
     throw toApiHttpError(error, "Unable to load donor giving totals");
@@ -433,10 +507,9 @@ async function postedRefundEntryCount(
   let total = 0;
 
   for (let from = 0; from < postedGiftIds.length; from += GIFT_ID_BATCH) {
-    const { data, error } = await portalReads(client).rpc(
-      "donor_own_refund_entry_count",
-      { p_posted_gift_ids: postedGiftIds.slice(from, from + GIFT_ID_BATCH) },
-    );
+    const { data, error } = await client.rpc("donor_own_refund_entry_count", {
+      p_posted_gift_ids: postedGiftIds.slice(from, from + GIFT_ID_BATCH),
+    });
 
     if (error) {
       throw toApiHttpError(error, "Unable to verify returned gift amounts");
@@ -566,7 +639,7 @@ export async function getDonorPortalSnapshot(input: {
     pledgePolicies,
   ] = await Promise.all([
     readGivingSnapshot(input.sessionClient),
-    portalReads(input.sessionClient).rpc("donor_own_pledges", {
+    input.sessionClient.rpc("donor_own_pledges", {
       p_limit: RECENT_PLEDGE_LIMIT + 1,
     }),
     input.sessionClient
@@ -599,9 +672,15 @@ export async function getDonorPortalSnapshot(input: {
     );
   }
 
-  const pledgeRows = Array.isArray(pledgesResult.data)
-    ? pledgesResult.data
-    : [];
+  const parsedPledges = z
+    .array(donorPortalPledgeRowSchema)
+    .safeParse(pledgesResult.data ?? []);
+
+  if (!parsedPledges.success) {
+    throw new ApiHttpError(500, "Unable to load donor recurring gifts");
+  }
+
+  const pledgeRows = parsedPledges.data;
 
   const recurringGiftsComplete = pledgeRows.length <= RECENT_PLEDGE_LIMIT;
 

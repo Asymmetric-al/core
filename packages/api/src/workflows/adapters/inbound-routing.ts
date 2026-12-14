@@ -1,3 +1,5 @@
+import type { TablesUpdate } from "@asym/database/types";
+
 import { appendSupportAudit } from "../../admin/support-hub/audit";
 import { extractEmailAddress } from "../../email/address";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../events";
@@ -529,7 +531,7 @@ export async function updateInboundRoute(
     patch: Partial<Pick<SupportInboundRoute, "inbox_id" | "is_active">>;
   },
 ): Promise<void> {
-  const patch: Record<string, unknown> = { ...input.patch };
+  const patch: TablesUpdate<"support_inbound_routes"> = { ...input.patch };
 
   if (input.patch.is_active === false) {
     patch.disabled_at = new Date().toISOString();

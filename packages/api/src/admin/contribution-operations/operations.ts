@@ -37,10 +37,7 @@ import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
-import {
-  asPostedContributionRowsClient,
-  loadStaffPostedContributionRows,
-} from "../contribution-shared/posted-rows";
+import { loadStaffPostedContributionRows } from "../contribution-shared/posted-rows";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
@@ -244,7 +241,7 @@ async function loadContributionAdjustments(input: {
 
 async function maybeFetchTenantRow(input: {
   supabaseAdmin: SupabaseAdmin;
-  table: string;
+  table: "donors" | "donor_pledges";
   tenantId: string;
   id: string | null;
   select: string;
@@ -253,12 +250,19 @@ async function maybeFetchTenantRow(input: {
     return null;
   }
 
-  const { data, error } = await input.supabaseAdmin
-    .from(input.table)
-    .select(input.select)
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.id)
-    .maybeSingle();
+  const { data, error } = await (input.table === "donors"
+    ? input.supabaseAdmin
+        .from("donors")
+        .select(input.select)
+        .eq("tenant_id", input.tenantId)
+        .eq("id", input.id)
+        .maybeSingle()
+    : input.supabaseAdmin
+        .from("donor_pledges")
+        .select(input.select)
+        .eq("tenant_id", input.tenantId)
+        .eq("id", input.id)
+        .maybeSingle());
 
   assertNoError(error, `Failed to load ${input.table}.`);
 
@@ -667,7 +671,7 @@ async function loadContributionOperationDetail(input: {
   if (isPostedLineBasedGift) {
     if (input.postedClient) {
       const postedRows = await loadStaffPostedContributionRows(
-        asPostedContributionRowsClient(input.postedClient),
+        input.postedClient,
         input.tenantId,
         [input.contributionId],
       );

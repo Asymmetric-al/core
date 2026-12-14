@@ -1,4 +1,6 @@
 import { DOMAIN_PROBE_PATH, signDomainProbe } from "@asym/auth/domain-probe";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { createDefaultProbeTransportPort } from "../../domains/ports";
@@ -81,12 +83,13 @@ async function observe(binding: Binding) {
 
 export async function recheckPage(
   after: string,
-  client: Worker,
+  client: AdminSupabaseClient | Worker,
   inspect = observe,
 ) {
-  const { data, error } = await client.rpc("website_recheck_page", {
-    p_after: after,
-  });
+  const { data, error } =
+    "from" in client
+      ? await client.rpc("website_recheck_page", { p_after: Number(after) })
+      : await client.rpc("website_recheck_page", { p_after: after });
 
   if (error) {
     throw new Error("Website recheck listing unavailable");
@@ -99,11 +102,21 @@ export async function recheckPage(
       page.slice(offset, offset + 4).map(async (binding) => {
         const result = await inspect(binding);
 
-        const saved = await client.rpc("record_website_recheck", {
-          p_generation: binding.generation,
-          p_observed_at: binding.observed_at,
-          ...result,
-        });
+        const saved =
+          "from" in client
+            ? await client.rpc(
+                "record_website_recheck",
+                rpcArgs("record_website_recheck", {
+                  p_generation: Number(binding.generation),
+                  p_observed_at: binding.observed_at,
+                  ...result,
+                }),
+              )
+            : await client.rpc("record_website_recheck", {
+                p_generation: binding.generation,
+                p_observed_at: binding.observed_at,
+                ...result,
+              });
 
         if (saved.error || typeof saved.data !== "boolean") {
           throw new Error("Website recheck record unavailable");

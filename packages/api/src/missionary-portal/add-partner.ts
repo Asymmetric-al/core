@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -71,16 +72,19 @@ export const POST = withOperation(
     const idempotencyKey = readSubmissionKey(request);
     const partner = partnerSchema.parse(await ensureJsonBody(request));
 
-    const { data, error } = await sessionClient.rpc("add_partner", {
-      p_tenant_id: auth.tenantId,
-      p_idempotency_key: idempotencyKey,
-      p_name: partner.name,
-      p_phone: partner.phone?.trim() ? partner.phone : null,
-      p_type: partner.type,
-      p_frequency: partner.frequency,
-      p_location: partner.location,
-      p_request_id: requestId,
-    });
+    const { data, error } = await sessionClient.rpc(
+      "add_partner",
+      rpcArgs("add_partner", {
+        p_tenant_id: auth.tenantId,
+        p_idempotency_key: idempotencyKey,
+        p_name: partner.name,
+        p_phone: partner.phone?.trim() ? partner.phone : null,
+        p_type: partner.type,
+        p_frequency: partner.frequency,
+        p_location: partner.location,
+        p_request_id: requestId,
+      }),
+    );
 
     if (error) {
       if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT) {
