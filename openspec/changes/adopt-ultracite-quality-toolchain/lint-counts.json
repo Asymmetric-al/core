@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "f23ab44ca60980c75e331f00053d8cd88eac334e",
+  "revision": "e5738eca502758ad3847de54c17acfd5f0e46f85",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -462,7 +462,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2260
+      "count": 2259
     },
     {
       "rule": "eslint/curly",
@@ -1215,18 +1215,6 @@
       "count": 1
     },
     {
-      "rule": "jsx-a11y/anchor-has-content",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/anchor-has-content",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 17
-    },
-    {
       "rule": "jsx-a11y/click-events-have-key-events",
       "workspace": "packages/ui",
       "scope": "product",
@@ -1237,30 +1225,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 1
-    },
-    {
-      "rule": "jsx-a11y/control-has-associated-label",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 6
-    },
-    {
-      "rule": "jsx-a11y/control-has-associated-label",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 10
-    },
-    {
-      "rule": "jsx-a11y/label-has-associated-control",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 4
-    },
-    {
-      "rule": "jsx-a11y/label-has-associated-control",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 8
     },
     {
       "rule": "jsx-a11y/no-noninteractive-element-interactions",
@@ -1290,18 +1254,12 @@
       "rule": "jsx-a11y/no-noninteractive-tabindex",
       "workspace": "tests",
       "scope": "tests",
-      "count": 4
+      "count": 2
     },
     {
       "rule": "jsx-a11y/no-redundant-roles",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "jsx-a11y/no-static-element-interactions",
-      "workspace": "tests",
-      "scope": "tests",
       "count": 1
     },
     {
@@ -1527,28 +1485,10 @@
       "count": 196
     },
     {
-      "rule": "query/exhaustive-deps",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "query/exhaustive-deps",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 4
-    },
-    {
       "rule": "query/no-unstable-deps",
       "workspace": "packages/database",
       "scope": "product",
       "count": 3
-    },
-    {
-      "rule": "react/button-has-type",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 23
     },
     {
       "rule": "react/capitalized-calls",
@@ -1560,7 +1500,7 @@
       "rule": "react/exhaustive-effect-dependencies",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 15
+      "count": 12
     },
     {
       "rule": "react/exhaustive-effect-dependencies",
@@ -1587,30 +1527,6 @@
       "count": 1
     },
     {
-      "rule": "react/jsx-no-constructed-context-values",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "react/jsx-no-constructed-context-values",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 6
-    },
-    {
-      "rule": "react/jsx-no-useless-fragment",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 17
-    },
-    {
-      "rule": "react/jsx-no-useless-fragment",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 19
-    },
-    {
       "rule": "react/no-clone-element",
       "workspace": "packages/ui",
       "scope": "product",
@@ -1629,34 +1545,10 @@
       "count": 3
     },
     {
-      "rule": "react/no-object-type-as-default-prop",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 8
-    },
-    {
-      "rule": "react/no-object-type-as-default-prop",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 7
-    },
-    {
       "rule": "react/no-react-children",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 2
-    },
-    {
-      "rule": "react/no-unstable-nested-components",
-      "workspace": "apps/admin",
-      "scope": "product",
-      "count": 15
-    },
-    {
-      "rule": "react/no-unstable-nested-components",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 5
     },
     {
       "rule": "react/state-in-constructor",
@@ -2406,7 +2298,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6153
+      "count": 6150
     },
     {
       "rule": "typescript/no-useless-default-assignment",
