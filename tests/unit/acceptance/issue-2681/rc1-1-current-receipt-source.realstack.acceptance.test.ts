@@ -318,7 +318,7 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       }
     }));
 
-  it("reads only net facts after a partial return before posting", () =>
+  it("reads one net initial v1 fact after a partial return before posting", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const s = await stage(A, "Net");
@@ -331,7 +331,16 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         "awaiting_staff_posting",
       );
       const f = await post(s);
-      await current(f, 2, "refund", [4200, 2730, 70]);
+      await current(f, 1, "initial", [4200, 2730, 70]);
+      expect(
+        (
+          await db.query(
+            "select facts_version, fact_reason, total_amount_cents::int total from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2 order by facts_version",
+            [A.tenant, f.gift],
+          )
+        ).rows,
+        "D-18 AL-2681 net initial posting: pre-post partial refund must write one net initial v1 fact with no gross predecessor",
+      ).toEqual([{ facts_version: 1, fact_reason: "initial", total: 7000 }]);
     }));
 
   it("06 keeps the original facts through an open dispute, release and ignored loss", () =>

@@ -1414,11 +1414,17 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await drain(db, (await defer(f.A, f.pi, id, "won", 3500)).id);
 
       const facts = await db.query(
-        "select total_amount_cents::int cents from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+        "select facts_version, fact_reason, total_amount_cents::int cents from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
         [f.A.tenant],
       );
 
-      expect(facts.rows.map((r) => r.cents)).toEqual([10_000, 6500, 10_000]);
+      expect(
+        facts.rows,
+        "D-18 AL-2681 net initial posting: reviewed pre-post dispute loss posts one net initial v1 (6500) before post-posting win restores v2 (10000)",
+      ).toEqual([
+        { facts_version: 1, fact_reason: "initial", cents: 6500 },
+        { facts_version: 2, fact_reason: "dispute", cents: 10_000 },
+      ]);
       await expectDisputeLines(f.A.tenant, f.donation, [2100, 1365, 35]);
     }));
 

@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
+
+const recordedRun = z.looseObject({ runId: z.guid() });
 
 export const POST = withOperation(
   async ({ request, requestId, sessionClient }) => {
@@ -36,6 +39,10 @@ export const POST = withOperation(
           );
         }
 
+        throw new ApiHttpError(500, "Failed to run giving reconciliation.");
+      }
+
+      if (!recordedRun.safeParse(data).success) {
         throw new ApiHttpError(500, "Failed to run giving reconciliation.");
       }
 
