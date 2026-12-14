@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   assertNoErrorBanner,
@@ -6,6 +7,23 @@ import {
   collectFailureEvidence,
   ensureAuthenticated,
 } from "./helpers";
+
+async function probeGivingHistoryIfLinked(page: Page) {
+  const history = page.getByRole("link", {
+    name: /donation history|giving history/i,
+  });
+
+  if (await history.count()) {
+    await history.first().click();
+    await page.waitForURL(/\/donor-dashboard\/history(\/|$)/, {
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByRole("heading", { name: /giving history/i }),
+    ).toBeVisible();
+    await assertNoErrorBanner(page);
+  }
+}
 
 /**
  * Headless donor smoke flow against the development deployment.
@@ -31,8 +49,10 @@ test.describe("development-donor smoke", () => {
     // fires reliably. Positive auth marker: the dashboard greeting.
     await ensureAuthenticated(page, {
       targetPath: "/donor-dashboard",
-      authenticatedMarker: (page) =>
-        page.getByRole("heading", { name: /^welcome back(?:, .+)?$/i }),
+      authenticatedMarker: (authenticatedPage) =>
+        authenticatedPage.getByRole("heading", {
+          name: /^welcome back(?:, .+)?$/i,
+        }),
     });
 
     await expect(page).toHaveURL(/\/donor-dashboard(\/|$)/);
@@ -57,19 +77,6 @@ test.describe("development-donor smoke", () => {
     await assertNoErrorBanner(page);
 
     // Optional read-only nav probe: Giving History.
-    const history = page.getByRole("link", {
-      name: /donation history|giving history/i,
-    });
-
-    if (await history.count()) {
-      await history.first().click();
-      await page.waitForURL(/\/donor-dashboard\/history(\/|$)/, {
-        timeout: 30_000,
-      });
-      await expect(
-        page.getByRole("heading", { name: /giving history/i }),
-      ).toBeVisible();
-      await assertNoErrorBanner(page);
-    }
+    await probeGivingHistoryIfLinked(page);
   });
 });

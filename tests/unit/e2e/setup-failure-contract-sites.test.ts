@@ -72,7 +72,10 @@ function webStudioPage(state: {
     getByText: (pattern: RegExp) =>
       pattern.source.includes("Postgres") ? failure : login,
     content: async () => `<html><body>${state.body}</body></html>`,
-    locator: () => ({ innerText: async () => state.body }),
+    locator: () => ({
+      innerText: async () => state.body,
+      textContent: async () => state.body,
+    }),
     on: vi.fn(),
   } as unknown as Page;
 }

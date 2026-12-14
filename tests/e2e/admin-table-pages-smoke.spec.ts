@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
@@ -11,13 +12,34 @@ import {
   TENANTS,
 } from "./helpers/tenant-address";
 
+const demoAvailabilitySchema = z.looseObject({
+  roles: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+  accounts: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+});
+
+const createdTicketSchema = z.object({ id: z.string() });
+
 async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
 
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
-  const roles = getDemoRoleMap(await availability.json()) ?? {};
+
+  const roles =
+    getDemoRoleMap(demoAvailabilitySchema.parse(await availability.json())) ??
+    {};
+
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
   const { ok, status } = await installDemoSessionInBrowser(
@@ -29,6 +51,127 @@ async function ensureAdminDemo(page: Page) {
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
+}
+
+async function setupTableSmokeSession(page: Page, bypassRead: boolean) {
+  if (bypassRead) {
+    const session = await installDemoSessionInBrowser(
+      page,
+      "admin",
+      adminBaseURL,
+    );
+
+    expect(session.ok).toBe(true);
+
+    return;
+  }
+
+  await ensureAdminDemo(page);
+}
+
+function waitForCrmTagsIfBypass(
+  page: Page,
+  bypassRead: boolean,
+  routePath: string,
+): Promise<Response | null> {
+  if (!bypassRead || routePath !== "/crm") {
+    return Promise.resolve(null);
+  }
+
+  return page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/admin/crm/tags" &&
+      response.request().method() === "GET",
+    { timeout: 120_000 },
+  );
+}
+
+async function verifyBypassCrmRefusal(
+  page: Page,
+  crmApi: string | undefined,
+  bypassRead: boolean,
+  tagOptions: Response | null,
+) {
+  if (!bypassRead || !crmApi) {
+    return;
+  }
+
+  const refusal = await page.request.get(new URL(crmApi, adminBaseURL).href, {
+    headers: { "x-asym-tenant": TENANTS.demo },
+  });
+
+  expect(refusal.status()).toBe(401);
+  expect(await refusal.json()).toMatchObject({
+    code: "SESSION_REQUIRED",
+  });
+
+  if (tagOptions) {
+    expect(tagOptions.status()).toBe(401);
+
+    const search = page.getByRole("searchbox", {
+      name: "Search CRM records",
+    });
+
+    await expect(search).toBeVisible();
+    const term = "shell-session-check";
+
+    const [searched] = await Promise.all([
+      page.waitForResponse(
+        (reply) => {
+          const url = new URL(reply.url());
+
+          return url.pathname === crmApi && url.searchParams.get("q") === term;
+        },
+        { timeout: 120_000 },
+      ),
+      search.fill(term),
+    ]);
+
+    expect(searched.status()).toBe(401);
+  }
+
+  await expect(
+    page.getByText("A Supabase session is required.").first(),
+  ).toBeVisible({ timeout: 120_000 });
+}
+
+async function verifyBypassCareRefusal(page: Page, routePath: string) {
+  if (routePath !== "/care" || process.env.E2E_AUTH_BYPASS !== "true") {
+    return;
+  }
+
+  const careRefusal = await page.request.get(
+    new URL("/api/admin/member-care/dashboard", adminBaseURL).href,
+    {
+      headers: { "x-asym-tenant": TENANTS.demo },
+    },
+  );
+
+  expect(careRefusal.status()).toBe(403);
+  const note = page.getByRole("note");
+  await expect(note).toBeVisible({ timeout: 120_000 });
+  await expect(note).toContainText(/No access to Member Care/i);
+  await expect(page.getByText(/Check your connection/i)).toHaveCount(0);
+  await page.getByRole("link", { name: "Go to home" }).click();
+  await expect(page).toHaveURL(new RegExp(`/${TENANTS.demo}/?$`));
+}
+
+function isBypassCrmRead(crmApi: string | undefined): boolean {
+  return Boolean(crmApi) && process.env.E2E_AUTH_BYPASS === "true";
+}
+
+function requireCareAssignmentId(): string {
+  const careAssignment = fixturePerson("twoRows").memberships.find(
+    (membership) => membership.staffRole === "member_care",
+  );
+
+  expect(careAssignment).toBeDefined();
+
+  if (!careAssignment) {
+    throw new Error("Expected member_care assignment on twoRows fixture.");
+  }
+
+  return careAssignment.id;
 }
 
 /** A signed-in page in the demo admin's one organization (plan 5.2). */
@@ -48,6 +191,12 @@ async function ensureSupportHubDatabase(page: Page) {
     body.includes("support_tickets") || body.includes("support_contacts"),
     "Support Hub database migration is not applied in this environment.",
   );
+}
+
+async function ensureSupportHubDatabaseForRoute(page: Page, routePath: string) {
+  if (routePath === "/support" || routePath === "/support/tickets") {
+    await ensureSupportHubDatabase(page);
+  }
 }
 
 /** Many admin pages use `PageShell` (no `<main>`); the shell chrome is the stable signal. */
@@ -98,96 +247,19 @@ test.describe("Admin table pages smoke", () => {
     test(`${name} (${path}) loads without client error overlay`, async ({
       page,
     }) => {
-      const bypassRead = crmApi && process.env.E2E_AUTH_BYPASS === "true";
-
-      if (bypassRead) {
-        const session = await installDemoSessionInBrowser(
-          page,
-          "admin",
-          adminBaseURL,
-        );
-
-        expect(session.ok).toBe(true);
-      } else {
-        await ensureAdminDemo(page);
-      }
+      const bypassRead = isBypassCrmRead(crmApi);
+      await setupTableSmokeSession(page, bypassRead);
 
       const [tagOptions] = await Promise.all([
-        bypassRead && path === "/crm"
-          ? page.waitForResponse(
-              (response) =>
-                new URL(response.url()).pathname === "/api/admin/crm/tags" &&
-                response.request().method() === "GET",
-              { timeout: 120_000 },
-            )
-          : null,
+        waitForCrmTagsIfBypass(page, bypassRead, path),
         page.goto(adminPath(path), { waitUntil: "domcontentloaded" }),
       ]);
 
-      if (bypassRead) {
-        const refusal = await page.request.get(
-          new URL(crmApi, adminBaseURL).href,
-          {
-            headers: { "x-asym-tenant": TENANTS.demo },
-          },
-        );
-
-        expect(refusal.status()).toBe(401);
-        expect(await refusal.json()).toMatchObject({
-          code: "SESSION_REQUIRED",
-        });
-
-        if (tagOptions) {
-          expect(tagOptions.status()).toBe(401);
-
-          const search = page.getByRole("searchbox", {
-            name: "Search CRM records",
-          });
-
-          await expect(search).toBeVisible();
-          const term = "shell-session-check";
-
-          const [searched] = await Promise.all([
-            page.waitForResponse(
-              (reply) => {
-                const url = new URL(reply.url());
-
-                return (
-                  url.pathname === crmApi && url.searchParams.get("q") === term
-                );
-              },
-              { timeout: 120_000 },
-            ),
-            search.fill(term),
-          ]);
-
-          expect(searched.status()).toBe(401);
-        }
-
-        await expect(
-          page.getByText("A Supabase session is required.").first(),
-        ).toBeVisible({ timeout: 120_000 });
-      }
+      await verifyBypassCrmRefusal(page, crmApi, bypassRead, tagOptions);
 
       await expect(page.locator("#__next_error__")).toHaveCount(0);
       await expectMissionControlChrome(page);
-
-      if (path === "/care" && process.env.E2E_AUTH_BYPASS === "true") {
-        const careRefusal = await page.request.get(
-          new URL("/api/admin/member-care/dashboard", adminBaseURL).href,
-          {
-            headers: { "x-asym-tenant": TENANTS.demo },
-          },
-        );
-
-        expect(careRefusal.status()).toBe(403);
-        const note = page.getByRole("note");
-        await expect(note).toBeVisible({ timeout: 120_000 });
-        await expect(note).toContainText(/No access to Member Care/i);
-        await expect(page.getByText(/Check your connection/i)).toHaveCount(0);
-        await page.getByRole("link", { name: "Go to home" }).click();
-        await expect(page).toHaveURL(new RegExp(`/${TENANTS.demo}/?$`));
-      }
+      await verifyBypassCareRefusal(page, path);
     });
   }
 
@@ -199,11 +271,7 @@ test.describe("Admin table pages smoke", () => {
       "E2E bypass session check only",
     );
 
-    const careAssignment = fixturePerson("twoRows").memberships.find(
-      (membership) => membership.staffRole === "member_care",
-    );
-
-    expect(careAssignment).toBeDefined();
+    const careAssignmentId = requireCareAssignmentId();
     await signInAs(page, "admin", "twoRows", adminBaseURL);
 
     const refusal = await page.request.get(
@@ -211,7 +279,7 @@ test.describe("Admin table pages smoke", () => {
       {
         headers: {
           "x-asym-tenant": TENANTS.demo,
-          "x-asym-assignment": careAssignment!.id,
+          "x-asym-assignment": careAssignmentId,
         },
       },
     );
@@ -237,10 +305,7 @@ test.describe("Admin table pages smoke", () => {
         });
 
         await ensureAdminDemo(page);
-
-        if (path === "/support" || path === "/support/tickets") {
-          await ensureSupportHubDatabase(page);
-        }
+        await ensureSupportHubDatabaseForRoute(page, path);
 
         await page.goto(adminPath(path));
         await page.waitForLoadState("domcontentloaded");
@@ -294,7 +359,7 @@ test.describe("Admin table pages smoke", () => {
 
       const response = await createResponse;
       expect(response.ok()).toBe(true);
-      const ticket = (await response.json()) as { id: string };
+      const ticket = createdTicketSchema.parse(await response.json());
 
       await expect(page.getByText(`Created ticket ${ticket.id}`)).toBeVisible();
 
@@ -313,7 +378,7 @@ test.describe("Admin table pages smoke", () => {
       page,
     }) => {
       const timingRiskPattern = new RegExp(
-        `${String.fromCharCode(83, 76, 65)}|${String.fromCharCode(83, 76, 65)} risk`,
+        `${String.fromCodePoint(83, 76, 65)}|${String.fromCodePoint(83, 76, 65)} risk`,
         "i",
       );
 

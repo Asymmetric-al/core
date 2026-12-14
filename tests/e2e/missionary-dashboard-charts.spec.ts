@@ -1,33 +1,112 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
 
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
+function requireItem<T>(items: readonly T[], index: number, label: string): T {
+  const item = items[index];
+
+  if (item === undefined) {
+    throw new Error(`Missing ${label} at index ${index}`);
+  }
+
+  return item;
+}
+
+function readChartSizes(page: Page) {
+  return page.locator("[data-chart]").evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const r = n.getBoundingClientRect();
+      const svgEl = n.querySelector("svg.recharts-surface");
+
+      if (!svgEl) {
+        throw new Error("Missing chart svg surface");
+      }
+
+      const svg = svgEl.getBoundingClientRect();
+
+      return {
+        width: r.width,
+        height: r.height,
+        svgWidth: svg.width,
+        svgHeight: svg.height,
+      };
+    }),
+  );
+}
+
+function readAmountBoundaries(page: Page) {
+  return page.locator("h3").evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const text = document.createRange();
+      text.selectNodeContents(n);
+      const rect = text.getBoundingClientRect();
+      const chartEl = n.parentElement?.parentElement?.nextElementSibling;
+
+      if (!chartEl) {
+        throw new Error("Missing chart sibling for amount");
+      }
+
+      const chart = chartEl.getBoundingClientRect();
+
+      return {
+        amount: n.textContent,
+        right: rect.right,
+        chartLeft: chart.left,
+      };
+    }),
+  );
+}
+
+function readTickBounds(page: Page) {
+  return page
+    .getByTestId("breakdown")
+    .locator(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value")
+    .evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const r = n.getBoundingClientRect();
+        const svgEl = n.closest("svg.recharts-surface");
+
+        if (!svgEl) {
+          throw new Error("Missing svg surface for tick");
+        }
+
+        const svg = svgEl.getBoundingClientRect();
+
+        return {
+          text: n.textContent,
+          left: r.left - svg.left,
+          right: r.right - svg.right,
+          top: r.top - svg.top,
+          bottom: r.bottom - svg.bottom,
+        };
+      }),
+    );
+}
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(
+  bundleState.temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-missionary-charts-"),
   );
-  const buildScript = path.join(temporaryDirectory, "build.ts");
+  const buildScript = path.join(bundleState.temporaryDirectory, "build.ts");
   await writeFile(
     buildScript,
     `const result = await Bun.build({
       entrypoints: [${JSON.stringify(path.join(root, "tests/e2e/fixtures/missionary-dashboard-charts.tsx"))}],
-      outdir: ${JSON.stringify(temporaryDirectory)},
+      outdir: ${JSON.stringify(bundleState.temporaryDirectory)},
       target: "browser",
       format: "iife",
       define: { "process.env.NODE_ENV": '"production"' },
@@ -46,22 +125,18 @@ test.beforeAll(async () => {
     stdio: "pipe",
     timeout: 30_000,
   });
-  javascript = await readFile(
-    path.join(temporaryDirectory, "missionary-dashboard-charts.js"),
+  bundleState.javascript = await readFile(
+    path.join(bundleState.temporaryDirectory, "missionary-dashboard-charts.js"),
     "utf-8",
   );
-  const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(
+    path.join(root, "packages/ui/styles/globals.css"),
+  );
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
@@ -73,8 +148,8 @@ for (const currency of ["USD", "CAD"]) {
     await page.setContent(
       `<body data-comparison-currency="${currency}"><div id="root"></div></body>`,
     );
-    await page.addStyleTag({ content: css });
-    await page.addScriptTag({ content: javascript });
+    await page.addStyleTag({ content: bundleState.css });
+    await page.addScriptTag({ content: bundleState.javascript });
 
     const ticks = page.locator(
       ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
@@ -85,11 +160,12 @@ for (const currency of ["USD", "CAD"]) {
       .poll(() =>
         ticks.evaluateAll((nodes) =>
           nodes.every((node) => {
-            const svg = node.closest("svg")!;
+            const svg = node.closest("svg");
 
             return (
+              svg !== null &&
               node.getBoundingClientRect().left >=
-              svg.getBoundingClientRect().left - 1
+                svg.getBoundingClientRect().left - 1
             );
           }),
         ),
@@ -118,29 +194,14 @@ for (const width of [320, 768, 1280]) {
         await page.setContent(
           `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Missionary charts</title></head><body><div id="root"></div></body></html>`,
         );
-        await page.addStyleTag({ content: css });
-        await page.addScriptTag({ content: javascript });
+        await page.addStyleTag({ content: bundleState.css });
+        await page.addScriptTag({ content: bundleState.javascript });
         await expect(page.locator("[data-chart]")).toHaveCount(4);
         await expect(page.locator(".recharts-bar-rectangle path")).toHaveCount(
           39,
         );
 
-        const sizes = await page.locator("[data-chart]").evaluateAll((nodes) =>
-          nodes.map((n) => {
-            const r = n.getBoundingClientRect();
-
-            const svg = n
-              .querySelector("svg.recharts-surface")!
-              .getBoundingClientRect();
-
-            return {
-              width: r.width,
-              height: r.height,
-              svgWidth: svg.width,
-              svgHeight: svg.height,
-            };
-          }),
-        );
+        const sizes = await readChartSizes(page);
 
         for (const size of sizes) {
           expect(size.width).toBeGreaterThan(0);
@@ -150,24 +211,11 @@ for (const width of [320, 768, 1280]) {
         }
 
         // h-64, then sm:h-72.
-        expect(sizes[3]!.height).toBe(width < 640 ? 256 : 288);
-
-        const amountBoundaries = await page.locator("h3").evaluateAll((nodes) =>
-          nodes.map((n) => {
-            const text = document.createRange();
-            text.selectNodeContents(n);
-            const rect = text.getBoundingClientRect();
-
-            const chart =
-              n.parentElement!.parentElement!.nextElementSibling!.getBoundingClientRect();
-
-            return {
-              amount: n.textContent,
-              right: rect.right,
-              chartLeft: chart.left,
-            };
-          }),
+        expect(requireItem(sizes, 3, "breakdown chart size").height).toBe(
+          width < 640 ? 256 : 288,
         );
+
+        const amountBoundaries = await readAmountBoundaries(page);
 
         expect(amountBoundaries.map(({ amount }) => amount)).toEqual([
           // Amounts are stored in cents and shown in dollars.
@@ -180,28 +228,7 @@ for (const width of [320, 768, 1280]) {
           expect(amount.right).toBeLessThanOrEqual(amount.chartLeft + 1);
         }
 
-        const tickBounds = await page
-          .getByTestId("breakdown")
-          .locator(
-            ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
-          )
-          .evaluateAll((nodes) =>
-            nodes.map((n) => {
-              const r = n.getBoundingClientRect();
-
-              const svg = n
-                .closest("svg.recharts-surface")!
-                .getBoundingClientRect();
-
-              return {
-                text: n.textContent,
-                left: r.left - svg.left,
-                right: r.right - svg.right,
-                top: r.top - svg.top,
-                bottom: r.bottom - svg.bottom,
-              };
-            }),
-          );
+        const tickBounds = await readTickBounds(page);
 
         expect(tickBounds.length).toBeGreaterThan(0);
 

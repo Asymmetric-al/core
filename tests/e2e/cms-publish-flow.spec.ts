@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
-import pg from "pg";
+import type { Page } from "@playwright/test";
+import { Client } from "pg";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import {
@@ -15,6 +17,28 @@ import {
   writeHeaders,
 } from "./helpers/web-studio";
 
+const createdNavigationSchema = z.object({
+  doc: z.object({
+    id: z.union([z.string(), z.number()]),
+    updatedAt: z.string(),
+  }),
+});
+
+const navigationDocSchema = z.object({
+  label: z.string(),
+  updatedAt: z.string(),
+});
+
+function requireDemoAdminTenantId(): string {
+  const membership = fixturePerson("demoAdmin").memberships[0];
+
+  if (!membership) {
+    throw new Error("Expected demoAdmin membership");
+  }
+
+  return membership.tenantId;
+}
+
 async function deleteNavigationDirectly(id: string | number) {
   const connectionString =
     process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
@@ -23,7 +47,7 @@ async function deleteNavigationDirectly(id: string | number) {
     return;
   }
 
-  const client = new pg.Client({ connectionString });
+  const client = new Client({ connectionString });
   await client.connect();
 
   try {
@@ -33,6 +57,23 @@ async function deleteNavigationDirectly(id: string | number) {
   } finally {
     await client.end();
   }
+}
+
+async function cleanupNavigation(page: Page, documentId: string | undefined) {
+  if (documentId === undefined) {
+    return;
+  }
+
+  if (signsInThroughStub) {
+    await page.request.delete(
+      `${adminBaseURL}/web-studio/api/navigation/${documentId}`,
+      { headers: await writeHeaders(page, adminBaseURL) },
+    );
+
+    return;
+  }
+
+  await deleteNavigationDirectly(documentId);
 }
 
 test.describe("@cms CMS publish flow guards", () => {
@@ -68,7 +109,7 @@ test.describe("@cms CMS publish flow guards", () => {
       await switchOrganization(
         page,
         adminBaseURL,
-        fixturePerson("demoAdmin").memberships[0]!.tenantId,
+        requireDemoAdminTenantId(),
         "/web-studio/collections/navigation",
       );
       await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);
@@ -92,9 +133,7 @@ test.describe("@cms CMS publish flow guards", () => {
 
       expect(created.status(), await created.text()).toBe(201);
 
-      const createdBody = (await created.json()) as {
-        doc: { id: string; updatedAt: string };
-      };
+      const createdBody = createdNavigationSchema.parse(await created.json());
 
       documentId = String(createdBody.doc.id);
       const originalUpdatedAt = createdBody.doc.updatedAt;
@@ -214,10 +253,9 @@ test.describe("@cms CMS publish flow guards", () => {
 
       expect(afterPublishRes.ok()).toBe(true);
 
-      const afterPublishDoc = (await afterPublishRes.json()) as {
-        label: string;
-        updatedAt: string;
-      };
+      const afterPublishDoc = navigationDocSchema.parse(
+        await afterPublishRes.json(),
+      );
 
       expect(afterPublishDoc.label).toBe(originalLabel);
       expect(afterPublishDoc.updatedAt).toBe(originalUpdatedAt);
@@ -282,24 +320,14 @@ test.describe("@cms CMS publish flow guards", () => {
 
       expect(afterWithdrawRes.ok()).toBe(true);
 
-      const afterWithdrawDoc = (await afterWithdrawRes.json()) as {
-        label: string;
-        updatedAt: string;
-      };
+      const afterWithdrawDoc = navigationDocSchema.parse(
+        await afterWithdrawRes.json(),
+      );
 
       expect(afterWithdrawDoc.label).toBe(originalLabel);
       expect(afterWithdrawDoc.updatedAt).toBe(originalUpdatedAt);
     } finally {
-      if (documentId !== undefined) {
-        if (signsInThroughStub) {
-          await page.request.delete(
-            `${adminBaseURL}/web-studio/api/navigation/${documentId}`,
-            { headers: await writeHeaders(page, adminBaseURL) },
-          );
-        } else {
-          await deleteNavigationDirectly(documentId);
-        }
-      }
+      await cleanupNavigation(page, documentId);
 
       await page.request
         .post(`${adminBaseURL}/api/auth/signout`, {

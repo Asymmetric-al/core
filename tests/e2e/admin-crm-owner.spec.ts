@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
@@ -126,10 +126,16 @@ async function expectLabelFits(label: Locator) {
 
   const geometry = await label.evaluate(async (element) => {
     await document.fonts.ready;
+    const lastChild = element.lastChild;
+
+    if (!lastChild) {
+      throw new Error("Expected owner label child node");
+    }
+
     const range = document.createRange();
-    range.selectNodeContents(element.lastChild!);
+    range.selectNodeContents(lastChild);
     const bounds = element.getBoundingClientRect();
-    const lines = Array.from(range.getClientRects());
+    const lines = [...range.getClientRects()];
 
     return {
       width: element.clientWidth,
@@ -153,6 +159,26 @@ async function expectLabelFits(label: Locator) {
   expect.soft(geometry.contentHeight).toBeLessThanOrEqual(geometry.height);
 }
 
+async function expectOwnerLayoutAtWidth(
+  page: Page,
+  width: number,
+  owner: Locator,
+) {
+  const header = page.getByRole("columnheader", { name: "Owner" });
+
+  if (width === 1920) {
+    await expect(header).toBeVisible();
+    await expect(
+      page.getByRole("cell", { name: unavailable, exact: true }),
+    ).toBeVisible();
+
+    return;
+  }
+
+  await expect(header).toHaveCount(0);
+  await expect(owner).toHaveText(`Owner: ${unavailable}`);
+}
+
 for (const width of [375, 1024, 1920]) {
   test(`CRM shows the full unavailable owner at ${width}px`, async ({
     page,
@@ -164,18 +190,7 @@ for (const width of [375, 1024, 1920]) {
     await page.goto(crm.href, { waitUntil: "domcontentloaded" });
     const owner = page.getByTitle(unavailable, { exact: true });
     await expect(owner).toBeVisible({ timeout: 90_000 });
-    const header = page.getByRole("columnheader", { name: "Owner" });
-
-    if (width === 1920) {
-      await expect(header).toBeVisible();
-      await expect(
-        page.getByRole("cell", { name: unavailable, exact: true }),
-      ).toBeVisible();
-    } else {
-      await expect(header).toHaveCount(0);
-      await expect(owner).toHaveText(`Owner: ${unavailable}`);
-    }
-
+    await expectOwnerLayoutAtWidth(page, width, owner);
     await expectLabelFits(owner);
     expect(
       await page.evaluate(
@@ -195,7 +210,48 @@ async function expectOwner(dialog: Locator, value: string) {
   ).toHaveText([value, value]);
 }
 
-for (const first of ["grid", "detail"]) {
+async function openDonorDialogAndVerifyInitialState(
+  page: Page,
+  dialog: Locator,
+  first: "grid" | "detail",
+  name: string | null,
+) {
+  const url = new URL(crm);
+
+  if (first === "detail") {
+    url.searchParams.set("donor", row.id);
+  }
+
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+
+  if (first === "grid") {
+    await page
+      .getByRole("button", { name: row.displayName, exact: true })
+      .click();
+  }
+
+  await dialog.getByRole("tab", { name: "Properties" }).click();
+  await expectOwner(
+    dialog,
+    first === "grid" ? (name ?? unavailable) : "—Not set",
+  );
+
+  if (first === "grid") {
+    await expect(property(dialog, "Supported missionaries")).toContainText(
+      "Loading giving details",
+    );
+
+    if (!name) {
+      await expectLabelFits(property(dialog, "Owner"));
+    }
+
+    return;
+  }
+
+  await expect(dialog).toHaveAccessibleName(cleared.donor.name);
+}
+
+for (const first of ["grid", "detail"] as const) {
   for (const name of ["Priya Nair", null]) {
     test(`CRM drops a cleared ${name ? "named" : "unnamed"} owner with ${first} first`, async ({
       page,
@@ -226,37 +282,7 @@ for (const first of ["grid", "detail"]) {
       const dialog = page.getByRole("dialog");
 
       try {
-        const url = new URL(crm);
-
-        if (first === "detail") {
-          url.searchParams.set("donor", row.id);
-        }
-
-        await page.goto(url.href, { waitUntil: "domcontentloaded" });
-
-        if (first === "grid") {
-          await page
-            .getByRole("button", { name: row.displayName, exact: true })
-            .click();
-        }
-
-        await dialog.getByRole("tab", { name: "Properties" }).click();
-        await expectOwner(
-          dialog,
-          first === "grid" ? (name ?? unavailable) : "—Not set",
-        );
-
-        if (first === "grid") {
-          await expect(
-            property(dialog, "Supported missionaries"),
-          ).toContainText("Loading giving details");
-
-          if (!name) {
-            await expectLabelFits(property(dialog, "Owner"));
-          }
-        } else {
-          await expect(dialog).toHaveAccessibleName(cleared.donor.name);
-        }
+        await openDonorDialogAndVerifyInitialState(page, dialog, first, name);
       } finally {
         release();
       }

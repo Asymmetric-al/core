@@ -123,7 +123,8 @@ export async function readFailedRequest(
       readAgain: true,
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message.split("\n")[0]! : "";
+    const message =
+      error instanceof Error ? (error.message.split("\n")[0] ?? "") : "";
 
     return {
       where,

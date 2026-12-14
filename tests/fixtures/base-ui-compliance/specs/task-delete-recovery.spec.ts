@@ -12,11 +12,13 @@ type FixtureCommand =
   | { command: "complete-from-refresh" };
 
 async function control(page: Page, detail: FixtureCommand) {
-  await page.evaluate((payload) => {
-    document.dispatchEvent(
-      new CustomEvent("fixture-task-delete-control", { detail: payload }),
-    );
-  }, detail);
+  await page.evaluate(
+    (payload) =>
+      document.dispatchEvent(
+        new CustomEvent("fixture-task-delete-control", { detail: payload }),
+      ),
+    detail,
+  );
 }
 
 async function counts(page: Page) {

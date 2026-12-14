@@ -1727,10 +1727,9 @@ describe.skipIf(!ready)(
         });
 
         const hub = await listAdminContributions(
-          admin() as never,
+          asScopedSession("financeA") as never,
           tenantId,
           parseAdminContributionsParams(new URLSearchParams("limit=100")),
-          { postedClient: asScopedSession("financeA") },
         );
 
         const row = hub.rows.find((gift) => gift.id === id)!;

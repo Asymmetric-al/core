@@ -7,11 +7,28 @@ import {
 import { createServer } from "node:http";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { TA, sql } from "./n2-on";
 
 export const SENDER = "accounts@give-hope-demo.test";
 export const SENDER_NAME = "Give Hope Demo";
+
+const sentBodySchema = z.object({
+  from: z.string(),
+  to: z.array(z.string()).min(1),
+  subject: z.string(),
+  text: z.string(),
+  html: z.string(),
+});
+
+const sessionTokenSchema = z.object({
+  access_token: z.string().optional(),
+});
+
+const tokenClaimsSchema = z.object({
+  email: z.string().optional(),
+});
 
 export interface SentMail {
   authorization: string | undefined;
@@ -26,22 +43,17 @@ export interface SentMail {
 }
 
 function sentBody(raw: string): SentMail["body"] | null {
-  let body: Partial<Record<keyof SentMail["body"], unknown>>;
+  let parsedJson: unknown;
 
   try {
-    body = JSON.parse(raw);
+    parsedJson = JSON.parse(raw);
   } catch {
     return null;
   }
 
-  const texts = [body?.from, body?.subject, body?.text, body?.html];
+  const parsed = sentBodySchema.safeParse(parsedJson);
 
-  return texts.every((value) => typeof value === "string") &&
-    Array.isArray(body.to) &&
-    body.to.length > 0 &&
-    body.to.every((to) => typeof to === "string")
-    ? (body as SentMail["body"])
-    : null;
+  return parsed.success ? parsed.data : null;
 }
 
 export async function mailStub(address: string) {
@@ -51,7 +63,9 @@ export async function mailStub(address: string) {
 
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
     request.on("end", () => {
       if (request.method !== "POST" || request.url !== "/emails") {
         response.writeHead(404).end();
@@ -62,7 +76,7 @@ export async function mailStub(address: string) {
       const body = sentBody(Buffer.concat(chunks).toString("utf-8"));
 
       if (!body) {
-        refused.push(String(request.headers["content-type"] ?? ""));
+        refused.push(request.headers["content-type"] ?? "");
         response
           .writeHead(400, { "content-type": "application/json" })
           .end(JSON.stringify({ message: "invalid email request" }));
@@ -82,11 +96,15 @@ export async function mailStub(address: string) {
         return;
       }
 
+      const rawIdempotencyKey = request.headers["idempotency-key"];
+
+      const idempotencyKey = Array.isArray(rawIdempotencyKey)
+        ? rawIdempotencyKey[0]
+        : rawIdempotencyKey;
+
       sent.push({
         authorization: request.headers.authorization,
-        idempotencyKey: request.headers["idempotency-key"] as
-          | string
-          | undefined,
+        idempotencyKey,
         body,
       });
       response
@@ -105,7 +123,12 @@ export async function mailStub(address: string) {
     sent,
     refused,
     refuseTo,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      }),
   };
 }
 
@@ -120,9 +143,9 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
     return null;
   }
 
-  const session = JSON.parse(
-    Buffer.from(value.slice(7), "base64url").toString("utf-8"),
-  ) as { access_token?: string };
+  const session = sessionTokenSchema.parse(
+    JSON.parse(Buffer.from(value.slice(7), "base64url").toString("utf-8")),
+  );
 
   const claims = session.access_token?.split(".")[1];
 
@@ -130,10 +153,8 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
     return null;
   }
 
-  return (
-    JSON.parse(Buffer.from(claims, "base64url").toString("utf-8")) as {
-      email?: string;
-    }
+  return tokenClaimsSchema.parse(
+    JSON.parse(Buffer.from(claims, "base64url").toString("utf-8")),
   ).email;
 }
 
@@ -164,8 +185,19 @@ export type MailStub = Awaited<ReturnType<typeof mailStub>>;
 
 export function organizationSender() {
   const senderKey = `re_n2on_${randomBytes(12).toString("hex")}`;
-  const handle = { senderKey, stub: null as unknown as MailStub };
+  let activeStub: MailStub | null = null;
   let savedSender: string | null | undefined;
+
+  const handle = {
+    senderKey,
+    get stub(): MailStub {
+      if (!activeStub) {
+        throw new Error("The mail stub has not been initialized yet.");
+      }
+
+      return activeStub;
+    },
+  };
 
   test.beforeAll(async () => {
     const mailUrl = process.env.N2_ON_MAIL_URL ?? "";
@@ -174,7 +206,7 @@ export function organizationSender() {
       /^http:\/\/localhost:\d+$/,
     );
     expect(runKey, "the runner gives the run's sender key").not.toBe("");
-    handle.stub = await mailStub(mailUrl);
+    activeStub = await mailStub(mailUrl);
 
     const snapshot = sql(
       `SELECT coalesce((SELECT row_to_json(s)::text FROM public.tenant_email_settings s WHERE tenant_id = '${TA}'), '')`,
@@ -190,7 +222,8 @@ export function organizationSender() {
   });
 
   test.afterAll(async () => {
-    await handle.stub?.close();
+    await activeStub?.close();
+    activeStub = null;
 
     if (savedSender === undefined) {
       return;

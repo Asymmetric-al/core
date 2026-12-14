@@ -1,5 +1,3 @@
-import { custodyImagePath } from "@asym/database/media-address";
-
 import {
   buildSharedContributionRowFields,
   canonicalizeSharedPaymentStatusInput,
@@ -153,10 +151,7 @@ type RawDonor = {
 
 type RawProfile = {
   display_name: string | null;
-  first_name: string | null;
-  last_name: string | null;
   email: string | null;
-  avatar_url: string | null;
 } | null;
 
 type RawFund = {
@@ -174,7 +169,6 @@ type RawStagedGift = {
   status: string | null;
   review_reason: string | null;
   receipt_status: string | null;
-  receipt_send_log_id: string | null;
   crm_post_status: string | null;
 } | null;
 
@@ -356,7 +350,7 @@ export function buildContributionGridRow({
   const shared = buildSharedContributionRowFields({
     donation,
     donor,
-    profile,
+    profile: profile ? { ...profile, first_name: null, last_name: null } : null,
     fund,
     missionary,
     stagedGift: stagedGift ?? null,
@@ -376,10 +370,7 @@ export function buildContributionGridRow({
     donorId: shared.donorId,
     donorName: shared.donorName,
     donorEmail,
-    donorAvatar:
-      profile?.avatar_url && !custodyImagePath(profile.avatar_url)
-        ? profile.avatar_url
-        : null,
+    donorAvatar: null,
     donorType: donor?.type ?? null,
     donorPhone: donor?.phone ?? null,
     donorLocation: donor?.location ?? null,

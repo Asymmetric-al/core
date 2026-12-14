@@ -29,8 +29,9 @@ export function App() {
         className="flex flex-col items-start gap-3"
         onSubmit={(event) => {
           event.preventDefault();
+          const visit = new FormData(event.currentTarget).get("visit");
           setSubmitted(
-            String(new FormData(event.currentTarget).get("visit") ?? "none"),
+            visit === null || visit instanceof File ? "none" : visit,
           );
         }}
       >
@@ -58,9 +59,13 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  hydrateRoot(document.getElementById("root")!, <App />, {
-    onRecoverableError: (error) => {
-      (window.__recoverableErrors ??= []).push(String(error));
-    },
-  });
+  const root = document.querySelector("#root");
+
+  if (root) {
+    hydrateRoot(root, <App />, {
+      onRecoverableError: (error) => {
+        (window.__recoverableErrors ??= []).push(String(error));
+      },
+    });
+  }
 }

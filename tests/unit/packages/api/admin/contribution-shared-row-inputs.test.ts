@@ -605,6 +605,142 @@ describe("admin/contribution-shared/row-inputs", () => {
   });
 });
 
+describe("a held gift's fee-cover line read on the staff session, which cannot read system_purpose funds", () => {
+  const sessionWithoutSystemFunds = (
+    allocationRows: Record<string, unknown>[],
+  ) => {
+    const selectedByTable = new Map<string, string[]>();
+
+    const makeBuilder = (table: string) => {
+      const builder = {
+        select: (cols: string) => {
+          selectedByTable.set(table, [
+            ...(selectedByTable.get(table) ?? []),
+            cols,
+          ]);
+
+          return builder;
+        },
+        eq: () => builder,
+        in: () => builder,
+        order: () => builder,
+        then: (
+          resolve: (value: { data: unknown[]; error: null }) => unknown,
+          reject?: (reason: unknown) => unknown,
+        ) => {
+          const data =
+            table === "funds"
+              ? [
+                  {
+                    id: "fund-1",
+                    name: "Clean Water Initiative",
+                    missionary_id: null,
+                    goal_amount: 100_000,
+                    start_date: null,
+                    end_date: null,
+                    system_purpose: null,
+                    fund_kind: "project",
+                  },
+                ]
+              : table === "staged_gift_allocations"
+                ? allocationRows
+                : [];
+
+          return Promise.resolve({ data, error: null }).then(resolve, reject);
+        },
+      };
+
+      return builder;
+    };
+
+    return {
+      selectedByTable,
+      client: {
+        from: (table: string) => makeBuilder(table),
+      } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0],
+    };
+  };
+
+  const allocation = (isFeeCover: boolean | null) => [
+    {
+      id: "alloc-gift",
+      staged_gift_id: "staged-1",
+      amount: 24_000,
+      fund_id: "fund-1",
+      missionary_id: null,
+      memo: null,
+      is_fee_cover: isFeeCover === null ? null : false,
+    },
+    {
+      id: "alloc-fee",
+      staged_gift_id: "staged-1",
+      amount: 1000,
+      fund_id: "fund-fee-cover",
+      missionary_id: null,
+      memo: null,
+      is_fee_cover: isFeeCover,
+    },
+  ];
+
+  const load = async (isFeeCover: boolean | null) => {
+    const session = sessionWithoutSystemFunds(allocation(isFeeCover));
+
+    const loaded = await loadSharedContributionRowInputs(session.client, {
+      tenantId: "tenant-1",
+      donations: [{ ...donation, fund_id: null, missionary_id: null }],
+      stagedGifts: [{ id: "staged-1", donation_id: "donation-1" }],
+    });
+
+    return {
+      session,
+      loaded,
+      set: loaded.designationSetByDonationId.get("donation-1")!,
+    };
+  };
+
+  it("selects is_fee_cover with the designation lines", async () => {
+    const { session } = await load(true);
+
+    expect(
+      session.selectedByTable.get("staged_gift_allocations")?.[0]?.split(", "),
+    ).toContain("is_fee_cover");
+  });
+
+  it("reads a fee-cover line whose fund row is missing as Fee cover, keeps its fund id and its allocation's own fields, and raises no designation issue", async () => {
+    const { set, loaded } = await load(true);
+
+    expect(set.lines[1]).toEqual({
+      id: "alloc-fee",
+      amountCents: 1000,
+      currencyCode: "USD",
+      fundId: "fund-fee-cover",
+      fundName: "Fee cover",
+      fundType: "general",
+      missionaryId: null,
+      missionaryName: null,
+      memo: null,
+      restriction: null,
+      correctionState: "none",
+    });
+    expect(set.issues).toEqual([]);
+    expect(set.reconcilesToGiftAmount).toBe(true);
+    expect(
+      loaded.allocationsByStagedGiftId.get("staged-1")?.[1]?.is_fee_cover,
+    ).toBe(true);
+  });
+
+  it("keeps the unknown-fund issue for a line that is not fee cover, and for a legacy line whose is_fee_cover is null", async () => {
+    for (const flag of [false, null]) {
+      const { set } = await load(flag);
+
+      expect(set.lines[1]?.fundName).toBe("General Fund");
+      expect(set.issues).toEqual([
+        "Designation line alloc-fee references an unknown fund and was defaulted to General Fund.",
+      ]);
+    }
+  });
+});
+
 describe("CRM and Hub display parity through the shared assembly path (#256)", () => {
   it("derives identical shared fields for a corrected split gift on both surfaces", () => {
     const stagedGift = {
@@ -715,7 +851,6 @@ describe("CRM and Hub display parity through the shared assembly path (#256)", (
         status: stagedGift.status,
         review_reason: null,
         receipt_status: stagedGift.receipt_status,
-        receipt_send_log_id: null,
         crm_post_status: stagedGift.crm_post_status,
       },
       corrections: correctionsByDonationId.get("donation-1"),

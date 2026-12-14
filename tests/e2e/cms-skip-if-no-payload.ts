@@ -62,10 +62,11 @@ export function attachPayloadDbConsoleListener(page: Page): PayloadDbGetter {
 export async function skipIfPayloadDatabaseUnreachable(page: Page) {
   const html = await page.content();
 
-  const bodyText = await page
-    .locator("body")
-    .innerText()
-    .catch(() => "");
+  const bodyText =
+    (await page
+      .locator("body")
+      .textContent()
+      .catch(() => null)) ?? "";
 
   if (textMatchesPayloadDbFailure(`${html}\n${bodyText}`)) {
     requireCmsSetup(SKIP_REASON);
@@ -92,7 +93,7 @@ export async function waitForWebStudioShellOrSkip(
     shell.waitFor({ state: "visible", timeout: 30_000 }),
     failure.waitFor({ state: "visible", timeout: 30_000 }),
     payloadLogin.waitFor({ state: "visible", timeout: 30_000 }),
-  ]).catch(() => {});
+  ]).catch(() => undefined);
 
   if (consoleGetter()) {
     requireCmsSetup(SKIP_REASON);
@@ -102,10 +103,11 @@ export async function waitForWebStudioShellOrSkip(
 
   const shellVisible = await shell.isVisible().catch(() => false);
 
-  const bodyText = await page
-    .locator("body")
-    .innerText()
-    .catch(() => "");
+  const bodyText =
+    (await page
+      .locator("body")
+      .textContent()
+      .catch(() => null)) ?? "";
 
   const html = await page.content().catch(() => "");
   const textHaystack = `${html}\n${bodyText}`;
