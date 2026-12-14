@@ -960,10 +960,6 @@ function stripSelectEmbeds(text) {
   return out;
 }
 
-function legacyInChain(chain, table) {
-  return chainUses(chain, table).length > 0;
-}
-
 function chainCalls(chain) {
   const calls = [];
   let depth = 0;
@@ -1035,6 +1031,10 @@ function chainUses(chain, table) {
   }
 
   return uses;
+}
+
+function legacyInChain(chain, table) {
+  return chainUses(chain, table).length > 0;
 }
 
 function jsLiterals(code) {
@@ -3593,9 +3593,11 @@ export function scanText(relativePath, text, options = {}) {
   }
 
   if (!sql) {
-    findings.push(...columnHintFindings(code));
-    findings.push(...chainFindings(code));
-    findings.push(...embedFindings(code));
+    findings.push(
+      ...columnHintFindings(code),
+      ...chainFindings(code),
+      ...embedFindings(code),
+    );
   }
 
   findings.push(
