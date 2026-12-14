@@ -5,15 +5,11 @@ import { createWriteStream, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";
 
-export const REPO_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+export const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const PROOF_CONFIG = "playwright.n2-on.config.ts";
 
@@ -58,32 +54,32 @@ export function stackValuesFromStatus(
   for (const line of output.split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
 
-    if (match) {
-      reported[match[1]!] = match[2]!;
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      reported[match[1]] = match[2];
     }
   }
 
-  const missing = [
-    "API_URL",
-    "ANON_KEY",
-    "SERVICE_ROLE_KEY",
-    "SECRET_KEY",
-    "DB_URL",
-  ].filter((name) => !reported[name]);
+  const apiUrl = reported.API_URL;
+  const anonKey = reported.ANON_KEY;
+  const serviceKey = reported.SERVICE_ROLE_KEY;
+  const secretKey = reported.SECRET_KEY;
+  const dbUrl = reported.DB_URL;
 
-  if (missing.length > 0) {
+  if (!apiUrl || !anonKey || !serviceKey || !secretKey || !dbUrl) {
+    const missing = [
+      "API_URL",
+      "ANON_KEY",
+      "SERVICE_ROLE_KEY",
+      "SECRET_KEY",
+      "DB_URL",
+    ].filter((name) => !reported[name]);
+
     throw new Error(
       `the local Supabase stack did not report ${missing.join(", ")}; start it with \`bun run supabase -- start --workdir <scratch copy>\` and set ${workdirVariable}`,
     );
   }
 
-  const values = {
-    apiUrl: reported.API_URL!,
-    anonKey: reported.ANON_KEY!,
-    serviceKey: reported.SERVICE_ROLE_KEY!,
-    secretKey: reported.SECRET_KEY!,
-    dbUrl: reported.DB_URL!,
-  };
+  const values = { apiUrl, anonKey, serviceKey, secretKey, dbUrl };
 
   if (!isLoopbackDatabaseUrl(values.dbUrl)) {
     throw new Error("the stack's database is not on this machine");
@@ -208,50 +204,56 @@ export interface ProofSeed {
   personQ: string;
 }
 
-const SEED_LOOKUPS: readonly [
-  key: keyof ProofSeed,
-  what: string,
-  sql: string,
-][] = [
-  [
-    "tenantA",
+const SEED_KEYS = [
+  "tenantA",
+  "tenantB",
+  "personP",
+  "personQ",
+] as const satisfies readonly (keyof ProofSeed)[];
+
+const SEED_LOOKUPS: Readonly<
+  Record<keyof ProofSeed, readonly [what: string, sql: string]>
+> = {
+  tenantA: [
     ORGANIZATION_A_SLUG,
     `SELECT id FROM public.tenants WHERE slug = '${ORGANIZATION_A_SLUG}'`,
   ],
-  [
-    "tenantB",
+  tenantB: [
     ORGANIZATION_B_SLUG,
     `SELECT id FROM public.tenants WHERE slug = '${ORGANIZATION_B_SLUG}'`,
   ],
-  [
-    "personP",
+  personP: [
     PERSON_P_EMAIL,
     `SELECT id FROM auth.users WHERE email = '${PERSON_P_EMAIL}'`,
   ],
-  [
-    "personQ",
+  personQ: [
     PERSON_Q_EMAIL,
     `SELECT id FROM auth.users WHERE email = '${PERSON_Q_EMAIL}'`,
   ],
-];
+};
 
 export function readProofSeed(query: (statement: string) => string): ProofSeed {
-  const statement = `SELECT ${SEED_LOOKUPS.map(([, , lookup]) => `coalesce((${lookup})::text, '')`).join(" || '|' || ")}`;
+  const statement = `SELECT ${SEED_KEYS.map((key) => `coalesce((${SEED_LOOKUPS[key][1]})::text, '')`).join(" || '|' || ")}`;
   const values = query(statement).trim().split("|");
-  const seed = {} as ProofSeed;
-  SEED_LOOKUPS.forEach(([key, what], index) => {
-    const value = values[index]?.trim();
+
+  const valueFor = (key: keyof ProofSeed): string => {
+    const value = values[SEED_KEYS.indexOf(key)]?.trim();
 
     if (!value) {
       throw new Error(
-        `the scratch database has no ${what}; reset the stack from the seed`,
+        `the scratch database has no ${SEED_LOOKUPS[key][0]}; reset the stack from the seed`,
       );
     }
 
-    seed[key] = value;
-  });
+    return value;
+  };
 
-  return seed;
+  return {
+    tenantA: valueFor("tenantA"),
+    tenantB: valueFor("tenantB"),
+    personP: valueFor("personP"),
+    personQ: valueFor("personQ"),
+  };
 }
 
 export function scratchRowsSql(seed: ProofSeed): string {
@@ -276,8 +278,8 @@ export function scratchRowsSql(seed: ProofSeed): string {
 }
 
 export interface ProofDatabase {
-  query(statement: string): string;
-  setPassword(userId: string, password: string): Promise<void>;
+  query: (statement: string) => string;
+  setPassword: (userId: string, password: string) => Promise<void>;
 }
 
 export interface Restore {
@@ -301,7 +303,17 @@ export async function prepareRows(
     )
     .split("\n")
     .filter(Boolean)
-    .map((line) => line.split("|") as [string, string]);
+    .map((line): [id: string, hash: string] => {
+      const separator = line.indexOf("|");
+
+      if (separator === -1) {
+        throw new Error(
+          "the scratch database returned a password row without its id and hash",
+        );
+      }
+
+      return [line.slice(0, separator), line.slice(separator + 1)];
+    });
 
   for (const id of database.query(scratchRowsSql(seed)).split("\n")) {
     if (id) {
@@ -491,18 +503,23 @@ export async function assertPortsFree(
 }
 
 interface WatchedProcess {
-  once(
+  once: ((
     event: "exit",
     listener: (code: number | null, signal: string | null) => void,
-  ): unknown;
-  once(event: "error", listener: (error: Error) => void): unknown;
+  ) => void) &
+    ((event: "error", listener: (error: Error) => void) => void);
+}
+
+export interface ServerWatch {
+  failure: () => string | null;
+  failed: () => Promise<string>;
 }
 
 export function watchServers(
   servers: readonly { name: string; process: WatchedProcess }[],
-): { failure(): string | null; failed(): Promise<string> } {
+): ServerWatch {
   let failure: string | null = null;
-  let announce: (message: string) => void = () => {};
+  let announce: (message: string) => void = () => undefined;
 
   const failed = new Promise<string>((resolve) => {
     announce = resolve;
@@ -529,9 +546,15 @@ export function watchServers(
   return { failure: () => failure, failed: () => failed };
 }
 
+export interface HeldInterrupts {
+  signal: () => NodeJS.Signals | null;
+  wait: () => Promise<NodeJS.Signals>;
+  release: () => void;
+}
+
 export async function serveUntilStopped(
-  interrupts: { wait(): Promise<NodeJS.Signals> },
-  watch: { failed(): Promise<string> },
+  interrupts: Pick<HeldInterrupts, "wait">,
+  watch: Pick<ServerWatch, "failed">,
 ): Promise<number> {
   const failure = await Promise.race([
     interrupts.wait().then(() => null),
@@ -547,11 +570,7 @@ export async function serveUntilStopped(
 
 const HELD_SIGNALS = ["SIGINT", "SIGTERM"] as const;
 
-export function holdInterrupts(): {
-  signal(): NodeJS.Signals | null;
-  wait(): Promise<NodeJS.Signals>;
-  release(): void;
-} {
+export function holdInterrupts(): HeldInterrupts {
   let received: NodeJS.Signals | null = null;
   const waiting: ((signal: NodeJS.Signals) => void)[] = [];
 
@@ -585,10 +604,38 @@ export function holdInterrupts(): {
   };
 }
 
+export async function waitForServer(
+  port: number,
+  failure: () => string | null,
+  timeoutMs = 180_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+
+  while (Date.now() < deadline) {
+    const failed = failure();
+
+    if (failed) {
+      throw new Error(failed);
+    }
+
+    try {
+      await fetch(`http://localhost:${port}/`, { redirect: "manual" });
+
+      return;
+    } catch {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+    }
+  }
+
+  throw new Error(`no server answered on localhost:${port}`);
+}
+
 export async function waitForServers(
   ports: readonly number[],
-  watch: { failure(): string | null },
-  interrupts: { signal(): NodeJS.Signals | null },
+  watch: Pick<ServerWatch, "failure">,
+  interrupts: Pick<HeldInterrupts, "signal">,
 ): Promise<number | null> {
   const stopped = () =>
     watch.failure() ?? (interrupts.signal() ? "interrupted" : null);
@@ -613,25 +660,22 @@ export async function waitForServers(
 }
 
 type SpecProcess = {
-  once(event: "exit", listener: (code: number | null) => void): unknown;
-  once(event: "error", listener: (error: Error) => void): unknown;
-  kill(signal: NodeJS.Signals): boolean;
+  once: ((event: "exit", listener: (code: number | null) => void) => void) &
+    ((event: "error", listener: (error: Error) => void) => void);
+  kill: (signal: NodeJS.Signals) => boolean;
 };
 
 export async function runProofSpecs(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
-  interrupts: {
-    wait(): Promise<NodeJS.Signals>;
-    signal(): NodeJS.Signals | null;
-  },
-  watch: { failed(): Promise<string> },
+  interrupts: Pick<HeldInterrupts, "wait" | "signal">,
+  watch: Pick<ServerWatch, "failed">,
   start: (
     command: string,
-    args: readonly string[],
+    commandArgs: readonly string[],
     options: { cwd: string; env: NodeJS.ProcessEnv; stdio: "inherit" },
-  ) => SpecProcess = (command, args, options) =>
-    spawn(command, [...args], { ...options, shell: false }),
+  ) => SpecProcess = (command, commandArgs, options) =>
+    spawn(command, [...commandArgs], { ...options, shell: false }),
 ): Promise<number> {
   const child = start(
     process.execPath,
@@ -665,34 +709,6 @@ export async function runProofSpecs(
   }
 
   throw new Error(outcome.failure);
-}
-
-export async function waitForServer(
-  port: number,
-  failure: () => string | null,
-  timeoutMs = 180_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-
-  while (Date.now() < deadline) {
-    const failed = failure();
-
-    if (failed) {
-      throw new Error(failed);
-    }
-
-    try {
-      await fetch(`http://localhost:${port}/`, { redirect: "manual" });
-
-      return;
-    } catch {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 1000);
-      });
-    }
-  }
-
-  throw new Error(`no server answered on localhost:${port}`);
 }
 
 export interface Options {
@@ -867,17 +883,17 @@ export async function main(
   }
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
-  main().then(
-    (code) => process.exit(code),
-    (error: unknown) => {
-      process.stderr.write(
-        `[n2-on] ${error instanceof Error ? error.message : String(error)}\n`,
-      );
-      process.exit(1);
-    },
-  );
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+  let code: number;
+
+  try {
+    code = await main();
+  } catch (error) {
+    process.stderr.write(
+      `[n2-on] ${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exit(1);
+  }
+
+  process.exit(code);
 }

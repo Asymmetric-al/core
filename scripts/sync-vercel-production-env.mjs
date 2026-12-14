@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 
@@ -18,15 +17,7 @@ const isNonEmpty = (value) => typeof value === "string" && value.length > 0;
 const hasPrefix = (prefix) => (value) => value.startsWith(prefix);
 const hasMinLength = (length) => (value) => value.length >= length;
 
-const isUrl = (value) => {
-  try {
-    new URL(value);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
+const isUrl = (value) => URL.canParse(value);
 
 const commonProviderEnv = [
   {

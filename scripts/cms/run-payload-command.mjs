@@ -78,14 +78,14 @@ try {
   process.exit(1);
 }
 
-const env = {
-  ...process.env,
-  NODE_ENV: process.env.NODE_ENV || "development",
-  PAYLOAD_DATABASE_URI: databaseUrl,
-  PAYLOAD_DISABLE_SCHEMA_PUSH: process.env.PAYLOAD_DISABLE_SCHEMA_PUSH || "1",
-};
-
-delete env[CMS_MIGRATION_DATABASE_ENV_KEY];
+const env = Object.fromEntries(
+  Object.entries({
+    ...process.env,
+    NODE_ENV: process.env.NODE_ENV || "development",
+    PAYLOAD_DATABASE_URI: databaseUrl,
+    PAYLOAD_DISABLE_SCHEMA_PUSH: process.env.PAYLOAD_DISABLE_SCHEMA_PUSH || "1",
+  }).filter(([key]) => key !== CMS_MIGRATION_DATABASE_ENV_KEY),
+);
 
 if (!env.PAYLOAD_SECRET && env.NODE_ENV !== "production") {
   env.PAYLOAD_SECRET = LOCAL_PAYLOAD_SECRET;

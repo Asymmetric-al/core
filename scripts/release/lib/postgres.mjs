@@ -55,16 +55,17 @@ export function connectionEnvironment(databaseUrl, base = process.env) {
   // Review M3: the shared allow-list, not a deny-list; then the address's
   // own parts and query replace even the kept ones, so this builder keeps no
   // ambient PG* setting at all.
-  const env = keptAmbientLibpqEnv(base);
-  delete env.DATABASE_URL;
+  const replaced = new Set([
+    "DATABASE_URL",
+    ...Object.keys(URL_FIELDS),
+    ...Object.values(DATABASE_URL_QUERY_ENV),
+  ]);
 
-  for (const key of Object.keys(URL_FIELDS)) {
-    delete env[key];
-  }
-
-  for (const key of Object.values(DATABASE_URL_QUERY_ENV)) {
-    delete env[key];
-  }
+  const env = Object.fromEntries(
+    Object.entries(keptAmbientLibpqEnv(base)).filter(
+      ([key]) => !replaced.has(key),
+    ),
+  );
 
   for (const [key, read] of Object.entries(URL_FIELDS)) {
     const value = read(url);
@@ -141,7 +142,7 @@ export function runPsql({
         env: keptAmbientLibpqEnv(env, []),
       });
     } catch (error) {
-      throw new Error(`${label}: ${error.message}`);
+      throw new Error(`${label}: ${error.message}`, { cause: error });
     }
   }
 
@@ -187,7 +188,7 @@ export function runPsql({
 
 /** Runs SQL whose last output line is one JSON value, and parses it. */
 export function queryJson(options) {
-  const output = runPsql(options).trim().split("\n").filter(Boolean).at(-1);
+  const output = runPsql(options).trim().split("\n").findLast(Boolean);
 
   if (output === undefined) {
     throw new Error(`${options.label ?? "psql"}: the query returned no rows.`);

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import {
   IDENTIFIER_SOURCE,
@@ -459,6 +459,20 @@ function postgresOwnedSet(ownerByFn) {
   return postgresOwned;
 }
 
+function snapshotOwnership(ledger) {
+  return {
+    owners: new Map(ledger.owners),
+    inTenantGuardRole: ledger.inTenantGuardRole,
+    sessionGuardRole: ledger.sessionGuardRole,
+  };
+}
+
+function restoreOwnership(ledger, state) {
+  ledger.owners = new Map(state.owners);
+  ledger.inTenantGuardRole = state.inTenantGuardRole;
+  ledger.sessionGuardRole = state.sessionGuardRole;
+}
+
 export function collectTenantGuardOwnershipTimeline(
   migrationsDir = defaultMigrationsDir,
 ) {
@@ -466,26 +480,19 @@ export function collectTenantGuardOwnershipTimeline(
     .filter((file) => FORWARD_MIGRATION_RE.test(file))
     .sort();
 
-  let ownerByFn = new Map();
+  const ledger = {
+    owners: new Map(),
+    inTenantGuardRole: false,
+    sessionGuardRole: false,
+  };
+
   const afterFile = new Map();
 
   for (const file of files) {
     const raw = readFileSync(path.join(migrationsDir, file), "utf-8");
     const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
-    let inTenantGuardRole = false;
-    let sessionGuardRole = false;
-
-    const snapshot = () => ({
-      owners: new Map(ownerByFn),
-      inTenantGuardRole,
-      sessionGuardRole,
-    });
-
-    const restore = (state) => {
-      ownerByFn = new Map(state.owners);
-      inTenantGuardRole = state.inTenantGuardRole;
-      sessionGuardRole = state.sessionGuardRole;
-    };
+    ledger.inTenantGuardRole = false;
+    ledger.sessionGuardRole = false;
 
     let transactionStart = null;
     const savepoints = [];
@@ -494,7 +501,7 @@ export function collectTenantGuardOwnershipTimeline(
       const trimmed = text.trim();
 
       if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
-        transactionStart ??= snapshot();
+        transactionStart ??= snapshotOwnership(ledger);
         continue;
       }
 
@@ -504,14 +511,14 @@ export function collectTenantGuardOwnershipTimeline(
         const name = normalizeQualifiedName(savepoint[2]);
 
         if (/^SAVEPOINT$/i.test(savepoint[1])) {
-          savepoints.push({ name, state: snapshot() });
+          savepoints.push({ name, state: snapshotOwnership(ledger) });
         } else {
           const index = savepoints.findLastIndex(
             (entry) => entry.name === name,
           );
 
           if (index !== -1 && /^ROLLBACK/i.test(savepoint[1])) {
-            restore(savepoints[index].state);
+            restoreOwnership(ledger, savepoints[index].state);
             savepoints.length = index + 1;
           } else if (index !== -1) {
             savepoints.length = index;
@@ -527,11 +534,13 @@ export function collectTenantGuardOwnershipTimeline(
         )
       ) {
         if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed)) {
-          restore(transactionStart);
+          restoreOwnership(ledger, transactionStart);
         }
 
-        inTenantGuardRole = sessionGuardRole;
-        transactionStart = /\bAND\s+CHAIN$/i.test(trimmed) ? snapshot() : null;
+        ledger.inTenantGuardRole = ledger.sessionGuardRole;
+        transactionStart = /\bAND\s+CHAIN$/i.test(trimmed)
+          ? snapshotOwnership(ledger)
+          : null;
         savepoints.length = 0;
         continue;
       }
@@ -541,23 +550,23 @@ export function collectTenantGuardOwnershipTimeline(
       );
 
       if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
-        inTenantGuardRole =
+        ledger.inTenantGuardRole =
           !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
 
         if (setRole?.[1]?.toUpperCase() !== "LOCAL") {
-          sessionGuardRole = inTenantGuardRole;
+          ledger.sessionGuardRole = ledger.inTenantGuardRole;
         }
 
         continue;
       }
 
-      applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole);
+      applyForwardStatement(ledger.owners, trimmed, ledger.inTenantGuardRole);
     }
 
-    afterFile.set(file, postgresOwnedSet(ownerByFn));
+    afterFile.set(file, postgresOwnedSet(ledger.owners));
   }
 
-  return { afterFile, final: postgresOwnedSet(ownerByFn) };
+  return { afterFile, final: postgresOwnedSet(ledger.owners) };
 }
 
 export function collectPostgresOwnedTenantGuardFunctions(

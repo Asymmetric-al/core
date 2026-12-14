@@ -3,7 +3,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { verifyContractReferences } from "../lib/openspec-contracts.mjs";
 
@@ -171,8 +171,10 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error("OpenSpec delta compatibility verification failed:", error);
     process.exitCode = 1;
-  });
+  }
 }

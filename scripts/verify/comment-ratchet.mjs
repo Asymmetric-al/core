@@ -368,8 +368,7 @@ export function runCommentRatchet({
 
   const counts = Object.fromEntries(
     [...measured]
-      .filter(([, { count }]) => count > 0)
-      .map(([file, { count }]) => [file, count])
+      .flatMap(([file, { count }]) => (count > 0 ? [[file, count]] : []))
       .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
   );
 

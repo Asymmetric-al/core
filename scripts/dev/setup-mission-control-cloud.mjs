@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const scriptPath = import.meta.filename;
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
@@ -132,7 +131,7 @@ export function applyMissionControlCloudEnvDefaults(
   const missingKeys = Object.keys(defaults).filter((key) => !seen.has(key));
 
   if (missingKeys.length > 0) {
-    if (nextLines.length > 0 && nextLines[nextLines.length - 1] !== "") {
+    if (nextLines.length > 0 && nextLines.at(-1) !== "") {
       nextLines.push("");
     }
 

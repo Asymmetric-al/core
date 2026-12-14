@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 export const PRODUCTION_BRANCH = "production";
 export const RELEASE_PUSH_ENV = "ASYM_RELEASE_PRODUCTION_PUSH";

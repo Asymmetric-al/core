@@ -430,6 +430,79 @@ function writeProgram(directory: string, workspace: string) {
   );
 }
 
+type Seed = {
+  rule: string;
+  file: string;
+  fail: string;
+  clean: string;
+  typed?: boolean;
+};
+
+function seedMisses(seeds: readonly Seed[]): string[] {
+  const directory = policyFixture();
+
+  directories.push(directory);
+  writeProgram(directory, "packages/probe");
+
+  const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+  const runBatch = (
+    batch: readonly Seed[],
+    mode: "fail" | "clean",
+    typed: boolean,
+  ) => {
+    for (const item of batch) {
+      const target = path.join(directory, item.file);
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, item[mode]);
+    }
+
+    const result = invoke(
+      [
+        ...(typed ? ["--typed"] : []),
+        "--format",
+        "json",
+        ...batch.map((item) => item.file),
+      ],
+      directory,
+      launcher,
+    );
+
+    return report(result.stdout, result.status);
+  };
+
+  const misses: string[] = [];
+
+  for (const typed of [false, true]) {
+    const batch = seeds.filter((item) => (item.typed ?? false) === typed);
+
+    if (batch.length === 0) {
+      continue;
+    }
+
+    const failed = runBatch(batch, "fail", typed);
+
+    for (const item of batch) {
+      const fired = failed.findings.some(
+        (finding) => finding.file === item.file && finding.rule === item.rule,
+      );
+
+      if (!fired) {
+        misses.push(`${item.rule} stayed silent on ${item.file}`);
+      }
+    }
+
+    for (const finding of runBatch(batch, "clean", typed).findings) {
+      misses.push(
+        `${finding.rule} fired on clean ${finding.file}:${finding.line}`,
+      );
+    }
+  }
+
+  return misses;
+}
+
 // The real root config, launcher and backend in an isolated copy. No pending list is copied, so the whole policy
 // applies and a clean twin is clean under every rule, not just the one its case names.
 function lint(tree: Tree): Run {
@@ -670,21 +743,6 @@ describe("lint scopes through the real root config", () => {
   it(
     "enforces all 46 rules newly cleared from pending.json in M2 (VR-4)",
     () => {
-      const directory = policyFixture();
-
-      directories.push(directory);
-      writeProgram(directory, "packages/probe");
-
-      const launcher = path.join(directory, "tooling/quality/lint.mts");
-
-      type Seed = {
-        rule: string;
-        file: string;
-        fail: string;
-        clean: string;
-        typed?: boolean;
-      };
-
       const seeds: readonly Seed[] = [
         {
           rule: "eslint/arrow-body-style",
@@ -1001,62 +1059,60 @@ describe("lint scopes through the real root config", () => {
         },
       ];
 
-      const runBatch = (
-        batch: readonly Seed[],
-        mode: "fail" | "clean",
-        typed: boolean,
-      ) => {
-        for (const item of batch) {
-          const target = path.join(directory, item.file);
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
 
-          mkdirSync(path.dirname(target), { recursive: true });
-          writeFileSync(target, item[mode]);
-        }
+  it(
+    "enforces all 6 rules RS-scripts cleared from pending.json, in a script (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/default-param-last",
+          file: "scripts/probe/default-param-last.mjs",
+          fail: 'export function greet(greeting = "hi", name) {\n  return [greeting, name].join(" ");\n}\n',
+          clean:
+            'export function greet(name, greeting = "hi") {\n  return [greeting, name].join(" ");\n}\n',
+        },
+        {
+          rule: "eslint/sort-vars",
+          file: "scripts/probe/sort-vars.mjs",
+          fail: "export function rows(limit) {\n  const out = [];\n\n  for (let y = 0, k = 0; y < limit && k < 4; y += 10, k += 1) {\n    out.push(y);\n  }\n\n  return out;\n}\n",
+          clean:
+            "export function rows(limit) {\n  const out = [];\n\n  for (let k = 0, y = 0; y < limit && k < 4; y += 10, k += 1) {\n    out.push(y);\n  }\n\n  return out;\n}\n",
+        },
+        {
+          rule: "jsdoc/require-param-description",
+          file: "scripts/probe/require-param-description.mjs",
+          fail: "/**\n * @param {number} value\n * @returns {number} Twice the value.\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+          clean:
+            "/**\n * @param {number} value The number to double.\n * @returns {number} Twice the value.\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+        },
+        {
+          rule: "jsdoc/require-yields",
+          file: "scripts/probe/require-yields.mjs",
+          fail: "/**\n * @param {number} limit The bound, excluded.\n */\nexport function* below(limit) {\n  for (let index = 0; index < limit; index += 1) {\n    yield index;\n  }\n}\n",
+          clean:
+            "/**\n * @param {number} limit The bound, excluded.\n * @yields {number} Each whole number below the bound.\n */\nexport function* below(limit) {\n  for (let index = 0; index < limit; index += 1) {\n    yield index;\n  }\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-includes",
+          file: "scripts/probe/prefer-includes.mjs",
+          fail: "export function has(list, value) {\n  return list.indexOf(value) !== -1;\n}\n",
+          clean:
+            "export function has(list, value) {\n  return list.includes(value);\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-single-call",
+          file: "scripts/probe/prefer-single-call.mjs",
+          fail: "export function pair(list) {\n  list.push(1);\n  list.push(2);\n\n  return list;\n}\n",
+          clean:
+            "export function pair(list) {\n  list.push(1, 2);\n\n  return list;\n}\n",
+        },
+      ];
 
-        const result = invoke(
-          [
-            ...(typed ? ["--typed"] : []),
-            "--format",
-            "json",
-            ...batch.map((item) => item.file),
-          ],
-          directory,
-          launcher,
-        );
-
-        return report(result.stdout, result.status);
-      };
-
-      const untypedBatch = seeds.filter((item) => !item.typed);
-      const typedBatch = seeds.filter((item) => item.typed);
-
-      const untypedFail = runBatch(untypedBatch, "fail", false);
-
-      for (const item of untypedBatch) {
-        const rules = untypedFail.findings
-          .filter((finding) => finding.file === item.file)
-          .map((finding) => finding.rule);
-
-        expect(rules, item.rule).toContain(item.rule);
-      }
-
-      const untypedClean = runBatch(untypedBatch, "clean", false);
-
-      expect(untypedClean.findings).toEqual([]);
-
-      const typedFail = runBatch(typedBatch, "fail", true);
-
-      for (const item of typedBatch) {
-        const rules = typedFail.findings
-          .filter((finding) => finding.file === item.file)
-          .map((finding) => finding.rule);
-
-        expect(rules, item.rule).toContain(item.rule);
-      }
-
-      const typedClean = runBatch(typedBatch, "clean", true);
-
-      expect(typedClean.findings).toEqual([]);
+      expect(seedMisses(seeds)).toEqual([]);
     },
     2 * timeout,
   );

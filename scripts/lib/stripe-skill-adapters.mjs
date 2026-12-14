@@ -91,16 +91,14 @@ export async function restoreStripeCoreGuidance(repoRoot) {
       throw new Error("Malformed Stripe Core overlay");
     }
 
-    if (starts === 1) {
-      item.content =
-        item.content.slice(0, item.content.indexOf(START)) +
-        overlay +
-        item.content.slice(item.content.indexOf(END) + END.length);
-    } else {
-      item.content = `${header[0]}\n${overlay}\n\n${item.content
-        .slice(header[0].length)
-        .trimStart()}`;
-    }
+    item.content =
+      starts === 1
+        ? item.content.slice(0, item.content.indexOf(START)) +
+          overlay +
+          item.content.slice(item.content.indexOf(END) + END.length)
+        : `${header[0]}\n${overlay}\n\n${item.content
+            .slice(header[0].length)
+            .trimStart()}`;
   }
 
   for (const rule of data.replacements) {

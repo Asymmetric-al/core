@@ -7,10 +7,9 @@
  * (see docs/guides/typescript-6-readiness.md).
  */
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
-const root = join(import.meta.dirname, "..");
+const root = path.join(import.meta.dirname, "..");
 
 const skipDir = new Set([
   "node_modules",
@@ -21,7 +20,10 @@ const skipDir = new Set([
   ".git",
 ]);
 
-/** @param {string} dir */
+/**
+ * @param {string} dir The directory to search, recursively.
+ * @yields {string} The path of each tsconfig JSON file found under it.
+ */
 function* walkTsconfigs(dir) {
   let entries;
 
@@ -32,7 +34,7 @@ function* walkTsconfigs(dir) {
   }
 
   for (const e of entries) {
-    const p = join(dir, e.name);
+    const p = path.join(dir, e.name);
 
     if (e.isDirectory()) {
       if (skipDir.has(e.name)) {
@@ -46,10 +48,10 @@ function* walkTsconfigs(dir) {
   }
 }
 
-/** @param {string} path */
-function readJson(path) {
+/** @param {string} file The JSON file to read; unreadable or invalid JSON gives null. */
+function readJson(file) {
   try {
-    return JSON.parse(readFileSync(path, "utf-8"));
+    return JSON.parse(readFileSync(file, "utf-8"));
   } catch {
     return null;
   }
@@ -62,7 +64,7 @@ const findings = {
 };
 
 for (const file of walkTsconfigs(root)) {
-  const rel = relative(root, file).replaceAll("\\", "/");
+  const rel = path.relative(root, file).replaceAll("\\", "/");
 
   if (rel.startsWith("vendor/")) {
     continue;

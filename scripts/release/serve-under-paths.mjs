@@ -131,7 +131,7 @@ export function serveUnderPathsDonorRewrites(env) {
   const source = env ?? process.env;
 
   if (!resolveServeUnderPaths(source)) {
-    return undefined;
+    return;
   }
 
   const beforeFiles = ["admin", "missionary"].map((app) => {

@@ -42,19 +42,6 @@ const STATUS_ENV_KEY_CANDIDATES = {
   SUPABASE_DB_URL: ["SUPABASE_DB_URL", "DB_URL", "DATABASE_URL"],
 };
 
-function parseEnvLine(line) {
-  const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
-
-  if (!match) {
-    return null;
-  }
-
-  return {
-    key: match[1],
-    value: unquoteEnvValue(match[2] ?? ""),
-  };
-}
-
 function unquoteEnvValue(value) {
   const trimmed = value.trim();
 
@@ -66,6 +53,19 @@ function unquoteEnvValue(value) {
   }
 
   return value;
+}
+
+function parseEnvLine(line) {
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+
+  if (!match) {
+    return null;
+  }
+
+  return {
+    key: match[1],
+    value: unquoteEnvValue(match[2] ?? ""),
+  };
 }
 
 function serializeEnvValue(value) {

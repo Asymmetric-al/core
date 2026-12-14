@@ -12,7 +12,6 @@
 // process listings, and it is never printed.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 

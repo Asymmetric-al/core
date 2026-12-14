@@ -74,8 +74,6 @@ function valueOf(property, name) {
   ) {
     return property.initializer;
   }
-
-  return undefined;
 }
 
 function propertyOf(object, name) {
@@ -125,7 +123,7 @@ function objectProblems(line, object, fields, where) {
 
 function textOf(node, constants) {
   if (node === undefined) {
-    return undefined;
+    return;
   }
 
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
@@ -139,7 +137,7 @@ function textOf(node, constants) {
       const part = textOf(span.expression, constants);
 
       if (part === undefined) {
-        return undefined;
+        return;
       }
 
       result += part + span.literal.text;
@@ -183,8 +181,6 @@ function textOf(node, constants) {
       ? undefined
       : parts.join(separator);
   }
-
-  return undefined;
 }
 
 const nameOf = (node) =>

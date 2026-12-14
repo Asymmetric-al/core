@@ -481,6 +481,7 @@ describe("pending lint policy", () => {
       "react/immutability tests RS-tests 6",
       "react/exhaustive-deps tests RS-tests 2",
       "react/globals tests RS-tests 4",
+      "eslint/no-unused-vars scripts RS-scripts 6",
     ];
 
     const pinnedWith = (gone: readonly string[]) =>

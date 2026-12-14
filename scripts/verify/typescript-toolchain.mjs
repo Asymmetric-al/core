@@ -93,7 +93,7 @@ export function resolveRootCompilerCommand(root, platform = process.platform) {
   }
 
   if (
-    shim.toString("utf16le", targetBytes, targetBytes + 4) !== '\"\0' ||
+    shim.toString("utf16le", targetBytes, targetBytes + 4) !== '"\0' ||
     shim.toString("utf16le", targetBytes + 4, targetBytes + 14) !== "node "
   ) {
     return null;

@@ -1,6 +1,11 @@
 import path from "node:path";
 
-export class SourceFormatError extends Error {}
+export class SourceFormatError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "SourceFormatError";
+  }
+}
 
 export async function formatSource(
   file: string,

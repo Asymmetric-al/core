@@ -55,15 +55,20 @@ export function ledgerProblems(ledger) {
       return [`${where}: must be an object`];
     }
 
-    const problems = TEXT_FIELDS.filter(
-      (field) =>
+    const problems = TEXT_FIELDS.flatMap((field) => {
+      if (
         typeof entry[field] !== "string" ||
-        (field !== "replacement" && entry[field].trim() === ""),
-    ).map((field) =>
-      field === "replacement"
-        ? `${where}: replacement must be a string`
-        : `${where}: ${field} must be a non-empty string`,
-    );
+        (field !== "replacement" && entry[field].trim() === "")
+      ) {
+        return [
+          field === "replacement"
+            ? `${where}: replacement must be a string`
+            : `${where}: ${field} must be a non-empty string`,
+        ];
+      }
+
+      return [];
+    });
 
     if (!LEDGER_CLASSES.includes(entry.class)) {
       problems.push(

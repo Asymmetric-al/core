@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { repositoryGitEnvironment } from "../git/environment.mjs";
 
@@ -359,101 +358,6 @@ function lineFinder(text) {
   };
 }
 
-function identifierStarts(
-  text,
-  from = 0,
-  limit = text.length,
-  starts = new Set(),
-) {
-  for (const lexeme of sqlLexemes(text, from, limit)) {
-    if (lexeme.kind === "identifier") {
-      starts.add(lexeme.start);
-    }
-
-    if (lexeme.kind === "dollar") {
-      identifierStarts(text, lexeme.contentStart, lexeme.contentEnd, starts);
-    }
-  }
-
-  return starts;
-}
-
-export function dequoteIdentifiers(text, sql = false) {
-  const code = sql ? identifierStarts(text) : null;
-  const parts = [];
-  let last = 0;
-  let pad = 0;
-  let chainFrom = 0;
-
-  const flush = () => {
-    CHAIN_REST.lastIndex = chainFrom;
-    const end = chainFrom + CHAIN_REST.exec(text)[0].length;
-    parts.push(text.slice(last, end), " ".repeat(pad));
-    last = end;
-    pad = 0;
-
-    return end;
-  };
-
-  for (const match of text.matchAll(QUOTED_NAME)) {
-    if (code && !code.has(match.index)) {
-      continue;
-    }
-
-    const name = match[3] ?? unicodeName(match[1], match[2]);
-
-    if (name === null) {
-      continue;
-    }
-
-    if (pad > 0) {
-      CHAIN_REST.lastIndex = chainFrom;
-      const reach = chainFrom + CHAIN_REST.exec(text)[0].length;
-
-      if (reach < match.index) {
-        flush();
-      }
-    }
-
-    parts.push(text.slice(last, match.index), name);
-    last = match.index + match[0].length;
-    chainFrom = last;
-    pad += match[0].length - name.length;
-  }
-
-  if (pad > 0) {
-    flush();
-  }
-
-  parts.push(text.slice(last));
-
-  return parts.join("");
-}
-
-function blank(segment) {
-  return segment.replaceAll(/[^\n]/g, " ");
-}
-
-function quotedEnd(text, from, quote, backslash, limit) {
-  let i = from;
-
-  while (i < limit) {
-    const char = text[i];
-
-    if (backslash && char === "\\") {
-      i += 2;
-    } else if (char !== quote) {
-      i += 1;
-    } else if (text[i + 1] === quote && i + 1 < limit) {
-      i += 2;
-    } else {
-      return { closed: true, end: i + 1 };
-    }
-  }
-
-  return { closed: false, end: limit };
-}
-
 function nestedCommentEnd(text, from, limit) {
   let depth = 0;
 
@@ -497,6 +401,26 @@ function stringPrefix(text, i) {
   }
 
   return null;
+}
+
+function quotedEnd(text, from, quote, backslash, limit) {
+  let i = from;
+
+  while (i < limit) {
+    const char = text[i];
+
+    if (backslash && char === "\\") {
+      i += 2;
+    } else if (char !== quote) {
+      i += 1;
+    } else if (text[i + 1] === quote && i + 1 < limit) {
+      i += 2;
+    } else {
+      return { closed: true, end: i + 1 };
+    }
+  }
+
+  return { closed: false, end: limit };
 }
 
 function sqlLexemeAt(text, i, limit = text.length) {
@@ -596,32 +520,23 @@ function sqlLexemes(text, from = 0, limit = text.length) {
   return lexemes;
 }
 
-function rewriteSql(text, replace, from = 0, limit = text.length) {
-  const parts = [];
-  let last = from;
-
+function identifierStarts(
+  text,
+  from = 0,
+  limit = text.length,
+  starts = new Set(),
+) {
   for (const lexeme of sqlLexemes(text, from, limit)) {
-    parts.push(text.slice(last, lexeme.start));
-    const replaced = replace(lexeme);
-
-    if (replaced !== undefined) {
-      parts.push(replaced);
-    } else if (lexeme.kind === "dollar") {
-      parts.push(
-        text.slice(lexeme.start, lexeme.contentStart),
-        rewriteSql(text, replace, lexeme.contentStart, lexeme.contentEnd),
-        text.slice(lexeme.contentEnd, lexeme.end),
-      );
-    } else {
-      parts.push(text.slice(lexeme.start, lexeme.end));
+    if (lexeme.kind === "identifier") {
+      starts.add(lexeme.start);
     }
 
-    last = lexeme.end;
+    if (lexeme.kind === "dollar") {
+      identifierStarts(text, lexeme.contentStart, lexeme.contentEnd, starts);
+    }
   }
 
-  parts.push(text.slice(last, limit));
-
-  return parts.join("");
+  return starts;
 }
 
 function codePoint(value, pending) {
@@ -646,77 +561,6 @@ function codePoint(value, pending) {
   }
 
   return { text: String.fromCodePoint(value) };
-}
-
-function decodeEscapeString(raw) {
-  let out = "";
-  let high = null;
-
-  for (let i = 0; i < raw.length;) {
-    const char = raw[i];
-
-    if (char !== "\\") {
-      if (high !== null) {
-        return null;
-      }
-
-      out += char;
-      i += char === "'" ? 2 : 1;
-      continue;
-    }
-
-    const next = raw[i + 1];
-
-    if (next === undefined) {
-      return null;
-    }
-
-    const byte = ESCAPE_BYTE.exec(raw.slice(i + 1, i + 4));
-
-    const unicode =
-      next === "u" || next === "U"
-        ? new RegExp(`^[0-9a-f]{${next === "u" ? 4 : 8}}`, "i").exec(
-            raw.slice(i + 2, i + 10),
-          )
-        : null;
-
-    if (byte) {
-      const value = Number.parseInt(
-        byte[1] ?? byte[2],
-        byte[1] === undefined ? 16 : 8,
-      );
-
-      if (high !== null || value === 0 || value > 0x7f) {
-        return null;
-      }
-
-      out += String.fromCharCode(value);
-      i += 1 + byte[0].length;
-    } else if (next === "u" || next === "U") {
-      if (!unicode) {
-        return null;
-      }
-
-      const point = codePoint(Number.parseInt(unicode[0], 16), high);
-
-      if (!point) {
-        return null;
-      }
-
-      high = point.high ?? null;
-      out += point.text ?? "";
-      i += 2 + unicode[0].length;
-    } else {
-      if (high !== null) {
-        return null;
-      }
-
-      out += SQL_ESCAPES[next] ?? next;
-      i += 2;
-    }
-  }
-
-  return high === null ? out : null;
 }
 
 function decodeUnicodeString(raw, escape = "\\", quote = "'") {
@@ -778,6 +622,187 @@ function decodeUnicodeString(raw, escape = "\\", quote = "'") {
   return high === null ? out : null;
 }
 
+function unicodeName(raw, escape) {
+  const name = decodeUnicodeString(
+    raw,
+    escape === undefined ? "\\" : escape.replaceAll("''", "'"),
+    '"',
+  );
+
+  return name !== null && LOWER_NAME.test(name) ? name : null;
+}
+
+export function dequoteIdentifiers(text, sql = false) {
+  const code = sql ? identifierStarts(text) : null;
+  const parts = [];
+  let last = 0;
+  let pad = 0;
+  let chainStart = 0;
+
+  const flush = () => {
+    CHAIN_REST.lastIndex = chainStart;
+    const end = chainStart + CHAIN_REST.exec(text)[0].length;
+    parts.push(text.slice(last, end), " ".repeat(pad));
+    last = end;
+    pad = 0;
+
+    return end;
+  };
+
+  for (const match of text.matchAll(QUOTED_NAME)) {
+    if (code && !code.has(match.index)) {
+      continue;
+    }
+
+    const name = match[3] ?? unicodeName(match[1], match[2]);
+
+    if (name === null) {
+      continue;
+    }
+
+    if (pad > 0) {
+      CHAIN_REST.lastIndex = chainStart;
+      const reach = chainStart + CHAIN_REST.exec(text)[0].length;
+
+      if (reach < match.index) {
+        flush();
+      }
+    }
+
+    parts.push(text.slice(last, match.index), name);
+    last = match.index + match[0].length;
+    chainStart = last;
+    pad += match[0].length - name.length;
+  }
+
+  if (pad > 0) {
+    flush();
+  }
+
+  parts.push(text.slice(last));
+
+  return parts.join("");
+}
+
+function blank(segment) {
+  return segment.replaceAll(/[^\n]/g, " ");
+}
+
+function rewriteSql(text, replace, from = 0, limit = text.length) {
+  const parts = [];
+  let last = from;
+
+  for (const lexeme of sqlLexemes(text, from, limit)) {
+    parts.push(text.slice(last, lexeme.start));
+    const replaced = replace(lexeme);
+
+    if (replaced !== undefined) {
+      parts.push(replaced);
+    } else if (lexeme.kind === "dollar") {
+      parts.push(
+        text.slice(lexeme.start, lexeme.contentStart),
+        rewriteSql(text, replace, lexeme.contentStart, lexeme.contentEnd),
+        text.slice(lexeme.contentEnd, lexeme.end),
+      );
+    } else {
+      parts.push(text.slice(lexeme.start, lexeme.end));
+    }
+
+    last = lexeme.end;
+  }
+
+  parts.push(text.slice(last, limit));
+
+  return parts.join("");
+}
+
+function decodeEscapeString(raw) {
+  let out = "";
+  let high = null;
+
+  for (let i = 0; i < raw.length;) {
+    const char = raw[i];
+
+    if (char !== "\\") {
+      if (high !== null) {
+        return null;
+      }
+
+      out += char;
+      i += char === "'" ? 2 : 1;
+      continue;
+    }
+
+    const next = raw[i + 1];
+
+    if (next === undefined) {
+      return null;
+    }
+
+    const byte = ESCAPE_BYTE.exec(raw.slice(i + 1, i + 4));
+
+    const unicode =
+      next === "u" || next === "U"
+        ? new RegExp(`^[0-9a-f]{${next === "u" ? 4 : 8}}`, "i").exec(
+            raw.slice(i + 2, i + 10),
+          )
+        : null;
+
+    if (byte) {
+      const value = Number.parseInt(
+        byte[1] ?? byte[2],
+        byte[1] === undefined ? 16 : 8,
+      );
+
+      if (high !== null || value === 0 || value > 0x7f) {
+        return null;
+      }
+
+      out += String.fromCodePoint(value);
+      i += 1 + byte[0].length;
+    } else if (next === "u" || next === "U") {
+      if (!unicode) {
+        return null;
+      }
+
+      const point = codePoint(Number.parseInt(unicode[0], 16), high);
+
+      if (!point) {
+        return null;
+      }
+
+      high = point.high ?? null;
+      out += point.text ?? "";
+      i += 2 + unicode[0].length;
+    } else {
+      if (high !== null) {
+        return null;
+      }
+
+      out += SQL_ESCAPES[next] ?? next;
+      i += 2;
+    }
+  }
+
+  return high === null ? out : null;
+}
+
+function gapEnd(source, from) {
+  let at = from;
+
+  for (;;) {
+    SQL_SPACE.lastIndex = at;
+    SQL_SPACE.exec(source);
+    at = SQL_SPACE.lastIndex;
+
+    if (!source.startsWith("--", at) && !source.startsWith("/*", at)) {
+      return at;
+    }
+
+    at = sqlLexemeAt(source, at).end;
+  }
+}
+
 function uescapeAt(text, at) {
   UESCAPE_WORD.lastIndex = gapEnd(text, at);
 
@@ -791,16 +816,6 @@ function uescapeAt(text, at) {
   return clause
     ? { end: UESCAPE.lastIndex, escape: clause[1].replaceAll("''", "'") }
     : { end: at, escape: null };
-}
-
-function unicodeName(raw, escape) {
-  const name = decodeUnicodeString(
-    raw,
-    escape === undefined ? "\\" : escape.replaceAll("''", "'"),
-    '"',
-  );
-
-  return name !== null && LOWER_NAME.test(name) ? name : null;
 }
 
 export function blankComments(text, sql) {
@@ -945,10 +960,6 @@ function stripSelectEmbeds(text) {
   return out;
 }
 
-function legacyInChain(chain, table) {
-  return chainUses(chain, table).length > 0;
-}
-
 function chainCalls(chain) {
   const calls = [];
   let depth = 0;
@@ -1020,6 +1031,10 @@ function chainUses(chain, table) {
   }
 
   return uses;
+}
+
+function legacyInChain(chain, table) {
+  return chainUses(chain, table).length > 0;
 }
 
 function jsLiterals(code) {
@@ -1195,6 +1210,10 @@ function relationName(text) {
   return { name: name.toLowerCase(), schema: schema?.toLowerCase() ?? null };
 }
 
+function isLegacyTable(name) {
+  return Object.hasOwn(LEGACY_COLUMNS, name);
+}
+
 function retiredTable(relation) {
   return isLegacyTable(relation.name) &&
     (relation.schema === null || relation.schema === "public")
@@ -1207,6 +1226,40 @@ function retiredUse(table) {
     `(?<![\\w$"])(${LEGACY_COLUMNS[table].join("|")})(?![\\w$"])`,
     "gi",
   );
+}
+
+function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const skipped = LEXEME_FIRST.test(text[i])
+      ? (sqlLexemeAt(text, i)?.end ?? i)
+      : i;
+
+    if (skipped > i) {
+      i = skipped - 1;
+      continue;
+    }
+
+    if (text[i] === "(" || text[i] === "[") {
+      depth += 1;
+    }
+
+    if (text[i] === ")" || text[i] === "]") {
+      depth -= 1;
+    }
+
+    if (text[i] === "," && depth === 0) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  parts.push(text.slice(start));
+
+  return parts;
 }
 
 function setTargets(text, start, end) {
@@ -1225,6 +1278,36 @@ function setTargets(text, start, end) {
   }
 
   return targets;
+}
+
+function setClauseEnd(text, start, boundary = /^(?:where|from|returning)\b/i) {
+  let depth = 0;
+
+  for (let i = start; i < text.length; i += 1) {
+    const char = text[i];
+
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      if (depth === 0) {
+        return i;
+      }
+
+      depth -= 1;
+    } else if (depth === 0 && char === ";") {
+      return i;
+    } else if (depth === 0 && !/[\w$]/.test(text[i - 1] ?? "")) {
+      DISTINCT_COMPARISON.lastIndex = i;
+
+      if (DISTINCT_COMPARISON.test(text)) {
+        i = DISTINCT_COMPARISON.lastIndex - 1;
+      } else if (boundary.test(text.slice(i, i + 10))) {
+        return i;
+      }
+    }
+  }
+
+  return text.length;
 }
 
 function excludedUses(table, body, start, end) {
@@ -1259,6 +1342,45 @@ function excludedUses(table, body, start, end) {
   }
 
   return uses;
+}
+
+function quotedSkip(text, i) {
+  if (!/['"eEbBxXnNuU]/.test(text[i])) {
+    return i;
+  }
+
+  const lexeme = sqlLexemeAt(text, i);
+
+  return lexeme && (lexeme.kind === "string" || lexeme.kind === "identifier")
+    ? lexeme.end
+    : i;
+}
+
+function closingParen(text, open) {
+  let depth = 0;
+
+  for (let i = open; i < text.length; i += 1) {
+    const skipped = quotedSkip(text, i);
+
+    if (skipped > i) {
+      i = skipped - 1;
+      continue;
+    }
+
+    if (text[i] === "(") {
+      depth += 1;
+    }
+
+    if (text[i] === ")") {
+      depth -= 1;
+
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+
+  return text.length;
 }
 
 function writeHeads(parsed) {
@@ -1317,7 +1439,7 @@ function writeHeads(parsed) {
     const words = [...body.matchAll(INSERT_WORD)].map((word) => word.index);
 
     const owner = (index) =>
-      inserts.get(words.filter((word) => word < index).at(-1));
+      inserts.get(words.findLast((word) => word < index));
 
     for (const match of body.matchAll(CONFLICT_TARGET)) {
       const write = owner(match.index);
@@ -1385,6 +1507,919 @@ function writeFindings(parsed, writes) {
           kind: "sql-column",
           table: write.table,
         });
+      }
+    }
+  }
+
+  return findings;
+}
+
+function blankStrings(text) {
+  return rewriteSql(text, (lexeme) =>
+    lexeme.kind === "string"
+      ? blank(text.slice(lexeme.start, lexeme.end))
+      : undefined,
+  );
+}
+
+function keywordMatches(statement, pattern, quoted) {
+  return [...statement.matchAll(pattern)].filter(
+    (match) =>
+      !quoted ||
+      quoted.slice(match.index, match.index + match[0].length) === match[0],
+  );
+}
+
+function scopeChain(scopes, index) {
+  return [
+    ...scopes
+      .filter((scope) => scope.start < index && index < scope.end)
+      .sort((a, b) => b.start - a.start || a.end - b.end),
+    ROOT_SCOPE,
+  ];
+}
+
+function queryScopes(statement, quoted = statement) {
+  const scopes = [];
+  const open = [];
+
+  for (let i = 0; i < statement.length; i += 1) {
+    if (statement[i] === "(") {
+      QUERY_HEAD.lastIndex = i;
+      NESTED_OPEN.lastIndex = i;
+      open.push({
+        start: i,
+        query: QUERY_HEAD.test(statement),
+        first: NESTED_OPEN.test(statement) ? NESTED_OPEN.lastIndex - 1 : -1,
+      });
+    } else if (statement[i] === ")") {
+      const scope = open.pop();
+
+      if (!scope?.query) {
+        continue;
+      }
+
+      scopes.push({ start: scope.start, end: i });
+      const parent = open.at(-1);
+      QUERY_TAIL.lastIndex = i + 1;
+
+      if (parent?.first === scope.start && QUERY_TAIL.test(quoted)) {
+        parent.query = true;
+      }
+    }
+  }
+
+  for (const scope of open) {
+    if (scope.query) {
+      scopes.push({ start: scope.start, end: statement.length });
+    }
+  }
+
+  const splits = new Map();
+
+  for (const operator of keywordMatches(statement, SET_OPERATOR, quoted)) {
+    const scope = scopeChain(scopes, operator.index)[0];
+
+    if (!splits.has(scope)) {
+      splits.set(scope, []);
+    }
+
+    splits.get(scope).push(operator.index);
+  }
+
+  for (const [parent, positions] of splits) {
+    let start = parent.start;
+
+    for (const end of [...positions, parent.end]) {
+      scopes.push({ start, end, parent });
+      start = end;
+    }
+  }
+
+  return scopes;
+}
+
+function inScope(scope, index) {
+  return scope.start < index && index < scope.end;
+}
+
+function mainStatement(query) {
+  BODY_WITH.lastIndex = 0;
+
+  if (!BODY_WITH.test(query)) {
+    return 0;
+  }
+
+  let at = BODY_WITH.lastIndex;
+
+  for (;;) {
+    CTE_HEAD.lastIndex = at;
+    const cte = CTE_HEAD.exec(query);
+
+    if (!cte) {
+      return -1;
+    }
+
+    const end = closingParen(query, cte.index + cte[0].length - 1);
+    LIST_COMMA.lastIndex = end + 1;
+
+    if (!LIST_COMMA.test(query)) {
+      return end + 1;
+    }
+
+    at = LIST_COMMA.lastIndex;
+  }
+}
+
+function topLevel(text, pattern, quoted) {
+  const depths = [];
+  let depth = 0;
+
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "(") {
+      depth += 1;
+    }
+
+    depths[i] = depth;
+
+    if (text[i] === ")") {
+      depth -= 1;
+    }
+  }
+
+  const matches = keywordMatches(text, pattern, quoted);
+
+  return matches.filter((match) => depths[match.index] === 0);
+}
+
+function queryBranches(query, quoted, offset = 0) {
+  const start = mainStatement(query);
+
+  if (start < 0) {
+    return [{ unread: true, start: -1 }];
+  }
+
+  const mainQuery = query.slice(start);
+  const base = offset + start;
+  BODY_TARGET.lastIndex = 0;
+  const head = BODY_TARGET.exec(mainQuery);
+
+  if (head && head[1].toLowerCase() !== "table") {
+    return [{ unread: true, start: base }];
+  }
+
+  const operators = topLevel(mainQuery, SET_OPERATOR, quoted.slice(base));
+  const branches = [];
+  let from = 0;
+
+  for (const operator of [...operators, null]) {
+    const end = operator?.index ?? mainQuery.length;
+    BODY_OPERAND.lastIndex = from;
+    const operand = BODY_OPERAND.exec(mainQuery);
+    const at = BODY_OPERAND.lastIndex;
+
+    if (!operand || at > end) {
+      branches.push({ unread: true, start: base + from });
+    } else if (!operand[1]) {
+      const close = closingParen(mainQuery, at - 1);
+
+      if (close >= end) {
+        return [{ unread: true, start: -1 }];
+      }
+
+      branches.push(
+        ...queryBranches(mainQuery.slice(at, close), quoted, base + at),
+      );
+    } else if (operand[1].toLowerCase() === "values") {
+      const row = mainQuery.slice(at, end);
+      const open = row.search(/\S/);
+
+      const items =
+        row[open] === "("
+          ? splitTopLevel(row.slice(open + 1, closingParen(row, open)))
+          : [];
+
+      branches.push({ items, values: true });
+    } else {
+      const branch = mainQuery.slice(at, end);
+
+      const listEnd =
+        topLevel(branch, LIST_END, quoted.slice(base + at))[0]?.index ??
+        branch.length;
+
+      branches.push({
+        from: branch.slice(listEnd),
+        fromAt: base + at + listEnd,
+        items: splitTopLevel(
+          branch.slice(0, listEnd).replace(SELECT_MODIFIER, ""),
+        ),
+      });
+    }
+
+    if (operator) {
+      from = operator.index + operator[0].length;
+    }
+  }
+
+  return branches;
+}
+
+function everyRetired(column) {
+  const legacy = Object.keys(LEGACY_COLUMNS).filter((table) =>
+    LEGACY_COLUMNS[table].includes(column),
+  );
+
+  return { legacy, owned: legacy.length > 0 };
+}
+
+function owns(columns, name, column, schema) {
+  const known =
+    (schema && columns?.get(`${schema}.${name}`)) || columns?.get(name);
+
+  if (known) {
+    return known.has(column);
+  }
+
+  if (isLegacyTable(name)) {
+    return (
+      LEGACY_COLUMNS[name].includes(column) ||
+      (LIVE_ON_LEGACY_TABLE[column] ?? []).includes(name)
+    );
+  }
+}
+
+function tableRelation(name, columns, schema = null) {
+  const legacy = (column) =>
+    (!schema || schema === "public") &&
+    isLegacyTable(name) &&
+    LEGACY_COLUMNS[name].includes(column)
+      ? [name]
+      : [];
+
+  const owned = (column) =>
+    legacy(column).length > 0 || owns(columns, name, column, schema);
+
+  return {
+    legacy,
+    owns: owned,
+    resolve: (column) => ({ legacy: legacy(column), owned: owned(column) }),
+  };
+}
+
+function unreadBody(query, from, columns, ctes, at, star) {
+  BODY_TARGET.lastIndex = Math.max(from, 0);
+  const head = from < 0 ? null : BODY_TARGET.exec(query);
+
+  if (!head) {
+    return everyRetired;
+  }
+
+  const keyword = head[1].toLowerCase().split(/\s/)[0];
+
+  if (keyword === "update") {
+    return star(head.index);
+  }
+
+  const rest = query.slice(BODY_TARGET.lastIndex);
+
+  if (keyword === "delete" && topLevel(rest, /\busing\b/gi).length > 0) {
+    return everyRetired;
+  }
+
+  const target = relationName(head[2]);
+  const physical = tableRelation(target.name, columns, target.schema);
+
+  if (keyword !== "table" || target.schema) {
+    return physical.resolve;
+  }
+
+  return (column) =>
+    (ctes.get(target.name, at + head.index) ?? physical).resolve(column);
+}
+
+function blankRanges(text, ranges) {
+  const parts = [];
+  let last = 0;
+
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    if (end <= last) {
+      continue;
+    }
+
+    const from = Math.max(start, last);
+    parts.push(text.slice(last, from), blank(text.slice(from, end)));
+    last = end;
+  }
+
+  parts.push(text.slice(last));
+
+  return parts.join("");
+}
+
+function relationHeads(text) {
+  return text.replaceAll(
+    JOIN_PARENS,
+    (head, parens) =>
+      head.slice(0, head.length - parens.length) + parens.replaceAll("(", " "),
+  );
+}
+
+function namedItems(statement, quoted = statement) {
+  const items = [];
+
+  const add = (index, named, alias, end, target) => {
+    const quotedAlias =
+      (!alias || alias.toLowerCase() === "as") &&
+      /^\s+(?:as\s+)?"([a-z_][a-z0-9_]*)"/i.exec(quoted.slice(end))?.[1];
+
+    items.push({
+      ...named,
+      index,
+      alias: quotedAlias || alias?.toLowerCase(),
+      target,
+      renamed: !target && /^\s*\(/.test(statement.slice(end)),
+    });
+  };
+
+  for (const match of relationHeads(statement).matchAll(NAMED_ITEM)) {
+    const [, word, text, call, alias, list] = match;
+    const keyword = word.toLowerCase();
+    const named = relationName(text);
+    const before = statement.slice(0, match.index);
+
+    if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) {
+      continue;
+    }
+
+    if (keyword === "from" && /\bdistinct\s+$/i.test(before)) {
+      continue;
+    }
+
+    if (NOT_A_RELATION.has(named.name)) {
+      continue;
+    }
+
+    if (call && keyword !== "into") {
+      items.push({ index: match.index, name: `${named.name}()` });
+      continue;
+    }
+
+    const target =
+      keyword === "into" ||
+      keyword === "update" ||
+      (keyword === "from" && /\bdelete\s+$/i.test(before));
+
+    const end = match.index + match[0].length - list.length;
+    add(match.index, named, alias, end, target);
+
+    for (const listed of list.matchAll(LISTED_ITEM)) {
+      const index = end + listed.index;
+      add(
+        index,
+        relationName(listed[1]),
+        listed[2],
+        index + listed[0].length,
+        false,
+      );
+    }
+  }
+
+  return items;
+}
+
+function sourceCte(ctes, item, offset = 0) {
+  if (item.schema || item.target) {
+    return;
+  }
+
+  return ctes.get(item.name, offset + item.index);
+}
+
+function inFromList(statement, index) {
+  let depth = 0;
+
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const char = statement[i];
+
+    if (char === ")") {
+      depth += 1;
+    } else if (char === "(") {
+      if (depth === 0) {
+        return false;
+      }
+
+      depth -= 1;
+    } else if (
+      depth === 0 &&
+      /[a-z]/i.test(char) &&
+      !/[\w$]/.test(statement[i - 1] ?? "")
+    ) {
+      CLAUSE_WORD.lastIndex = i;
+      const word = CLAUSE_WORD.exec(statement)?.[1].toLowerCase();
+
+      if (word) {
+        return word === "from" || word === "join";
+      }
+    }
+  }
+
+  return false;
+}
+
+function derivedTables(statement, scopes) {
+  const derived = [];
+
+  for (const scope of scopes) {
+    if (scope.parent) {
+      continue;
+    }
+
+    const before = statement.slice(0, scope.start).trimEnd();
+
+    if (!DERIVED_BEFORE.test(before)) {
+      continue;
+    }
+
+    if (before.trimEnd().endsWith(",") && !inFromList(statement, scope.start)) {
+      continue;
+    }
+
+    const match = DERIVED_ALIAS.exec(statement.slice(scope.end + 1));
+
+    if (!match) {
+      continue;
+    }
+
+    const after = scope.end + 1 + match[0].length;
+    const list = /^\s*(\([^()]*\))/.exec(statement.slice(after));
+    derived.push({
+      ...scope,
+      alias: match[1].toLowerCase(),
+      aliases: list?.[1],
+      declaration: list && [after, after + list[0].length],
+    });
+  }
+
+  return derived;
+}
+
+function unresolved(column) {
+  const legacy = UNRESOLVED_COMPOSITE[column] ?? [];
+
+  return { legacy, owned: legacy.length > 0 };
+}
+
+function nearestBindings(bindings, chain) {
+  for (const scope of chain) {
+    const here = bindings.filter((binding) => binding.scope === scope);
+
+    if (here.length > 0) {
+      return here;
+    }
+  }
+
+  return bindings.filter(
+    ({ scope }) => !scope.parent || !chain.includes(scope.parent),
+  );
+}
+
+function outerStar(name, statement, columns, ctes, index) {
+  const enclosing = scopeChain(ctes.scopes, index);
+  const bindings = [];
+
+  for (const item of namedItems(statement, ctes.quoted)) {
+    if ((item.alias ?? item.name) !== name) {
+      continue;
+    }
+
+    const scope = scopeChain(ctes.scopes, item.index)[0];
+
+    if (!enclosing.includes(scope)) {
+      continue;
+    }
+
+    const relation =
+      sourceCte(ctes, item) || tableRelation(item.name, columns, item.schema);
+
+    bindings.push({ scope, relation });
+  }
+
+  if (!bindings.length) {
+    return [{ resolve: unresolved }];
+  }
+
+  return nearestBindings(bindings, enclosing).map(({ relation }) => relation);
+}
+
+function projectionRelation(statement, body, columns, ctes) {
+  const query = statement.slice(body.start + 1, body.end);
+  const quoted = ctes.quoted.slice(body.start + 1, body.end);
+  const branches = queryBranches(query, quoted);
+  const [branch] = branches;
+
+  let unread = null;
+
+  if (branches.some((part) => part.unread)) {
+    unread =
+      branches.length === 1
+        ? unreadBody(
+            query,
+            branch.start,
+            columns,
+            ctes,
+            body.start + 1,
+            (start) => (column) =>
+              branchLookup(
+                { from: query.slice(start), fromAt: start, items: ["*"] },
+                column,
+              ),
+          )
+        : everyRetired;
+  }
+
+  const aliases = body.aliases
+    ?.slice(1, -1)
+    .toLowerCase()
+    .split(",")
+    .map((name) => name.trim());
+
+  const width = branch.items?.length;
+
+  const explicit =
+    aliases &&
+    width === aliases.length &&
+    aliases.every((name) => SAFE_IDENT.test(name)) &&
+    !branch?.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()));
+
+  const lookup = (column) => {
+    projectionLookups += 1;
+
+    if (unread) {
+      return unread(column);
+    }
+
+    if (aliases) {
+      return {
+        legacy: [],
+        owned: Boolean(explicit && aliases.includes(column)),
+      };
+    }
+
+    let owned = false;
+    const legacy = new Set();
+    branches.forEach((each, position) => {
+      if (each.values) {
+        return;
+      }
+
+      const found = branchLookup(each, column);
+
+      for (const table of found.legacy) {
+        legacy.add(table);
+      }
+
+      if (position === 0 && found.owned) {
+        owned = true;
+      }
+    });
+
+    return { legacy: [...legacy], owned: owned || legacy.size > 0 };
+  };
+
+  const branchLookup = ({ from, fromAt, items }, column) => {
+    const at = body.start + 1 + fromAt;
+    const scopes = queryScopes(from, ctes.quoted.slice(at, at + from.length));
+
+    const local = blankRanges(
+      from,
+      scopes.map((scope) => [scope.start + 1, scope.end]),
+    );
+
+    const tables = [];
+    const byAlias = new Map();
+
+    for (const source of namedItems(
+      local,
+      ctes.quoted.slice(at, at + from.length),
+    )) {
+      const relation =
+        sourceCte(ctes, source, at) ||
+        tableRelation(source.name, columns, source.schema);
+
+      tables.push(relation);
+      byAlias.set(source.alias ?? source.name, relation);
+    }
+
+    for (const derived of derivedTables(from, scopes)) {
+      if (scopeChain(scopes, derived.start)[0] !== ROOT_SCOPE) {
+        continue;
+      }
+
+      const relation = projectionRelation(
+        statement,
+        { ...derived, start: at + derived.start, end: at + derived.end },
+        columns,
+        ctes,
+      );
+
+      tables.push(relation);
+      byAlias.set(derived.alias, relation);
+    }
+
+    let owned = false;
+    const legacy = new Set();
+
+    for (const raw of items) {
+      const item = raw
+        .trim()
+        .toLowerCase()
+        .replaceAll(/\s*\.\s*/g, ".");
+
+      const star = new RegExp(`^(?:${IDENT}\\.)??(?:(${IDENT})\\.)?\\*$`).exec(
+        item,
+      );
+
+      if (!star) {
+        const name =
+          new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
+          new RegExp(`^(?:${IDENT}\\.)*(${IDENT})$`).exec(item)?.[1];
+
+        if (name === column) {
+          owned = true;
+        }
+
+        continue;
+      }
+
+      let sources = tables;
+
+      if (star[1]) {
+        sources = byAlias.has(star[1])
+          ? [byAlias.get(star[1])]
+          : outerStar(star[1], statement, columns, ctes, at - 1);
+      }
+
+      for (const source of sources) {
+        const found = source.resolve(column);
+
+        for (const table of found.legacy) {
+          legacy.add(table);
+        }
+
+        if (found.owned) {
+          owned = true;
+        }
+      }
+    }
+
+    return { legacy: [...legacy], owned: owned || legacy.size > 0 };
+  };
+
+  const answers = new Map();
+  const pending = new Set();
+
+  const answer = (column) => {
+    if (answers.has(column)) {
+      return answers.get(column);
+    }
+
+    if (pending.has(column)) {
+      return { legacy: [], owned: undefined };
+    }
+
+    pending.add(column);
+    const result = lookup(column);
+    pending.delete(column);
+    answers.set(column, result);
+
+    return result;
+  };
+
+  return {
+    legacy: (column) => answer(column).legacy,
+    owns: (column) => answer(column).owned,
+    resolve: answer,
+    unread: unread !== null,
+  };
+}
+
+function cteRelations(
+  statement,
+  columns,
+  scopes = queryScopes(statement),
+  quoted = statement,
+) {
+  const entries = [];
+
+  const ctes = {
+    declarations: [],
+    bodies: [],
+    scopes,
+    quoted,
+    get(name, index) {
+      let best;
+
+      for (const entry of entries) {
+        if (entry.name !== name) {
+          continue;
+        }
+
+        if (index === undefined) {
+          best = entry;
+        } else if (
+          inScope(entry.scope, index) &&
+          (entry.recursive || index > entry.end) &&
+          (!best || entry.scope.start >= best.scope.start)
+        ) {
+          best = entry;
+        }
+      }
+
+      return best?.relation;
+    },
+  };
+
+  for (const head of statement.matchAll(WITH_WORD)) {
+    const nearest = scopeChain(scopes, head.index)[0];
+    const scope = nearest.parent ?? nearest;
+    const recursive = /\brecursive\b/i.test(head[0]);
+    let at = head.index + head[0].length;
+
+    for (;;) {
+      CTE_HEAD.lastIndex = at;
+      const cte = CTE_HEAD.exec(statement);
+
+      if (!cte) {
+        break;
+      }
+
+      const start = cte.index + cte[0].length - 1;
+      const end = closingParen(statement, start);
+
+      if (cte[2]) {
+        const listStart = cte.index + cte[0].indexOf("(");
+        ctes.declarations.push([listStart, listStart + cte[2].length]);
+      }
+
+      const relation = projectionRelation(
+        statement,
+        { end, start, aliases: cte[2] },
+        columns,
+        ctes,
+      );
+
+      ctes.bodies.push({ start, end, scope, aliases: cte[2], relation });
+      entries.push({
+        end,
+        name: cte[1].toLowerCase(),
+        recursive,
+        relation,
+        scope,
+      });
+      LIST_COMMA.lastIndex = end + 1;
+
+      if (!LIST_COMMA.test(statement)) {
+        break;
+      }
+
+      at = LIST_COMMA.lastIndex;
+    }
+  }
+
+  return ctes;
+}
+
+function bareFindings(offset, statement, columns, quoted) {
+  const scopes = queryScopes(statement, quoted);
+  const ctes = cteRelations(statement, columns, scopes, quoted);
+  const relations = new Map();
+
+  const add = (scope, relation, body) =>
+    relations.set(scope, [...(relations.get(scope) ?? []), { relation, body }]);
+
+  for (const item of namedItems(statement)) {
+    if (item.renamed) {
+      continue;
+    }
+
+    add(
+      scopeChain(scopes, item.index)[0],
+      sourceCte(ctes, item) || tableRelation(item.name, columns, item.schema),
+    );
+  }
+
+  const declarations = [...ctes.declarations];
+  const derivedRelations = derivedTables(statement, scopes);
+
+  for (const derived of derivedRelations) {
+    if (derived.declaration) {
+      declarations.push(derived.declaration);
+    }
+
+    add(
+      scopeChain(scopes, derived.start)[0],
+      projectionRelation(statement, derived, columns, ctes),
+      derived,
+    );
+  }
+
+  if (relations.size === 0) {
+    return [];
+  }
+
+  const findings = [];
+
+  for (const body of [...ctes.bodies, ...derivedRelations]) {
+    if (!body.aliases) {
+      continue;
+    }
+
+    if (body.relation?.unread) {
+      for (const column of BARE_COLUMNS) {
+        for (const table of body.relation.legacy(column)) {
+          findings.push({
+            index: offset + body.start,
+            kind: "sql-column",
+            table,
+          });
+        }
+      }
+    }
+
+    const branches = queryBranches(
+      statement.slice(body.start + 1, body.end),
+      quoted.slice(body.start + 1, body.end),
+    );
+
+    for (const branch of branches) {
+      if (branch.unread || branch.values) {
+        continue;
+      }
+
+      if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()))) {
+        continue;
+      }
+
+      for (const source of namedItems(branch.from)) {
+        const cte = sourceCte(ctes, source, body.start + 1 + branch.fromAt);
+
+        for (const column of BARE_COLUMNS) {
+          for (const table of (
+            cte || tableRelation(source.name, columns, source.schema)
+          ).legacy(column)) {
+            findings.push({
+              index: offset + body.start,
+              kind: "sql-column",
+              table,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  for (const match of statement.matchAll(BARE_COLUMN)) {
+    if (
+      declarations.some(
+        ([start, end]) => start <= match.index && match.index < end,
+      )
+    ) {
+      continue;
+    }
+
+    const column = match[1].toLowerCase();
+
+    for (const scope of scopeChain(scopes, match.index)) {
+      if (
+        ctes.bodies.some(
+          (body) =>
+            body.scope === (scope.parent ?? scope) &&
+            inScope(body, match.index),
+        )
+      ) {
+        continue;
+      }
+
+      const present = (relations.get(scope) ?? [])
+        .filter(({ body }) => !body || !inScope(body, match.index))
+        .map(({ relation }) => relation);
+
+      const owners = present.filter(
+        (relation) => relation.owns(column) === true,
+      );
+
+      if (owners.length > 0) {
+        const tables = owners.flatMap((relation) => relation.legacy(column));
+
+        for (const table of new Set(tables)) {
+          findings.push({
+            index: offset + match.index,
+            kind: "sql-column",
+            table,
+          });
+        }
+
+        break;
       }
     }
   }
@@ -1564,117 +2599,11 @@ export function triggerRowFindings(text, table) {
 
   return [
     ...dequoteIdentifiers(blankComments(text, true), true).matchAll(ROW_COLUMN),
-  ]
-    .filter((match) => columns.includes(match[3].toLowerCase()))
-    .map((match) => ({
-      kind: "trigger-row",
-      line: lineOf(match.index),
-      table,
-    }));
-}
-
-function isLegacyTable(name) {
-  return Object.hasOwn(LEGACY_COLUMNS, name);
-}
-
-function blankStrings(text) {
-  return rewriteSql(text, (lexeme) =>
-    lexeme.kind === "string"
-      ? blank(text.slice(lexeme.start, lexeme.end))
-      : undefined,
+  ].flatMap((match) =>
+    columns.includes(match[3].toLowerCase())
+      ? [{ kind: "trigger-row", line: lineOf(match.index), table }]
+      : [],
   );
-}
-
-function quotedSkip(text, i) {
-  if (!/['"eEbBxXnNuU]/.test(text[i])) {
-    return i;
-  }
-
-  const lexeme = sqlLexemeAt(text, i);
-
-  return lexeme && (lexeme.kind === "string" || lexeme.kind === "identifier")
-    ? lexeme.end
-    : i;
-}
-
-function blankRanges(text, ranges) {
-  const parts = [];
-  let last = 0;
-
-  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
-    if (end <= last) {
-      continue;
-    }
-
-    const from = Math.max(start, last);
-    parts.push(text.slice(last, from), blank(text.slice(from, end)));
-    last = end;
-  }
-
-  parts.push(text.slice(last));
-
-  return parts.join("");
-}
-
-function closingParen(text, open) {
-  let depth = 0;
-
-  for (let i = open; i < text.length; i += 1) {
-    const skipped = quotedSkip(text, i);
-
-    if (skipped > i) {
-      i = skipped - 1;
-      continue;
-    }
-
-    if (text[i] === "(") {
-      depth += 1;
-    }
-
-    if (text[i] === ")") {
-      depth -= 1;
-
-      if (depth === 0) {
-        return i;
-      }
-    }
-  }
-
-  return text.length;
-}
-
-function splitTopLevel(text) {
-  const parts = [];
-  let depth = 0;
-  let start = 0;
-
-  for (let i = 0; i < text.length; i += 1) {
-    const skipped = LEXEME_FIRST.test(text[i])
-      ? (sqlLexemeAt(text, i)?.end ?? i)
-      : i;
-
-    if (skipped > i) {
-      i = skipped - 1;
-      continue;
-    }
-
-    if (text[i] === "(" || text[i] === "[") {
-      depth += 1;
-    }
-
-    if (text[i] === ")" || text[i] === "]") {
-      depth -= 1;
-    }
-
-    if (text[i] === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-
-  parts.push(text.slice(start));
-
-  return parts;
 }
 
 function routineHeads(code) {
@@ -1724,41 +2653,19 @@ function routineHeads(code) {
   return heads;
 }
 
-function setClauseEnd(text, start, boundary = /^(?:where|from|returning)\b/i) {
-  let depth = 0;
-
-  for (let i = start; i < text.length; i += 1) {
-    const char = text[i];
-
-    if (char === "(") {
-      depth += 1;
-    } else if (char === ")") {
-      if (depth === 0) {
-        return i;
-      }
-
-      depth -= 1;
-    } else if (depth === 0 && char === ";") {
-      return i;
-    } else if (depth === 0 && !/[\w$]/.test(text[i - 1] ?? "")) {
-      DISTINCT_COMPARISON.lastIndex = i;
-
-      if (DISTINCT_COMPARISON.test(text)) {
-        i = DISTINCT_COMPARISON.lastIndex - 1;
-      } else if (boundary.test(text.slice(i, i + 10))) {
-        return i;
-      }
-    }
-  }
-
-  return text.length;
-}
-
 function sqlText(code, heads) {
   return blankRanges(
     blankStrings(code),
     heads.map((head) => [head.start, head.end]),
   );
+}
+
+function escapedText(pair, raw) {
+  if (raw) {
+    return pair;
+  }
+
+  return pair === "\\n" ? " \n" : blank(pair);
 }
 
 function literalText(code) {
@@ -1788,7 +2695,7 @@ function literalText(code) {
     while (j < code.length && code[j] !== quote) {
       if (code[j] === "\\") {
         const pair = code.slice(j, j + 2);
-        content += raw ? pair : pair === "\\n" ? " \n" : blank(pair);
+        content += escapedText(pair, raw);
         j += 2;
       } else if (quote === "`" && code[j] === "$" && code[j + 1] === "{") {
         let depth = 0;
@@ -1822,560 +2729,6 @@ function literalText(code) {
   return { quoted, parsed };
 }
 
-function relationHeads(text) {
-  return text.replaceAll(
-    JOIN_PARENS,
-    (head, parens) =>
-      head.slice(0, head.length - parens.length) + parens.replaceAll("(", " "),
-  );
-}
-
-function sourceCte(ctes, item, offset = 0) {
-  if (item.schema || item.target) {
-    return undefined;
-  }
-
-  return ctes.get(item.name, offset + item.index);
-}
-
-function namedItems(statement, quoted = statement) {
-  const items = [];
-
-  const add = (index, named, alias, end, target) => {
-    const quotedAlias =
-      (!alias || alias.toLowerCase() === "as") &&
-      /^\s+(?:as\s+)?"([a-z_][a-z0-9_]*)"/i.exec(quoted.slice(end))?.[1];
-
-    items.push({
-      ...named,
-      index,
-      alias: quotedAlias || alias?.toLowerCase(),
-      target,
-      renamed: !target && /^\s*\(/.test(statement.slice(end)),
-    });
-  };
-
-  for (const match of relationHeads(statement).matchAll(NAMED_ITEM)) {
-    const [, word, text, call, alias, list] = match;
-    const keyword = word.toLowerCase();
-    const named = relationName(text);
-    const before = statement.slice(0, match.index);
-
-    if (keyword === "into" && !/\b(?:insert|merge)\s+$/i.test(before)) {
-      continue;
-    }
-
-    if (keyword === "from" && /\bdistinct\s+$/i.test(before)) {
-      continue;
-    }
-
-    if (NOT_A_RELATION.has(named.name)) {
-      continue;
-    }
-
-    if (call && keyword !== "into") {
-      items.push({ index: match.index, name: `${named.name}()` });
-      continue;
-    }
-
-    const target =
-      keyword === "into" ||
-      keyword === "update" ||
-      (keyword === "from" && /\bdelete\s+$/i.test(before));
-
-    const end = match.index + match[0].length - list.length;
-    add(match.index, named, alias, end, target);
-
-    for (const listed of list.matchAll(LISTED_ITEM)) {
-      const index = end + listed.index;
-      add(
-        index,
-        relationName(listed[1]),
-        listed[2],
-        index + listed[0].length,
-        false,
-      );
-    }
-  }
-
-  return items;
-}
-
-function keywordMatches(statement, pattern, quoted) {
-  return [...statement.matchAll(pattern)].filter(
-    (match) =>
-      !quoted ||
-      quoted.slice(match.index, match.index + match[0].length) === match[0],
-  );
-}
-
-function queryScopes(statement, quoted = statement) {
-  const scopes = [];
-  const open = [];
-
-  for (let i = 0; i < statement.length; i += 1) {
-    if (statement[i] === "(") {
-      QUERY_HEAD.lastIndex = i;
-      NESTED_OPEN.lastIndex = i;
-      open.push({
-        start: i,
-        query: QUERY_HEAD.test(statement),
-        first: NESTED_OPEN.test(statement) ? NESTED_OPEN.lastIndex - 1 : -1,
-      });
-    } else if (statement[i] === ")") {
-      const scope = open.pop();
-
-      if (!scope?.query) {
-        continue;
-      }
-
-      scopes.push({ start: scope.start, end: i });
-      const parent = open.at(-1);
-      QUERY_TAIL.lastIndex = i + 1;
-
-      if (parent?.first === scope.start && QUERY_TAIL.test(quoted)) {
-        parent.query = true;
-      }
-    }
-  }
-
-  for (const scope of open) {
-    if (scope.query) {
-      scopes.push({ start: scope.start, end: statement.length });
-    }
-  }
-
-  const splits = new Map();
-
-  for (const operator of keywordMatches(statement, SET_OPERATOR, quoted)) {
-    const scope = scopeChain(scopes, operator.index)[0];
-
-    if (!splits.has(scope)) {
-      splits.set(scope, []);
-    }
-
-    splits.get(scope).push(operator.index);
-  }
-
-  for (const [parent, positions] of splits) {
-    let start = parent.start;
-
-    for (const end of [...positions, parent.end]) {
-      scopes.push({ start, end, parent });
-      start = end;
-    }
-  }
-
-  return scopes;
-}
-
-function scopeChain(scopes, index) {
-  return scopes
-    .filter((scope) => scope.start < index && index < scope.end)
-    .sort((a, b) => b.start - a.start || a.end - b.end)
-    .concat(ROOT_SCOPE);
-}
-
-function owns(columns, name, column, schema) {
-  const known =
-    (schema && columns?.get(`${schema}.${name}`)) || columns?.get(name);
-
-  if (known) {
-    return known.has(column);
-  }
-
-  if (isLegacyTable(name)) {
-    return (
-      LEGACY_COLUMNS[name].includes(column) ||
-      (LIVE_ON_LEGACY_TABLE[column] ?? []).includes(name)
-    );
-  }
-
-  return undefined;
-}
-
-function tableRelation(name, columns, schema = null) {
-  const legacy = (column) =>
-    (!schema || schema === "public") &&
-    isLegacyTable(name) &&
-    LEGACY_COLUMNS[name].includes(column)
-      ? [name]
-      : [];
-
-  const owned = (column) =>
-    legacy(column).length > 0 || owns(columns, name, column, schema);
-
-  return {
-    legacy,
-    owns: owned,
-    resolve: (column) => ({ legacy: legacy(column), owned: owned(column) }),
-  };
-}
-
-function inScope(scope, index) {
-  return scope.start < index && index < scope.end;
-}
-
-function cteRelations(
-  statement,
-  columns,
-  scopes = queryScopes(statement),
-  quoted = statement,
-) {
-  const entries = [];
-
-  const ctes = {
-    declarations: [],
-    bodies: [],
-    scopes,
-    quoted,
-    get(name, index) {
-      let best;
-
-      for (const entry of entries) {
-        if (entry.name !== name) {
-          continue;
-        }
-
-        if (index === undefined) {
-          best = entry;
-        } else if (
-          inScope(entry.scope, index) &&
-          (entry.recursive || index > entry.end) &&
-          (!best || entry.scope.start >= best.scope.start)
-        ) {
-          best = entry;
-        }
-      }
-
-      return best?.relation;
-    },
-  };
-
-  for (const head of statement.matchAll(WITH_WORD)) {
-    const nearest = scopeChain(scopes, head.index)[0];
-    const scope = nearest.parent ?? nearest;
-    const recursive = /\brecursive\b/i.test(head[0]);
-    let at = head.index + head[0].length;
-
-    for (;;) {
-      CTE_HEAD.lastIndex = at;
-      const cte = CTE_HEAD.exec(statement);
-
-      if (!cte) {
-        break;
-      }
-
-      const start = cte.index + cte[0].length - 1;
-      const end = closingParen(statement, start);
-
-      if (cte[2]) {
-        const listStart = cte.index + cte[0].indexOf("(");
-        ctes.declarations.push([listStart, listStart + cte[2].length]);
-      }
-
-      const relation = projectionRelation(
-        statement,
-        { end, start, aliases: cte[2] },
-        columns,
-        ctes,
-      );
-
-      ctes.bodies.push({ start, end, scope, aliases: cte[2], relation });
-      entries.push({
-        end,
-        name: cte[1].toLowerCase(),
-        recursive,
-        relation,
-        scope,
-      });
-      LIST_COMMA.lastIndex = end + 1;
-
-      if (!LIST_COMMA.test(statement)) {
-        break;
-      }
-
-      at = LIST_COMMA.lastIndex;
-    }
-  }
-
-  return ctes;
-}
-
-function nearestBindings(bindings, chain) {
-  for (const scope of chain) {
-    const here = bindings.filter((binding) => binding.scope === scope);
-
-    if (here.length > 0) {
-      return here;
-    }
-  }
-
-  return bindings.filter(
-    ({ scope }) => !scope.parent || !chain.includes(scope.parent),
-  );
-}
-
-function inFromList(statement, index) {
-  let depth = 0;
-
-  for (let i = index - 1; i >= 0; i -= 1) {
-    const char = statement[i];
-
-    if (char === ")") {
-      depth += 1;
-    } else if (char === "(") {
-      if (depth === 0) {
-        return false;
-      }
-
-      depth -= 1;
-    } else if (
-      depth === 0 &&
-      /[a-z]/i.test(char) &&
-      !/[\w$]/.test(statement[i - 1] ?? "")
-    ) {
-      CLAUSE_WORD.lastIndex = i;
-      const word = CLAUSE_WORD.exec(statement)?.[1].toLowerCase();
-
-      if (word) {
-        return word === "from" || word === "join";
-      }
-    }
-  }
-
-  return false;
-}
-
-function derivedTables(statement, scopes) {
-  const derived = [];
-
-  for (const scope of scopes) {
-    if (scope.parent) {
-      continue;
-    }
-
-    const before = statement.slice(0, scope.start).trimEnd();
-
-    if (!DERIVED_BEFORE.test(before)) {
-      continue;
-    }
-
-    if (before.trimEnd().endsWith(",") && !inFromList(statement, scope.start)) {
-      continue;
-    }
-
-    const match = DERIVED_ALIAS.exec(statement.slice(scope.end + 1));
-
-    if (!match) {
-      continue;
-    }
-
-    const after = scope.end + 1 + match[0].length;
-    const list = /^\s*(\([^()]*\))/.exec(statement.slice(after));
-    derived.push({
-      ...scope,
-      alias: match[1].toLowerCase(),
-      aliases: list?.[1],
-      declaration: list && [after, after + list[0].length],
-    });
-  }
-
-  return derived;
-}
-
-function topLevel(text, pattern, quoted) {
-  const depths = [];
-  let depth = 0;
-
-  for (let i = 0; i < text.length; i += 1) {
-    if (text[i] === "(") {
-      depth += 1;
-    }
-
-    depths[i] = depth;
-
-    if (text[i] === ")") {
-      depth -= 1;
-    }
-  }
-
-  const matches = keywordMatches(text, pattern, quoted);
-
-  return matches.filter((match) => depths[match.index] === 0);
-}
-
-function mainStatement(query) {
-  BODY_WITH.lastIndex = 0;
-
-  if (!BODY_WITH.test(query)) {
-    return 0;
-  }
-
-  let at = BODY_WITH.lastIndex;
-
-  for (;;) {
-    CTE_HEAD.lastIndex = at;
-    const cte = CTE_HEAD.exec(query);
-
-    if (!cte) {
-      return -1;
-    }
-
-    const end = closingParen(query, cte.index + cte[0].length - 1);
-    LIST_COMMA.lastIndex = end + 1;
-
-    if (!LIST_COMMA.test(query)) {
-      return end + 1;
-    }
-
-    at = LIST_COMMA.lastIndex;
-  }
-}
-
-function queryBranches(query, quoted, offset = 0) {
-  const start = mainStatement(query);
-
-  if (start < 0) {
-    return [{ unread: true, start: -1 }];
-  }
-
-  const main = query.slice(start);
-  const base = offset + start;
-  BODY_TARGET.lastIndex = 0;
-  const head = BODY_TARGET.exec(main);
-
-  if (head && head[1].toLowerCase() !== "table") {
-    return [{ unread: true, start: base }];
-  }
-
-  const operators = topLevel(main, SET_OPERATOR, quoted.slice(base));
-  const branches = [];
-  let from = 0;
-
-  for (const operator of [...operators, null]) {
-    const end = operator?.index ?? main.length;
-    BODY_OPERAND.lastIndex = from;
-    const operand = BODY_OPERAND.exec(main);
-    const at = BODY_OPERAND.lastIndex;
-
-    if (!operand || at > end) {
-      branches.push({ unread: true, start: base + from });
-    } else if (!operand[1]) {
-      const close = closingParen(main, at - 1);
-
-      if (close >= end) {
-        return [{ unread: true, start: -1 }];
-      }
-
-      branches.push(...queryBranches(main.slice(at, close), quoted, base + at));
-    } else if (operand[1].toLowerCase() === "values") {
-      const row = main.slice(at, end);
-      const open = row.search(/\S/);
-
-      const items =
-        row[open] === "("
-          ? splitTopLevel(row.slice(open + 1, closingParen(row, open)))
-          : [];
-
-      branches.push({ items, values: true });
-    } else {
-      const branch = main.slice(at, end);
-
-      const listEnd =
-        topLevel(branch, LIST_END, quoted.slice(base + at))[0]?.index ??
-        branch.length;
-
-      branches.push({
-        from: branch.slice(listEnd),
-        fromAt: base + at + listEnd,
-        items: splitTopLevel(
-          branch.slice(0, listEnd).replace(SELECT_MODIFIER, ""),
-        ),
-      });
-    }
-
-    if (operator) {
-      from = operator.index + operator[0].length;
-    }
-  }
-
-  return branches;
-}
-
-function everyRetired(column) {
-  const legacy = Object.keys(LEGACY_COLUMNS).filter((table) =>
-    LEGACY_COLUMNS[table].includes(column),
-  );
-
-  return { legacy, owned: legacy.length > 0 };
-}
-
-function unreadBody(query, from, columns, ctes, at, star) {
-  BODY_TARGET.lastIndex = Math.max(from, 0);
-  const head = from < 0 ? null : BODY_TARGET.exec(query);
-
-  if (!head) {
-    return everyRetired;
-  }
-
-  const keyword = head[1].toLowerCase().split(/\s/)[0];
-
-  if (keyword === "update") {
-    return star(head.index);
-  }
-
-  const rest = query.slice(BODY_TARGET.lastIndex);
-
-  if (keyword === "delete" && topLevel(rest, /\busing\b/gi).length > 0) {
-    return everyRetired;
-  }
-
-  const target = relationName(head[2]);
-  const physical = tableRelation(target.name, columns, target.schema);
-
-  if (keyword !== "table" || target.schema) {
-    return physical.resolve;
-  }
-
-  return (column) =>
-    (ctes.get(target.name, at + head.index) ?? physical).resolve(column);
-}
-
-function unresolved(column) {
-  const legacy = UNRESOLVED_COMPOSITE[column] ?? [];
-
-  return { legacy, owned: legacy.length > 0 };
-}
-
-function outerStar(name, statement, columns, ctes, index) {
-  const enclosing = scopeChain(ctes.scopes, index);
-  const bindings = [];
-
-  for (const item of namedItems(statement, ctes.quoted)) {
-    if ((item.alias ?? item.name) !== name) {
-      continue;
-    }
-
-    const scope = scopeChain(ctes.scopes, item.index)[0];
-
-    if (!enclosing.includes(scope)) {
-      continue;
-    }
-
-    const relation =
-      sourceCte(ctes, item) || tableRelation(item.name, columns, item.schema);
-
-    bindings.push({ scope, relation });
-  }
-
-  if (!bindings.length) {
-    return [{ resolve: unresolved }];
-  }
-
-  return nearestBindings(bindings, enclosing).map(({ relation }) => relation);
-}
-
 let projectionLookups = 0;
 
 export function countProjectionLookups(run) {
@@ -2383,331 +2736,6 @@ export function countProjectionLookups(run) {
   run();
 
   return projectionLookups - before;
-}
-
-function projectionRelation(statement, body, columns, ctes) {
-  const query = statement.slice(body.start + 1, body.end);
-  const quoted = ctes.quoted.slice(body.start + 1, body.end);
-  const branches = queryBranches(query, quoted);
-  const [branch] = branches;
-
-  const unread = branches.some((part) => part.unread)
-    ? branches.length === 1
-      ? unreadBody(
-          query,
-          branch.start,
-          columns,
-          ctes,
-          body.start + 1,
-          (start) => (column) =>
-            branchLookup(
-              { from: query.slice(start), fromAt: start, items: ["*"] },
-              column,
-            ),
-        )
-      : everyRetired
-    : null;
-
-  const aliases = body.aliases
-    ?.slice(1, -1)
-    .toLowerCase()
-    .split(",")
-    .map((name) => name.trim());
-
-  const width = branch.items?.length;
-
-  const explicit =
-    aliases &&
-    width === aliases.length &&
-    aliases.every((name) => SAFE_IDENT.test(name)) &&
-    !branch?.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()));
-
-  const lookup = (column) => {
-    projectionLookups += 1;
-
-    if (unread) {
-      return unread(column);
-    }
-
-    if (aliases) {
-      return {
-        legacy: [],
-        owned: Boolean(explicit && aliases.includes(column)),
-      };
-    }
-
-    let owned = false;
-    const legacy = new Set();
-    branches.forEach((each, position) => {
-      if (each.values) {
-        return;
-      }
-
-      const found = branchLookup(each, column);
-
-      for (const table of found.legacy) {
-        legacy.add(table);
-      }
-
-      if (position === 0 && found.owned) {
-        owned = true;
-      }
-    });
-
-    return { legacy: [...legacy], owned: owned || legacy.size > 0 };
-  };
-
-  const branchLookup = ({ from, fromAt, items }, column) => {
-    const at = body.start + 1 + fromAt;
-    const scopes = queryScopes(from, ctes.quoted.slice(at, at + from.length));
-
-    const local = blankRanges(
-      from,
-      scopes.map((scope) => [scope.start + 1, scope.end]),
-    );
-
-    const tables = [];
-    const byAlias = new Map();
-
-    for (const source of namedItems(
-      local,
-      ctes.quoted.slice(at, at + from.length),
-    )) {
-      const relation =
-        sourceCte(ctes, source, at) ||
-        tableRelation(source.name, columns, source.schema);
-
-      tables.push(relation);
-      byAlias.set(source.alias ?? source.name, relation);
-    }
-
-    for (const derived of derivedTables(from, scopes)) {
-      if (scopeChain(scopes, derived.start)[0] !== ROOT_SCOPE) {
-        continue;
-      }
-
-      const relation = projectionRelation(
-        statement,
-        { ...derived, start: at + derived.start, end: at + derived.end },
-        columns,
-        ctes,
-      );
-
-      tables.push(relation);
-      byAlias.set(derived.alias, relation);
-    }
-
-    let owned = false;
-    const legacy = new Set();
-
-    for (const raw of items) {
-      const item = raw
-        .trim()
-        .toLowerCase()
-        .replaceAll(/\s*\.\s*/g, ".");
-
-      const star = new RegExp(`^(?:${IDENT}\\.)??(?:(${IDENT})\\.)?\\*$`).exec(
-        item,
-      );
-
-      if (!star) {
-        const name =
-          new RegExp(`\\bas\\s+(${IDENT})$`).exec(item)?.[1] ??
-          new RegExp(`^(?:${IDENT}\\.)*(${IDENT})$`).exec(item)?.[1];
-
-        if (name === column) {
-          owned = true;
-        }
-
-        continue;
-      }
-
-      const sources = star[1]
-        ? byAlias.has(star[1])
-          ? [byAlias.get(star[1])]
-          : outerStar(star[1], statement, columns, ctes, at - 1)
-        : tables;
-
-      for (const source of sources) {
-        const found = source.resolve(column);
-
-        for (const table of found.legacy) {
-          legacy.add(table);
-        }
-
-        if (found.owned) {
-          owned = true;
-        }
-      }
-    }
-
-    return { legacy: [...legacy], owned: owned || legacy.size > 0 };
-  };
-
-  const answers = new Map();
-  const pending = new Set();
-
-  const answer = (column) => {
-    if (answers.has(column)) {
-      return answers.get(column);
-    }
-
-    if (pending.has(column)) {
-      return { legacy: [], owned: undefined };
-    }
-
-    pending.add(column);
-    const result = lookup(column);
-    pending.delete(column);
-    answers.set(column, result);
-
-    return result;
-  };
-
-  return {
-    legacy: (column) => answer(column).legacy,
-    owns: (column) => answer(column).owned,
-    resolve: answer,
-    unread: unread !== null,
-  };
-}
-
-function bareFindings(offset, statement, columns, quoted) {
-  const scopes = queryScopes(statement, quoted);
-  const ctes = cteRelations(statement, columns, scopes, quoted);
-  const relations = new Map();
-
-  const add = (scope, relation, body) =>
-    relations.set(scope, [...(relations.get(scope) ?? []), { relation, body }]);
-
-  for (const item of namedItems(statement)) {
-    if (item.renamed) {
-      continue;
-    }
-
-    add(
-      scopeChain(scopes, item.index)[0],
-      sourceCte(ctes, item) || tableRelation(item.name, columns, item.schema),
-    );
-  }
-
-  const declarations = [...ctes.declarations];
-  const derivedRelations = derivedTables(statement, scopes);
-
-  for (const derived of derivedRelations) {
-    if (derived.declaration) {
-      declarations.push(derived.declaration);
-    }
-
-    add(
-      scopeChain(scopes, derived.start)[0],
-      projectionRelation(statement, derived, columns, ctes),
-      derived,
-    );
-  }
-
-  if (relations.size === 0) {
-    return [];
-  }
-
-  const findings = [];
-
-  for (const body of [...ctes.bodies, ...derivedRelations]) {
-    if (!body.aliases) {
-      continue;
-    }
-
-    if (body.relation?.unread) {
-      for (const column of BARE_COLUMNS) {
-        for (const table of body.relation.legacy(column)) {
-          findings.push({
-            index: offset + body.start,
-            kind: "sql-column",
-            table,
-          });
-        }
-      }
-    }
-
-    const branches = queryBranches(
-      statement.slice(body.start + 1, body.end),
-      quoted.slice(body.start + 1, body.end),
-    );
-
-    for (const branch of branches) {
-      if (branch.unread || branch.values) {
-        continue;
-      }
-
-      if (!branch.items.some((item) => /(?:^|\.)\*\s*$/.test(item.trim()))) {
-        continue;
-      }
-
-      for (const source of namedItems(branch.from)) {
-        const cte = sourceCte(ctes, source, body.start + 1 + branch.fromAt);
-
-        for (const column of BARE_COLUMNS) {
-          for (const table of (
-            cte || tableRelation(source.name, columns, source.schema)
-          ).legacy(column)) {
-            findings.push({
-              index: offset + body.start,
-              kind: "sql-column",
-              table,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  for (const match of statement.matchAll(BARE_COLUMN)) {
-    if (
-      declarations.some(
-        ([start, end]) => start <= match.index && match.index < end,
-      )
-    ) {
-      continue;
-    }
-
-    const column = match[1].toLowerCase();
-
-    for (const scope of scopeChain(scopes, match.index)) {
-      if (
-        ctes.bodies.some(
-          (body) =>
-            body.scope === (scope.parent ?? scope) &&
-            inScope(body, match.index),
-        )
-      ) {
-        continue;
-      }
-
-      const present = (relations.get(scope) ?? [])
-        .filter(({ body }) => !body || !inScope(body, match.index))
-        .map(({ relation }) => relation);
-
-      const owners = present.filter(
-        (relation) => relation.owns(column) === true,
-      );
-
-      if (owners.length > 0) {
-        const tables = owners.flatMap((relation) => relation.legacy(column));
-
-        for (const table of new Set(tables)) {
-          findings.push({
-            index: offset + match.index,
-            kind: "sql-column",
-            table,
-          });
-        }
-
-        break;
-      }
-    }
-  }
-
-  return findings;
 }
 
 function statementRangeAt(statements, index) {
@@ -2726,8 +2754,6 @@ function statementRangeAt(statements, index) {
       return statements[middle];
     }
   }
-
-  return undefined;
 }
 
 function statementAt(statements, index) {
@@ -2968,15 +2994,17 @@ function compositeFindings(bare, rows, statements) {
 }
 
 function typeReferenceFindings(bare) {
-  return [...bare.matchAll(TYPE_REFERENCE)]
-    .filter((match) =>
-      LEGACY_COLUMNS[match[1].toLowerCase()].includes(match[2].toLowerCase()),
-    )
-    .map((match) => ({
-      index: match.index,
-      kind: "sql-column",
-      table: match[1].toLowerCase(),
-    }));
+  return [...bare.matchAll(TYPE_REFERENCE)].flatMap((match) =>
+    LEGACY_COLUMNS[match[1].toLowerCase()].includes(match[2].toLowerCase())
+      ? [
+          {
+            index: match.index,
+            kind: "sql-column",
+            table: match[1].toLowerCase(),
+          },
+        ]
+      : [],
+  );
 }
 
 function quoteSqlLiteral(text) {
@@ -2989,6 +3017,14 @@ function quoteSqlLiteral(text) {
 
 function quoteSqlIdent(text) {
   return SAFE_IDENT.test(text) ? text : `"${text.replaceAll('"', '""')}"`;
+}
+
+function quoteFormatValue(type, text) {
+  if (type === "L") {
+    return quoteSqlLiteral(text);
+  }
+
+  return type === "I" ? quoteSqlIdent(text) : text;
 }
 
 function dynamicValue(parts) {
@@ -3042,12 +3078,7 @@ function formatCall(args) {
         constant = false;
       }
 
-      const quoted =
-        type === "L"
-          ? quoteSqlLiteral(value.text)
-          : type === "I"
-            ? quoteSqlIdent(value.text)
-            : value.text;
+      const quoted = quoteFormatValue(type, value.text);
 
       const unquoted = type === "L" ? "NULL" : "";
       const shown = value.nulled ? unquoted : quoted;
@@ -3113,22 +3144,6 @@ function sqlCall(name, args) {
   }
 
   return first;
-}
-
-function gapEnd(source, from) {
-  let at = from;
-
-  for (;;) {
-    SQL_SPACE.lastIndex = at;
-    SQL_SPACE.exec(source);
-    at = SQL_SPACE.lastIndex;
-
-    if (!source.startsWith("--", at) && !source.startsWith("/*", at)) {
-      return at;
-    }
-
-    at = sqlLexemeAt(source, at).end;
-  }
 }
 
 function readLiteral(text, from, conforming, limit = text.length) {
@@ -3396,6 +3411,113 @@ function conformingStrings(text) {
   return !SCS_SETTING.test(rest);
 }
 
+function expressionEnd(code, start) {
+  let depth = 0;
+  let i = start;
+
+  while (i < code.length) {
+    const char = code[i];
+    const lexeme = LEXEME_FIRST.test(char) ? sqlLexemeAt(code, i) : null;
+
+    if (lexeme) {
+      i = lexeme.end;
+      continue;
+    }
+
+    if (char === "(") {
+      depth += 1;
+    }
+
+    if (char === ")") {
+      depth -= 1;
+    }
+
+    EXPRESSION_KEYWORD_END.lastIndex = i;
+
+    const keyword =
+      !/[\w$]/.test(code[i - 1] ?? "") && EXPRESSION_KEYWORD_END.test(code);
+
+    if (depth === 0 && (char === ";" || keyword)) {
+      return i;
+    }
+
+    i += 1;
+  }
+
+  return code.length;
+}
+
+function isDynamicSqlCall(masked, match) {
+  const before = masked.slice(
+    masked.lastIndexOf(";", match.index) + 1,
+    match.index,
+  );
+
+  const after = masked.slice(match.index + match[0].length);
+
+  if (
+    /^\s+(?:function|procedure)\b/i.test(after) &&
+    /\bcreate\s+(?:or\s+replace\s+)?(?:(?:constraint|event)\s+)?trigger\b/i.test(
+      before,
+    )
+  ) {
+    return false;
+  }
+
+  return !(/^\s+on\b/i.test(after) && /\b(?:grant|revoke)\b/i.test(before));
+}
+
+function executeSites(text, conforming, depth = 0) {
+  if (!conforming && text.includes("\\") && /\bexecute\b/i.test(text)) {
+    return [{ index: text.search(/\bexecute\b/i), ...dynamicValue([]) }];
+  }
+
+  const masked = blankStrings(blankComments(text, true));
+
+  return [...masked.matchAll(DYNAMIC_SQL)].flatMap((match) => {
+    if (!isDynamicSqlCall(masked, match)) {
+      return [];
+    }
+
+    const start = match.index + match[0].length;
+
+    const site = sqlExpression(
+      text.slice(start, expressionEnd(text, start)),
+      conforming,
+    );
+
+    if (site.constant && /\bexecute\b/i.test(site.text)) {
+      site.constant =
+        depth < 16 &&
+        executeSites(site.text, conforming, depth + 1).every(
+          (inner) => inner.constant,
+        );
+    }
+
+    return [{ index: match.index, ...site }];
+  });
+}
+
+function dynamicFindings(text, columns, conforming, scan) {
+  const findings = [];
+
+  for (const site of executeSites(text, conforming)) {
+    if (site.text.trim() === "") {
+      continue;
+    }
+
+    for (const finding of scan(site.text, columns, conforming)) {
+      findings.push({
+        index: site.index,
+        kind: "dynamic-sql",
+        table: finding.table,
+      });
+    }
+  }
+
+  return findings;
+}
+
 function sqlScan(text, columns, conforming) {
   const comments = blankComments(text, true);
   const code = dequoteIdentifiers(comments, true);
@@ -3409,76 +3531,9 @@ function sqlScan(text, columns, conforming) {
 
   return [
     ...sqlFindings(code, parsed, writes, bare, columns, comments),
-    ...dynamicFindings(text, columns, conforming),
+    ...dynamicFindings(text, columns, conforming, sqlScan),
     ...typeReferenceFindings(bare),
   ];
-}
-
-function executeSites(text, conforming, depth = 0) {
-  if (!conforming && text.includes("\\") && /\bexecute\b/i.test(text)) {
-    return [{ index: text.search(/\bexecute\b/i), ...dynamicValue([]) }];
-  }
-
-  const masked = blankStrings(blankComments(text, true));
-
-  return [...masked.matchAll(DYNAMIC_SQL)]
-    .filter((match) => {
-      const before = masked.slice(
-        masked.lastIndexOf(";", match.index) + 1,
-        match.index,
-      );
-
-      const after = masked.slice(match.index + match[0].length);
-
-      if (
-        /^\s+(?:function|procedure)\b/i.test(after) &&
-        /\bcreate\s+(?:or\s+replace\s+)?(?:(?:constraint|event)\s+)?trigger\b/i.test(
-          before,
-        )
-      ) {
-        return false;
-      }
-
-      return !(/^\s+on\b/i.test(after) && /\b(?:grant|revoke)\b/i.test(before));
-    })
-    .map((match) => {
-      const start = match.index + match[0].length;
-
-      const site = sqlExpression(
-        text.slice(start, expressionEnd(text, start)),
-        conforming,
-      );
-
-      if (site.constant && /\bexecute\b/i.test(site.text)) {
-        site.constant =
-          depth < 16 &&
-          executeSites(site.text, conforming, depth + 1).every(
-            (inner) => inner.constant,
-          );
-      }
-
-      return { index: match.index, ...site };
-    });
-}
-
-function dynamicFindings(text, columns, conforming) {
-  const findings = [];
-
-  for (const site of executeSites(text, conforming)) {
-    if (site.text.trim() === "") {
-      continue;
-    }
-
-    for (const finding of sqlScan(site.text, columns, conforming)) {
-      findings.push({
-        index: site.index,
-        kind: "dynamic-sql",
-        table: finding.table,
-      });
-    }
-  }
-
-  return findings;
 }
 
 function catalogColumns(input) {
@@ -3538,9 +3593,11 @@ export function scanText(relativePath, text, options = {}) {
   }
 
   if (!sql) {
-    findings.push(...columnHintFindings(code));
-    findings.push(...chainFindings(code));
-    findings.push(...embedFindings(code));
+    findings.push(
+      ...columnHintFindings(code),
+      ...chainFindings(code),
+      ...embedFindings(code),
+    );
   }
 
   findings.push(
@@ -3550,7 +3607,7 @@ export function scanText(relativePath, text, options = {}) {
 
   if (sql) {
     findings.push(
-      ...dynamicFindings(text, columns, conformingStrings(text)),
+      ...dynamicFindings(text, columns, conformingStrings(text), sqlScan),
       ...rowVariableFindings(bare, rows, statements),
       ...typeReferenceFindings(bare),
     );
@@ -3587,42 +3644,6 @@ export function scanText(relativePath, text, options = {}) {
     });
 }
 
-function expressionEnd(code, start) {
-  let depth = 0;
-  let i = start;
-
-  while (i < code.length) {
-    const char = code[i];
-    const lexeme = LEXEME_FIRST.test(char) ? sqlLexemeAt(code, i) : null;
-
-    if (lexeme) {
-      i = lexeme.end;
-      continue;
-    }
-
-    if (char === "(") {
-      depth += 1;
-    }
-
-    if (char === ")") {
-      depth -= 1;
-    }
-
-    EXPRESSION_KEYWORD_END.lastIndex = i;
-
-    const keyword =
-      !/[\w$]/.test(code[i - 1] ?? "") && EXPRESSION_KEYWORD_END.test(code);
-
-    if (depth === 0 && (char === ";" || keyword)) {
-      return i;
-    }
-
-    i += 1;
-  }
-
-  return code.length;
-}
-
 export function dynamicSqlSites(text) {
   const lineOf = lineFinder(text);
 
@@ -3635,6 +3656,14 @@ export function dynamicSqlSites(text) {
 const CALL_VIEWS = new Map();
 const CALL_DEPTH = 16;
 const UNREAD_NAME = "\u0001";
+
+function shownName(name) {
+  if (name === null) {
+    return UNREAD_NAME;
+  }
+
+  return LOWER_NAME.test(name) ? name : "x";
+}
 
 function callView(text, conforming) {
   const key = `${conforming ? "1" : "0"}${text}`;
@@ -3673,7 +3702,7 @@ function callView(text, conforming) {
         name = raw.replaceAll('""', '"');
       }
 
-      shown = name === null ? UNREAD_NAME : LOWER_NAME.test(name) ? name : "x";
+      shown = shownName(name);
     }
 
     if (lexeme.kind === "string" || lexeme.kind === "dollar") {
@@ -3728,7 +3757,11 @@ function argumentCount(code, open) {
     const char = code[i];
 
     if (char === ")" && closes.length === 0) {
-      return empty ? (commas ? null : 0) : commas + 1;
+      if (!empty) {
+        return commas + 1;
+      }
+
+      return commas ? null : 0;
     }
 
     if (char === "(" || char === "[") {
