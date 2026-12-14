@@ -27,6 +27,7 @@ import { createResendClientInstance } from "./sdk";
 import type {
   DeliverabilityWarning,
   DomainAuthentication,
+  EmailJsonValue,
   ResendValidationSnapshot,
   SenderIdentity,
 } from "../types";
@@ -35,7 +36,38 @@ import type {
   ResendValidationOptions,
   ResendValidationResult,
 } from "./types";
-import type { Resend } from "resend";
+import type {
+  GetDomainResponse,
+  ListDomainsResponseSuccess,
+  Resend,
+} from "resend";
+
+type ResendErrorResponse = NonNullable<GetDomainResponse["error"]>;
+
+type DomainLookupResponse =
+  | GetDomainResponse
+  | {
+      data: null;
+      error: { message: string };
+      headers: null;
+    };
+
+export type ResendValidationSnapshotInput =
+  | EmailJsonValue
+  | ResendValidationSnapshot
+  | null
+  | undefined;
+
+function computeDeliverabilityScore(
+  verifiedCount: number,
+  domainCount: number,
+): number {
+  if (verifiedCount > 0) {
+    return 100;
+  }
+
+  return domainCount > 0 ? 70 : 40;
+}
 
 function mapDomainAuthentication(
   domain: JsonRecord,
@@ -105,7 +137,7 @@ function mapSenderIdentity(
 }
 
 function mapPersistedSenderIdentity(
-  value: unknown,
+  value: EmailJsonValue | undefined,
   index: number,
 ): SenderIdentity | null {
   if (!isJsonRecord(value)) {
@@ -131,11 +163,7 @@ function mapPersistedSenderIdentity(
   };
 }
 
-function parsePermissions(value: unknown): string[] | undefined {
-  if (!isJsonRecord(value)) {
-    return undefined;
-  }
-
+function parsePermissions(value: JsonRecord): string[] | undefined {
   const candidate =
     value.permissions ??
     value.access ??
@@ -174,9 +202,9 @@ function getVerifiedDomainNames(
 ): readonly string[] {
   return [
     ...new Set(
-      domains
-        .filter((domain) => domain.valid)
-        .map((domain) => normalizeDomainToken(domain.domain)),
+      domains.flatMap((domain) =>
+        domain.valid ? [normalizeDomainToken(domain.domain)] : [],
+      ),
     ),
   ];
 }
@@ -191,7 +219,7 @@ function isSenderDomainVerified(
 
   const senderDomain = getEmailDomain(defaultFromEmail);
 
-  return senderDomain != null && verifiedDomainNames.includes(senderDomain);
+  return senderDomain !== null && verifiedDomainNames.includes(senderDomain);
 }
 
 function getSenderDomainMismatchWarning(
@@ -313,7 +341,7 @@ export function createResendValidationSnapshot(
 }
 
 function mapDeliverabilityWarning(
-  value: unknown,
+  value: EmailJsonValue | undefined,
 ): DeliverabilityWarning | null {
   if (!isJsonRecord(value)) {
     return null;
@@ -340,7 +368,7 @@ function mapDeliverabilityWarning(
 }
 
 export function parseResendValidationSnapshot(
-  value: unknown,
+  value: ResendValidationSnapshotInput,
 ): ResendValidationSnapshot | null {
   if (!isJsonRecord(value)) {
     return null;
@@ -401,7 +429,9 @@ export function isResendValidationSendReady(
   );
 }
 
-function listHasMore(payload: unknown): boolean {
+function listHasMore(
+  payload: ListDomainsResponseSuccess | EmailJsonValue | null | undefined,
+): boolean {
   return isJsonRecord(payload) && asBoolean(payload.has_more) === true;
 }
 
@@ -414,25 +444,26 @@ async function mapWithConcurrency<T, R>(
     return [];
   }
 
-  const results: R[] = new Array(items.length);
-  let nextIndex = 0;
+  const queue = [...items.entries()];
+  const results: { index: number; value: R }[] = [];
   const workerCount = Math.min(concurrency, items.length);
 
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
-      while (nextIndex < items.length) {
-        const current = nextIndex;
-        nextIndex += 1;
-        results[current] = await mapper(items[current]!);
+      for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+        const [index, item] = next;
+        results.push({ index, value: await mapper(item) });
       }
     }),
   );
 
-  return results;
+  return [...results]
+    .sort((left, right) => left.index - right.index)
+    .map((entry) => entry.value);
 }
 
 async function listAllDomainPages(resend: Resend): Promise<{
-  error: unknown;
+  error: ResendErrorResponse | null;
   rows: JsonRecord[];
   truncated: boolean;
 }> {
@@ -455,7 +486,7 @@ async function listAllDomainPages(resend: Resend): Promise<{
       return { error: null, rows, truncated: false };
     }
 
-    const lastId = asIdString(pageRows[pageRows.length - 1]?.id);
+    const lastId = asIdString(pageRows.at(-1)?.id);
 
     if (!lastId) {
       return { error: null, rows, truncated: true };
@@ -470,16 +501,17 @@ async function listAllDomainPages(resend: Resend): Promise<{
 async function getDomainWithRetry(
   resend: Resend,
   domainId: string,
-): Promise<{ data: unknown; error: unknown; headers?: unknown }> {
-  let lastResponse: { data: unknown; error: unknown; headers?: unknown } = {
+): Promise<DomainLookupResponse> {
+  let lastResponse: DomainLookupResponse = {
     data: null,
     error: { message: "Domain lookup failed" },
+    headers: null,
   };
 
   for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
     lastResponse = await resend.domains.get(domainId);
 
-    if (!lastResponse.error) {
+    if (lastResponse.error === null) {
       return lastResponse;
     }
 
@@ -519,7 +551,10 @@ async function enrichDomainRowsWithDetails(
       try {
         const domainResponse = await getDomainWithRetry(resend, domainId);
 
-        if (domainResponse.error || !isJsonRecord(domainResponse.data)) {
+        if (
+          domainResponse.error !== null ||
+          !isJsonRecord(domainResponse.data)
+        ) {
           incomplete = true;
 
           return domainRow;
@@ -544,7 +579,7 @@ export async function validateResendApiKey(
   apiKey: string,
   options: ResendValidationOptions = {},
 ): Promise<ResendValidationResult> {
-  if (!apiKey || typeof apiKey !== "string") {
+  if (!apiKey) {
     return {
       valid: false,
       error: "API key is required",
@@ -566,13 +601,14 @@ export async function validateResendApiKey(
 
   try {
     const listedDomains = await listAllDomainPages(resend);
+    const hasListingError = listedDomains.error !== null;
 
     const restrictedListing =
-      listedDomains.error != null &&
+      hasListingError &&
       extractResendErrorDetails(listedDomains.error).name ===
         "restricted_api_key";
 
-    if (listedDomains.error) {
+    if (hasListingError) {
       if (restrictedListing) {
         warnings.push({
           code: "RESTRICTED_API_KEY",
@@ -593,7 +629,7 @@ export async function validateResendApiKey(
       }
     }
 
-    const listedRows = listedDomains.error ? [] : listedDomains.rows;
+    const listedRows = hasListingError ? [] : listedDomains.rows;
 
     const skipDomainCompletenessWarnings =
       restrictedListing || listedDomains.truncated;
@@ -642,7 +678,7 @@ export async function validateResendApiKey(
 
     if (
       !skipDomainCompletenessWarnings &&
-      !listedDomains.error &&
+      !hasListingError &&
       domainAuthentication.length === 0
     ) {
       warnings.push({
@@ -654,7 +690,7 @@ export async function validateResendApiKey(
       });
     } else if (
       !skipDomainCompletenessWarnings &&
-      !listedDomains.error &&
+      !hasListingError &&
       verifiedDomains.length === 0
     ) {
       warnings.push({
@@ -704,12 +740,10 @@ export async function validateResendApiKey(
       });
     }
 
-    const deliverabilityScore =
-      verifiedDomains.length > 0
-        ? 100
-        : domainAuthentication.length > 0
-          ? 70
-          : 40;
+    const deliverabilityScore = computeDeliverabilityScore(
+      verifiedDomains.length,
+      domainAuthentication.length,
+    );
 
     return {
       valid: true,

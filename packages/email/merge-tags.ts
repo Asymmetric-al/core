@@ -25,7 +25,21 @@ export interface MergeTagCategory {
 
 export type MergeTagRegistry = Record<string, MergeTagCategory>;
 
-export const DEFAULT_MERGE_TAG_REGISTRY: MergeTagRegistry = {
+export type DefaultMergeTagCategoryKey =
+  | "organization"
+  | "recipient"
+  | "donation"
+  | "contribution_correction"
+  | "missionary"
+  | "links"
+  | "campaign";
+
+export type DefaultMergeTagRegistry = Record<
+  DefaultMergeTagCategoryKey,
+  MergeTagCategory
+>;
+
+export const DEFAULT_MERGE_TAG_REGISTRY: DefaultMergeTagRegistry = {
   organization: {
     label: "Organization",
     tags: [
@@ -313,9 +327,14 @@ export function getMergeTagSamples(
 const CANONICAL_SITE_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
+export interface OrganizationWebsiteMergeTagSamples {
+  org_website: string;
+  donate_link: string;
+}
+
 export function organizationWebsiteMergeTagSamples(
   host: string | null | undefined,
-): { org_website: string; donate_link: string } {
+): OrganizationWebsiteMergeTagSamples {
   const normalized = host?.trim().toLowerCase() ?? "";
 
   if (

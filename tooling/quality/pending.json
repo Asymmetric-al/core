@@ -48,12 +48,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 16
@@ -107,18 +101,6 @@
     "count": 41
   },
   {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "tooling/eslint-config",
-    "task": "RS-tooling-eslint-config",
-    "count": 4
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 7
-  },
-  {
     "rule": "anti-slop/no-known-value-widening",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
@@ -144,33 +126,15 @@
   },
   {
     "rule": "anti-slop/no-known-value-widening",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 6
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 20
   },
   {
     "rule": "anti-slop/no-known-value-widening",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 14
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 4
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -227,12 +191,6 @@
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 6
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 246
@@ -257,33 +215,15 @@
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 6
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 32
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 13
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 54
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 4
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
@@ -314,12 +254,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 3
-  },
-  {
-    "rule": "anti-slop/no-shape-in-symbol-names",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 13
   },
   {
     "rule": "anti-slop/no-shape-in-symbol-names",
@@ -359,21 +293,9 @@
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 6
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 15
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 18
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
@@ -386,12 +308,6 @@
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 7
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 4
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
@@ -449,12 +365,6 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 87
@@ -485,21 +395,9 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 35
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 7
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 1
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -638,18 +536,6 @@
   },
   {
     "rule": "eslint/no-eq-null",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 2
-  },
-  {
-    "rule": "eslint/no-eq-null",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 6
-  },
-  {
-    "rule": "eslint/no-eq-null",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 17
@@ -667,12 +553,6 @@
     "count": 9
   },
   {
-    "rule": "eslint/no-eq-null",
-    "workspace": "tooling/eslint-config",
-    "task": "RS-tooling-eslint-config",
-    "count": 1
-  },
-  {
     "rule": "eslint/no-inner-declarations",
     "task": "RS-javascript",
     "count": 8
@@ -686,12 +566,6 @@
     "rule": "eslint/no-multi-assign",
     "task": "RS-javascript",
     "count": 14
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 2
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -725,21 +599,9 @@
   },
   {
     "rule": "eslint/no-nested-ternary",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 3
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 9
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -758,12 +620,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 93
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "tooling/eslint-config",
-    "task": "RS-tooling-eslint-config",
-    "count": 1
   },
   {
     "rule": "eslint/no-new",
@@ -857,12 +713,6 @@
     "count": 99
   },
   {
-    "rule": "eslint/no-shadow",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
-  },
-  {
     "rule": "eslint/no-sparse-arrays",
     "workspace": "tests",
     "task": "RS-tests",
@@ -940,39 +790,15 @@
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 16
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 9
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 2
-  },
-  {
-    "rule": "eslint/no-use-before-define",
-    "workspace": "packages/env",
-    "task": "RS-packages-env",
-    "count": 6
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "eslint/no-use-before-define",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 7
   },
   {
     "rule": "eslint/no-use-before-define",
@@ -991,12 +817,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 92
-  },
-  {
-    "rule": "eslint/no-use-before-define",
-    "workspace": "tooling/eslint-config",
-    "task": "RS-tooling-eslint-config",
-    "count": 5
   },
   {
     "rule": "eslint/no-useless-concat",
@@ -1457,12 +1277,6 @@
   },
   {
     "rule": "typescript/method-signature-style",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 11
-  },
-  {
-    "rule": "typescript/method-signature-style",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 2
@@ -1564,12 +1378,6 @@
   },
   {
     "rule": "typescript/no-deprecated",
-    "workspace": "packages/env",
-    "task": "RS-packages-env",
-    "count": 21
-  },
-  {
-    "rule": "typescript/no-deprecated",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
@@ -1620,12 +1428,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 7
-  },
-  {
-    "rule": "typescript/no-floating-promises",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 3
   },
   {
     "rule": "typescript/no-floating-promises",
@@ -1702,21 +1504,9 @@
   },
   {
     "rule": "typescript/no-non-null-assertion",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 7
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 3
   },
   {
     "rule": "typescript/no-non-null-assertion",
@@ -1866,12 +1656,6 @@
   },
   {
     "rule": "typescript/no-unsafe-assignment",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 8
@@ -1949,12 +1733,6 @@
   },
   {
     "rule": "typescript/no-unsafe-member-access",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 5
@@ -2027,27 +1805,9 @@
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/config",
-    "task": "RS-packages-config",
-    "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 56
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/env",
-    "task": "RS-packages-env",
-    "count": 4
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -2060,12 +1820,6 @@
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
     "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 8
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -2193,21 +1947,9 @@
   },
   {
     "rule": "typescript/strict-boolean-expressions",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 9
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 24
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 12
   },
   {
     "rule": "typescript/strict-boolean-expressions",
@@ -2226,12 +1968,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 206
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 2
   },
   {
     "rule": "typescript/strict-void-return",
@@ -2262,12 +1998,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 1
-  },
-  {
-    "rule": "typescript/strict-void-return",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 2
   },
   {
     "rule": "typescript/strict-void-return",
@@ -2449,21 +2179,9 @@
   },
   {
     "rule": "unicorn/no-useless-undefined",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 3
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 1
   },
   {
     "rule": "unicorn/no-useless-undefined",
@@ -2648,12 +2366,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 3
-  },
-  {
-    "rule": "unicorn/prefer-spread",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
   },
   {
     "rule": "unicorn/prefer-spread",

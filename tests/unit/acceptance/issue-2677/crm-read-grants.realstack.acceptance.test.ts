@@ -9,17 +9,19 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
 
 const readColumns = {
   staged_gifts:
-    "created_at crm_post_status donation_id fund_id id missionary_id posted_at receipt_status status tenant_id twenty_record_id",
+    "created_at crm_post_status donation_id fund_id id missionary_id posted_at receipt_status review_reason status tenant_id twenty_record_id updated_at",
   staged_gift_allocations:
     "amount created_at fund_id id memo missionary_id staged_gift_id tenant_id",
   donation_crm_links:
-    "donation_id id link_status scope staged_gift_id tenant_id twenty_record_id updated_at",
+    "allocation_id created_at donation_id id last_error link_status scope staged_gift_id tenant_id twenty_record_id updated_at",
   missionaries:
     "created_at id location party_id profile_id tenant_id updated_at",
   contribution_approval_policies:
     "ownership_mode stronger_approval_categories suppressed_gates tenant_id",
-  contribution_corrections: "donation_id status tenant_id",
-  contribution_correction_requests: "donation_id status tenant_id",
+  contribution_corrections:
+    "correction_type created_at donation_id id status tenant_id",
+  contribution_correction_requests:
+    "action_type created_at donation_id id payload reason requested_by_profile_id status tenant_id",
   contribution_adjustments:
     "created_at donation_id effective_values id status tenant_id",
   donor_merge_candidates:
@@ -33,7 +35,7 @@ const readColumns = {
 };
 
 it.skipIf(!ADMIN_URL)(
-  "grants exactly the columns the CRM queries, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link)",
+  "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests)",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();

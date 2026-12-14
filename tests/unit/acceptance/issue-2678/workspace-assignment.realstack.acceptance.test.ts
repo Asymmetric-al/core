@@ -791,7 +791,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it.each(Object.keys(RACES))(
-      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; D-18, AL-2678 WP5-Expand: the unlink deletes the account link, whose key trigger now takes the login's key lock, and clears the retired column these retired entries still guard on; red: answered with nothing, or the entry does not exist)",
+      "two sessions: %s while staff unlink X's worker in A and commit is refused, and nothing is written (never-3; C6: the writers take the login's key lock before they place, so the unplaced answer is 55000; the record write, which holds the worker row, 40001; D-18, AL-2678 worker-keys expand: derivation triggers ended per docs/security/tenant-guard.md so the non-record races take ministry_assignment_key explicitly in the unlink session to prove workspace_place_for_write still serializes on that lock while record_write still serializes on the worker row alone)",
       async (label) => {
         const race = RACES[label]!;
         const pid1 = await backendPid(s1);
@@ -807,6 +807,13 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("begin");
 
         try {
+          if (race.outcome !== CHANGED) {
+            await s2.query(
+              "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('ministry_assignment_key'), pg_catalog.hashtext($1::text || ':' || $2::text))",
+              [id.TA, id.X],
+            );
+          }
+
           await s2.query(UNLINK_XA, [id.TA, id.X]);
           outcome = s1.query(race.sql, race.params()).then(
             () => ({ code: "answered", hint: null }),

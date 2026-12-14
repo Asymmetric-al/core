@@ -18,7 +18,7 @@ import type {
 } from "./types";
 
 const DISPLAY_NAME_SPECIAL_CHARS = /[()<>[\]:;@\\,."]/;
-const DISPLAY_NAME_CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
+const DISPLAY_NAME_CONTROL_CHARS = /\p{Cc}/u;
 const DISPLAY_NAME_DROPPED_CHARS = /[<>\p{Cc}]/gu;
 
 function formatAddress(email: string, name?: string, legacy = false): string {
@@ -81,7 +81,7 @@ function buildTags(
   if (customArgs) {
     for (const [rawName, rawValue] of Object.entries(customArgs)) {
       const name = sanitizeTagToken(rawName);
-      const value = sanitizeTagToken(String(rawValue));
+      const value = sanitizeTagToken(rawValue);
 
       if (name.length > 0 && value.length > 0) {
         normalized.push({ name, value });
@@ -144,7 +144,7 @@ function validationFailure(
 }
 
 function displayNameHasControlCharacters(name: string | undefined): boolean {
-  return typeof name === "string" && DISPLAY_NAME_CONTROL_CHARS.test(name);
+  return name !== undefined && DISPLAY_NAME_CONTROL_CHARS.test(name);
 }
 
 function collectDisplayNames(
@@ -159,11 +159,16 @@ function collectDisplayNames(
   ];
 }
 
+export interface ValidatedSendEmailOptions {
+  error: EmailSendResult | null;
+  idempotencyKey: string;
+}
+
 export function validateSendEmailOptions(
   options: SendEmailOptions,
   recipientCount: number,
   correlationId: string,
-): { error: EmailSendResult | null; idempotencyKey: string } {
+): ValidatedSendEmailOptions {
   const idempotencyKey = (options.idempotencyKey ?? "").trim();
 
   if (idempotencyKey.length === 0) {
@@ -343,9 +348,7 @@ export async function sendEmail(
         lastError = { message: "Resend request timed out" };
       } else {
         const details = extractResendErrorDetails(response.error);
-        details.retryAfter ??= extractRetryAfterSeconds(
-          (response as { headers?: unknown }).headers,
-        );
+        details.retryAfter ??= extractRetryAfterSeconds(response.headers);
         lastError = details;
       }
     } catch (error) {
@@ -359,10 +362,6 @@ export async function sendEmail(
         details.retryAfter ??= extractRetryAfterFromThrown(error);
         lastError = details;
       }
-    }
-
-    if (!lastError) {
-      break;
     }
 
     if (attempt < RETRY_CONFIG.maxRetries && isRetryable(lastError)) {
@@ -402,11 +401,17 @@ export async function sendEmail(
   };
 }
 
+export interface TestEmailContent {
+  subject: string;
+  html: string;
+  text: string;
+}
+
 export function testEmailContent(input: {
   fromEmail: string;
   fromName: string;
   toEmail: string;
-}): { subject: string; html: string; text: string } {
+}): TestEmailContent {
   const safeFromName = escapeHtmlValue(input.fromName);
   const safeFromEmail = escapeHtmlValue(input.fromEmail);
   const safeToEmail = escapeHtmlValue(input.toEmail);

@@ -5,16 +5,20 @@ import {
 } from "./merge-tags";
 import type { MergeTagDefinition, MergeTagRegistry } from "./merge-tags";
 
-import type { EmailMessageType } from "./types";
+import type { EmailJsonValue, EmailMessageType } from "./types";
 
 const MERGE_TAG_PATTERN =
   /(?<!\{)\{\{\s*([a-zA-Z][a-zA-Z0-9_.-]*)\s*\}\}(?!\})/g;
 
 const SAFE_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
+export type MergeTagValue = EmailJsonValue | Date | undefined;
+
+export type MergeTagValues = Record<string, MergeTagValue>;
+
 export interface MergeTagValidationOptions {
   registry?: MergeTagRegistry;
-  values?: Record<string, unknown>;
+  values?: MergeTagValues;
   messageType?: EmailMessageType;
   requireValues?: boolean;
 }
@@ -45,20 +49,30 @@ function uniqueInOrder(values: string[]): string[] {
   return values.filter((value, index) => values.indexOf(value) === index);
 }
 
-function isBlank(value: unknown): boolean {
+function isBlank(value: MergeTagValue): boolean {
   return value === null || value === undefined || value === "";
 }
 
-function stringifyValue(value: unknown): string {
+function isStringMergeTagValue(value: MergeTagValue): value is string {
+  return typeof value === "string";
+}
+
+function isScalarMergeTagValue(
+  value: MergeTagValue,
+): value is number | boolean {
+  return typeof value === "number" || typeof value === "boolean";
+}
+
+function stringifyValue(value: MergeTagValue): string {
   if (value instanceof Date) {
     return value.toISOString();
   }
 
-  if (typeof value === "string") {
+  if (isStringMergeTagValue(value)) {
     return value;
   }
 
-  if (typeof value === "number" || typeof value === "boolean") {
+  if (isScalarMergeTagValue(value)) {
     return String(value);
   }
 
@@ -100,12 +114,10 @@ function getRequiredTagsForMessageType(
 }
 
 export function parseMergeTags(input: string): string[] {
-  const matches = Array.from(input.matchAll(MERGE_TAG_PATTERN));
+  const matches = [...input.matchAll(MERGE_TAG_PATTERN)];
 
   return uniqueInOrder(
-    matches
-      .map((match) => match[1])
-      .filter((tag): tag is string => typeof tag === "string" && tag !== ""),
+    matches.flatMap((match) => (match[1] ? [match[1]] : [])),
   );
 }
 
@@ -167,7 +179,7 @@ export function validateMergeTags(
 
 export function renderMergeTags(
   input: string,
-  values: Record<string, unknown>,
+  values: MergeTagValues,
   options: RenderMergeTagsOptions = {},
 ): string {
   const validation = validateMergeTags(input, {
@@ -213,8 +225,8 @@ export function renderTemplateForRecipient(
     html: string;
     text: string;
   },
-  recipientValues: Record<string, unknown>,
-  globalValues: Record<string, unknown> = {},
+  recipientValues: MergeTagValues,
+  globalValues: MergeTagValues = {},
   options: RenderMergeTagsOptions = {},
 ): RenderedTemplate {
   const values = { ...globalValues, ...recipientValues };

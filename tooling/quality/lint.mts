@@ -24,8 +24,8 @@ const bin = (name: string) =>
 const usage =
   "Run: node tooling/quality/lint.mts [--typed] [--fix] [--format json] [paths...]";
 
-export function threadSettings(cpus: number, parallel: string | undefined) {
-  const count = Math.max(1, Math.floor(cpus / (parallel === "1" ? 4 : 1)));
+export function threadSettings(cpuCount: number, parallel: string | undefined) {
+  const count = Math.max(1, Math.floor(cpuCount / (parallel === "1" ? 4 : 1)));
 
   return { argument: `--threads=${count}`, rayon: String(count) };
 }
@@ -98,7 +98,7 @@ function directoryLinkTarget(name: string) {
   const absolute = path.join(root, name);
 
   if (!lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    return;
+    return null;
   }
 
   const isDirectory = statSync(absolute, {
@@ -106,7 +106,7 @@ function directoryLinkTarget(name: string) {
   })?.isDirectory();
 
   if (isDirectory === undefined) {
-    return;
+    return null;
   } // A dangling link has nothing for a fix to write through.
 
   const target = realpathSync(absolute);
@@ -118,7 +118,7 @@ function directoryLinkTarget(name: string) {
   }
 
   if (!isDirectory) {
-    return;
+    return null;
   }
 
   return path.relative(root, target).split(path.sep).join("/") || ".";
@@ -543,17 +543,15 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     );
 
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([key]) => !typed || !/^(?:OXLINT_TSGOLINT_|TSRS_)/i.test(key),
+        ),
+      ),
       RAYON_NUM_THREADS: threads.rayon,
     };
 
     if (typed) {
-      for (const key of Object.keys(env)) {
-        if (/^(?:OXLINT_TSGOLINT_|TSRS_)/i.test(key)) {
-          delete env[key];
-        }
-      }
-
       if (!existsSync(backendPath)) {
         throw new Error(`Missing TSRS lint backend: ${backendPath}`);
       }
@@ -598,11 +596,11 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       maxBuffer: constants.MAX_STRING_LENGTH,
     });
 
-    if (result.stdout) {
+    if (Buffer.isBuffer(result.stdout) && result.stdout.length > 0) {
       process.stdout.write(result.stdout);
     }
 
-    if (result.stderr) {
+    if (Buffer.isBuffer(result.stderr) && result.stderr.length > 0) {
       process.stderr.write(result.stderr);
     }
 

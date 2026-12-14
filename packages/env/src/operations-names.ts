@@ -12,7 +12,7 @@ export interface OperationsNames {
   problem: OperationsNamesProblem | null;
 }
 
-function isStripped(code: number): boolean {
+function isStripped(code: number | undefined): boolean {
   return code === SPACE || code === TAB;
 }
 
@@ -20,21 +20,21 @@ export function normalizeHostText(value: string): string {
   let start = 0;
   let end = value.length;
 
-  while (start < end && isStripped(value.charCodeAt(start))) {
+  while (start < end && isStripped(value.codePointAt(start))) {
     start += 1;
   }
 
-  while (end > start && isStripped(value.charCodeAt(end - 1))) {
+  while (end > start && isStripped(value.codePointAt(end - 1))) {
     end -= 1;
   }
 
   let normalized = "";
 
   for (let index = start; index < end; index += 1) {
-    const code = value.charCodeAt(index);
+    const code = value.codePointAt(index);
     normalized +=
-      code >= UPPER_A && code <= UPPER_Z
-        ? String.fromCharCode(code + 0x20)
+      code !== undefined && code >= UPPER_A && code <= UPPER_Z
+        ? String.fromCodePoint(code + 0x20)
         : value.charAt(index);
   }
 

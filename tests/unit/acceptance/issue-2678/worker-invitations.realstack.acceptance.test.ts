@@ -824,7 +824,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(counts()).resolves.toEqual(before);
     });
 
-    it("after the merge of #2863: a login that already has a post accepts an invitation to a restricted worker; the acceptance commits, the post takes the worker's key and leaves the feed (worker_withheld), and its approved review and content are kept, the review trigger firing inside the acceptance's lock on the Party (guard) (D-18, AL-2678 WP5-Expand: the worker's login is the account link the acceptance writes, and the account-link trigger re-keys the post)", async () => {
+    it("after the merge of #2863: a login that already has an unkeyed post accepts an invitation to a restricted worker; the acceptance commits and leaves the unkeyed post untouched, and keying that post to the restricted worker withholds it while keeping its approved review and content (D-18, AL-2678 worker-keys expand: derivation ended so accepting an account link no longer re-keys posts; updating ministry_assignment_id fires posts_review_on_write)", async () => {
       const { user, mail } = await login();
       const w = await worker();
       await admin.query(
@@ -867,6 +867,17 @@ describe.skipIf(!ADMIN_URL)(
         links: [{ party_id: w.party, linked_via: "invitation" }],
         workers: [{ id: w.worker, party_id: w.party }],
       });
+      await expect(read()).resolves.toEqual({
+        key: null,
+        worker_withheld: false,
+        review_state: "approved",
+        content: "wp5rest2b written before",
+        content_version: 1,
+      });
+      await admin.query(
+        "update public.posts set ministry_assignment_id = $2 where id = $1",
+        [post, w.worker],
+      );
       await expect(read()).resolves.toEqual({
         key: w.worker,
         worker_withheld: true,

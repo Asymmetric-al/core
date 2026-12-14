@@ -3,6 +3,7 @@ import path from "node:path";
 
 import ts from "typescript";
 import type { Plugin } from "vitest/config";
+import { z } from "zod";
 
 /**
  * Per-importer `@/` alias for the root Vitest config.
@@ -22,6 +23,18 @@ export interface AtAliasWorkspace {
 }
 
 const WORKSPACE_GROUPS = ["apps", "packages"];
+
+const TsconfigAtAliasSchema = z.object({
+  compilerOptions: z
+    .object({
+      paths: z
+        .object({
+          "@/*": z.tuple([z.string()]).rest(z.unknown()).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
 
 function diagnosticText(diagnostic: ts.Diagnostic): string {
   return ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
@@ -50,31 +63,13 @@ function readAtAliasTarget(tsconfigPath: string): string | undefined {
     );
   }
 
-  const parsed: unknown = config;
+  const parsed = TsconfigAtAliasSchema.safeParse(config);
 
-  if (typeof parsed !== "object" || parsed === null) {
+  if (!parsed.success) {
     return undefined;
   }
 
-  const compilerOptions = (parsed as Record<string, unknown>).compilerOptions;
-
-  if (typeof compilerOptions !== "object" || compilerOptions === null) {
-    return undefined;
-  }
-
-  const paths = (compilerOptions as Record<string, unknown>).paths;
-
-  if (typeof paths !== "object" || paths === null) {
-    return undefined;
-  }
-
-  const targets = (paths as Record<string, unknown>)["@/*"];
-
-  if (!Array.isArray(targets) || typeof targets[0] !== "string") {
-    return undefined;
-  }
-
-  return targets[0];
+  return parsed.data.compilerOptions?.paths?.["@/*"]?.[0];
 }
 
 export function discoverAtAliasWorkspaces(rootDir: string): AtAliasWorkspace[] {
