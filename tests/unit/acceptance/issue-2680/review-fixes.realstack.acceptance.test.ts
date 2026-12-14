@@ -236,7 +236,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(counts(db, id.TA)).resolves.toEqual(before);
       }));
 
-    it("S1: a restricted worker's update waits and is withheld under automatic policy, and cross-tenant or bogus worker keys are refused (D-18, AL-2678 worker-keys expand: derivation ended, so ministry_assignment_id is written directly and enforced by posts_assignment_fkey)", () =>
+    it("S1: a restricted worker's update waits and is withheld under automatic policy, a Release 10 writer naming missionary_id without author_user_id still fills author_user_id through posts_review_on_write, and cross-tenant or bogus worker keys are refused (D-18, AL-2678 worker-keys expand: derivation ended, so ministry_assignment_id is written directly and enforced by posts_assignment_fkey)", () =>
       inSavepoint(async () => {
         await automatic();
         await restrict(id.pM2, "restricted", "Cedar", null);
@@ -280,8 +280,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const badKey = await db
           .query(
-            "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Foreign key', 'Body', 'published', 'public')",
-            [id.TA, id.UM2, id.mB],
+            "insert into public.posts (tenant_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, 'Foreign key', 'Body', 'published', 'public')",
+            [id.TA, id.mB],
           )
           .then(
             () => null,

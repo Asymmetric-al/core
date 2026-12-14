@@ -612,10 +612,10 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id, name, email, giving_preferences)
-         VALUES ($1, $4, $6, $7, $10, $11, 'Moved Gift Donor', 'moved@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                ($2, $4, NULL, $8, $10, $11, 'Anonymous Gift Donor', 'anon@a4.test', '{"defaultAnonymousToRecipient": true}'::jsonb),
-                ($3, $5, NULL, $9, NULL, NULL, 'Tenant B Donor', 'tb@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, ministry_assignment_id, name, email, giving_preferences)
+         VALUES ($1, $4, $6, $7, $10, 'Moved Gift Donor', 'moved@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                ($2, $4, NULL, $8, $10, 'Anonymous Gift Donor', 'anon@a4.test', '{"defaultAnonymousToRecipient": true}'::jsonb),
+                ($3, $5, NULL, $9, NULL, 'Tenant B Donor', 'tb@a4.test', '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
           id.donor,
           id.donorAnon,
@@ -626,7 +626,6 @@ describe.skipIf(!ADMIN_URL)(
           id.partyDonor,
           id.partyDonorAnon,
           id.partyDonorB,
-          id.userA,
           id.workerA,
         ],
       );

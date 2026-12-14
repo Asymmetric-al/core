@@ -50,10 +50,7 @@ import {
   OPERATION_DEFINITIONS,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
-import {
-  POST,
-  POST_CORRECTION_REQUEST_DECISION,
-} from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -626,61 +623,4 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     expect(body.result?.correctionRequestId).toBeUndefined();
     expect(body.result?.approvalStatus).not.toBe("pending_approval");
   });
-
-  it.each([
-    "donor_relink",
-    "retry_staged_gift",
-    "crm_repost",
-    "metadata_update",
-  ])(
-    "refuses approving a stored %s request with 501 before opening a caller session or loading policy",
-    async (actionType) => {
-      const pendingRequest = {
-        id: REQUEST_ID,
-        tenant_id: TENANT_ID,
-        donation_id: DONATION_ID,
-        action_type: actionType,
-        status: "pending",
-        payload: { donorId: NEW_DONOR_ID },
-        reason: "Merged duplicate donor",
-        requested_by_profile_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        decided_by_profile_id: null,
-        decided_at: null,
-        decision_reason: null,
-        source_surface: "contribution_hub",
-        expected_revision: null,
-        idempotency_key: "req-idem-1",
-        applied_adjustment_id: null,
-        follow_up_task_id: null,
-        receipt_delivery_proposal: null,
-        created_at: "2026-12-01T07:05:00.000Z",
-        updated_at: "2026-12-01T07:05:00.000Z",
-      };
-
-      const { client: admin } = makeAdminStub({ pendingRequest });
-      mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-      mocks.requestCarriesSupabaseSession.mockReturnValue(true);
-
-      const refusedRes = await POST_CORRECTION_REQUEST_DECISION(
-        new NextRequest(
-          `http://localhost/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              decision: "approve",
-              reason: "Approved donor merge",
-            }),
-          },
-        ),
-        { params: Promise.resolve({ requestId: REQUEST_ID }) },
-      );
-
-      expect(refusedRes.status).toBe(501);
-      expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-      expect(admin.from).not.toHaveBeenCalledWith(
-        "contribution_approval_policies",
-      );
-    },
-  );
 });

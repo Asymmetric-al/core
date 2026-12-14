@@ -1,10 +1,8 @@
 import { membershipHasCapability } from "@asym/auth/context";
 
 import { deliverApprovalEmailNotifications } from "./approval-notification-email";
-import {
-  loadContributionCorrectionRequest,
-  loadCorrectionApprovalPolicy,
-} from "./correction-requests";
+import { loadCorrectionApprovalPolicy } from "./operations";
+import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 import { readAllPages } from "../../shared/read-all-pages";
 import { listTenantMembers } from "../../shared/tenant-members";
@@ -12,13 +10,99 @@ import { createMissionControlTaskInSupabase } from "../mission-control-tasks";
 
 import type { ApprovalEmailDependencies } from "./approval-notification-email";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
-import type { ContributionCorrectionRequest } from "./correction-requests";
-import type { ContributionOperationAuditEventInput } from "./types";
+import type {
+  ContributionActionType,
+  ContributionOperationAuditEventInput,
+  ContributionSourceSurface,
+} from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
 type JsonRecord = Record<string, unknown>;
+
+export type CorrectionRequestStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "superseded";
+
+export interface ContributionCorrectionRequest {
+  id: string;
+  tenantId: string;
+  donationId: string;
+  actionType: ContributionActionType;
+  payload: Record<string, unknown>;
+  reason: string;
+  requestedByProfileId: string | null;
+  sourceSurface: ContributionSourceSurface;
+  status: CorrectionRequestStatus;
+  expectedRevision: string | null;
+  receiptDeliveryProposal: Record<string, unknown>;
+  decidedByProfileId: string | null;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  appliedAdjustmentId: string | null;
+  approvalTaskId: string | null;
+  followUpTaskId: string | null;
+  lastReminderAt: string | null;
+  escalatedAt: string | null;
+  createdAt: string;
+}
+
+function mapCorrectionRequestRow(
+  row: JsonRecord,
+): ContributionCorrectionRequest {
+  return {
+    id: asString(row.id) ?? "",
+    tenantId: asString(row.tenant_id) ?? "",
+    donationId: asString(row.donation_id) ?? "",
+    actionType: (asString(row.action_type) ??
+      "amount_correction") as ContributionActionType,
+    payload: isRecord(row.payload) ? row.payload : {},
+    reason: asString(row.reason) ?? "",
+    requestedByProfileId: asString(row.requested_by_profile_id),
+    sourceSurface: (asString(row.source_surface) ??
+      "api") as ContributionSourceSurface,
+    status: (asString(row.status) ?? "pending") as CorrectionRequestStatus,
+    expectedRevision: asString(row.expected_revision),
+    receiptDeliveryProposal: isRecord(row.receipt_delivery_proposal)
+      ? row.receipt_delivery_proposal
+      : {},
+    decidedByProfileId: asString(row.decided_by_profile_id),
+    decidedAt: asString(row.decided_at),
+    decisionReason: asString(row.decision_reason),
+    appliedAdjustmentId: asString(row.applied_adjustment_id),
+    approvalTaskId: asString(row.approval_task_id),
+    followUpTaskId: asString(row.follow_up_task_id),
+    lastReminderAt: asString(row.last_reminder_at),
+    escalatedAt: asString(row.escalated_at),
+    createdAt: asString(row.created_at) ?? new Date(0).toISOString(),
+  };
+}
+
+async function loadContributionCorrectionRequest(input: {
+  supabaseAdmin: SupabaseAdmin;
+  tenantId: string;
+  requestId: string;
+}): Promise<ContributionCorrectionRequest> {
+  const { data, error } = await input.supabaseAdmin
+    .from("contribution_correction_requests")
+    .select("*")
+    .eq("tenant_id", input.tenantId)
+    .eq("id", input.requestId)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (!isRecord(data)) {
+    throw new ApiHttpError(404, "Correction request not found.");
+  }
+
+  return mapCorrectionRequestRow(data);
+}
 
 type ApprovalSlaDeliveryResult = {
   notificationsCreated: number;

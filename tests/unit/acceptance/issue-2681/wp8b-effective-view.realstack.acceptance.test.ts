@@ -1188,8 +1188,8 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const donorId of [reviewDonor, anonDonor, namedDonor]) {
           await db.query(
-            "INSERT INTO public.follower_requests (tenant_id, missionary_id, ministry_assignment_id, donor_id, status) VALUES ($1, $2, $4, $3, 'pending')",
-            [fx.A.tenant, workerUserId, donorId, workerId],
+            "INSERT INTO public.follower_requests (tenant_id, ministry_assignment_id, donor_id, status) VALUES ($1, $3, $2, 'pending')",
+            [fx.A.tenant, donorId, workerId],
           );
         }
 
@@ -1374,14 +1374,14 @@ describe.skipIf(!ADMIN_URL)(
           donorNamedA,
         ]) {
           await db.query(
-            "INSERT INTO public.follower_requests (tenant_id, missionary_id, ministry_assignment_id, donor_id, status) VALUES ($1, $2, $4, $3, 'pending')",
-            [fx.A.tenant, workerA.userId, d.id, workerA.workerId],
+            "INSERT INTO public.follower_requests (tenant_id, ministry_assignment_id, donor_id, status) VALUES ($1, $3, $2, 'pending')",
+            [fx.A.tenant, d.id, workerA.workerId],
           );
         }
 
         await db.query(
-          "INSERT INTO public.follower_requests (tenant_id, missionary_id, ministry_assignment_id, donor_id, status) VALUES ($1, $2, $4, $3, 'pending')",
-          [fx.A.tenant, workerB.userId, donorOnlyB.id, workerB.workerId],
+          "INSERT INTO public.follower_requests (tenant_id, ministry_assignment_id, donor_id, status) VALUES ($1, $3, $2, 'pending')",
+          [fx.A.tenant, donorOnlyB.id, workerB.workerId],
         );
 
         const postGift = async (

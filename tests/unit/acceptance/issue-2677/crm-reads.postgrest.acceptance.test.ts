@@ -147,17 +147,18 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           dualParty.rows[0]!.party_id,
         ],
       );
+      const staleLegacyLogin = "33333333-3333-3333-3333-333333333333";
+
       await db.query(
-        "insert into public.donors (id,tenant_id,party_id,missionary_id,ministry_assignment_id,name,tags) values ($1,$4,public.donor_party_for_insert($4,null,$8,null),$6,$10,$8,array[$8]),($2,$4,public.donor_party_for_insert($4,null,$8,null),$7,null,$8,array[$8]),($3,$5,public.donor_party_for_insert($5,null,$8,null),$7,null,$8,array[$9])",
+        "insert into public.donors (id,tenant_id,party_id,missionary_id,ministry_assignment_id,name,tags) values ($1,$4,public.donor_party_for_insert($4,null,$8,null),null,$6,$8,array[$8]),($2,$4,public.donor_party_for_insert($4,null,$8,null),$7,null,$8,array[$8]),($3,$5,public.donor_party_for_insert($5,null,$8,null),null,null,$8,array[$9])",
         [
           ...donorIds,
           tenantA,
           tenantB,
           otherProfile,
-          "33333333-3333-3333-3333-333333333333",
+          staleLegacyLogin,
           marker,
           `${marker}-B`,
-          otherProfile,
         ],
       );
       donorPartyIds = (

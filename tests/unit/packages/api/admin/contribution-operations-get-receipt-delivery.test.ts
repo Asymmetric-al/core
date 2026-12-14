@@ -266,10 +266,9 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/correction-requests",
-  () => ({
-    decideContributionCorrectionRequest: vi.fn(),
-    loadContributionCorrectionRequest: vi.fn(),
+  "../../../../../packages/api/src/admin/contribution-operations/operations",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
   }),
 );
@@ -959,7 +958,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     },
   );
 
-  it("GET answers the gift's correction requests with whether this viewer may decide each: an administrator another's, not their own; finance staff neither", async () => {
+  it("GET answers viewerCanDecide false for every legacy correction request, even for an administrator viewing another requester's pending request", async () => {
     const decidable = async () =>
       (
         await contributionOf({
@@ -998,7 +997,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     });
     await expect(decidable()).resolves.toEqual([
       ["request-own", false],
-      ["request-other", true],
+      ["request-other", false],
     ]);
   });
 

@@ -147,12 +147,6 @@ export interface ContributionCorrectionRecordInput {
   providerOutcome?: ContributionProviderOutcome | null;
 }
 
-export interface CorrectionRequestApprovalContext {
-  requestId: string;
-  deciderProfileId: string | null;
-  decisionReason: string | null;
-}
-
 export interface ContributionActionResult<TContribution = unknown> {
   canonicalContribution: TContribution;
   auditEventId: string;
@@ -205,27 +199,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
   }>;
-  applyCorrection?: (input: {
-    tenantId: string;
-    contributionId: string;
-    actionType: ContributionActionType;
-    payload: Record<string, unknown>;
-    reason: string;
-    actorProfileId: string | null;
-    sourceSurface: ContributionSourceSurface;
-    actorCapabilities?: string[];
-    expectedRevision?: string | null;
-    idempotencyKey?: string | null;
-    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  }) => Promise<{
-    before?: Record<string, unknown> | null;
-    after?: Record<string, unknown> | null;
-    status?: "pending" | "applied" | "failed" | "voided";
-    adjustmentId?: string | null;
-    idempotentReplay?: boolean;
-    decisionRecorded?: boolean;
-    receiptOutcome?: ReceiptDeliveryOutcome | null;
-  }>;
   sendCorrectionNotification?: (input: {
     tenantId: string;
     actionType: ContributionActionType;
@@ -250,40 +223,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     tenantId: string;
     contributionId: string;
   }) => Promise<TContribution>;
-  /** Persists a pending correction request (ADR-CD-005); returns its id. */
-  createCorrectionRequest?: (input: {
-    tenantId: string;
-    contributionId: string;
-    actionType: ContributionActionType;
-    payload: Record<string, unknown>;
-    reason: string;
-    requestedByProfileId: string | null;
-    sourceSurface: ContributionSourceSurface;
-    expectedRevision?: string | null;
-    idempotencyKey?: string | null;
-    legacyIdempotencyKey?: string | null;
-    /** Requester's proposed updated receipt delivery action (ADR-CD-030). */
-    receiptDeliveryProposal?: Record<string, unknown> | null;
-  }) => Promise<string>;
-  /**
-   * Validates that an approved request can be applied and returns the
-   * persisted payload/reason. The implementation must verify tenant,
-   * contribution, action type, approved status, ownership policy, and payload
-   * consistency before the executor bypasses request creation.
-   */
-  validateApprovedCorrectionRequest?: (input: {
-    tenantId: string;
-    contributionId: string;
-    actionType: ContributionActionType;
-    approvedRequestId: string;
-    actorProfileId: string | null;
-    actorCapabilities?: string[];
-    expectedRevision?: string | null;
-    requestedPayload: Record<string, unknown>;
-  }) => Promise<{
-    payload: Record<string, unknown>;
-    reason?: string | null;
-  }>;
 }
 
 export interface ExecuteContributionActionInput<TContribution = unknown> {
@@ -298,12 +237,6 @@ export interface ExecuteContributionActionInput<TContribution = unknown> {
    * suppression) applies and high-risk corrections create requests.
    */
   approvalPolicy?: CorrectionApprovalPolicy;
-  /**
-   * Set when an approver applies a previously approved correction request;
-   * bypasses request creation but never audit, reasons, or idempotency.
-   */
-  approvedRequestId?: string | null;
-  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
   sourceSurface: ContributionSourceSurface;
   contributionId: string;
   stagedGiftId?: string | null;
