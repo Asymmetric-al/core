@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { defineConfig, devices } from "@playwright/test";
 import type { PlaywrightTestConfig } from "@playwright/test";
 
@@ -220,7 +218,21 @@ export function defineBoneyardConfig(
     isLocalBaseUrl(baseURL) &&
     !(surface.skipWebServerWhenBaseUrlConfigured && baseUrlConfigured);
 
-  return defineConfig({
+  const webServerEnv: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) {
+      webServerEnv[key] = value;
+    }
+  }
+
+  webServerEnv.E2E_AUTH_BYPASS = env.E2E_AUTH_BYPASS || "true";
+  webServerEnv.E2E_AUTH_TENANT_ID =
+    env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001";
+  // The E2E cookie is chosen by port for the default ports only.
+  webServerEnv.ASYM_E2E_AUTH_SURFACE = surface.app;
+
+  const config: PlaywrightTestConfig = {
     testDir: "./tests/e2e",
     testIgnore: ["**/n2-on-*.spec.ts", "**/public-release.spec.ts"],
     outputDir: `test-results/${surface.projectName}`,
@@ -228,13 +240,12 @@ export function defineBoneyardConfig(
     forbidOnly: !!env.CI,
     retries: env.CI ? 2 : 0,
     workers: getWorkerCount(env),
-    ...(surface.testTimeout ? { timeout: surface.testTimeout } : {}),
     expect: { timeout: EXPECT_TIMEOUT_MS },
     reporter: [
       ["list"],
-      ...playwrightSummaryReporters(path.resolve(__dirname, "..", "..")).map(
-        (file): [string] => [file],
-      ),
+      ...playwrightSummaryReporters(process.cwd()).map((file): [string] => [
+        file,
+      ]),
     ],
     use: {
       baseURL,
@@ -256,17 +267,16 @@ export function defineBoneyardConfig(
             env,
           ),
           url: baseURL,
-          env: {
-            ...env,
-            E2E_AUTH_BYPASS: env.E2E_AUTH_BYPASS || "true",
-            E2E_AUTH_TENANT_ID:
-              env.E2E_AUTH_TENANT_ID || "00000000-0000-0000-0000-000000000001",
-            // The E2E cookie is chosen by port for the default ports only.
-            ASYM_E2E_AUTH_SURFACE: surface.app,
-          } as Record<string, string>,
+          env: webServerEnv,
           reuseExistingServer: shouldReuseExistingServer(env),
           timeout: DEFAULT_WEB_SERVER_TIMEOUT_MS,
         }
       : undefined,
-  });
+  };
+
+  if (surface.testTimeout !== undefined) {
+    config.timeout = surface.testTimeout;
+  }
+
+  return defineConfig(config);
 }

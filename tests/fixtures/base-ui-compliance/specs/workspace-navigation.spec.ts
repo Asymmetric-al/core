@@ -2,6 +2,78 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test } from "./test";
 
+import type { Page, TestInfo } from "@playwright/test";
+
+const WORKSPACE_PALETTES = [
+  {
+    workspace: "donor",
+    dialogName: "Donor navigation",
+    settingsPath: "/donor-dashboard/settings",
+  },
+  {
+    workspace: "missionary",
+    dialogName: "Missionary navigation",
+    settingsPath: "/settings",
+  },
+] as const;
+
+async function applyDarkClassIfConfigured(page: Page, testInfo: TestInfo) {
+  if (testInfo.project.use.colorScheme === "dark") {
+    await page
+      .locator("html")
+      .evaluate((element) => element.classList.add("dark"));
+  }
+}
+
+async function expectMissionaryHeaderControls(
+  page: Page,
+  workspace: "donor" | "missionary",
+) {
+  if (workspace !== "missionary") {
+    return;
+  }
+
+  await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Toggle theme" })).toHaveCount(
+    0,
+  );
+  // Help left the header for the account menu ("About this app"), whose
+  // trigger keeps a full touch target.
+  await expect(
+    page.getByRole("button", { name: "Help", exact: true }),
+  ).toHaveCount(0);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+
+  if (phone) {
+    await page
+      .locator("header")
+      .getByRole("button", { name: "Toggle Sidebar", exact: true })
+      .click();
+  }
+
+  const account = page.getByRole("button", {
+    name: "Account menu for Avery Lopez",
+    exact: true,
+  });
+
+  const accountSize = await account.boundingBox();
+  expect(accountSize?.width).toBeGreaterThanOrEqual(44);
+  expect(accountSize?.height).toBeGreaterThanOrEqual(44);
+  await account.click();
+  await expect(
+    page.getByRole("menuitem", { name: "About this app", exact: true }),
+  ).toHaveAttribute("href", "/help/about");
+  await page.keyboard.press("Escape");
+  await expect(account).toBeFocused();
+
+  if (phone) {
+    await page.keyboard.press("Escape");
+    await expect(account).toBeHidden();
+  }
+}
+
 test("missionary public routes never mount or intercept workspace search", async ({
   page,
 }) => {
@@ -33,7 +105,10 @@ test("missionary public routes never mount or intercept workspace search", async
         cancelable: true,
       });
 
-      window.dispatchEvent(shortcut);
+      const dispatchShortcut = (event: KeyboardEvent) =>
+        window.dispatchEvent(event);
+
+      dispatchShortcut(shortcut);
 
       return shortcut.defaultPrevented;
     });
@@ -49,11 +124,7 @@ test("shared palette preserves light and dark token contrast and keyboard dismis
 }, testInfo) => {
   await page.goto("/workspace.html?workspace=shared");
 
-  if (testInfo.project.use.colorScheme === "dark") {
-    await page
-      .locator("html")
-      .evaluate((element) => element.classList.add("dark"));
-  }
+  await applyDarkClassIfConfigured(page, testInfo);
 
   const trigger = page.getByRole("button", { name: "Search shared pages" });
   await trigger.click();
@@ -72,7 +143,7 @@ test("shared palette preserves light and dark token contrast and keyboard dismis
   await expect(trigger).toBeFocused();
 });
 
-for (const workspace of ["donor", "missionary"] as const) {
+for (const { workspace, dialogName, settingsPath } of WORKSPACE_PALETTES) {
   test(`${workspace} palette supports keyboard navigation and Escape focus return`, async ({
     page,
   }) => {
@@ -83,54 +154,13 @@ for (const workspace of ["donor", "missionary"] as const) {
     });
 
     await expect(page.locator("html")).toHaveClass(/light/);
-
-    if (workspace === "missionary") {
-      await expect(
-        page.getByRole("button", { name: "Notifications" }),
-      ).toHaveCount(0);
-      await expect(
-        page.getByRole("button", { name: "Toggle theme" }),
-      ).toHaveCount(0);
-      // Help left the header for the account menu ("About this app"), whose
-      // trigger keeps a full touch target.
-      await expect(
-        page.getByRole("button", { name: "Help", exact: true }),
-      ).toHaveCount(0);
-      const phone = (page.viewportSize()?.width ?? 1280) < 768;
-
-      if (phone) {
-        await page
-          .locator("header")
-          .getByRole("button", { name: "Toggle Sidebar", exact: true })
-          .click();
-      }
-
-      const account = page.getByRole("button", {
-        name: "Account menu for Avery Lopez",
-        exact: true,
-      });
-
-      const accountSize = await account.boundingBox();
-      expect(accountSize?.width).toBeGreaterThanOrEqual(44);
-      expect(accountSize?.height).toBeGreaterThanOrEqual(44);
-      await account.click();
-      await expect(
-        page.getByRole("menuitem", { name: "About this app", exact: true }),
-      ).toHaveAttribute("href", "/help/about");
-      await page.keyboard.press("Escape");
-      await expect(account).toBeFocused();
-
-      if (phone) {
-        await page.keyboard.press("Escape");
-        await expect(account).toBeHidden();
-      }
-    }
+    await expectMissionaryHeaderControls(page, workspace);
 
     await trigger.focus();
     await page.keyboard.press("Control+k");
 
     const dialog = page.getByRole("dialog", {
-      name: `${workspace === "donor" ? "Donor" : "Missionary"} navigation`,
+      name: dialogName,
     });
 
     const search = dialog.getByRole("combobox", {
@@ -157,9 +187,7 @@ for (const workspace of ["donor", "missionary"] as const) {
     await page.keyboard.press("Enter");
     await expect(
       page.getByRole("status", { name: "Navigation destination" }),
-    ).toHaveText(
-      workspace === "donor" ? "/donor-dashboard/settings" : "/settings",
-    );
+    ).toHaveText(settingsPath);
     await expect(dialog).toBeHidden();
     const note = page.getByRole("textbox", { name: "Workspace note" });
     await note.focus();

@@ -36,9 +36,47 @@ const { demo: DEMO, second: SECOND, foreign: FOREIGN } = TENANTS;
 const expect = baseExpect.configure({ timeout: 90_000 });
 const production = signsInThroughStub;
 
-test.beforeEach(({}, testInfo) => {
+declare global {
+  interface Window {
+    __tenantDoc?: boolean;
+    __reportCareRow?: (text: string) => void;
+  }
+}
+
+function requireValue<T>(value: T | undefined, label: string): T {
+  if (value === undefined) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
+function watchCareRows() {
+  const report = window.__reportCareRow;
+
+  if (!report) {
+    return;
+  }
+
+  const check = () => {
+    const text = document.documentElement.textContent ?? "";
+    const row = /Person \d\d/.exec(text);
+
+    if (row) {
+      report(row[0]);
+    }
+  };
+
+  new MutationObserver(check).observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+  });
+}
+
+test.beforeEach(() => {
   test.skip(
-    testInfo.project.name !== "admin-boneyard",
+    test.info().project.name !== "admin-boneyard",
     "Mission Control surface project only",
   );
 });
@@ -93,7 +131,7 @@ async function serveMemberCareFixtures(page: Page) {
 }
 
 function baseURL(): string {
-  return test.info().project.use.baseURL!;
+  return requireValue(test.info().project.use.baseURL, "project baseURL");
 }
 
 function personLink(page: Page, name: string) {
@@ -105,22 +143,18 @@ function personLink(page: Page, name: string) {
 
 async function markDocument(page: Page) {
   await page.evaluate(() => {
-    (window as unknown as { __tenantDoc?: boolean }).__tenantDoc = true;
+    window.__tenantDoc = true;
   });
 }
 
 async function documentMarked(page: Page) {
-  return await page.evaluate(
-    () => (window as unknown as { __tenantDoc?: boolean }).__tenantDoc === true,
-  );
+  return await page.evaluate(() => window.__tenantDoc === true);
 }
 
 async function waitForNewDocument(page: Page) {
-  await page.waitForFunction(
-    () => (window as unknown as { __tenantDoc?: boolean }).__tenantDoc !== true,
-    undefined,
-    { timeout: 120_000 },
-  );
+  await page.waitForFunction(() => window.__tenantDoc !== true, undefined, {
+    timeout: 120_000,
+  });
 }
 
 test("a deep link to a tenant the person does not belong to is refused before the page shell, and switches nothing", async ({
@@ -135,9 +169,12 @@ test("a deep link to a tenant the person does not belong to is refused before th
 
     const body = await raw.text();
     expect(raw.status()).toBe(307);
-    expect(new URL(raw.headers().location!, baseURL()).pathname).toBe(
-      "/no-access",
-    );
+    expect(
+      new URL(
+        requireValue(raw.headers().location, "redirect location"),
+        baseURL(),
+      ).pathname,
+    ).toBe("/no-access");
     // The proxy answered: no page markup, no shell, no scope.
     expect(body).not.toMatch(/<html|<body|data-tenant-scope/i);
   }
@@ -170,9 +207,12 @@ test("a signed-in person with only a missionary row is refused by the proxy, or 
   // A missionary row is not a staff row: the proxy refuses, or, in
   // development, never admits the bypass role at all.
   expect(raw.status()).toBe(307);
-  expect(new URL(raw.headers().location!, baseURL()).pathname).toBe(
-    signsInThroughStub ? "/no-access" : "/login",
-  );
+  expect(
+    new URL(
+      requireValue(raw.headers().location, "redirect location"),
+      baseURL(),
+    ).pathname,
+  ).toBe(signsInThroughStub ? "/no-access" : "/login");
   expect(await raw.text()).not.toMatch(/data-tenant-scope/);
 });
 
@@ -180,6 +220,17 @@ test("the page renders with the scope the proxy decided, so the rewrite stayed i
   page,
 }) => {
   const admin = fixturePerson("demoAdmin");
+
+  const adminMembership = requireValue(
+    admin.memberships[0],
+    "admin membership",
+  );
+
+  const secondTenantMembership = requireValue(
+    fixturePerson("twoTenants").memberships[1],
+    "twoTenants second membership",
+  );
+
   await signInAs(page, "admin", "demoAdmin", baseURL());
 
   // Forged scope headers from the client are ignored.
@@ -187,7 +238,7 @@ test("the page renders with the scope the proxy decided, so the rewrite stayed i
     await page.request.get(tenantPath(DEMO, "/care"), {
       headers: {
         "x-asym-tenant": SECOND,
-        "x-asym-assignment": fixturePerson("twoTenants").memberships[1]!.id,
+        "x-asym-assignment": secondTenantMembership.id,
         "x-asym-address-prefix": `/${SECOND}`,
       },
     })
@@ -196,9 +247,7 @@ test("the page renders with the scope the proxy decided, so the rewrite stayed i
   // Record D-19: a rewrite treated as external would have rendered this page
   // with no scope, or failed loudly.
   expect(html).toContain(`data-tenant-scope="/${DEMO}"`);
-  expect(html).toContain(
-    `data-tenant-assignment="${admin.memberships[0]!.id}"`,
-  );
+  expect(html).toContain(`data-tenant-assignment="${adminMembership.id}"`);
 });
 
 test("a page address that names a sub-role the person does not hold opens under their one assignment", async ({
@@ -218,9 +267,15 @@ test("a page address that names a sub-role the person does not hold opens under 
 
   await page.goto(tenantPath(DEMO, "/care", "finance"));
   await expect(page).toHaveURL(new RegExp(`/${DEMO}/care$`));
+
+  const demoAdminMembership = requireValue(
+    fixturePerson("demoAdmin").memberships[0],
+    "demoAdmin membership",
+  );
+
   expect(await documentScope(page)).toEqual({
     prefix: `/${DEMO}`,
-    assignment: fixturePerson("demoAdmin").memberships[0]!.id,
+    assignment: demoAdminMembership.id,
   });
 });
 
@@ -228,7 +283,9 @@ test("a person with finance and member-care rows chooses one and acts under it, 
   page,
 }) => {
   const person = fixturePerson("twoRows");
-  const [finance, care] = person.memberships;
+  const [financeRaw, careRaw] = person.memberships;
+  const finance = requireValue(financeRaw, "finance membership");
+  const care = requireValue(careRaw, "care membership");
   await serveMemberCareFixtures(page);
   await signInAs(page, "admin", "twoRows", baseURL());
 
@@ -258,18 +315,20 @@ test("a person with finance and member-care rows chooses one and acts under it, 
   expect(await documentMarked(page)).toBe(false);
   expect(await documentScope(page)).toEqual({
     prefix: `/${DEMO}~member_care`,
-    assignment: care!.id,
+    assignment: care.id,
   });
 
   // The finance row is reachable only under its own suffix.
   await page.goto(tenantPath(DEMO, "/care/directory", "finance"));
-  expect((await documentScope(page)).assignment).toBe(finance!.id);
+  expect((await documentScope(page)).assignment).toBe(finance.id);
 });
 
 test("a user with memberships in both fixture tenants reaches each organization only under its own address", async ({
   page,
 }) => {
-  const [inDemo, inSecond] = fixturePerson("twoTenants").memberships;
+  const [inDemoRaw, inSecondRaw] = fixturePerson("twoTenants").memberships;
+  const inDemo = requireValue(inDemoRaw, "demo membership");
+  const inSecond = requireValue(inSecondRaw, "second membership");
   await signInAs(page, "admin", "twoTenants", baseURL());
 
   // No tenant in the address: the person chooses.
@@ -284,13 +343,13 @@ test("a user with memberships in both fixture tenants reaches each organization 
   await page.waitForURL(`**/${SECOND}/care`);
   expect(await documentScope(page)).toEqual({
     prefix: `/${SECOND}`,
-    assignment: inSecond!.id,
+    assignment: inSecond.id,
   });
 
   await page.goto(tenantPath(DEMO, "/care"));
   expect(await documentScope(page)).toEqual({
     prefix: `/${DEMO}`,
-    assignment: inDemo!.id,
+    assignment: inDemo.id,
   });
 
   await page.goto(tenantPath(FOREIGN, "/care"));
@@ -349,7 +408,8 @@ test("navigation between the list and a detail page stays soft, with every addre
   await markDocument(page);
   const before = documents.length;
 
-  expect(await personLink(page, "Person 01").getAttribute("href")).toBe(
+  await expect(personLink(page, "Person 01")).toHaveAttribute(
+    "href",
     `${prefix}/care/directory/p-01`,
   );
   await personLink(page, "Person 01").click();
@@ -396,7 +456,9 @@ test("a server redirect keeps the tenant prefix", async ({ page }) => {
   await signInAs(page, "admin", "demoAdmin", baseURL());
 
   await page.goto(tenantPath(DEMO, "/contributions/gift-1"));
-  await page.waitForURL(`**/${DEMO}/contributions?gift=gift-1`);
+  await expect(page).toHaveURL(
+    new RegExp(`/${DEMO}/contributions\\?gift=gift-1$`),
+  );
 });
 
 test("sign-in returns to the prefixed address", async ({ page }) => {
@@ -431,19 +493,19 @@ test("sign-in, the callback's landing and the recovery steps keep the browser's 
   expect(landing.status()).toBe(307);
   expect(landing.headers().location).toBe(`/${DEMO}`);
 
-  for (const path of [
+  for (const accountPath of [
     "/forgot-password",
     "/forgot-password/reset",
     "/auth/callback",
   ]) {
     // Built by hand: the link helpers never put an account path under a
     // prefix, so this is an address typed or kept from before.
-    const prefixed = await page.request.get(`/${DEMO}${path}`, {
+    const prefixed = await page.request.get(`/${DEMO}${accountPath}`, {
       maxRedirects: 0,
     });
 
-    expect(prefixed.status(), path).toBe(307);
-    expect(prefixed.headers().location, path).toBe(path);
+    expect(prefixed.status(), accountPath).toBe(307);
+    expect(prefixed.headers().location, accountPath).toBe(accountPath);
   }
 });
 
@@ -498,7 +560,8 @@ test.describe("production build", () => {
     await page.context().clearCookies();
     const documents = trackDocumentLoads(page);
     await page.goto("/login");
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
+    await expect(page.getByLabel("Email")).toBeVisible();
     await page.getByLabel("Email").fill(`${person.userId}@example.test`);
     await page.getByLabel("Password", { exact: true }).fill("stub-password");
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -511,7 +574,13 @@ test.describe("production build", () => {
       .first()
       .click();
     await page.waitForURL(/\/web-studio(\/|$)/);
-    await page.waitForLoadState("networkidle");
+    await page.waitForLoadState("load");
+    await expect(
+      page
+        .getByTestId("web-studio-native-shell")
+        .or(page.getByText("Web Studio", { exact: true }))
+        .first(),
+    ).toBeVisible({ timeout: 60_000 });
     const toWebStudio = documents.slice(signedIn.length);
     test.info().annotations.push({
       type: "documents",
@@ -528,12 +597,6 @@ test.describe("production build", () => {
     // its sign-in view, whose one mark is the Web Studio brand (it has no
     // heading or landmark); a person with an account sees the native shell.
     // Mission Control's chrome, which also names Web Studio, is gone.
-    await expect(
-      page
-        .getByTestId("web-studio-native-shell")
-        .or(page.getByText("Web Studio", { exact: true }))
-        .first(),
-    ).toBeVisible({ timeout: 60_000 });
     await expect(
       page.getByRole("button", { name: /open profile menu/i }),
     ).toHaveCount(0);
@@ -594,7 +657,8 @@ test.describe("production build", () => {
   test("a link prefetched before the person's row is revoked renders no row of the organization, and the click ends on the refusal page (D-18: Member Care requires care.access)", async ({
     page,
   }) => {
-    const [only] = fixturePerson("demoCare").memberships;
+    const [onlyRaw] = fixturePerson("demoCare").memberships;
+    const only = requireValue(onlyRaw, "demoCare membership");
     let revoked = false;
     // Member care answers as the resolver does: the rows while the row is
     // live, the scope's refusal once it is revoked.
@@ -640,7 +704,11 @@ test.describe("production build", () => {
 
       await expect(memberCare).toBeVisible();
       await expect
-        .poll(() => prefetches.some(({ path }) => path === `/${DEMO}/care`))
+        .poll(() =>
+          prefetches.some(
+            ({ path: prefetchedPath }) => prefetchedPath === `/${DEMO}/care`,
+          ),
+        )
         .toBe(true);
       // Every prefetch the page made has answered (JR13: the condition, not
       // a quiet network).
@@ -653,30 +721,9 @@ test.describe("production build", () => {
         recorded.push(text);
       });
 
-      const watchCareRows = () => {
-        const report = (
-          window as unknown as { __reportCareRow(text: string): void }
-        ).__reportCareRow;
-
-        const check = () => {
-          const text = document.documentElement.innerText ?? "";
-          const row = /Person \d\d/.exec(text);
-
-          if (row) {
-            report(row[0]);
-          }
-        };
-
-        new MutationObserver(check).observe(document.documentElement, {
-          subtree: true,
-          childList: true,
-          characterData: true,
-        });
-      };
-
       await page.addInitScript(watchCareRows);
       await page.evaluate(watchCareRows);
-      await revokeMembership(page, "admin", "demoCare", only!.id, baseURL());
+      await revokeMembership(page, "admin", "demoCare", only.id, baseURL());
       revoked = true;
 
       await memberCare.click();
@@ -743,7 +790,9 @@ test.describe("production build", () => {
     await page.goto(tenantPath(DEMO, "/care/directory"));
     await expect(personLink(page, "Person 01")).toBeVisible();
     await expect
-      .poll(() => prefetches.some(({ path }) => path === home))
+      .poll(() =>
+        prefetches.some(({ path: prefetchedPath }) => prefetchedPath === home),
+      )
       .toBe(true);
 
     const marks = [
@@ -753,7 +802,9 @@ test.describe("production build", () => {
       "crmRecordCount",
     ];
 
-    const homePrefetches = prefetches.filter(({ path }) => path === home);
+    const homePrefetches = prefetches.filter(
+      ({ path: prefetchedPath }) => prefetchedPath === home,
+    );
 
     for (const { path: prefetched, body } of homePrefetches) {
       const text = await body;

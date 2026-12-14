@@ -6,7 +6,12 @@
     "allowJs": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
-    "incremental": false
+    "incremental": false,
+    "paths": {
+      "@tanstack/react-query": [
+        "../packages/database/node_modules/@tanstack/react-query/build/modern/index.d.ts"
+      ]
+    }
   },
   "include": ["**/*.ts", "**/*.tsx", "**/*.mts"],
   "exclude": [

@@ -7,16 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  parse,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import path from "node:path";
 
 import type {
   FullConfig,
@@ -26,6 +17,23 @@ import type {
   TestCase,
   TestResult,
 } from "@playwright/test/reporter";
+import { z } from "zod";
+
+const errnoSchema = z.object({ code: z.string().optional() });
+
+const networkEntrySchema = z.object({
+  method: z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]),
+  status: z.number().int().min(100).max(599),
+  url: z.string(),
+});
+
+const evidencePayloadSchema = z.object({
+  url: z.unknown().optional(),
+  title: z.unknown().optional(),
+  heading: z.unknown().optional(),
+  visiblePasswordInputs: z.unknown().optional(),
+  network: z.unknown().optional(),
+});
 
 const secretKeys = [
   "QA_TEST_EMAIL",
@@ -59,9 +67,9 @@ function secretRepresentations() {
         encodeURIComponent(secret),
         new URLSearchParams({ value: secret }).toString().slice(6),
         base64,
-        base64.replace(/=+$/u, ""),
+        base64.replace(/[=]+$/u, ""),
         base64url,
-        base64url.replace(/=+$/u, ""),
+        base64url.replace(/[=]+$/u, ""),
       ]) {
         variants.add(variant);
       }
@@ -72,9 +80,13 @@ function secretRepresentations() {
 }
 
 function redact(value: unknown, limit = 200): string | null {
-  if (typeof value !== "string") {
+  const parsed = z.string().safeParse(value);
+
+  if (!parsed.success) {
     return null;
   }
+
+  const text = parsed.data;
 
   const patterns = secretRepresentations().map((variant) =>
     variant
@@ -90,23 +102,25 @@ function redact(value: unknown, limit = 200): string | null {
   // One replacement pass avoids rescanning the replacement marker. This is a
   // bounded set of known representations, not arbitrary obfuscation detection.
   const redacted = patterns.length
-    ? value.replaceAll(new RegExp(patterns.join("|"), "gu"), "[redacted]")
-    : value;
+    ? text.replaceAll(new RegExp(patterns.join("|"), "gu"), "[redacted]")
+    : text;
 
   return redacted.slice(0, limit);
 }
 
-function canonicalPath(path: string): string {
-  let current = resolve(path);
+function canonicalPath(targetPath: string): string {
+  let current = path.resolve(targetPath);
   const missing: string[] = [];
 
   for (;;) {
     try {
-      return resolve(realpathSync(current), ...missing);
+      return path.resolve(realpathSync(current), ...missing);
     } catch (error) {
       // Follow the nearest existing parent for new run directories. A dangling
       // symlink or inaccessible/non-directory parent is not a missing suffix.
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      const parsedError = errnoSchema.safeParse(error);
+
+      if (!parsedError.success || parsedError.data.code !== "ENOENT") {
         throw error;
       }
 
@@ -114,26 +128,26 @@ function canonicalPath(path: string): string {
         throw error;
       }
 
-      const parent = dirname(current);
+      const parent = path.dirname(current);
 
       if (parent === current) {
         throw error;
       }
 
-      missing.unshift(basename(current));
+      missing.unshift(path.basename(current));
       current = parent;
     }
   }
 }
 
-function inside(root: string, path: string) {
-  const child = relative(root, path);
+function inside(root: string, targetPath: string) {
+  const child = path.relative(root, targetPath);
 
   return (
     child !== "" &&
     child !== ".." &&
-    !child.startsWith(`..${sep}`) &&
-    !isAbsolute(child)
+    !child.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(child)
   );
 }
 
@@ -150,7 +164,7 @@ export function assertSmokeArtifactDirectories(
       const existing = lstatSync(directory, { throwIfNoEntry: false });
 
       return (
-        directory === parse(directory).root ||
+        directory === path.parse(directory).root ||
         directory === workspace ||
         inside(directory, workspace) ||
         Boolean(existing && !existing.isDirectory())
@@ -172,57 +186,43 @@ export function assertSmokeArtifactDirectories(
 }
 
 function safeEvidence(value: unknown) {
-  if (!value || typeof value !== "object") {
+  const parsed = evidencePayloadSchema.safeParse(value);
+
+  if (!parsed.success) {
     return null;
   }
 
-  const record = value as Record<string, unknown>;
+  const record = parsed.data;
+  const parsedUrl = z.string().safeParse(record.url);
   let location = null;
 
-  if (typeof record.url === "string") {
+  if (parsedUrl.success) {
     try {
-      const url = new URL(record.url);
+      const url = new URL(parsedUrl.data);
       location = { origin: redact(url.origin), pathname: redact(url.pathname) };
     } catch {
       // Invalid URLs carry no useful origin/path evidence.
     }
   }
 
+  const parsedVisibleCount = z.number().safeParse(record.visiblePasswordInputs);
+
   return {
     location,
     title: redact(record.title),
     heading: redact(record.heading, 120),
-    visiblePasswordInputs:
-      typeof record.visiblePasswordInputs === "number"
-        ? record.visiblePasswordInputs
-        : null,
+    visiblePasswordInputs: parsedVisibleCount.success
+      ? parsedVisibleCount.data
+      : null,
     network: Array.isArray(record.network)
       ? record.network.slice(-50).flatMap((entry: unknown) => {
-          if (!entry || typeof entry !== "object") {
+          const parsedEntry = networkEntrySchema.safeParse(entry);
+
+          if (!parsedEntry.success) {
             return [];
           }
 
-          const response = entry as Record<string, unknown>;
-
-          if (
-            typeof response.method !== "string" ||
-            ![
-              "GET",
-              "HEAD",
-              "POST",
-              "PUT",
-              "PATCH",
-              "DELETE",
-              "OPTIONS",
-            ].includes(response.method) ||
-            typeof response.status !== "number" ||
-            !Number.isInteger(response.status) ||
-            response.status < 100 ||
-            response.status > 599 ||
-            typeof response.url !== "string"
-          ) {
-            return [];
-          }
+          const response = parsedEntry.data;
 
           try {
             const url = new URL(response.url);
@@ -270,7 +270,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
   private prepared = false;
 
   constructor(options: { outputFolder: string }) {
-    this.reportDirectory = resolve(options.outputFolder);
+    this.reportDirectory = path.resolve(options.outputFolder);
   }
 
   onBegin(config: FullConfig, suite: Suite) {
@@ -341,7 +341,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
         .digest("hex")
         .slice(0, 20);
 
-      const directory = join(output, `safe-${id}-retry-${result.retry}`);
+      const directory = path.join(output, `safe-${id}-retry-${result.retry}`);
       this.evidenceFiles.push({ directory, record });
     }
 
@@ -377,7 +377,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
     for (const { directory, record } of this.evidenceFiles) {
       mkdirSync(directory, { recursive: true });
       writeFileSync(
-        join(directory, "evidence.json"),
+        path.join(directory, "evidence.json"),
         `${JSON.stringify(record, null, 2)}\n`,
       );
     }
@@ -388,11 +388,11 @@ export default class DevelopmentSmokeReporter implements Reporter {
       2,
     );
 
-    const sanitizedDirectory = join(this.reportDirectory, "sanitized");
+    const sanitizedDirectory = path.join(this.reportDirectory, "sanitized");
     mkdirSync(sanitizedDirectory, { recursive: true });
-    writeFileSync(join(sanitizedDirectory, "results.json"), `${json}\n`);
+    writeFileSync(path.join(sanitizedDirectory, "results.json"), `${json}\n`);
     writeFileSync(
-      join(sanitizedDirectory, "index.html"),
+      path.join(sanitizedDirectory, "index.html"),
       `<!doctype html><html lang="en"><meta charset="utf-8"><title>Smoke diagnostics</title><h1>Smoke diagnostics</h1><pre>${escapeHtml(json)}</pre></html>\n`,
     );
   }

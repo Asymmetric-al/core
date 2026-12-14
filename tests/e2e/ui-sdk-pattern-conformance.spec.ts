@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { ConsoleMessage, Locator, Page } from "@playwright/test";
+
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
 // UI SDK's testing kit checks any rendered widget against its WAI-ARIA
 // pattern: roles, names, states, one tab stop, and the pattern's keys driven
@@ -15,23 +16,57 @@ import type { Page } from "@playwright/test";
 // from a visible one.
 
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
-
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-
 const fixture = "tests/e2e/fixtures/ui-sdk-pattern-conformance.tsx";
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
+
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+};
+
+const consoleType = (message: ConsoleMessage) => message.type();
+
+async function requireElementId(locator: Locator): Promise<string> {
+  const id = await locator.getAttribute("id");
+
+  if (!id) {
+    throw new Error("Expected element to have an id attribute.");
+  }
+
+  return id;
+}
+
+async function verifyMultiComboboxStep(
+  page: Page,
+  search: Locator,
+  listbox: Locator,
+  key: "ArrowDown" | "ArrowUp" | null,
+  name: string | null,
+) {
+  if (key) {
+    await page.keyboard.press(key);
+  }
+
+  if (name) {
+    const targetOption = listbox.getByRole("option", { name, exact: true });
+    await expect(search).toHaveAttribute(
+      "aria-activedescendant",
+      await requireElementId(targetOption),
+    );
+    await expect(targetOption).toHaveAttribute("data-highlighted");
+  } else {
+    await expect(search).not.toHaveAttribute("aria-activedescendant", /.+/);
+    await expect(listbox.locator("[data-highlighted]")).toHaveCount(0);
+  }
+
+  await expect(search).toBeFocused();
+}
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(
+  bundleState.temporaryDirectory = await mkdtemp(
     path.join(os.tmpdir(), "core-ui-sdk-patterns-"),
   );
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -47,26 +82,24 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 120_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
+  bundleState.javascript = await readFile(bundle, "utf-8");
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
 async function mount(page: Page) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (consoleType(message) === "error") {
       errors.push(message.text());
     }
   });
@@ -76,8 +109,8 @@ async function mount(page: Page) {
   await page.setContent(
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>UI SDK pattern conformance</title></head><body><div id="root"></div></body></html>',
   );
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: javascript });
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
   await page.locator('main[data-ready="true"]').waitFor();
 
   return errors;
@@ -87,13 +120,21 @@ async function mount(page: Page) {
 // section.
 const check = (page: Page, widget: string, pattern: string) =>
   page.evaluate(
-    ([selector, name]) => window.__checkPattern!(selector!, name!),
+    ([selector, name]) => {
+      const runCheck = window.__checkPattern;
+
+      if (!runCheck) {
+        throw new Error("Expected window.__checkPattern to be registered.");
+      }
+
+      return runCheck(selector, name);
+    },
     [
       widget === "body" || widget.startsWith("[")
         ? widget
         : `[data-widget="${widget}"]`,
       pattern,
-    ],
+    ] as const,
   );
 
 const widget = (page: Page, id: string) =>
@@ -194,7 +235,7 @@ test("an open filterable menu filters as you type while the arrow keys reach its
     await expect(item).toHaveAttribute("data-highlighted");
     await expect(search).toHaveAttribute(
       "aria-activedescendant",
-      (await item.getAttribute("id"))!,
+      await requireElementId(item),
     );
     await expect(search).toBeFocused();
   }
@@ -275,7 +316,7 @@ test("an open combobox follows the combobox pattern and shows its empty state", 
     await page.keyboard.press("ArrowDown");
     await expect(search).toHaveAttribute(
       "aria-activedescendant",
-      (await page.getByRole("option", { name }).getAttribute("id"))!,
+      await requireElementId(page.getByRole("option", { name })),
     );
     await expect(search).toBeFocused();
   }
@@ -329,22 +370,7 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
     ["ArrowUp", "Prayer request"],
     ["ArrowUp", "Billing"],
   ] as const) {
-    if (key) {
-      await page.keyboard.press(key);
-    }
-
-    if (name) {
-      await expect(search).toHaveAttribute(
-        "aria-activedescendant",
-        (await option(name).getAttribute("id"))!,
-      );
-      await expect(option(name)).toHaveAttribute("data-highlighted");
-    } else {
-      await expect(search).not.toHaveAttribute("aria-activedescendant", /.+/);
-      await expect(listbox.locator("[data-highlighted]")).toHaveCount(0);
-    }
-
-    await expect(search).toBeFocused();
+    await verifyMultiComboboxStep(page, search, listbox, key, name);
   }
 
   await selection();
@@ -420,18 +446,16 @@ for (const [id, role, trigger] of [
     await expect(popup).toBeVisible();
     // Everything outside the popup is hidden from assistive technology.
     expect(
-      await page.evaluate(
-        (popupRole) =>
-          Boolean(
-            document
-              .querySelector('[data-widget="tabs"]')!
-              .closest('[aria-hidden="true"]'),
-          ) &&
-          !document
-            .querySelector(`[role="${popupRole}"]`)!
-            .closest('[aria-hidden="true"]'),
-        role,
-      ),
+      await page.evaluate((popupRole) => {
+        const tabs = document.querySelector('[data-widget="tabs"]');
+        const popupEl = document.querySelector(`[role="${popupRole}"]`);
+
+        return (
+          Boolean(tabs?.closest('[aria-hidden="true"]')) &&
+          popupEl !== null &&
+          !popupEl.closest('[aria-hidden="true"]')
+        );
+      }, role),
     ).toBe(true);
 
     // Tab stays inside it.
@@ -475,8 +499,8 @@ test("an open popover is a named non-modal dialog that Escape closes back to its
     await page.evaluate(() =>
       Boolean(
         document
-          .querySelector('[data-widget="tabs"]')!
-          .closest('[aria-hidden="true"], [inert]'),
+          .querySelector('[data-widget="tabs"]')
+          ?.closest('[aria-hidden="true"], [inert]'),
       ),
     ),
   ).toBe(false);
@@ -517,7 +541,7 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
   const checked = () =>
     group.locator('[role="radio"][aria-checked="true"]').count();
 
-  expect(await group.locator('[role="radio"][tabindex="0"]').count()).toBe(1);
+  await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
   await radio("Email").focus();
 
   for (const [key, name] of [
@@ -531,7 +555,7 @@ test("a radio group has one tab stop and moves, checks and wraps with the arrow 
     await expect(radio(name)).toBeFocused();
     await expect(radio(name)).toHaveAttribute("aria-checked", "true");
     expect(await checked()).toBe(1);
-    expect(await group.locator('[role="radio"][tabindex="0"]').count()).toBe(1);
+    await expect(group.locator('[role="radio"][tabindex="0"]')).toHaveCount(1);
   }
 
   // One Tab leaves the group: it never walks the other radios.

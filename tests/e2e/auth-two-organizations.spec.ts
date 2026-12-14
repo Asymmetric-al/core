@@ -26,14 +26,13 @@ const DEMO = AUTH_MAIL_TENANT_ID;
 const SECOND = AUTH_MAIL_SECOND_TENANT_ID;
 const FOREIGN = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 
+interface TwoOrgSurface {
+  rowIn: (tenantId: string) => Exclude<AuthMailMembership, { role: "donor" }>;
+  secondChoice: string;
+}
+
 /** Each app's row, and how the chooser names the second organization's. */
-const SURFACES: Record<
-  string,
-  {
-    rowIn: (tenantId: string) => Exclude<AuthMailMembership, { role: "donor" }>;
-    secondChoice: string;
-  }
-> = {
+const SURFACES = {
   // A staff row is named by its role, with its organization (A13).
   "auth-mail-admin": {
     rowIn: (tenantId) => ({
@@ -47,14 +46,41 @@ const SURFACES: Record<
     rowIn: (tenantId) => ({ role: "missionary", tenantId }),
     secondChoice: "Open Harbor Light Mission",
   },
-};
+} satisfies Record<string, TwoOrgSurface>;
 
 const env = readAuthMailEnv();
+
+function getSurface(projectName: string): TwoOrgSurface | undefined {
+  return Object.entries(SURFACES).find(([name]) => name === projectName)?.[1];
+}
+
+function requireTwoOrgRun(projectName: string, baseURL: string | undefined) {
+  const surface = getSurface(projectName);
+  test.skip(!surface, "Mission Control and the missionary workspace only.");
+  test.skip(!env, "Needs a local Supabase stack.");
+  test.skip(!baseURL, "Needs a baseURL.");
+
+  if (!surface || !env || !baseURL) {
+    throw new Error("Missing two-organizations run configuration");
+  }
+
+  return { surface, activeEnv: env, baseURL };
+}
+
+function requireLocation(headers: Record<string, string>): string {
+  const location = headers.location;
+
+  if (!location) {
+    throw new Error("Expected redirect location header");
+  }
+
+  return location;
+}
 
 test.beforeAll(async () => {
   const { project } = test.info();
 
-  if (env && SURFACES[project.name] && project.use.baseURL) {
+  if (env && getSurface(project.name) && project.use.baseURL) {
     await warmUpRoutes(project.use.baseURL, [
       "/login",
       "/choose-organization",
@@ -67,20 +93,18 @@ test("a person in both organizations chooses one, works there, and is refused a 
   page,
   baseURL,
 }, testInfo) => {
-  const surface = SURFACES[testInfo.project.name];
-  test.skip(!surface, "Mission Control and the missionary workspace only.");
-  test.skip(!env, "Needs a local Supabase stack.");
-
-  if (!surface || !env || !baseURL) {
-    return;
-  }
+  const {
+    surface,
+    activeEnv,
+    baseURL: activeBaseURL,
+  } = requireTwoOrgRun(testInfo.project.name, baseURL);
 
   const { rowIn } = surface;
 
   const email = uniqueTestEmail("al2675-two-organizations");
   const password = "two organizations phrase";
 
-  const userId = await createConfirmedUser(env, {
+  const userId = await createConfirmedUser(activeEnv, {
     email,
     password,
     membership: rowIn(DEMO),
@@ -129,9 +153,9 @@ test("a person in both organizations chooses one, works there, and is refused a 
     });
 
     expect(foreign.status()).toBe(307);
-    expect(new URL(foreign.headers().location!, baseURL).pathname).toBe(
-      "/no-access",
-    );
+    expect(
+      new URL(requireLocation(foreign.headers()), activeBaseURL).pathname,
+    ).toBe("/no-access");
 
     await page.goto("/choose-organization");
     await expect(second).toBeVisible();
@@ -159,6 +183,7 @@ test("a person in both organizations chooses one, works there, and is refused a 
         /\/login(?:\?|$)/,
         { timeout: 20_000 },
       );
+
       await test.step(
         "The peer sign-in page finishes loading and answers",
         async () => {
@@ -173,6 +198,6 @@ test("a person in both organizations chooses one, works there, and is refused a 
       await test.step("Close the peer tab", () => peer.close(), tabTimeout);
     }
   } finally {
-    await deleteUser(env, userId);
+    await deleteUser(activeEnv, userId);
   }
 });

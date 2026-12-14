@@ -1,10 +1,23 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import pg from "pg";
+import { Client } from "pg";
+import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
 import { isLocalHostname } from "../playwright-shared";
+
+const createdUserSchema = z.object({ id: z.string() });
+const profileRowsSchema = z.array(z.object({ user_id: z.string() }));
+
+const mailpitSearchSchema = z.object({
+  messages: z.array(z.object({ ID: z.string(), Subject: z.string() })),
+});
+
+const mailpitMessageSchema = z.object({
+  HTML: z.string().optional(),
+  Text: z.string().optional(),
+});
 
 /**
  * Helpers for e2e journeys that need a real Supabase Auth email: a local
@@ -27,6 +40,24 @@ export interface AuthMailEnv {
    * the Data API). Set by `bun run test:e2e:auth-mail`.
    */
   dbUrl: string | null;
+}
+
+/** Throws, naming its host, unless an HTTP address is on this machine. */
+function assertLocalHttp(url: string) {
+  if (!isLocalHostname(new URL(url).hostname)) {
+    throw new Error(
+      `Auth mail e2e runs only against a local Supabase stack, not ${new URL(url).host}.`,
+    );
+  }
+}
+
+/** Throws, naming no part of the URL, unless it names a database on this machine. */
+function assertLocalDatabase(dbUrl: string) {
+  if (!isLoopbackDatabaseUrl(dbUrl)) {
+    throw new Error(
+      "Auth mail e2e runs only against a local Supabase stack, and E2E_AUTH_MAIL_DB_URL does not name a database on this machine.",
+    );
+  }
 }
 
 export function readAuthMailEnv(
@@ -56,24 +87,6 @@ export function readAuthMailEnv(
   }
 
   return { supabaseUrl, anonKey, serviceRoleKey, mailUrl, dbUrl };
-}
-
-/** Throws, naming its host, unless an HTTP address is on this machine. */
-function assertLocalHttp(url: string) {
-  if (!isLocalHostname(new URL(url).hostname)) {
-    throw new Error(
-      `Auth mail e2e runs only against a local Supabase stack, not ${new URL(url).host}.`,
-    );
-  }
-}
-
-/** Throws, naming no part of the URL, unless it names a database on this machine. */
-function assertLocalDatabase(dbUrl: string) {
-  if (!isLoopbackDatabaseUrl(dbUrl)) {
-    throw new Error(
-      "Auth mail e2e runs only against a local Supabase stack, and E2E_AUTH_MAIL_DB_URL does not name a database on this machine.",
-    );
-  }
 }
 
 export function adminServerLogFile(env: NodeJS.ProcessEnv = process.env) {
@@ -120,48 +133,30 @@ export type AuthMailMembership =
       tenantId: string;
     };
 
-/** Creates a confirmed test login with the access required by its journey. */
-export async function createConfirmedUser(
-  env: AuthMailEnv,
-  input: {
-    email: string;
-    password: string;
-    membership: AuthMailMembership;
-    /** Rows beyond the first, as a person in several organizations holds them. */
-    moreMemberships?: readonly Exclude<AuthMailMembership, { role: "donor" }>[];
-  },
-): Promise<string> {
-  const created = await fetch(`${env.supabaseUrl}/auth/v1/admin/users`, {
-    method: "POST",
-    headers: serviceHeaders(env),
-    body: JSON.stringify({
-      email: input.email,
-      password: input.password,
-      email_confirm: true,
-      user_metadata: { first_name: "Auth", last_name: "Mail" },
-    }),
-  });
+/** The demo organization the local stack's seed creates. */
+export const AUTH_MAIL_TENANT_ID = DEMO_TENANT_ID;
 
-  expect(created.status, await created.clone().text()).toBe(200);
-  const { id } = (await created.json()) as { id: string };
+/** The seed's second organization (supabase/seed.sql, Harbor Light Mission). */
+export const AUTH_MAIL_SECOND_TENANT_ID =
+  "00000000-0000-0000-0000-000000000002";
+
+async function donorFixtureTransaction(
+  url: string,
+  work: (db: Client) => Promise<void>,
+) {
+  assertLocalDatabase(url);
+  const db = new Client({ connectionString: url });
+  await db.connect();
 
   try {
-    const { membership } = input;
-
-    if (membership.role === "donor" && env.dbUrl) {
-      await seedDonorPortalFixture(env.dbUrl, id, input.email);
-    } else if (membership.role !== "donor") {
-      await grantMembership(env, id, membership);
-    }
-
-    for (const more of input.moreMemberships ?? []) {
-      await grantMembership(env, id, more);
-    }
-
-    return id;
+    await db.query("begin");
+    await work(db);
+    await db.query("commit");
   } catch (error) {
-    await deleteUser(env, id);
+    await db.query("rollback");
     throw error;
+  } finally {
+    await db.end();
   }
 }
 
@@ -190,26 +185,6 @@ export async function seedDonorPortalFixture(
   });
 }
 
-async function donorFixtureTransaction(
-  url: string,
-  work: (db: pg.Client) => Promise<void>,
-) {
-  assertLocalDatabase(url);
-  const db = new pg.Client({ connectionString: url });
-  await db.connect();
-
-  try {
-    await db.query("begin");
-    await work(db);
-    await db.query("commit");
-  } catch (error) {
-    await db.query("rollback");
-    throw error;
-  } finally {
-    await db.end();
-  }
-}
-
 async function grantMembership(
   env: AuthMailEnv,
   userId: string,
@@ -223,7 +198,7 @@ async function grantMembership(
 
   // An AuthMailEnv can be built by hand, so the write checks again.
   assertLocalDatabase(env.dbUrl);
-  const db = new pg.Client({ connectionString: env.dbUrl });
+  const db = new Client({ connectionString: env.dbUrl });
   await db.connect();
 
   try {
@@ -241,60 +216,6 @@ async function grantMembership(
     expect(rowCount).toBe(1);
   } finally {
     await db.end();
-  }
-}
-
-/** The demo organization the local stack's seed creates. */
-export const AUTH_MAIL_TENANT_ID = DEMO_TENANT_ID;
-
-/** The seed's second organization (supabase/seed.sql, Harbor Light Mission). */
-export const AUTH_MAIL_SECOND_TENANT_ID =
-  "00000000-0000-0000-0000-000000000002";
-
-/** The login behind an address, through the profile the sign-up trigger made. */
-export async function findUserIdByEmail(
-  env: AuthMailEnv,
-  email: string,
-): Promise<string | null> {
-  const response = await fetch(
-    `${env.supabaseUrl}/rest/v1/profiles?select=user_id&email=eq.${encodeURIComponent(email)}`,
-    { headers: serviceHeaders(env) },
-  );
-
-  expect(response.status, await response.clone().text()).toBe(200);
-  const rows = (await response.json()) as { user_id: string }[];
-
-  return rows[0]?.user_id ?? null;
-}
-
-/**
- * Waits until the dev server has stopped sending the page's code, so the form
- * is hydrated. Text typed into a server-rendered field before hydration is
- * dropped when React takes the field over, which on a slow first compile sent
- * a form with an empty field.
- */
-export async function waitForHydratedForm(page: Page) {
-  await page.waitForLoadState("networkidle");
-}
-
-/**
- * Requests each route once over HTTP, so a dev server compiles it before a
- * browser opens it. With the browser already on a page, a cold dev server
- * that compiled routes on demand reloaded that page every second or so for
- * minutes; the same journeys on a warm server ran without a reload.
- */
-export async function warmUpRoutes(baseURL: string, paths: readonly string[]) {
-  // The servers listen on 127.0.0.1; Node may resolve localhost to ::1.
-  const origin = new URL(baseURL);
-  origin.hostname = "127.0.0.1";
-
-  for (const path of paths) {
-    const response = await fetch(new URL(path, origin), {
-      redirect: "manual",
-      signal: AbortSignal.timeout(300_000),
-    });
-
-    expect(response.status, `warm-up ${path}`).toBeLessThan(500);
   }
 }
 
@@ -328,6 +249,98 @@ export async function deleteUser(env: AuthMailEnv, userId: string) {
   );
 
   expect(response.ok, "delete the test login").toBe(true);
+}
+
+/** Creates a confirmed test login with the access required by its journey. */
+export async function createConfirmedUser(
+  env: AuthMailEnv,
+  input: {
+    email: string;
+    password: string;
+    membership: AuthMailMembership;
+    /** Rows beyond the first, as a person in several organizations holds them. */
+    moreMemberships?: readonly Exclude<AuthMailMembership, { role: "donor" }>[];
+  },
+): Promise<string> {
+  const created = await fetch(`${env.supabaseUrl}/auth/v1/admin/users`, {
+    method: "POST",
+    headers: serviceHeaders(env),
+    body: JSON.stringify({
+      email: input.email,
+      password: input.password,
+      email_confirm: true,
+      user_metadata: { first_name: "Auth", last_name: "Mail" },
+    }),
+  });
+
+  expect(created.status, await created.clone().text()).toBe(200);
+  const { id } = createdUserSchema.parse(await created.json());
+
+  try {
+    const { membership } = input;
+
+    if (membership.role === "donor" && env.dbUrl) {
+      await seedDonorPortalFixture(env.dbUrl, id, input.email);
+    } else if (membership.role !== "donor") {
+      await grantMembership(env, id, membership);
+    }
+
+    for (const more of input.moreMemberships ?? []) {
+      await grantMembership(env, id, more);
+    }
+
+    return id;
+  } catch (error) {
+    await deleteUser(env, id);
+    throw error;
+  }
+}
+
+/** The login behind an address, through the profile the sign-up trigger made. */
+export async function findUserIdByEmail(
+  env: AuthMailEnv,
+  email: string,
+): Promise<string | null> {
+  const response = await fetch(
+    `${env.supabaseUrl}/rest/v1/profiles?select=user_id&email=eq.${encodeURIComponent(email)}`,
+    { headers: serviceHeaders(env) },
+  );
+
+  expect(response.status, await response.clone().text()).toBe(200);
+  const rows = profileRowsSchema.parse(await response.json());
+
+  return rows[0]?.user_id ?? null;
+}
+
+/**
+ * Waits until the dev server has stopped sending the page's code, so the form
+ * is hydrated. Text typed into a server-rendered field before hydration is
+ * dropped when React takes the field over, which on a slow first compile sent
+ * a form with an empty field.
+ */
+export async function waitForHydratedForm(page: Page) {
+  await page.waitForLoadState("networkidle");
+}
+
+/**
+ * Requests each route once over HTTP, so a dev server compiles it before a
+ * browser opens it. With the browser already on a page, a cold dev server
+ * that compiled routes on demand reloaded that page every second or so for
+ * minutes; the same journeys on a warm server ran without a reload.
+ */
+export async function warmUpRoutes(baseURL: string, paths: readonly string[]) {
+  // The servers listen on 127.0.0.1; Node may resolve localhost to ::1.
+  const origin = new URL(baseURL);
+  origin.hostname = "127.0.0.1";
+
+  for (const path of paths) {
+    const response = await fetch(new URL(path, origin), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(300_000),
+    });
+
+    expect(response.status, `warm-up ${path}`).toBeLessThan(500);
+  }
 }
 
 /** Status of a password sign-in through the Auth API. */
@@ -382,11 +395,6 @@ export async function warmUpAuthMailer(env: AuthMailEnv) {
   }
 }
 
-interface MailpitSummary {
-  ID: string;
-  Subject: string;
-}
-
 /**
  * Waits for the newest message to `to` whose subject matches, and returns
  * the Supabase Auth link in it (`…/auth/v1/verify?…`).
@@ -407,9 +415,7 @@ export async function waitForAuthEmailLink(
           return null;
         }
 
-        const { messages } = (await response.json()) as {
-          messages: MailpitSummary[];
-        };
+        const { messages } = mailpitSearchSchema.parse(await response.json());
 
         messageId =
           messages.find((message) => input.subject.test(message.Subject))?.ID ??
@@ -426,16 +432,17 @@ export async function waitForAuthEmailLink(
 
   const response = await fetch(`${env.mailUrl}/api/v1/message/${messageId}`);
 
-  const { HTML, Text } = (await response.json()) as {
-    HTML?: string;
-    Text?: string;
-  };
+  const { HTML, Text } = mailpitMessageSchema.parse(await response.json());
 
-  const href = `${HTML ?? ""}\n${Text ?? ""}`.match(
-    /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/,
+  const href = /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/.exec(
+    `${HTML ?? ""}\n${Text ?? ""}`,
   )?.[0];
 
   expect(href, "the email carries a Supabase Auth link").toBeTruthy();
 
-  return new URL(href!.replaceAll("&amp;", "&"));
+  if (!href) {
+    throw new Error("The email does not carry a Supabase Auth link.");
+  }
+
+  return new URL(href.replaceAll("&amp;", "&"));
 }

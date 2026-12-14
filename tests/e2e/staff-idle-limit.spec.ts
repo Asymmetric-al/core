@@ -1,6 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Dialog, Page, Request, Route } from "@playwright/test";
+import type { Dialog, Locator, Page, Request, Route } from "@playwright/test";
+import { z } from "zod";
 
 import {
   signInAs,
@@ -9,15 +10,105 @@ import {
   TENANTS,
 } from "./helpers/tenant-address";
 
+declare global {
+  interface Window {
+    staffPromptViews?: { media: string; shell: boolean; draft: boolean }[];
+    recordStaffFrame?: (sample: {
+      afterEnd: number;
+      frame: number;
+    }) => Promise<void>;
+  }
+}
+
+interface StubClockBody {
+  advanceMs?: number;
+}
+
+const deadlinesPayloadSchema = z.looseObject({
+  idleExpiresAt: z.union([z.string(), z.number()]).optional(),
+  absoluteExpiresAt: z.union([z.string(), z.number()]).optional(),
+});
+
+const storedActivitySchema = z.object({
+  deadlines: deadlinesPayloadSchema,
+});
+
+const dialogType = (prompt: Dialog) => prompt.type();
+
+function createDeferred<T>() {
+  let resolveDeferred!: (value: T | PromiseLike<T>) => void;
+  let rejectDeferred!: (reason?: unknown) => void;
+
+  const promise = new Promise<T>((resolve, reject) => {
+    resolveDeferred = resolve;
+    rejectDeferred = reject;
+  });
+
+  return { promise, resolve: resolveDeferred, reject: rejectDeferred };
+}
+
+function requireStubUrl(): string {
+  if (!STUB_URL) {
+    throw new Error("E2E_SUPABASE_STUB_URL is required.");
+  }
+
+  return STUB_URL;
+}
+
+function requireBaseUrl(): string {
+  const baseURL = test.info().project.use.baseURL;
+
+  if (!baseURL) {
+    throw new Error("Project baseURL is required.");
+  }
+
+  return baseURL;
+}
+
+async function readSentDeadlines(page: Page) {
+  const raw = await page.evaluate(() =>
+    localStorage.getItem("asym-staff-activity-sent"),
+  );
+
+  if (!raw) {
+    return null;
+  }
+
+  const parsed = storedActivitySchema.safeParse(JSON.parse(raw));
+
+  return parsed.success ? parsed.data.deadlines : null;
+}
+
+async function tabUntilFocused(
+  page: Page,
+  target: Locator,
+  maxTabs: number,
+  runClockMs?: number,
+) {
+  for (let press = 0; press < maxTabs; press += 1) {
+    if (
+      await target.evaluate((element) => element === document.activeElement)
+    ) {
+      break;
+    }
+
+    await page.keyboard.press("Tab");
+
+    if (runClockMs !== undefined) {
+      await page.clock.runFor(runClockMs);
+    }
+  }
+}
+
 const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 const MINUTE = 60_000;
 const ACTIVITY = "/api/auth/activity";
 const STUB_LIMIT_MS = 15_000;
 const FRAMES_FOR_FOCUS_MS = 500;
 
-test.beforeEach(({}, testInfo) => {
+test.beforeEach(() => {
   test.skip(
-    testInfo.project.name !== "admin-boneyard",
+    test.info().project.name !== "admin-boneyard",
     "Mission Control surface project only",
   );
   test.skip(
@@ -26,8 +117,8 @@ test.beforeEach(({}, testInfo) => {
   );
 });
 
-async function stub(route: "reset" | "clock", body: object = {}) {
-  const response = await fetch(new URL(`/__stub/${route}`, STUB_URL!), {
+async function stub(route: "reset" | "clock", body: StubClockBody = {}) {
+  const response = await fetch(new URL(`/__stub/${route}`, requireStubUrl()), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -45,26 +136,26 @@ function isActivitySignal(request: Request) {
   );
 }
 
-async function openHome(page: Page) {
-  await stub("reset");
-  await page.clock.install({ time: Date.now() });
-  await signInAs(page, "admin", "demoAdmin", test.info().project.use.baseURL!);
-  await page.goto(tenantPath(TENANTS.demo, "/"));
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Mission Control" }),
-  ).toBeVisible();
-  await untilTheShellHasHydrated(page);
-}
-
 async function untilTheShellHasHydrated(page: Page) {
   await page.waitForFunction(() => {
-    const main = document.getElementById("mission-control-content");
+    const main = document.querySelector("#mission-control-content");
 
     return (
       main !== null &&
       Object.keys(main).some((key) => key.startsWith("__reactFiber$"))
     );
   });
+}
+
+async function openHome(page: Page) {
+  await stub("reset");
+  await page.clock.install({ time: Date.now() });
+  await signInAs(page, "admin", "demoAdmin", requireBaseUrl());
+  await page.goto(tenantPath(TENANTS.demo, "/"));
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Mission Control" }),
+  ).toBeVisible();
+  await untilTheShellHasHydrated(page);
 }
 
 async function passTime(page: Page, ms: number) {
@@ -116,8 +207,11 @@ test("an unattended tab with timers and prefetched links is signed out at 60 min
 
   await passTime(page, 30 * MINUTE);
   await page.evaluate(() => {
-    window.dispatchEvent(new Event("focus"));
-    document.dispatchEvent(new Event("visibilitychange"));
+    const send = (target: EventTarget, event: Event) =>
+      target.dispatchEvent(event);
+
+    send(window, new Event("focus"));
+    send(document, new Event("visibilitychange"));
   });
   await passTime(page, 25 * MINUTE);
   await expect(warning(page)).toBeVisible();
@@ -144,16 +238,8 @@ async function workForTenMoreMinutes(page: Page, minute: number) {
   ]);
 
   expect(signal.status(), `the signal at minute ${minute}`).toBe(200);
-  const deadlines = await signal.json();
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const sent = localStorage.getItem("asym-staff-activity-sent");
-
-        return sent ? JSON.parse(sent).deadlines : null;
-      }),
-    )
-    .toEqual(deadlines);
+  const deadlines = deadlinesPayloadSchema.parse(await signal.json());
+  await expect.poll(() => readSentDeadlines(page)).toEqual(deadlines);
   await expect(warning(page)).toHaveCount(0);
 }
 
@@ -188,38 +274,34 @@ test("protected content and an open draft disappear from screen and print until 
     page.getByRole("button", { name: "Open Mission Control search" }).click(),
   ]);
 
-  const deadlines = await signal.json();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem("asym-staff-activity-sent") ?? "null")
-            ?.deadlines,
-      ),
-    )
-    .toEqual(deadlines);
+  const deadlines = deadlinesPayloadSchema.parse(await signal.json());
+  await expect.poll(() => readSentDeadlines(page)).toEqual(deadlines);
   await field.fill(draft);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue(draft);
   await expect(heading).toBeVisible();
   await expect(field).toBeVisible();
 
-  const pending = Promise.withResolvers<Route>();
-  await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
-    times: 1,
-  });
+  const pending = createDeferred<Route>();
+  await page.route(
+    `**${ACTIVITY}`,
+    (route) => {
+      pending.resolve(route);
+    },
+    {
+      times: 1,
+    },
+  );
   const pageNow = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(pageNow + 61 * MINUTE);
   const check = await pending.promise;
   expect(check.request().method()).toBe("GET");
-  expect(await heading.isVisible(), "shell when the deadline GET starts").toBe(
-    false,
-  );
+  await expect(heading, "shell when the deadline GET starts").toBeHidden();
 
-  for (const state of [
-    "Checking your session",
-    "Unable to verify your session",
-  ]) {
+  for (const [state, afterCheck] of [
+    ["Checking your session", () => check.fulfill({ status: 503 })],
+    ["Unable to verify your session", () => Promise.resolve()],
+  ] as const) {
     const dialog = page.getByRole("alertdialog", { name: state });
     const reload = dialog.getByRole("button", { name: "Reload page" });
 
@@ -227,13 +309,8 @@ test("protected content and an open draft disappear from screen and print until 
       await page.emulateMedia({ media });
       await expect(dialog).toBeVisible();
       await expect(reload).toBeVisible();
-      expect(await heading.isVisible(), `${state}: shell in ${media}`).toBe(
-        false,
-      );
-      expect(
-        await field.isVisible(),
-        `${state}: draft portal in ${media}`,
-      ).toBe(false);
+      await expect(heading, `${state}: shell in ${media}`).toBeHidden();
+      await expect(field, `${state}: draft portal in ${media}`).toBeHidden();
     }
 
     await page.emulateMedia({ media: "screen" });
@@ -241,10 +318,7 @@ test("protected content and an open draft disappear from screen and print until 
     await page.keyboard.press("Tab");
     await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
     await expect(reload).toBeFocused();
-
-    if (state === "Checking your session") {
-      await check.fulfill({ status: 503 });
-    }
+    await afterCheck();
   }
 
   const live = page.waitForResponse(
@@ -275,16 +349,8 @@ async function openDraft(page: Page) {
     page.getByRole("button", { name: "Open Mission Control search" }).click(),
   ]);
 
-  const deadlines = await signal.json();
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(localStorage.getItem("asym-staff-activity-sent") ?? "null")
-            ?.deadlines,
-      ),
-    )
-    .toEqual(deadlines);
+  const deadlines = deadlinesPayloadSchema.parse(await signal.json());
+  await expect.poll(() => readSentDeadlines(page)).toEqual(deadlines);
   await field.fill(draft);
   await expect(field).toHaveValue(draft);
 
@@ -292,10 +358,16 @@ async function openDraft(page: Page) {
 }
 
 async function holdTheDeadlineCheck(page: Page, pass = passTime) {
-  const pending = Promise.withResolvers<Route>();
-  await page.route(`**${ACTIVITY}`, (route) => pending.resolve(route), {
-    times: 1,
-  });
+  const pending = createDeferred<Route>();
+  await page.route(
+    `**${ACTIVITY}`,
+    (route) => {
+      pending.resolve(route);
+    },
+    {
+      times: 1,
+    },
+  );
   await pass(page, 61 * MINUTE);
   const check = await pending.promise;
   expect(check.request().method()).toBe("GET");
@@ -329,17 +401,13 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
     });
   });
 
-  const promptViews = () =>
-    page.evaluate(
-      () =>
-        (window as unknown as { staffPromptViews: unknown[] }).staffPromptViews,
-    );
+  const promptViews = () => page.evaluate(() => window.staffPromptViews ?? []);
 
   const prompts: string[] = [];
 
-  const stay = (prompt: Dialog) => {
-    prompts.push(prompt.type());
-    void prompt.dismiss();
+  const stay = async (prompt: Dialog) => {
+    prompts.push(dialogType(prompt));
+    await prompt.dismiss();
   };
 
   page.on("dialog", stay);
@@ -362,8 +430,8 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   for (const media of ["screen", "print"] as const) {
     await page.emulateMedia({ media });
     await expect(ended).toBeVisible();
-    expect(await heading.isVisible(), `ended: shell in ${media}`).toBe(false);
-    expect(await field.isVisible(), `ended: draft in ${media}`).toBe(false);
+    await expect(heading, `ended: shell in ${media}`).toBeHidden();
+    await expect(field, `ended: draft in ${media}`).toBeHidden();
   }
 
   await expect(signIn).toBeFocused();
@@ -376,7 +444,7 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   ).toEqual({ media: "print", shell: false, draft: false });
   await page.emulateMedia({ media: "screen" });
   await expect(ended).toBeVisible();
-  expect(await heading.isVisible()).toBe(false);
+  await expect(heading).toBeHidden();
 
   const axe = await new AxeBuilder({ page })
     .include('[role="alertdialog"]')
@@ -385,15 +453,7 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   expect(axe.violations).toEqual([]);
 
   await expect(signIn).toBeFocused();
-
-  for (let press = 0; press < 3; press += 1) {
-    if (await show.evaluate((element) => element === document.activeElement)) {
-      break;
-    }
-
-    await page.keyboard.press("Tab");
-    await page.clock.runFor(FRAMES_FOR_FOCUS_MS);
-  }
+  await tabUntilFocused(page, show, 3, FRAMES_FOR_FOCUS_MS);
 
   await expect(show).toBeFocused();
   const requests: string[] = [];
@@ -419,8 +479,8 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
 
   await expect(notice).toBeVisible();
   await page.emulateMedia({ media: "print" });
-  expect(await heading.isVisible(), "shown: shell in print").toBe(false);
-  expect(await field.isVisible(), "shown: draft in print").toBe(false);
+  await expect(heading, "shown: shell in print").toBeHidden();
+  await expect(field, "shown: draft in print").toBeHidden();
   await page.emulateMedia({ media: "screen" });
   await expect(heading).toBeVisible();
   expect(requests, "showing the page sends nothing").toEqual([]);
@@ -428,7 +488,9 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   await page.keyboard.press("Escape");
   await expect(field).toBeHidden();
   page.off("dialog", stay);
-  page.once("dialog", (prompt) => void prompt.accept());
+  page.once("dialog", async (prompt) => {
+    await prompt.accept();
+  });
   await notice.getByRole("button", { name: "Sign in again" }).click();
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(
@@ -465,7 +527,11 @@ test("no frame paints the page between the session's end and sign-in", async ({
     },
   );
   await page.evaluate(() => {
-    const shell = document.querySelector("main h1")!;
+    const shell = document.querySelector("main h1");
+
+    if (!shell) {
+      throw new Error("Missing main h1 element.");
+    }
 
     const note = (key: string) => {
       const next = Number(sessionStorage.getItem(key) ?? 0) + 1;
@@ -494,14 +560,7 @@ test("no frame paints the page between the session's end and sign-in", async ({
       }
 
       if (afterEnd > 0) {
-        void (
-          window as unknown as {
-            recordStaffFrame?: (sample: {
-              afterEnd: number;
-              frame: number;
-            }) => Promise<void>;
-          }
-        )
+        window
           .recordStaffFrame?.({
             afterEnd,
             frame: Number(document.timeline.currentTime),
@@ -544,18 +603,19 @@ test("no frame paints the page between the session's end and sign-in", async ({
   await endTheSessionAtTheServerWhenTheDocumentLoadsAgain(page, async () => {
     const heldFrame = Math.max(frameBeforeEnd, postEndFrame);
     const heldSamples = postEndSamples;
-    const sampled = Promise.withResolvers<void>();
+    const sampled = createDeferred<undefined>();
     const limit = AbortSignal.timeout(3000);
 
-    const onAbort = () =>
+    const onAbort = () => {
       sampled.reject(
         new Error("No animation frame ran while the reload was held"),
       );
+    };
 
     limit.addEventListener("abort", onAbort, { once: true });
     notifyPostEndFrame = () => {
       if (postEndSamples > heldSamples && postEndFrame > heldFrame) {
-        sampled.resolve();
+        sampled.resolve(undefined);
       }
     };
 
@@ -592,21 +652,18 @@ for (const minutes of [61, 480]) {
     page,
   }) => {
     await stub("reset");
-    await signInAs(
-      page,
-      "admin",
-      "demoAdmin",
-      test.info().project.use.baseURL!,
-    );
+    await signInAs(page, "admin", "demoAdmin", requireBaseUrl());
     await page.addInitScript((lag) => {
       Object.defineProperty(performance, "timeOrigin", {
         value: performance.timeOrigin - lag,
       });
       new MutationObserver(() => {
         if (
-          Array.from(
-            document.querySelectorAll('[role="alert"], [role="alertdialog"]'),
-          ).some((alert) =>
+          [
+            ...document.querySelectorAll(
+              '[role="alert"], [role="alertdialog"]',
+            ),
+          ].some((alert) =>
             alert.textContent?.includes("Your session has ended"),
           )
         ) {
@@ -627,7 +684,9 @@ for (const minutes of [61, 480]) {
       }
     });
     await page.goto(tenantPath(TENANTS.demo, "/"));
-    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 10_000);
+    });
     expect(documents).toBe(1);
     expect(
       await page.evaluate(() => sessionStorage.getItem("observed-session-end")),
@@ -697,14 +756,7 @@ test("the warning is answered from the keyboard, and focus returns where it was"
     }
   });
   const stay = dialog.getByRole("button", { name: "Stay signed in" });
-
-  for (let press = 0; press < 3; press += 1) {
-    if (await stay.evaluate((element) => element === document.activeElement)) {
-      break;
-    }
-
-    await page.keyboard.press("Tab");
-  }
+  await tabUntilFocused(page, stay, 3);
 
   await expect(stay).toBeFocused();
   await expect(dialog).toBeVisible();

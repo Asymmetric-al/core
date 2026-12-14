@@ -166,4 +166,10 @@ function ContrastFixtures() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<ContrastFixtures />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(<ContrastFixtures />);

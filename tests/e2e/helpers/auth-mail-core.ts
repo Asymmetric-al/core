@@ -47,11 +47,11 @@ interface SavedSender {
 
 export interface CoreMail {
   readonly senderKey: string;
-  stub(): MailStub;
-  link(
+  stub: () => MailStub;
+  link: (
     to: string,
     count?: number,
-  ): Promise<{ link: string; path: string; subject: string }>;
+  ) => Promise<{ link: string; path: string; subject: string }>;
 }
 
 export function coreMailFor(
@@ -76,7 +76,13 @@ export function coreMailFor(
         "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",
       );
 
-      savedHosts = hosts.rows[0]!.rows;
+      const firstHostRow = hosts.rows[0];
+
+      if (!firstHostRow) {
+        throw new Error("Expected a core_surface_hosts aggregate row.");
+      }
+
+      savedHosts = firstHostRow.rows;
 
       for (const [surface, port] of Object.entries(SURFACE_PORTS)) {
         await db.query(
@@ -153,7 +159,12 @@ export function coreMailFor(
       expect(current().refused, "every mail request was well formed").toEqual(
         [],
       );
-      const sent = mine()[count - 1]!;
+      const sent = mine()[count - 1];
+
+      if (!sent) {
+        throw new Error(`Expected mail #${count} for ${to}.`);
+      }
+
       expect(sent.authorization).toBe(`Bearer ${senderKey}`);
       expect(sent.body.from).toBe(`${CORE_SENDER_NAME} <${CORE_SENDER}>`);
       const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";

@@ -1,11 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { ConsoleMessage, Page } from "@playwright/test";
+
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
+
+declare global {
+  interface Window {
+    __secondHost?: boolean;
+  }
+}
 
 // Browser proof for Core's Shift+? help (packages/ui/components/primitives/
 // shortcut-help.tsx): it lists the described shortcuts that would run where
@@ -15,22 +22,22 @@ import type { Page } from "@playwright/test";
 // however many hosts are mounted.
 
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
-
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-
 const fixture = "tests/e2e/fixtures/ui-sdk-shortcut-help.tsx";
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
-let serverHtml: string;
+
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+  serverHtml: "",
+};
+
+const messageType = (message: ConsoleMessage) => message.type();
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "core-help-"));
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  bundleState.temporaryDirectory = await mkdtemp(
+    path.join(os.tmpdir(), "core-help-"),
+  );
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -46,8 +53,8 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 120_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
-  serverHtml = execFileSync(
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.serverHtml = execFileSync(
     "bun",
     [
       "--no-env-file",
@@ -59,41 +66,37 @@ test.beforeAll(async () => {
     ],
     { cwd: root, encoding: "utf-8", timeout: 60_000 },
   ).trim();
-  const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(
+    path.join(root, "packages/ui/styles/globals.css"),
+  );
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
 async function mount(page: Page, { secondHost = false } = {}) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (messageType(message) === "error") {
       errors.push(message.text());
     }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shortcut help</title></head><body><div id="root">${serverHtml}</div></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shortcut help</title></head><body><div id="root">${bundleState.serverHtml}</div></body></html>`,
   );
-  await page.addStyleTag({ content: css });
+  await page.addStyleTag({ content: bundleState.css });
 
   if (secondHost) {
     await page.evaluate(() => {
-      (window as unknown as { __secondHost: boolean }).__secondHost = true;
+      window.__secondHost = true;
     });
   }
 
-  await page.addScriptTag({ content: javascript });
+  await page.addScriptTag({ content: bundleState.javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
 
   return errors;
@@ -119,9 +122,13 @@ const button = (page: Page, name: string) =>
 const settle = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(resolve)),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 
 for (const width of [375, 1280]) {

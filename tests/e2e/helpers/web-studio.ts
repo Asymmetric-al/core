@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { z } from "zod";
+
 import { fixturePerson, organizationLabel } from "./tenant-address";
 import { PAYLOAD_DB_FAILURE_NAMES } from "../lib/payload-db-failure";
 
@@ -23,6 +25,18 @@ import type {
 
 const STUB_URL = process.env.E2E_SUPABASE_STUB_URL ?? null;
 
+function requireStubUrl(): string {
+  if (!STUB_URL) {
+    throw new Error("E2E_SUPABASE_STUB_URL is required for stub sessions.");
+  }
+
+  return STUB_URL;
+}
+
+interface StubControlBody {
+  membershipId?: string;
+}
+
 export const WEB_STUDIO_COOKIE = "asym_web_studio_tenant";
 
 export const NO_IDLE_CONNECTION = { connection: "close" };
@@ -34,18 +48,18 @@ const DATABASE_CONFIGURATION_CARD = "Web Studio can’t open right now";
 
 function stubAccessToken(userId: string, expiresAt: number) {
   return [
-    { alg: "HS256", typ: "JWT" },
-    {
-      sub: userId,
-      exp: expiresAt,
-      aud: "authenticated",
-      role: "authenticated",
-      session_id: randomUUID(),
-    },
-  ]
-    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
-    .concat("stub-not-a-real-signature")
-    .join(".");
+    ...[
+      { alg: "HS256", typ: "JWT" },
+      {
+        sub: userId,
+        exp: expiresAt,
+        aud: "authenticated",
+        role: "authenticated",
+        session_id: randomUUID(),
+      },
+    ].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")),
+    "stub-not-a-real-signature",
+  ].join(".");
 }
 
 /**
@@ -81,7 +95,7 @@ export async function addExpiredStubSession(
     },
   };
 
-  const ref = new URL(STUB_URL!).hostname.split(".")[0];
+  const ref = new URL(requireStubUrl()).hostname.split(".")[0];
   await context.addCookies([
     {
       name: `sb-${ref}-auth-token`,
@@ -95,9 +109,9 @@ export async function addExpiredStubSession(
 /** Changes the rows the stub serves, as revoking a membership changes the live rows. */
 export async function stubControl(
   route: "reset" | "revoke",
-  body: object = {},
+  body: StubControlBody = {},
 ) {
-  const response = await fetch(new URL(`/__stub/${route}`, STUB_URL!), {
+  const response = await fetch(new URL(`/__stub/${route}`, requireStubUrl()), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -136,10 +150,12 @@ export interface OrganizationChoiceOptions {
   whileChoosing?: () => Promise<void>;
 }
 
-const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
-
 const WEB_STUDIO_PAGE =
   /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
+
+function escape(value: string) {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 const DATABASE_FAILURE_TEXT = new RegExp(
   PAYLOAD_DB_FAILURE_NAMES.map(escape).join("|"),
@@ -158,7 +174,7 @@ function watchLanding(page: Page) {
   let origin = "";
   let refusal: number | undefined;
   const sessionReads = new Set<Request>();
-  let check = () => {};
+  let check: () => void = () => undefined;
 
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
@@ -268,15 +284,16 @@ function watchLanding(page: Page) {
 
   return {
     landed: async () => {
-      let late = false;
+      const state = { late: false };
 
       const limit = setTimeout(() => {
-        late = true;
+        state.late = true;
         check();
       }, HYDRATION_LIMIT_MS);
 
       try {
-        await reach(() => seen.load || late);
+        const isLate = () => state.late;
+        await reach(() => seen.load || isLate());
 
         const failureCard = page
           .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
@@ -284,13 +301,14 @@ function watchLanding(page: Page) {
           .first();
 
         const started = () => seen.sessionRead || seen.failure;
+        const settled = () => started() || isLate();
 
-        while (seen.load && !late && !started()) {
+        while (seen.load && !isLate() && !started()) {
           if (await failureCard.isVisible()) {
             return;
           }
 
-          await reach(() => started() || late, LOOK_AGAIN_MS);
+          await reach(settled, LOOK_AGAIN_MS);
         }
 
         if (!seen.load || !started()) {
@@ -355,10 +373,6 @@ export async function chooseOrganization(
   await chooseNamedOrganization(page, organizationLabel(tenantId), options);
 }
 
-function escape(value: string) {
-  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 /** Goes to the Web Studio chooser and picks an organization; lands on `next`. */
 export async function switchOrganization(
   page: Page,
@@ -384,12 +398,41 @@ const EMPTY_RICH_TEXT = {
   },
 };
 
-async function json(response: APIResponse) {
+const payloadIdSchema = z.union([z.string(), z.number()]);
+
+const siteDocsSchema = z.object({
+  docs: z.array(z.object({ id: payloadIdSchema })),
+});
+
+const createdDocSchema = z.object({
+  doc: z.object({ id: payloadIdSchema }),
+});
+
+const mediaDocsSchema = z.object({
+  docs: z.array(z.object({ id: payloadIdSchema, alt: z.string() })),
+});
+
+const pageTitleDocsSchema = z.object({
+  docs: z.array(z.object({ title: z.string() })),
+});
+
+const mediaAltDocsSchema = z.object({
+  docs: z.array(z.object({ alt: z.string() })),
+});
+
+async function requireOk(response: APIResponse) {
   if (!response.ok()) {
     throw new Error(`${response.status()} ${await response.text()}`);
   }
+}
 
-  return await response.json();
+async function parseJson<T>(
+  response: APIResponse,
+  schema: z.ZodType<T>,
+): Promise<T> {
+  await requireOk(response);
+
+  return schema.parse(await response.json());
 }
 
 export async function siteOf(
@@ -397,16 +440,17 @@ export async function siteOf(
   baseURL: string,
   headers?: Record<string, string>,
 ) {
-  const body = (await json(
+  const body = await parseJson(
     await page.request.get(
       `${baseURL}/web-studio/api/site-presentations?limit=1&depth=0&sort=id`,
       { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
     ),
-  )) as { docs: { id: string }[] };
+    siteDocsSchema,
+  );
 
   const site = body.docs[0]?.id;
 
-  if (!site) {
+  if (site === undefined || site === "") {
     throw new Error("The selected organization has no Site presentation.");
   }
 
@@ -419,7 +463,7 @@ export async function createDraftPage(
   baseURL: string,
   title: string,
 ) {
-  const created = await json(
+  const created = await parseJson(
     await page.request.post(`${baseURL}/web-studio/api/pages?draft=true`, {
       headers: {
         ...(await writeHeaders(page, baseURL)),
@@ -434,6 +478,7 @@ export async function createDraftPage(
         content: EMPTY_RICH_TEXT,
       },
     }),
+    createdDocSchema,
   );
 
   return String(created.doc.id);
@@ -444,12 +489,13 @@ export async function labelSeededMedia(
   baseURL: string,
   alt: string,
 ) {
-  const body = (await json(
+  const body = await parseJson(
     await page.request.get(
       `${baseURL}/web-studio/api/media?limit=1&depth=0&sort=createdAt`,
       { headers: NO_IDLE_CONNECTION },
     ),
-  )) as { docs: { id: string; alt: string }[] };
+    mediaDocsSchema,
+  );
 
   const record = body.docs[0];
 
@@ -457,7 +503,7 @@ export async function labelSeededMedia(
     throw new Error("The selected organization has no media record.");
   }
 
-  await json(
+  await requireOk(
     await page.request.patch(`${baseURL}/web-studio/api/media/${record.id}`, {
       headers: {
         ...(await writeHeaders(page, baseURL)),
@@ -496,11 +542,15 @@ export async function restTitles(
     { headers: NO_IDLE_CONNECTION },
   );
 
-  const body = (await json(response)) as {
-    docs: Record<string, string>[];
-  };
+  if (collection === "pages") {
+    const body = await parseJson(response, pageTitleDocsSchema);
 
-  return body.docs.map((doc) => doc[field]).sort();
+    return body.docs.map((doc) => doc.title).sort((a, b) => a.localeCompare(b));
+  }
+
+  const body = await parseJson(response, mediaAltDocsSchema);
+
+  return body.docs.map((doc) => doc.alt).sort((a, b) => a.localeCompare(b));
 }
 
 export async function deleteDocument(

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { test, expect } from "@playwright/test";
 import type { APIRequestContext, Page } from "@playwright/test";
+import { z } from "zod";
 
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDonorPhotoFixture } from "./helpers/donor-photo";
@@ -12,8 +13,24 @@ import {
 } from "./helpers/fixture-contract";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
-const TEST_IMAGE_PATH = path.join(__dirname, "fixtures", "test-image.png");
+const TEST_IMAGE_PATH = path.resolve(
+  process.cwd(),
+  "tests",
+  "e2e",
+  "fixtures",
+  "test-image.png",
+);
+
 const AUTH_OPTIONAL_SUITES = new Set(["Backend Image Processing"]);
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
+
+const uploadErrorSchema = z.looseObject({
+  error: z.string().optional(),
+});
 
 /** The product contract at packages/ui/components/primitives/image-upload.tsx (acceptTypes). */
 const ACCEPTED_TYPES = [
@@ -98,10 +115,11 @@ async function getDemoAuthState(
     return demoAuthState;
   }
 
-  const payload = (await availabilityRes.json().catch(() => ({}))) as {
-    roles?: Partial<Record<"donor", boolean>>;
-    availableRoles?: Partial<Record<"donor", boolean>>;
-  };
+  const parsed = demoAvailabilitySchema.safeParse(
+    await availabilityRes.json().catch(() => ({})),
+  );
+
+  const payload = parsed.success ? parsed.data : {};
 
   if (!getDemoRoleMap(payload)?.donor) {
     demoAuthState = {
@@ -244,7 +262,7 @@ test.describe("Image Upload and Crop Flow", () => {
     const uploadRoot = page.locator('input[type="file"]').first().locator("..");
 
     const dataTransfer = await page.evaluateHandle((base64) => {
-      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+      const bytes = Uint8Array.from(atob(base64), (c) => c.codePointAt(0) ?? 0);
       const transfer = new DataTransfer();
       transfer.items.add(
         new File([bytes], "test-image.png", { type: "image/png" }),
@@ -332,7 +350,7 @@ test.describe("Backend Image Processing", () => {
     });
 
     expect(response.status()).toBe(401);
-    const data = await response.json();
+    const data = uploadErrorSchema.parse(await response.json());
     expect(data.error).toBeTruthy();
   });
 });

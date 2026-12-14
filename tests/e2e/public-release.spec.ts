@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { instant } from "@next/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
-import pg from "pg";
+import type { Locator, Page } from "@playwright/test";
+import { Client } from "pg";
 import sharp from "sharp";
 
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
@@ -43,10 +43,93 @@ const DB_URL = process.env.PUBLIC_RELEASE_E2E_DB_URL ?? "";
 const SITE_NAME = "Harbor Light Mission";
 const MENU_LABEL = "Where we serve";
 
-let db: pg.Client;
+declare global {
+  interface Window {
+    __releaseMarkup?: number;
+    __publicSoftNavSentinel?: string;
+  }
+}
+
+let db: Client;
 let giving: GivingWorld;
 let world: ReleaseWorld;
+let givingReady = false;
+let worldReady = false;
 let menuRelease: string;
+
+function requireValue<T>(value: T | undefined | null, label: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
+function requireLoopbackStorage() {
+  const storage = new URL(
+    "/storage/v1/object/cms-media",
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  );
+
+  const credential = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (
+    !["127.0.0.1", "localhost", "[::1]"].includes(storage.hostname) ||
+    storage.protocol !== "http:" ||
+    !credential
+  ) {
+    throw new Error("The image fixture needs loopback Storage.");
+  }
+
+  return { storage, credential };
+}
+
+async function publishMediaFeaturePage(asset: string, pagePath: string) {
+  const body = {
+    ...aboutBody(asset),
+    path: pagePath,
+    slug: pagePath.slice(1),
+    blocks: [
+      {
+        blockType: "media-feature",
+        title: "Field report",
+        mediaId: asset,
+        mediaAlt: "A village well",
+      },
+    ],
+  };
+
+  const release = await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    path: pagePath,
+    kind: "page",
+    body,
+  });
+
+  await db.query(
+    "INSERT INTO public.media_uses(tenant_id,asset_id,release_id,created_by) VALUES ($1,$2,$3,$4)",
+    [world.tenant, asset, release, world.user],
+  );
+}
+
+async function tabUntilFocused(
+  page: Page,
+  target: Locator,
+  maxPresses: number,
+) {
+  for (let presses = 0; presses < maxPresses; presses += 1) {
+    const focused = await target.evaluate(
+      (el) => el === document.activeElement,
+    );
+
+    if (focused) {
+      return;
+    }
+
+    await page.keyboard.press("Tab");
+  }
+}
 
 const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
 
@@ -63,10 +146,12 @@ test.beforeAll(async () => {
     );
   }
 
-  db = new pg.Client({ connectionString: DB_URL });
+  db = new Client({ connectionString: DB_URL });
   await db.connect();
   giving = await createGivingWorld(db, journeyAccounts());
+  givingReady = true;
   world = await seedReleaseWorld(db, giving);
+  worldReady = true;
   await db.query("UPDATE public.sites SET name = $2 WHERE id = $1", [
     world.site,
     SITE_NAME,
@@ -95,7 +180,7 @@ async function siteReads() {
         AND query NOT LIKE '%pg_stat_statements%'`,
   );
 
-  return rows[0]!.calls;
+  return requireValue(rows[0], "siteReads row").calls;
 }
 
 async function setMenu(status: "live" | "withdrawn") {
@@ -120,11 +205,11 @@ const ownAddress = (path: string) =>
   `https://${world.host}:${PUBLIC_RELEASE_PORT}${path}`;
 
 test.afterAll(async () => {
-  if (giving) {
+  if (givingReady) {
     await removeGivingWorld(db, giving);
   }
 
-  if (world) {
+  if (worldReady) {
     await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
   }
 
@@ -189,11 +274,7 @@ test("a page renders its seven blocks through the registry: stored markup stays 
   await expect(main.getByText(WORDS.faqAnswer)).toBeVisible();
   await expect(main.getByText(WORDS.statLabel)).toBeVisible();
   await expect(main.getByText(WORDS.quote)).toBeVisible();
-  expect(
-    await page.evaluate(
-      () => (window as { __releaseMarkup?: number }).__releaseMarkup,
-    ),
-  ).toBeUndefined();
+  expect(await page.evaluate(() => window.__releaseMarkup)).toBeUndefined();
   await expect(main.locator("b, iframe")).toHaveCount(0);
   await expect(
     main.getByRole("img", { name: "A team at work" }),
@@ -219,22 +300,7 @@ test("a public release image revalidates on its organization host and stops serv
 }) => {
   const asset = randomUUID();
   const objectKey = `${world.tenant}/${asset}/w960.png`;
-
-  const storage = new URL(
-    "/storage/v1/object/cms-media",
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-  );
-
-  const credential = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (
-    !["127.0.0.1", "localhost", "[::1]"].includes(storage.hostname) ||
-    storage.protocol !== "http:" ||
-    !credential
-  ) {
-    throw new Error("The image fixture needs loopback Storage.");
-  }
-
+  const { storage, credential } = requireLoopbackStorage();
   const headers = { apikey: credential, Authorization: `Bearer ${credential}` };
   const width = 960;
   const height = 540;
@@ -280,55 +346,34 @@ test("a public release image revalidates on its organization host and stops serv
       ],
     );
 
-    async function publish(path: string) {
-      const body = {
-        ...aboutBody(asset),
-        path,
-        slug: path.slice(1),
-        blocks: [
-          {
-            blockType: "media-feature",
-            title: "Field report",
-            mediaId: asset,
-            mediaAlt: "A village well",
-          },
-        ],
-      };
-
-      const release = await insertRelease(db, world, {
-        tenant: world.tenant,
-        site: world.site,
-        path,
-        kind: "page",
-        body,
-      });
-
-      await db.query(
-        "INSERT INTO public.media_uses(tenant_id,asset_id,release_id,created_by) VALUES ($1,$2,$3,$4)",
-        [world.tenant, asset, release, world.user],
-      );
-    }
-
     const path = "/field-report";
     const src = `/api/media/${asset}?variant=w960`;
-    await publish(path);
+    await publishMediaFeaturePage(asset, path);
     await page.goto(at(path));
     const image = page.getByRole("img", { name: "A village well" });
     await expect(image).toHaveAttribute("src", src);
     await image.scrollIntoViewIfNeeded();
     await expect
-      .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .poll(() =>
+        image.evaluate((el) =>
+          el instanceof HTMLImageElement ? el.naturalWidth : 0,
+        ),
+      )
       .toBe(width);
     const live = await rawGet(world.host, src);
     expect(live.status).toBe(200);
     expect(live.headers["cache-control"]).toBe("private, no-cache");
     expect(live.headers.etag).toBeTruthy();
-    const validator = { "If-None-Match": live.headers.etag! };
+
+    const validator = {
+      "If-None-Match": requireValue(live.headers.etag, "live etag header"),
+    };
+
     expect((await rawGet(world.host, src, validator)).status).toBe(304);
     expect((await rawGet(giving.hosts.siteB, src, validator)).status).toBe(404);
     await withdrawPath(db, world, path);
     expect((await rawGet(world.host, src, validator)).status).toBe(404);
-    await publish("/field-report-again");
+    await publishMediaFeaturePage(asset, "/field-report-again");
     expect((await rawGet(world.host, src)).status).toBe(200);
     expect(
       (
@@ -370,7 +415,9 @@ test("a page load reads admission once, each prefetch that reaches the Site read
     const url = new URL(route.request().url());
 
     if (url.pathname.startsWith("/_next/")) {
-      return await route.continue();
+      await route.continue();
+
+      return;
     }
 
     if (
@@ -378,7 +425,9 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       url.pathname !== "/privacy" &&
       !url.pathname.startsWith("/about-us")
     ) {
-      return await route.abort();
+      await route.abort();
+
+      return;
     }
 
     passed.push({
@@ -386,7 +435,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       prefetch: route.request().headers()["next-router-prefetch"] === "1",
     });
 
-    return await route.continue();
+    await route.continue();
   });
 
   const reached = (path: string) =>
@@ -408,7 +457,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       { timeout: 15_000 },
     )
     .toBeGreaterThan(0);
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("load");
   expect(reached("/about-us")).toHaveLength(0);
   await expect
     .poll(() => readsSince(before), {
@@ -425,7 +474,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
   expect(reached("/about-us")).toEqual([
     { path: "/about-us", prefetch: false },
   ]);
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("load");
   await expect
     .poll(() => readsSince(before), {
       message: `requests that reached the Site: ${JSON.stringify(passed)}`,
@@ -745,14 +794,7 @@ test("at phone width the menu opens from the keyboard as a dialog of plain links
   const trigger = page.getByRole("button", { name: "Open menu" });
   await expect(trigger).toBeVisible();
 
-  for (
-    let presses = 0;
-    presses < 6 &&
-    !(await trigger.evaluate((el) => el === document.activeElement));
-    presses += 1
-  ) {
-    await page.keyboard.press("Tab");
-  }
+  await tabUntilFocused(page, trigger, 6);
 
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
@@ -815,7 +857,8 @@ test("at short phone height a 12-link mobile menu scrolls so the last link is re
     await expect(lastLink).toBeVisible();
     const box = await lastLink.boundingBox();
     expect(box).not.toBeNull();
-    expect(box!.y + box!.height).toBeLessThanOrEqual(600);
+    const resolvedBox = requireValue(box, "last menu link bounding box");
+    expect(resolvedBox.y + resolvedBox.height).toBeLessThanOrEqual(600);
   } finally {
     await db.query(
       "DELETE FROM public.site_release_heads WHERE release_id = $1",
@@ -832,12 +875,15 @@ test("clicking a link in an already-open browser drops a restricted worker's men
   const partyId = randomUUID();
   const workerId = randomUUID();
 
-  const entity = (
-    await db.query<{ id: string }>(
-      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
-      [world.tenant],
-    )
-  ).rows[0]!.id;
+  const entity = requireValue(
+    (
+      await db.query<{ id: string }>(
+        "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+        [world.tenant],
+      )
+    ).rows[0],
+    "legal entity row",
+  ).id;
 
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
@@ -870,12 +916,15 @@ test("clicking a link in an already-open browser drops a restricted worker's men
     },
   );
 
-  const tempHeadId = (
-    await db.query<{ id: string }>(
-      "SELECT id FROM public.site_release_heads WHERE release_id = $1",
-      [tempMenu],
-    )
-  ).rows[0]!.id;
+  const tempHeadId = requireValue(
+    (
+      await db.query<{ id: string }>(
+        "SELECT id FROM public.site_release_heads WHERE release_id = $1",
+        [tempMenu],
+      )
+    ).rows[0],
+    "temp menu release head",
+  ).id;
 
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -932,12 +981,15 @@ test("clicking a link to a cold body miss (notFound) after worker restriction cl
   const partyId = randomUUID();
   const workerId = randomUUID();
 
-  const entity = (
-    await db.query<{ id: string }>(
-      "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
-      [world.tenant],
-    )
-  ).rows[0]!.id;
+  const entity = requireValue(
+    (
+      await db.query<{ id: string }>(
+        "SELECT id FROM public.legal_entities WHERE tenant_id = $1 ORDER BY name LIMIT 1",
+        [world.tenant],
+      )
+    ).rows[0],
+    "legal entity row",
+  ).id;
 
   await db.query(
     `INSERT INTO public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
@@ -978,12 +1030,15 @@ test("clicking a link to a cold body miss (notFound) after worker restriction cl
     },
   );
 
-  const tempHeadId = (
-    await db.query<{ id: string }>(
-      "SELECT id FROM public.site_release_heads WHERE release_id = $1",
-      [tempMenu],
-    )
-  ).rows[0]!.id;
+  const tempHeadId = requireValue(
+    (
+      await db.query<{ id: string }>(
+        "SELECT id FROM public.site_release_heads WHERE release_id = $1",
+        [tempMenu],
+      )
+    ).rows[0],
+    "temp cold release head",
+  ).id;
 
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -1124,7 +1179,11 @@ test("Web Studio's View live page for the live home page opens the Site's home p
   );
 
   expect(url).toBe(`https://${world.host}/`);
-  const response = await page.goto(onLocalServer(url!));
+
+  const response = await page.goto(
+    onLocalServer(requireValue(url, "published home URL")),
+  );
+
   expect(response?.status()).toBe(200);
   await expectHome(page);
 });
@@ -1236,7 +1295,7 @@ test("a release read that fails, as one that runs out of time does, shows the er
 test("a withdrawn page answers 404 on the next request, its body still cached", async ({
   page,
 }) => {
-  const path = world.workerPaths[0]!;
+  const path = requireValue(world.workerPaths[0], "first worker path");
   expect((await page.goto(at(path)))?.status()).toBe(200);
   expect((await page.goto(at(path)))?.status()).toBe(200);
   await withdrawPath(db, world, path);
@@ -1280,8 +1339,7 @@ test("soft navigation from the Site home page through the Site menu commits the 
 
   const sentinel = `soft-nav-${Date.now()}`;
   await page.evaluate((value) => {
-    (window as unknown as Record<string, unknown>).__publicSoftNavSentinel =
-      value;
+    window.__publicSoftNavSentinel = value;
   }, sentinel);
 
   await instant(
@@ -1296,10 +1354,7 @@ test("soft navigation from the Site home page through the Site menu commits the 
 
   await expect(destinationHeading).toBeVisible();
 
-  const survived = await page.evaluate(
-    () =>
-      (window as unknown as Record<string, unknown>).__publicSoftNavSentinel,
-  );
+  const survived = await page.evaluate(() => window.__publicSoftNavSentinel);
 
   expect(survived).toBe(sentinel);
 });

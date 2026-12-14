@@ -2,6 +2,18 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
+import type { Locator } from "@playwright/test";
+
+async function requireBoundingBox(locator: Locator, message: string) {
+  const box = await locator.boundingBox();
+
+  if (!box) {
+    throw new Error(message);
+  }
+
+  return box;
+}
+
 test("real Support mention suggestions keep editor focus, announce the active option and retain selection", async ({
   page,
 }) => {
@@ -13,9 +25,9 @@ test("real Support mention suggestions keep editor focus, announce the active op
   await expect(popup).toBeVisible();
   await expect(popup.getByRole("option")).toHaveCount(2);
   await expect(editor).toBeFocused();
+  await expect(popup).toHaveAttribute("id", /.+/);
   const popupId = await popup.getAttribute("id");
-  expect(popupId).toBeTruthy();
-  await expect(editor).toHaveAttribute("aria-controls", popupId!);
+  await expect(editor).toHaveAttribute("aria-controls", popupId ?? "");
   const first = popup.getByRole("option", { name: "Morgan Care" });
   await expect(editor).toHaveAttribute(
     "aria-activedescendant",
@@ -96,12 +108,16 @@ test("Support eight-item keyboard navigation keeps the active option within the 
     "aria-activedescendant",
     (await last.getAttribute("id"))!,
   );
-  const viewport = await popup.locator("ul").boundingBox();
-  const active = await last.boundingBox();
 
-  if (!viewport || !active) {
-    throw new Error("Actual suggestion viewport did not render");
-  }
+  const viewport = await requireBoundingBox(
+    popup.locator("ul"),
+    "Actual suggestion viewport did not render",
+  );
+
+  const active = await requireBoundingBox(
+    last,
+    "Actual suggestion viewport did not render",
+  );
 
   expect(active.y).toBeGreaterThanOrEqual(viewport.y);
   expect(active.y + active.height).toBeLessThanOrEqual(

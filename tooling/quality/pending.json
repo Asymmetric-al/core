@@ -871,86 +871,10 @@
     "count": 3
   },
   {
-    "rule": "playwright/consistent-spacing-between-blocks",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 9
-  },
-  {
-    "rule": "playwright/expect-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 2
-  },
-  {
-    "rule": "playwright/missing-playwright-await",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 34
-  },
-  {
-    "rule": "playwright/no-conditional-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 232
-  },
-  {
-    "rule": "playwright/no-conditional-in-test",
-    "task": "RS-playwright",
-    "count": 94
-  },
-  {
     "rule": "playwright/no-networkidle",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 16
-  },
-  {
-    "rule": "playwright/no-useless-not",
-    "task": "RS-playwright",
-    "count": 6
-  },
-  {
-    "rule": "playwright/no-wait-for-selector",
-    "workspace": "tests",
-    "task": "RS-tests",
     "count": 3
-  },
-  {
-    "rule": "playwright/prefer-hooks-in-order",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
-    "rule": "playwright/prefer-locator",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 4
-  },
-  {
-    "rule": "playwright/prefer-to-have-count",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 3
-  },
-  {
-    "rule": "playwright/prefer-web-first-assertions",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 6
-  },
-  {
-    "rule": "playwright/valid-describe-callback",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
-  },
-  {
-    "rule": "playwright/valid-expect",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 4
   },
   {
     "rule": "promise/always-return",

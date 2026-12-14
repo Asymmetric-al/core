@@ -7376,7 +7376,7 @@
   {
     "file": "tests/e2e/helpers/consume-member-invitation.ts",
     "scope": "test",
-    "line": 24,
+    "line": 25,
     "column": 13,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
