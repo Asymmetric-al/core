@@ -20,7 +20,7 @@ import {
   readdirSync,
   unlinkSync,
 } from "node:fs";
-import { resolve, join, relative } from "node:path";
+import path from "node:path";
 import { requirePreviewUrl } from "./lib/preview-boundary.mjs";
 import { Browser, sleep } from "./lib/cdp.mjs";
 import { probe, frame, layout, app, colourShare } from "./lib/probe.mjs";
@@ -53,7 +53,7 @@ const has = (name) => {
   return true;
 };
 
-const outDir = resolve(flag("out", ".taste-skill/inspect"));
+const outDir = path.resolve(flag("out", ".taste-skill/inspect"));
 
 const widths = flag("widths", "1440,768,390")
   .split(",")
@@ -84,30 +84,45 @@ try {
   process.exit(2);
 }
 
+const dealtFacesOf = (d) => {
+  if ((d.input?.keep || []).includes("type")) {
+    return [];
+  }
+
+  return d.kind === "app"
+    ? [d.style?.tokens?.font?.family].filter(Boolean)
+    : [d.type?.display?.family, d.type?.text?.family].filter(Boolean);
+};
+
+const readDirection = (p) => {
+  try {
+    const d = JSON.parse(readFileSync(p, "utf-8"));
+
+    return {
+      allow: [...new Set([...allow, ...(d.allow || [])])],
+      app: d.kind === "app",
+      film: Array.isArray(d.scenes) && d.scenes.length > 0,
+      fonts: dealtFacesOf(d),
+    };
+  } catch {
+    return null;
+  }
+};
+
 // Allowances granted by the drawn direction (written by draw.mjs) apply automatically.
 for (const p of [
   ".taste-skill/direction.json",
-  join(outDir, "..", "direction.json"),
+  path.join(outDir, "..", "direction.json"),
 ]) {
   if (existsSync(p)) {
-    try {
-      const d = JSON.parse(readFileSync(p, "utf-8"));
-      allow = [...new Set([...allow, ...(d.allow || [])])];
+    const direction = readDirection(p);
 
-      if (d.kind === "app") {
-        appMode = true;
-      }
-
-      if (Array.isArray(d.scenes) && d.scenes.length) {
-        film = true;
-      }
-
-      dealtFonts = (d.input?.keep || []).includes("type")
-        ? []
-        : d.kind === "app"
-          ? [d.style?.tokens?.font?.family].filter(Boolean)
-          : [d.type?.display?.family, d.type?.text?.family].filter(Boolean);
-    } catch {}
+    if (direction) {
+      allow = direction.allow;
+      appMode ||= direction.app;
+      film ||= direction.film;
+      dealtFonts = direction.fonts;
+    }
 
     break;
   }
@@ -122,14 +137,26 @@ const HEIGHT = {
   375: 812,
 };
 
-const name = (w) => (w >= 1100 ? "desktop" : w >= 600 ? "tablet" : "mobile");
+const name = (w) => {
+  if (w >= 1100) {
+    return "desktop";
+  }
+
+  return w >= 600 ? "tablet" : "mobile";
+};
+
+const SHEET_LAYOUT = {
+  desktop: { cols: 2, cellW: 800, perSheet: 4 },
+  tablet: { cols: 3, cellW: 512, perSheet: 6 },
+  mobile: { cols: 4, cellW: 390, perSheet: 8 },
+};
 
 mkdirSync(outDir, { recursive: true });
 
 // Screenshots from an earlier run would sit beside the new ones when the page got shorter.
 for (const f of readdirSync(outDir)) {
   if (/^(desktop|tablet|mobile)-(fold|page-\d+|film-\d+)\.jpg$/.test(f)) {
-    unlinkSync(join(outDir, f));
+    unlinkSync(path.join(outDir, f));
   }
 }
 
@@ -179,7 +206,7 @@ const TITLE_SEEN = `(() => {
   return { found: true, visible: true };
 })()`;
 
-async function sheet(frames, cols, cellW, cellH, path) {
+async function sheet(frames, cols, cellW, cellH, file) {
   const rows = Math.ceil(frames.length / cols);
   await helper.setViewport({
     width: cols * cellW,
@@ -197,12 +224,12 @@ async function sheet(frames, cols, cellW, cellH, path) {
         .join("");
 
       return Promise.all(
-        [...document.images].map((i) => i.decode().catch(() => {})),
+        [...document.images].map((i) => i.decode().catch(() => undefined)),
       );
     },
     { frames, cols, cellW, cellH },
   );
-  await helper.screenshot({ path, quality: 76 });
+  await helper.screenshot({ path: file, quality: 76 });
 }
 
 try {
@@ -221,13 +248,15 @@ try {
       .send("Page.addScriptToEvaluateOnNewDocument", {
         source: MOTION_RECORDER,
       })
-      .catch(() => {});
+      .catch(() => undefined);
     const how = await page.goto(url, { timeoutMs: 30_000, settleMs: 600 });
     await sleep(600); // about 1.2s after the load event: is the title there to read yet?
     const early = await page.eval(TITLE_SEEN).catch(() => null);
-    await page.eval("document.fonts.ready.then(() => true)").catch(() => {});
+    await page
+      .eval("document.fonts.ready.then(() => true)")
+      .catch(() => undefined);
     await sleep(800); // let the load choreography finish before judging the first screen
-    const fold = join(outDir, `${label}-fold.jpg`);
+    const fold = path.join(outDir, `${label}-fold.jpg`);
     await page.screenshot({ path: fold, quality: 82 });
     const metrics = await page.eval(probe);
 
@@ -243,14 +272,14 @@ try {
     for (let i = 1; i <= screens; i++) {
       await page
         .eval(`window.scrollTo({ top: ${i * h}, behavior: 'instant' })`)
-        .catch(() => {});
+        .catch(() => undefined);
       await page.wheel(2);
       await sleep(650);
       frames.push(await page.screenshot({ quality: 78 }));
       frameChecks.push(await page.eval(frame).catch(() => null));
       await page
         .eval("window.__motionSample && window.__motionSample()")
-        .catch(() => {});
+        .catch(() => undefined);
     }
 
     const motion = await page
@@ -260,7 +289,7 @@ try {
     // re-measure after everything has revealed (catches content that only exists post-reveal)
     await page
       .eval(`window.scrollTo({ top: 0, behavior: 'instant' })`)
-      .catch(() => {});
+      .catch(() => undefined);
     await sleep(350);
     const after = await page.eval(probe).catch(() => metrics);
 
@@ -346,7 +375,7 @@ try {
     if (film && w >= 1100) {
       await page
         .eval(`window.scrollTo({ top: 0, behavior: 'instant' })`)
-        .catch(() => {});
+        .catch(() => undefined);
       await sleep(700);
       const shots = [];
 
@@ -376,7 +405,7 @@ try {
       }
 
       for (let i = 0; i < shots.length; i += 24) {
-        const p = join(
+        const p = path.join(
           outDir,
           `${label}-film-${String(i / 24 + 1).padStart(2, "0")}.jpg`,
         );
@@ -386,14 +415,12 @@ try {
       }
     }
 
-    const cols = w >= 1100 ? 2 : w >= 600 ? 3 : 4;
-    const cellW = w >= 1100 ? 800 : w >= 600 ? 512 : 390;
+    const { cols, cellW, perSheet } = SHEET_LAYOUT[label];
     const cellH = Math.round((cellW * h) / w);
-    const perSheet = w >= 1100 ? 4 : w >= 600 ? 6 : 8;
     const sheets = [];
 
     for (let i = 0; i < frames.length; i += perSheet) {
-      const p = join(
+      const p = path.join(
         outDir,
         `${label}-page-${String(i / perSheet + 1).padStart(2, "0")}.jpg`,
       );
@@ -542,9 +569,9 @@ try {
       });
     }
 
-    const empty = frameChecks
-      .map((f, i) => ({ f, i }))
-      .filter(({ f }) => f && f.filled < 0.2);
+    const empty = frameChecks.flatMap((f, i) =>
+      f && f.filled < 0.2 ? [{ f, i }] : [],
+    );
 
     // the same large statement on screen for three screens or more in a row
     const runs = new Map();
@@ -552,12 +579,11 @@ try {
       for (const t of f?.big || []) {
         const r = runs.get(t) || { start: i, last: i - 1, best: 0 };
 
-        if (r.last === i - 1) {
-          r.last = i;
-        } else {
+        if (r.last !== i - 1) {
           r.start = i;
-          r.last = i;
         }
+
+        r.last = i;
 
         r.best = Math.max(r.best, r.last - r.start + 1);
         runs.set(t, r);
@@ -704,7 +730,10 @@ for (const f of report.findings) {
 
 report.findings = merged;
 
-writeFileSync(join(outDir, "report.json"), JSON.stringify(report, null, 1));
+writeFileSync(
+  path.join(outDir, "report.json"),
+  JSON.stringify(report, null, 1),
+);
 
 if (asJson) {
   console.log(JSON.stringify(report, null, 1));
@@ -797,7 +826,7 @@ line(
   "LOOK AT THE RENDER — open these with your image viewer / Read tool before saying anything about quality:",
 );
 
-const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
+const rel = (p) => path.relative(process.cwd(), p).split("\\").join("/");
 
 for (const im of report.images) {
   line(`  ${`${im.viewport} ${im.width}px`.padEnd(15)} ${rel(im.fold)}`);
@@ -815,7 +844,7 @@ for (const im of report.images) {
 
 line("");
 
-line(`report: ${rel(join(outDir, "report.json"))}`);
+line(`report: ${rel(path.join(outDir, "report.json"))}`);
 
 line(
   fails.length

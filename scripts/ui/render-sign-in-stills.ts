@@ -147,6 +147,12 @@ function lightMutedToken() {
   return value;
 }
 
+function isAddressInfo(
+  address: string | AddressInfo | null,
+): address is AddressInfo {
+  return address !== null && typeof address !== "string";
+}
+
 function sha256(data: string | Buffer) {
   return createHash("sha256").update(data).digest("hex");
 }
@@ -181,7 +187,7 @@ async function main() {
   const time = values.time ? Number(values.time) : SIGN_IN_SHADER_STILL_TIME;
 
   if (!Number.isFinite(time)) {
-    throw new Error("--time must be a number.");
+    throw new TypeError("--time must be a number.");
   }
 
   const outputDirectory = path.resolve(values.out ?? DEFAULT_OUTPUT);
@@ -195,7 +201,14 @@ async function main() {
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });
-  const { port } = server.address() as AddressInfo;
+  const address = server.address();
+
+  if (!isAddressInfo(address)) {
+    server.close();
+    throw new Error("The capture server is not listening on a TCP port.");
+  }
+
+  const { port } = address;
 
   try {
     const browser = await chromium.launch({ channel: "chrome" });
@@ -234,7 +247,7 @@ async function main() {
           width: still.width,
           height: still.height,
           shader: SIGN_IN_FIELD_SHADER,
-          uniforms: Array.from(uniforms),
+          uniforms: [...uniforms],
           quality: WEBP_QUALITY,
         };
 

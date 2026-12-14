@@ -13,7 +13,6 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const scriptPath = import.meta.filename;
 const root = path.resolve(import.meta.dirname, "../..");
@@ -237,8 +236,8 @@ async function verifyBrowser(directory) {
       for (const subset of family.subsets) {
         for (const weight of family.weights) {
           const faces = await page.evaluate(
-            async ({ name, weight, text }) => {
-              const fontWeight = weight.includes(" ") ? "400" : weight;
+            async ({ name, weight: requested, text }) => {
+              const fontWeight = requested.includes(" ") ? "400" : requested;
 
               return (
                 await document.fonts.load(`${fontWeight} 24px "${name}"`, text)
@@ -313,7 +312,9 @@ async function verifyBrowser(directory) {
 
     if (server.exitCode === null) {
       server.kill("SIGTERM");
-      await new Promise((resolve) => server.once("exit", resolve));
+      await new Promise((resolve) => {
+        server.once("exit", resolve);
+      });
     }
   }
 }

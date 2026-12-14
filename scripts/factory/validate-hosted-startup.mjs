@@ -189,12 +189,17 @@ export function validateHostedStartup({
     let result;
 
     try {
-      result = execute(tool, args, {
+      const options = {
         cwd: workspaceRoot,
         encoding: "utf-8",
         shell: false,
-        ...(input === undefined ? {} : { input }),
-      });
+      };
+
+      if (input !== undefined) {
+        options.input = input;
+      }
+
+      result = execute(tool, args, options);
     } catch (error) {
       blocked(`Required executable ${tool} failed: ${error.message}`);
     }

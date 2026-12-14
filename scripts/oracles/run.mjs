@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 import {
   ORACLE_CONFIG,
@@ -13,7 +14,6 @@ import { EXPLORE_RUNS_MULTIPLIER, REPOSITORY_SEED } from "./lib/seed.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
-const ANSI = /\u001B\[[0-9;]*m/g;
 const SHELL = String.raw`( \((?:PowerShell|cmd)\))?`;
 const REPLAY = new RegExp(`^Replay${SHELL}: (.+) vitest run (-t .+)$`);
 const RERUN = new RegExp(`^Rerun${SHELL}: (-t .+)$`);
@@ -53,7 +53,7 @@ export const oracleVitestArguments = (passthrough) => [
 ];
 
 export function coreReplayLine(line, workspaceDir) {
-  const plain = line.replaceAll(ANSI, "").trim();
+  const plain = stripVTControlCharacters(line).trim();
   const replay = REPLAY.exec(plain);
 
   if (replay !== null) {

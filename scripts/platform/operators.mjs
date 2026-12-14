@@ -34,7 +34,6 @@
 // output, the result; psql's error on standard error and a non-zero exit when
 // the database refuses.
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { libpqQueryEntries } from "../../packages/env/src/database-url.mjs";
 import { assertProjectCaFile } from "../cms/lib/postgres.mjs";

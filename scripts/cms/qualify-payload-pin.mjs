@@ -40,11 +40,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { createRequire } from "node:module";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 import { adminAppDir, cmsScriptsDir, repoRoot } from "./lib/paths.mjs";
@@ -149,9 +148,7 @@ function skip(name, reason) {
 }
 
 function childEnv(overrides) {
-  const env = { ...process.env };
-
-  for (const key of [
+  const withheld = new Set([
     "SUPABASE_DB_URL",
     "DATABASE_URL",
     "PAYLOAD_DATABASE_URI",
@@ -166,9 +163,11 @@ function childEnv(overrides) {
     "RESEND_API_KEY",
     "CMS_HOSTED_MIGRATION_REF",
     "CMS_HOSTED_MIGRATION_ROLE",
-  ]) {
-    delete env[key];
-  }
+  ]);
+
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !withheld.has(key)),
+  );
 
   return {
     ...env,
@@ -593,7 +592,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
     }
   } finally {
     rmSync(addDir, { recursive: true, force: true });
-    const owner = new pg.Client({ connectionString: ownerUrl });
+    const owner = new Client({ connectionString: ownerUrl });
     await owner.connect();
     await owner
       .query(
@@ -743,7 +742,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
 export async function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
   const server = adminServerUrl();
-  const maintenance = new pg.Client({ connectionString: server.toString() });
+  const maintenance = new Client({ connectionString: server.toString() });
 
   const ownerLogin = {
     role: "cms_owner",
@@ -787,7 +786,7 @@ export async function main(argv = process.argv.slice(2)) {
       return;
     }
 
-    admin = new pg.Client({ connectionString: adminUrl });
+    admin = new Client({ connectionString: adminUrl });
     await admin.connect();
     rolesTouched = true;
     await admin.query(
@@ -831,7 +830,9 @@ export async function main(argv = process.argv.slice(2)) {
           PAYLOAD_MIGRATION_DATABASE_URI: ownerUrl,
         }),
       },
-      () => void sample().catch(() => {}),
+      () => {
+        sample().catch(() => undefined);
+      },
     );
 
     const migrationFiles = readdirSync(
@@ -971,7 +972,7 @@ export async function main(argv = process.argv.slice(2)) {
     );
 
     // 4. Confinement (plan section 13, "Payload confinement").
-    const runtime = new pg.Client({ connectionString: runtimeUrl });
+    const runtime = new Client({ connectionString: runtimeUrl });
     await runtime.connect();
 
     const confinement = {
@@ -1136,7 +1137,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
 
     // 7. Start-up with schema push left on, against a schema that differs.
-    const owner = new pg.Client({ connectionString: ownerUrl });
+    const owner = new Client({ connectionString: ownerUrl });
     await owner.connect();
     await owner.query(
       `ALTER TABLE cms.${PUSH_PROBE_COLUMN.table} DROP COLUMN ${PUSH_PROBE_COLUMN.column}`,
@@ -1243,13 +1244,15 @@ export async function main(argv = process.argv.slice(2)) {
     );
   } finally {
     if (rolesTouched) {
-      await admin?.query("ALTER ROLE cms_owner PASSWORD NULL").catch(() => {});
+      await admin
+        ?.query("ALTER ROLE cms_owner PASSWORD NULL")
+        .catch(() => undefined);
       await admin
         ?.query("ALTER ROLE cms_runtime PASSWORD NULL")
-        .catch(() => {});
+        .catch(() => undefined);
     }
 
-    await admin?.end().catch(() => {});
+    await admin?.end().catch(() => undefined);
 
     if (!options.keep) {
       await maintenance
@@ -1279,8 +1282,10 @@ export async function main(argv = process.argv.slice(2)) {
 }
 
 if (path.resolve(process.argv[1] ?? "") === import.meta.filename) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
-  });
+  }
 }

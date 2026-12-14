@@ -19,7 +19,6 @@ import {
   DEMO_ADMIN_PASSWORD,
 } from "../cms/lib/local-data.mjs";
 import { authMailPorts } from "./auth-mail-ports.mjs";
-import { fileURLToPath } from "node:url";
 
 import {
   LOOPBACK_DATABASE_HOSTS,

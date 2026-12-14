@@ -4349,6 +4349,18 @@ describe.skipIf(!ADMIN_URL)(
     const EFFECTIVE_READERS_D18 =
       "D-18, AL-2681: verify the live keyed line reader, then unwind the keyed effective view and fee readers before checking the staff-action reader bodies.";
 
+    const NET_INITIAL_POSTING_FILE =
+      "supabase/migrations/20270181010000_al2681_net_initial_receipt_posting.sql";
+
+    const NET_INITIAL_POSTING_D18 =
+      "D-18, AL-2681: verify the live net-initial approval body before restoring the WP8b-2b body.";
+
+    const STAFF_LEDGER_PAGES_FILE =
+      "supabase/migrations/20270182010000_al2681_staff_ledger_pages.sql";
+
+    const STAFF_LEDGER_PAGES_D18 =
+      "D-18, AL-2681: verify the live custom-planned staff and tenant effective-line readers, then unwind the staff ledger pages migration before checking the predecessor reader bodies.";
+
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf-8");
 
@@ -4505,7 +4517,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4723,6 +4735,37 @@ describe.skipIf(!ADMIN_URL)(
         expect(claimCheckDown).toHaveLength(1);
         await db.query(claimCheckDown[0]!);
 
+        const staffLedgerPagesDown = readFileSync(
+          resolve(process.cwd(), STAFF_LEDGER_PAGES_FILE),
+          "utf-8",
+        )
+          .match(
+            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
+          )?.[1]
+          ?.replaceAll(/^-- ?/gm, "");
+
+        expect(staffLedgerPagesDown).toBeTruthy();
+
+        const liveStaffLines = await fnState(
+          "public.posted_gift_effective_lines_for_staff(uuid,uuid,uuid,date,date)",
+        );
+
+        expect(liveStaffLines.definition).toContain(
+          laterBody(
+            STAFF_LEDGER_PAGES_FILE,
+            "public.posted_gift_effective_lines_for_staff",
+          ),
+        );
+
+        const liveTenantLines = await fnState(
+          "public.posted_gift_effective_lines_for_tenant(uuid,uuid,uuid,uuid,date,date)",
+        );
+
+        expect(liveTenantLines.definition).toContain(
+          laterBody(STAFF_LEDGER_PAGES_FILE, tenantLines),
+        );
+        await db.query(staffLedgerPagesDown!);
+
         const effectiveReadersDown = readFileSync(
           resolve(process.cwd(), EFFECTIVE_READERS_FILE),
           "utf-8",
@@ -4886,7 +4929,7 @@ describe.skipIf(!ADMIN_URL)(
         const approveBefore = await liveApproveBody();
         expect(approveBefore).toBe(
           laterBody(
-            STAFF_ACTIONS_FILE,
+            NET_INITIAL_POSTING_FILE,
             "tenant_guard.approve_and_post_staged_gift",
           ),
         );

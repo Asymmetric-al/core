@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 export const MIRROR_REGISTRY = "ghcr.io/asymmetric-al/";
 const REGISTRY_HOST = "ghcr.io";
@@ -36,7 +35,7 @@ export function readImageList(file) {
 
     for (const [key, value] of Object.entries({ source, digest, mirror })) {
       if (typeof value !== "string") {
-        throw new Error(`${where}: ${key} must be a string`);
+        throw new TypeError(`${where}: ${key} must be a string`);
       }
     }
 

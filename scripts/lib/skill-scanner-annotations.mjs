@@ -134,13 +134,13 @@ function annotateSecretScannerLine(
 
   // Older snapshots used // inside every fence. Repair only a trailing known
   // scanner marker, preserving the example's data and any other comments.
-  line = line.replace(
+  const repaired = line.replace(
     /\s*(?:\/\/|#|--|<!--|\/\*)\s*pragma: allowlist secret(?:\s*(?:-->|\*\/))?\s*(?=\|?\s*$)/u,
     "",
   );
 
   if (comment === null) {
-    return line;
+    return repaired;
   }
 
   const extension = path.extname(filePath).toLowerCase();
@@ -148,14 +148,14 @@ function annotateSecretScannerLine(
   if (
     preserveMarkdownTable &&
     (extension === ".md" || extension === ".mdx") &&
-    line.trimEnd().endsWith("|")
+    repaired.trimEnd().endsWith("|")
   ) {
-    const lastPipe = line.lastIndexOf("|");
+    const lastPipe = repaired.lastIndexOf("|");
 
-    return `${line.slice(0, lastPipe).trimEnd()} ${comment} ${line.slice(lastPipe)}`;
+    return `${repaired.slice(0, lastPipe).trimEnd()} ${comment} ${repaired.slice(lastPipe)}`;
   }
 
-  return `${line} ${comment}`;
+  return `${repaired} ${comment}`;
 }
 
 function codeContext(language) {

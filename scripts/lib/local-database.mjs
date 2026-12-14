@@ -11,7 +11,6 @@
 //     setting is dropped, the password travels in PGPASSWORD) and exits with
 //     psql's status.
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { isLoopbackDatabaseUrl, spawnPsql } from "./psql.mjs";
 

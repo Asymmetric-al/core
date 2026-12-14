@@ -74,30 +74,6 @@ function getExportedConstNames(content, filePath) {
   return exportedConstNames;
 }
 
-function verifyAsymDeps(pkg, pkgPath) {
-  for (const [depType, deps] of Object.entries({
-    dependencies: pkg.dependencies,
-    devDependencies: pkg.devDependencies,
-    peerDependencies: pkg.peerDependencies,
-  })) {
-    if (!deps) {
-      continue;
-    }
-
-    for (const [name, version] of Object.entries(deps)) {
-      if (
-        name.startsWith("@asym/") &&
-        version !== "workspace:*" &&
-        !isAllowedVendoredAsymDependency(name, version, pkgPath)
-      ) {
-        violations.push(
-          `${pkgPath}:1: ${depType}.${name}: '${version}' != 'workspace:*' or approved vendored package archive`,
-        );
-      }
-    }
-  }
-}
-
 function isAllowedVendoredAsymDependency(name, version, pkgPath) {
   const expectedPackageDirectory = allowedVendoredAsymPackages.get(name);
 
@@ -123,6 +99,30 @@ function isAllowedVendoredAsymDependency(name, version, pkgPath) {
     path.resolve(path.dirname(pkgPath), filePath) ===
       path.resolve("vendor/react-pdf-packages", archiveName)
   );
+}
+
+function verifyAsymDeps(pkg, pkgPath) {
+  for (const [depType, deps] of Object.entries({
+    dependencies: pkg.dependencies,
+    devDependencies: pkg.devDependencies,
+    peerDependencies: pkg.peerDependencies,
+  })) {
+    if (!deps) {
+      continue;
+    }
+
+    for (const [name, version] of Object.entries(deps)) {
+      if (
+        name.startsWith("@asym/") &&
+        version !== "workspace:*" &&
+        !isAllowedVendoredAsymDependency(name, version, pkgPath)
+      ) {
+        violations.push(
+          `${pkgPath}:1: ${depType}.${name}: '${version}' != 'workspace:*' or approved vendored package archive`,
+        );
+      }
+    }
+  }
 }
 
 const missingGlobs = requiredGlobs.filter((g) => !globs.includes(g));

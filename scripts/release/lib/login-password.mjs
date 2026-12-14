@@ -28,7 +28,7 @@ export function assertLoginPassword(password, name) {
   }
 }
 
-const unpadded = (bytes) => bytes.toString("base64").replace(/=+$/, "");
+const unpadded = (bytes) => bytes.toString("base64").replace(/[=]+$/, "");
 
 /** The Argon2id PHC string Supabase Auth verifies `password` against. */
 export function argon2idVerifier(password, { salt = randomBytes(16) } = {}) {

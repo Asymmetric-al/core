@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
@@ -391,12 +390,16 @@ function isDbOfPayload(node) {
   return false;
 }
 
+function scriptKindOf(relativePath) {
+  if (/\.[cm]?jsx?$/.test(relativePath)) {
+    return ts.ScriptKind.JSX;
+  }
+
+  return relativePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+}
+
 export function collectOverrideInventoryFindings(relativePath, source) {
-  const kind = /\.[cm]?jsx?$/.test(relativePath)
-    ? ts.ScriptKind.JSX
-    : relativePath.endsWith(".tsx")
-      ? ts.ScriptKind.TSX
-      : ts.ScriptKind.TS;
+  const kind = scriptKindOf(relativePath);
 
   const file = ts.createSourceFile(
     relativePath,

@@ -147,7 +147,7 @@ function heading(headSha) {
   ];
 }
 
-function percentage(category) {
+function percentageLabel(category) {
   return category?.applicable ? category.percentage : "n/a";
 }
 
@@ -175,7 +175,9 @@ export function renderSummary(summary, { headSha } = {}) {
       ? [
           app.score ?? "unassessed",
           ...CATEGORIES.map(({ id }) =>
-            percentage(app.categories?.find((category) => category.id === id)),
+            percentageLabel(
+              app.categories?.find((category) => category.id === id),
+            ),
           ),
         ]
       : ["not discovered", ...CATEGORIES.map(() => "-")];

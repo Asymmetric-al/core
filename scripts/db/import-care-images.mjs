@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
-import pg from "pg";
+import { Client } from "pg";
 
 import {
   SUPABASE_POOLER_HOST,
@@ -86,7 +86,7 @@ function imageDocument(value) {
   if (parsed?.type === "doc") {
     const images = [];
 
-    function visit(node) {
+    const visit = (node) => {
       if (!node || typeof node !== "object") {
         return;
       }
@@ -98,7 +98,7 @@ function imageDocument(value) {
       if (Array.isArray(node.content)) {
         node.content.forEach(visit);
       }
-    }
+    };
 
     visit(parsed);
 
@@ -112,8 +112,8 @@ function imageDocument(value) {
     get src() {
       return element.getAttribute("src");
     },
-    set src(value) {
-      element.setAttribute("src", value);
+    set src(source) {
+      element.setAttribute("src", source);
     },
   }));
 
@@ -140,11 +140,11 @@ export function sourceKey(address, storage, tenant, author) {
 
   const prefix = "/storage/v1/object/public/document-uploads/";
 
-  const shape = new RegExp(
+  const supportedKey = new RegExp(
     `^editor/${tenant}/${author}/${uuid}\\.(png|jpg|webp)$`,
   );
 
-  const gifShape = new RegExp(`^editor/${tenant}/${author}/${uuid}\\.gif$`);
+  const legacyGifKey = new RegExp(`^editor/${tenant}/${author}/${uuid}\\.gif$`);
 
   if (
     url.origin !== storage.origin ||
@@ -162,14 +162,14 @@ export function sourceKey(address, storage, tenant, author) {
 
   const key = url.pathname.slice(prefix.length);
 
-  if (gifShape.test(key)) {
+  if (legacyGifKey.test(key)) {
     throw new CareImportError(
       "unsupported_legacy_gif",
       "Unsupported legacy GIF requires owner disposition",
     );
   }
 
-  if (!shape.test(key)) {
+  if (!supportedKey.test(key)) {
     throw new CareImportError("unverified_source_key", "Unverified source key");
   }
 
@@ -706,7 +706,7 @@ async function main() {
     environment: process.env,
   });
 
-  const db = new pg.Client({
+  const db = new Client({
     connectionString: dbUrl,
   });
 

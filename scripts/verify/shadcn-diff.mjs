@@ -395,7 +395,7 @@ function previewBody(output, component, root) {
     `Deprecated or truncated ${component} coverage`,
   );
   requireCondition(
-    text.indexOf(start, startOffset + start.length) < 0,
+    !text.includes(start, startOffset + start.length),
     `Duplicate ${component} preview`,
   );
   const body = text.slice(startOffset, endOffset + PREVIEW_END.length);
@@ -568,92 +568,104 @@ function installedCliEntry(root) {
   return entry;
 }
 
+function checkPublicCaFile(descriptor) {
+  const limit = 1024 * 1024;
+  const metadata = fstatSync(descriptor);
+
+  if (!metadata.isFile() || metadata.size > limit) {
+    throw new Error("The public CA file is not a regular file within 1 MiB");
+  }
+
+  // Limit the read even if the public trust file grows after fstat.
+  const bytes = Buffer.alloc(limit + 1);
+  let length = 0;
+
+  for (;;) {
+    const count = readSync(descriptor, bytes, length, bytes.length - length);
+    length += count;
+
+    if (length > limit) {
+      throw new Error("The public CA file grew past 1 MiB while it was read");
+    }
+
+    if (count === 0) {
+      break;
+    }
+  }
+
+  const pem = new TextDecoder("utf-8", { fatal: true }).decode(
+    bytes.subarray(0, length),
+  );
+
+  const certificates = [
+    ...pem.matchAll(
+      /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g,
+    ),
+  ];
+
+  if (
+    certificates.length === 0 ||
+    pem
+      .replaceAll(
+        /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
+        "",
+      )
+      .trim()
+  ) {
+    throw new Error(
+      "The public CA file holds no certificate or text outside its certificates",
+    );
+  }
+
+  for (const certificate of certificates) {
+    const payload = certificate[1].replaceAll(/\s/g, "");
+
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) {
+      throw new Error("A public CA certificate is not base64");
+    }
+
+    const der = Buffer.from(payload, "base64");
+    const x509 = new X509Certificate(der);
+
+    if (
+      der.toString("base64") !== payload ||
+      !x509.raw.equals(der) ||
+      !x509.ca
+    ) {
+      throw new Error("A public CA certificate is not a canonical CA");
+    }
+  }
+}
+
 function validatePublicCa(file) {
+  let absoluteFile;
   let descriptor;
+  let invalid = false;
 
   try {
-    const absoluteFile = realpathSync(path.resolve(file));
+    absoluteFile = realpathSync(path.resolve(file));
     descriptor = openSync(
       absoluteFile,
       constants.O_RDONLY | constants.O_NONBLOCK,
     );
-    const limit = 1024 * 1024;
-    const metadata = fstatSync(descriptor);
-
-    if (!metadata.isFile() || metadata.size > limit) {
-      throw new Error();
-    }
-
-    // Limit the read even if the public trust file grows after fstat.
-    const bytes = Buffer.alloc(limit + 1);
-    let length = 0;
-
-    for (;;) {
-      const count = readSync(descriptor, bytes, length, bytes.length - length);
-      length += count;
-
-      if (length > limit) {
-        throw new Error();
-      }
-
-      if (count === 0) {
-        break;
-      }
-    }
-
-    const pem = new TextDecoder("utf-8", { fatal: true }).decode(
-      bytes.subarray(0, length),
-    );
-
-    const certificates = [
-      ...pem.matchAll(
-        /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g,
-      ),
-    ];
-
-    if (
-      certificates.length === 0 ||
-      pem
-        .replaceAll(
-          /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
-          "",
-        )
-        .trim()
-    ) {
-      throw new Error();
-    }
-
-    for (const certificate of certificates) {
-      const payload = certificate[1].replaceAll(/\s/g, "");
-
-      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) {
-        throw new Error();
-      }
-
-      const der = Buffer.from(payload, "base64");
-      const x509 = new X509Certificate(der);
-
-      if (
-        der.toString("base64") !== payload ||
-        !x509.raw.equals(der) ||
-        !x509.ca
-      ) {
-        throw new Error();
-      }
-    }
-
-    return absoluteFile;
+    checkPublicCaFile(descriptor);
   } catch {
-    throw new Error("Invalid public CA certificate transport");
-  } finally {
-    if (descriptor !== undefined) {
-      try {
-        closeSync(descriptor);
-      } catch {
-        throw new Error("Invalid public CA certificate transport");
-      }
+    invalid = true;
+  }
+
+  if (descriptor !== undefined) {
+    try {
+      closeSync(descriptor);
+    } catch {
+      invalid = true;
     }
   }
+
+  if (invalid) {
+    throw new Error("Invalid public CA certificate transport");
+  }
+
+  return absoluteFile;
 }
 
 function approvedProxyEnvironment() {
@@ -859,9 +871,9 @@ export function createCliRunner({
       "SystemRoot",
       "SYSTEMROOT",
       "PATHEXT",
-    ]
-      .filter((key) => process.env[key] !== undefined)
-      .map((key) => [key, process.env[key]]),
+    ].flatMap((key) =>
+      process.env[key] === undefined ? [] : [[key, process.env[key]]],
+    ),
   );
 
   Object.assign(environment, approvedProxyEnvironment());
@@ -1013,7 +1025,7 @@ export function createCliRunner({
 }
 
 async function mapTwo(values, operation) {
-  const results = new Array(values.length);
+  const results = Array.from({ length: values.length });
   let index = 0;
   let failure;
   await Promise.all(
