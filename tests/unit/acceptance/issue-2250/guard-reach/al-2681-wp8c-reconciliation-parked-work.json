@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-2681: the entered tenant compares listed refunds, disputes and absent payments, opens one repair case for each difference, reads a reconciliation case's listed snapshot for staff adoption and reports the run's bounded invariants."
+  ],
+  "entries": [
+    "private.compare_bound_reversal(uuid,uuid,text,uuid,text,jsonb,timestamp with time zone) EXECUTE",
+    "private.compare_payment_absences(uuid,uuid,text,uuid,boolean,timestamp with time zone,boolean,jsonb) EXECUTE",
+    "private.open_comparison_case(uuid,uuid,text,text,text,uuid,uuid,jsonb,text,text) EXECUTE",
+    "private.parked_case_snapshot(uuid,uuid,text,boolean) EXECUTE",
+    "private.reconciliation_invariants(uuid,uuid[]) EXECUTE"
+  ]
+}
