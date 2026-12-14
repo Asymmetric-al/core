@@ -2,52 +2,57 @@ import {
   hasBlockingSandboxFinding,
   scanEveSandboxWrite,
 } from "@asym/api/eve/sandbox";
+import { z } from "zod";
+
+import { isString } from "../value-guards";
 
 const FILES_PER_PAGE = 100;
 const MAX_FILE_PAGES = 30;
 
-interface EveGithubReviewFile {
-  filename?: unknown;
-  patch?: unknown;
-  previous_filename?: unknown;
-  status?: unknown;
-}
+const changedFilesResponse = z.array(
+  z.object({
+    filename: z.unknown().optional(),
+    patch: z.unknown().optional(),
+    previous_filename: z.unknown().optional(),
+    status: z.unknown().optional(),
+  }),
+);
+
+type EveGithubReviewFile = z.output<typeof changedFilesResponse>[number];
 
 interface EveGithubReviewApi {
-  request(input: { method: "GET"; path: string }): Promise<{ body: unknown }>;
+  request: (input: {
+    method: "GET";
+    path: string;
+  }) => Promise<{ body: unknown }>;
 }
 
 function changedFileIsSafe(file: EveGithubReviewFile): boolean {
-  if (
-    typeof file.filename !== "string" ||
-    file.filename.length === 0 ||
-    typeof file.status !== "string"
-  ) {
+  const { filename, patch, status } = file;
+
+  if (!isString(filename) || filename.length === 0 || !isString(status)) {
     return false;
   }
 
-  if (typeof file.patch !== "string") {
+  if (!isString(patch)) {
     return false;
   }
 
-  const paths = [file.filename];
+  const paths = [filename];
 
-  if (file.status === "renamed" || file.status === "copied") {
-    if (
-      typeof file.previous_filename !== "string" ||
-      file.previous_filename.length === 0
-    ) {
+  if (status === "renamed" || status === "copied") {
+    const previousFilename = file.previous_filename;
+
+    if (!isString(previousFilename) || previousFilename.length === 0) {
       return false;
     }
 
-    paths.push(file.previous_filename);
+    paths.push(previousFilename);
   }
 
   return paths.every(
     (path) =>
-      !hasBlockingSandboxFinding(
-        scanEveSandboxWrite({ content: file.patch as string, path }),
-      ),
+      !hasBlockingSandboxFinding(scanEveSandboxWrite({ content: patch, path })),
   );
 }
 
@@ -69,17 +74,13 @@ export async function preflightEveGithubReview(input: {
         path: `/repos/${encodeURIComponent(input.owner)}/${encodeURIComponent(input.repo)}/pulls/${input.pullRequestNumber}/files?per_page=${FILES_PER_PAGE}&page=${page}`,
       });
 
-      if (!Array.isArray(response.body)) {
+      const files = changedFilesResponse.safeParse(response.body);
+
+      if (!files.success || !files.data.every(changedFileIsSafe)) {
         return false;
       }
 
-      const files = response.body as EveGithubReviewFile[];
-
-      if (!files.every(changedFileIsSafe)) {
-        return false;
-      }
-
-      if (files.length < FILES_PER_PAGE) {
+      if (files.data.length < FILES_PER_PAGE) {
         return true;
       }
     }

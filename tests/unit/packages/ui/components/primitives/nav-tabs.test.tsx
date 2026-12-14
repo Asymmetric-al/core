@@ -46,8 +46,12 @@ describe("NavTabs", () => {
   });
 
   it("renders through a router link when one is given", () => {
-    function RouterLink(props: React.ComponentProps<"a">) {
-      return <a data-router="" {...props} />;
+    function RouterLink({ children, ...props }: React.ComponentProps<"a">) {
+      return (
+        <a data-router="" {...props}>
+          {children}
+        </a>
+      );
     }
 
     render(

@@ -167,7 +167,12 @@ function SaveViewForm({
             </FieldError>
           </div>
           <div className="space-y-2">
-            <Label id="support-save-view-scope">Scope</Label>
+            <p
+              id="support-save-view-scope"
+              className="text-sm leading-none font-medium"
+            >
+              Scope
+            </p>
             <RadioGroup
               aria-labelledby="support-save-view-scope"
               value={scope}

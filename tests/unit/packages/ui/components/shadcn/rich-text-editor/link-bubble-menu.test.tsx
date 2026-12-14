@@ -79,6 +79,20 @@ function createEditor(overrides?: {
   return { editor, calls };
 }
 
+function InEditor({
+  editor,
+  children,
+}: {
+  editor: unknown;
+  children: React.ReactNode;
+}) {
+  const value = React.useMemo(() => ({ editor: editor as never }), [editor]);
+
+  return (
+    <EditorContext.Provider value={value}>{children}</EditorContext.Provider>
+  );
+}
+
 afterEach(() => {
   cleanup();
   toastError.mockReset();
@@ -90,9 +104,9 @@ describe("rich-text-editor/link-bubble-menu", () => {
     const { editor } = createEditor({ isLink: false });
 
     render(
-      <EditorContext.Provider value={{ editor: editor as never }}>
+      <InEditor editor={editor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     expect(screen.queryByTestId("bubble-menu")).toBeNull();
@@ -102,9 +116,9 @@ describe("rich-text-editor/link-bubble-menu", () => {
     const { editor, calls } = createEditor({ href: "example.com" });
 
     render(
-      <EditorContext.Provider value={{ editor: editor as never }}>
+      <InEditor editor={editor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     const link = screen.getByRole("link");
@@ -135,9 +149,9 @@ describe("rich-text-editor/link-bubble-menu", () => {
     const { editor, calls } = createEditor({ href: "https://example.com" });
 
     render(
-      <EditorContext.Provider value={{ editor: editor as never }}>
+      <InEditor editor={editor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     fireEvent.click(screen.getByLabelText("Edit link"));
@@ -169,9 +183,9 @@ describe("rich-text-editor/link-bubble-menu", () => {
     });
 
     render(
-      <EditorContext.Provider value={{ editor: readOnlyEditor as never }}>
+      <InEditor editor={readOnlyEditor}>
         <LinkBubbleMenu />
-      </EditorContext.Provider>,
+      </InEditor>,
     );
 
     expect(bubbleMenuShouldShowResults.some((v) => v === false)).toBe(true);

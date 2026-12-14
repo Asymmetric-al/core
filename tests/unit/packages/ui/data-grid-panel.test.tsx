@@ -61,46 +61,22 @@ function makePeople(count: number): Person[] {
   }));
 }
 
-function Grid({
-  data = PEOPLE,
-  recordCount = data.length,
-  onOpen = () => {},
-  selectable = false,
-  namedSelection = false,
-  error,
-  empty,
-  view,
-  cardLayout,
-  labelledBy,
-  footer,
-  pagination,
-  onRowAction,
-  rowMenu = false,
-  toolbar,
-  isLoading,
-  virtual,
-}: {
-  data?: Person[];
-  recordCount?: number;
-  onOpen?: (person: Person) => void;
-  selectable?: boolean;
-  namedSelection?: boolean;
-  error?: { message: string; onRetry?: () => void; retryLabel?: string };
-  empty?: React.ReactNode;
-  view?: "table" | "list";
-  cardLayout?: DataGridPanelProps<Person>["cardLayout"];
-  labelledBy?: string;
-  footer?: React.ReactNode;
-  pagination?: boolean;
-  onRowAction?: (person: Person) => void;
-  rowMenu?: boolean;
-  toolbar?: React.ReactNode;
-  isLoading?: boolean;
-  virtual?: DataGridPanelProps<Person>["virtual"];
-}) {
-  const [rowSelection, setRowSelection] = useState({});
+const ignoreOpen = () => {};
 
-  const columns: DataGridColumnDef<Person>[] = [
+function gridColumns({
+  namedSelection,
+  selectable,
+  onOpen,
+  onRowAction,
+  rowMenu,
+}: {
+  namedSelection: boolean;
+  selectable: boolean;
+  onOpen: (person: Person) => void;
+  onRowAction?: (person: Person) => void;
+  rowMenu: boolean;
+}): DataGridColumnDef<Person>[] {
+  return [
     ...(namedSelection
       ? [
           createDataGridSelectionColumn<Person>({
@@ -148,9 +124,11 @@ function Grid({
             header: "Menu",
             cell: ({ row }) => (
               <DropdownMenu>
-                <DropdownMenuTrigger render={<button type="button" />}>
-                  {`Actions for ${row.original.name}`}
-                </DropdownMenuTrigger>
+                <DropdownMenuTrigger
+                  render={
+                    <button type="button">{`Actions for ${row.original.name}`}</button>
+                  }
+                />
                 <DropdownMenuContent>
                   <DropdownMenuItem>Edit</DropdownMenuItem>
                 </DropdownMenuContent>
@@ -160,6 +138,54 @@ function Grid({
         ]
       : []),
   ];
+}
+
+function Grid({
+  data = PEOPLE,
+  recordCount = data.length,
+  onOpen = ignoreOpen,
+  selectable = false,
+  namedSelection = false,
+  error,
+  empty,
+  view,
+  cardLayout,
+  labelledBy,
+  footer,
+  pagination,
+  onRowAction,
+  rowMenu = false,
+  toolbar,
+  isLoading,
+  virtual,
+}: {
+  data?: Person[];
+  recordCount?: number;
+  onOpen?: (person: Person) => void;
+  selectable?: boolean;
+  namedSelection?: boolean;
+  error?: { message: string; onRetry?: () => void; retryLabel?: string };
+  empty?: React.ReactNode;
+  view?: "table" | "list";
+  cardLayout?: DataGridPanelProps<Person>["cardLayout"];
+  labelledBy?: string;
+  footer?: React.ReactNode;
+  pagination?: boolean;
+  onRowAction?: (person: Person) => void;
+  rowMenu?: boolean;
+  toolbar?: React.ReactNode;
+  isLoading?: boolean;
+  virtual?: DataGridPanelProps<Person>["virtual"];
+}) {
+  const [rowSelection, setRowSelection] = useState({});
+
+  const columns = gridColumns({
+    namedSelection,
+    selectable,
+    onOpen,
+    onRowAction,
+    rowMenu,
+  });
 
   const table = useTable({
     features: dataGridFeatures,
@@ -283,6 +309,7 @@ describe("DataGridPanel", () => {
 
       return (
         <div
+          role="presentation"
           onKeyDown={(event) => {
             handleDataGridRowKeyDown(event);
           }}

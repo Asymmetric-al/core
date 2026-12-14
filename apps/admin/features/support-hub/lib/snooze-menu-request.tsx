@@ -26,16 +26,24 @@ export function SupportSnoozeMenuRequestProvider({
     setRequestState({ selection: selectedConversationId, requestedId: null });
   }
 
-  const value: SnoozeMenuRequest = {
-    requestedId:
-      requestState.selection === selectedConversationId
-        ? requestState.requestedId
-        : null,
-    request: (id) =>
-      setRequestState({ selection: selectedConversationId, requestedId: id }),
-    clear: () =>
-      setRequestState({ selection: selectedConversationId, requestedId: null }),
-  };
+  const requestedId =
+    requestState.selection === selectedConversationId
+      ? requestState.requestedId
+      : null;
+
+  const value = React.useMemo<SnoozeMenuRequest>(
+    () => ({
+      requestedId,
+      request: (id) =>
+        setRequestState({ selection: selectedConversationId, requestedId: id }),
+      clear: () =>
+        setRequestState({
+          selection: selectedConversationId,
+          requestedId: null,
+        }),
+    }),
+    [requestedId, selectedConversationId],
+  );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

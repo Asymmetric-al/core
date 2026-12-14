@@ -22,7 +22,7 @@ vi.mock("sonner", () => ({
 
 // The upload dialog needs storage; render only its trigger.
 vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  ImageUpload: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 // The live preview's give button reads the router.

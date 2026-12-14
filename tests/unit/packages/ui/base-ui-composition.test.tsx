@@ -109,11 +109,11 @@ describe("shared Base UI composition", () => {
               className="target"
               style={{ color: "blue" }}
               onClick={() => calls.push("target")}
-            />
+            >
+              Destination
+            </a>
           }
-        >
-          Destination
-        </Component>,
+        />,
       );
       const link = screen.getByRole("link", { name: "Destination" });
       expect(ref.current).toBe(link);
@@ -171,7 +171,7 @@ describe("shared Base UI composition", () => {
     const ref = createRef<HTMLButtonElement>();
 
     const renderTarget = vi.fn((props, state) => (
-      <button {...props} data-render-size={state.size} />
+      <button type="button" {...props} data-render-size={state.size} />
     ));
 
     render(
