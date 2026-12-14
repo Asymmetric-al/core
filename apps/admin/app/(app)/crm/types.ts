@@ -49,8 +49,7 @@ export function toCrmRecordFromDetail(
     fundsGivenToSummary: detail.support.byFund[0]?.fundName ?? null,
     lastTouchAt: updatedAt,
     nextTaskSummary: null,
-    portalAccessLabel:
-      donor.profileId != null && donor.profileId.length > 0 ? "linked" : "none",
+    portalAccessLabel: donor.profileId ? "linked" : "none",
     linkedAuthUserId: donor.profileId,
     tags: donor.tags,
     // The detail read resolves the owner and name together. Gift totals

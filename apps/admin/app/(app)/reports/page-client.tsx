@@ -50,6 +50,7 @@ import { FundsGrid } from "./funds-grid";
 import { GivingSummaryDialog } from "./giving-summary-dialog";
 import {
   buildGivingSummaryText,
+  readReportCompleteness,
   reportCurrency,
   reportCurrencyNotice,
   deriveReportKpis,
@@ -61,6 +62,7 @@ import {
   reportGroupLabels,
 } from "./report-model";
 import { ReportsCharts } from "./reports-charts";
+import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
 import type { ReportKpi } from "./report-model";
 import type { AdminCrmReportResponse } from "@asym/database/types";
@@ -68,6 +70,14 @@ import type { AdminCrmReportResponse } from "@asym/database/types";
 import { OrganizationFundShortcuts } from "@/features/mission-control/components/organization-fund-shortcuts";
 
 const FUNDS_HEADING_ID = "report-funds";
+
+const PERIOD_KEYS: readonly CrmReportPeriodKey[] = [
+  "all",
+  "year",
+  "12m",
+  "90d",
+  "30d",
+];
 
 const PERIOD_LABELS: Record<CrmReportPeriodKey, string> = {
   all: "All time",
@@ -90,9 +100,9 @@ type FundsShown = (typeof FUNDS_SHOWN)[number];
  */
 const reportSearchParams = {
   group: parseAsStringEnum<CrmReportGroup>([...GROUPS]).withDefault("funds"),
-  period: parseAsStringEnum<CrmReportPeriodKey>(
-    Object.keys(PERIOD_LABELS) as CrmReportPeriodKey[],
-  ).withDefault("all"),
+  period: parseAsStringEnum<CrmReportPeriodKey>([...PERIOD_KEYS]).withDefault(
+    "all",
+  ),
   funds: parseAsStringEnum<FundsShown>([...FUNDS_SHOWN]).withDefault("all"),
 };
 
@@ -108,7 +118,7 @@ function reportCompleteness(
     return null;
   }
 
-  const complete = report.completeness?.complete;
+  const complete = readReportCompleteness(report)?.complete;
 
   if (complete === true) {
     return "complete";
@@ -207,13 +217,15 @@ export function ReportsPageView({
   const { download, buttonProps: exportButtonProps } = useOwnApiDownload();
   const group = reportGroupLabels(report);
 
-  const exportReason = isError
-    ? "Load the report successfully before exporting."
-    : isUpdating
-      ? "Wait for the report to finish updating."
-      : !report || isLoading
-        ? "Load a report before exporting."
-        : null;
+  let exportReason: string | null = null;
+
+  if (isError) {
+    exportReason = "Load the report successfully before exporting.";
+  } else if (isUpdating) {
+    exportReason = "Wait for the report to finish updating.";
+  } else if (!report || isLoading) {
+    exportReason = "Load a report before exporting.";
+  }
 
   const queryError = errorMessage ?? "Could not load report data.";
 
@@ -225,7 +237,7 @@ export function ReportsPageView({
   const hasGiving = (report?.totals.rowCount ?? 0) > 0;
 
   const showEmptyState =
-    hasLoadedData && !isLoading && !isError && report != null && !hasGiving;
+    hasLoadedData && !isLoading && !isError && report !== null && !hasGiving;
 
   const showFunds = !isLoading && !isError && hasGiving;
   const period = report ? describeReportPeriod(report) : null;
@@ -235,6 +247,59 @@ export function ReportsPageView({
     () => (showFunds ? buildGivingSummaryText(report) : null),
     [report, showFunds],
   );
+
+  let completenessAlert: ReactNode = null;
+
+  if (completeness === "capped" && !isError) {
+    completenessAlert = (
+      <Alert role="note">
+        <AlertDescription>
+          These totals cover only the most recent{" "}
+          {report?.completeness.donationLimit} gifts in this period, so they are
+          incomplete.
+        </AlertDescription>
+      </Alert>
+    );
+  } else if (completeness === "unknown" && !isError) {
+    completenessAlert = (
+      <Alert role="note">
+        <AlertDescription>
+          Couldn’t confirm that these totals include every gift in this period.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  let chartsContent: ReactNode = null;
+
+  if (showEmptyState) {
+    chartsContent = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No settled giving to report yet</EmptyTitle>
+          <EmptyDescription>
+            Giving appears here once gifts are settled.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else if (!isError && (report || isLoading)) {
+    chartsContent = (
+      <ReportsCharts
+        donors={donors}
+        giving={giving}
+        coverage={describeChartCoverage(report)}
+        group={group}
+        period={period ?? "Selected period"}
+        isLoading={isLoading}
+        isIncomplete={completeness === "capped" || completeness === "unknown"}
+        currency={reportCurrency(report)}
+        currencyNotice={reportCurrencyNotice(report)}
+        onRetry={onRetry}
+        isEmpty={!isLoading && !hasGiving}
+      />
+    );
+  }
 
   return (
     <PageShell
@@ -251,7 +316,16 @@ export function ReportsPageView({
           {summaryText && !isUpdating ? (
             <GivingSummaryDialog text={summaryText} />
           ) : null}
-          {exportReason ? (
+          {exportReason === null && report !== null ? (
+            <Button
+              variant="outline"
+              size="sm"
+              {...exportButtonProps}
+              onClick={() => runDetached(download(crmReportExportHref(report)))}
+            >
+              Export CSV
+            </Button>
+          ) : (
             <>
               <Button
                 variant="outline"
@@ -268,15 +342,6 @@ export function ReportsPageView({
                 {exportReason}
               </span>
             </>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              {...exportButtonProps}
-              onClick={() => void download(crmReportExportHref(report!))}
-            >
-              Export CSV
-            </Button>
           )}
         </div>
       }
@@ -291,22 +356,7 @@ export function ReportsPageView({
           <ReportsErrorAlert message={queryError} onRetry={onRetry} />
         ) : null}
 
-        {completeness === "capped" && !isError ? (
-          <Alert role="note">
-            <AlertDescription>
-              These totals cover only the most recent{" "}
-              {report?.completeness.donationLimit} gifts in this period, so they
-              are incomplete.
-            </AlertDescription>
-          </Alert>
-        ) : completeness === "unknown" && !isError ? (
-          <Alert role="note">
-            <AlertDescription>
-              Couldn’t confirm that these totals include every gift in this
-              period.
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        {completenessAlert}
         {isLoading ? (
           <>
             <p
@@ -335,32 +385,7 @@ export function ReportsPageView({
           </ButtonLink>
         ) : null}
 
-        {showEmptyState ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyTitle>No settled giving to report yet</EmptyTitle>
-              <EmptyDescription>
-                Giving appears here once gifts are settled.
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : !isError && (report || isLoading) ? (
-          <ReportsCharts
-            donors={donors}
-            giving={giving}
-            coverage={describeChartCoverage(report)}
-            group={group}
-            period={period ?? "Selected period"}
-            isLoading={isLoading}
-            isIncomplete={
-              completeness === "capped" || completeness === "unknown"
-            }
-            currency={reportCurrency(report)}
-            currencyNotice={reportCurrencyNotice(report)}
-            onRetry={onRetry}
-            isEmpty={!isLoading && !hasGiving}
-          />
-        ) : null}
+        {chartsContent}
 
         {showFunds ? (
           <FundsGrid funds={funds} headingId={FUNDS_HEADING_ID} group={group} />
@@ -393,13 +418,7 @@ export default function MissionControlReports({
   );
 
   const reportQuery = useAdminCrmReport(group, selection);
-
-  const errorMessage =
-    reportQuery.error instanceof Error
-      ? reportQuery.error.message
-      : reportQuery.error
-        ? String(reportQuery.error)
-        : undefined;
+  const errorMessage = formatQueryErrorMessage(reportQuery.error);
 
   return (
     <ReportsPageView
@@ -419,9 +438,10 @@ export default function MissionControlReports({
             value={[group]}
             onValueChange={(values) => {
               const value = values[0];
+              const matched = GROUPS.find((candidate) => candidate === value);
 
-              if (GROUPS.includes(value as CrmReportGroup)) {
-                void setSelection({ group: value as CrmReportGroup });
+              if (matched) {
+                runDetached(setSelection({ group: matched }));
               }
             }}
           >
@@ -438,8 +458,12 @@ export default function MissionControlReports({
               onValueChange={(values) => {
                 const value = values[0];
 
-                if (FUNDS_SHOWN.includes(value as FundsShown)) {
-                  void setSelection({ funds: value as FundsShown });
+                const matched = FUNDS_SHOWN.find(
+                  (candidate) => candidate === value,
+                );
+
+                if (matched) {
+                  runDetached(setSelection({ funds: matched }));
                 }
               }}
             >
@@ -455,7 +479,7 @@ export default function MissionControlReports({
             items={PERIOD_LABELS}
             onValueChange={(value) => {
               if (value) {
-                void setSelection({ period: value });
+                runDetached(setSelection({ period: value }));
               }
             }}
           >
@@ -476,10 +500,10 @@ export default function MissionControlReports({
       }
       isUpdating={reportQuery.isUpdating}
       errorMessage={errorMessage}
-      hasLoadedData={reportQuery.report != null}
+      hasLoadedData={reportQuery.report !== null}
       isError={reportQuery.isError}
       isLoading={reportQuery.isLoading}
-      onRetry={() => void reportQuery.onRefresh()}
+      onRetry={() => runDetached(reportQuery.onRefresh())}
       report={reportQuery.report}
     />
   );

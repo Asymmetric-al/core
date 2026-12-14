@@ -65,6 +65,15 @@ import {
   XCircle,
 } from "lucide-react";
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
+import { z } from "zod";
+
+import {
+  isBoolean,
+  isNumber,
+  isString,
+  runDetached,
+} from "../../../_lib/route-guards";
 
 import { formatValidatedAtUtcLabel } from "./validated-at";
 
@@ -140,6 +149,10 @@ interface ResendTestDialogProps {
   onSendAnother: () => void;
 }
 
+const renderableErrorObjectSchema = z.object({
+  message: z.string().min(1),
+});
+
 function getRenderableErrors(field: {
   form: { state: { submissionAttempts: number } };
   state: {
@@ -156,42 +169,54 @@ function getRenderableErrors(field: {
     return [];
   }
 
-  return field.state.meta.errors.flatMap((error) => {
-    if (!error) {
-      return [];
+  const items: { message: string }[] = [];
+
+  for (const issue of field.state.meta.errors) {
+    if (
+      issue === null ||
+      issue === undefined ||
+      issue === "" ||
+      issue === false ||
+      issue === 0
+    ) {
+      continue;
     }
 
-    if (typeof error === "string") {
-      return [{ message: error }];
+    if (isString(issue)) {
+      items.push({ message: issue });
+      continue;
     }
 
-    if (typeof error === "object" && "message" in error) {
-      const message = error.message;
+    const parsed = renderableErrorObjectSchema.safeParse(issue);
 
-      if (typeof message === "string" && message.length > 0) {
-        return [{ message }];
-      }
+    if (parsed.success) {
+      items.push({ message: parsed.data.message });
+      continue;
     }
 
-    return [{ message: String(error) }];
-  });
+    if (isNumber(issue) || isBoolean(issue)) {
+      items.push({ message: String(issue) });
+    }
+  }
+
+  return items;
 }
 
-const WARNING_TITLES: Record<string, string> = {
-  DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED: "Sender domain not verified",
-  DOMAIN_NOT_VERIFIED: "Domain not verified",
-  NO_DOMAINS: "No sending domain",
-  INBOUND_RECOVERY_INCOMPLETE: "Recent replies need another check",
-  INBOUND_RECOVERY_PENDING: "Checking recent replies",
-  RESTRICTED_API_KEY: "Limited API key permissions",
-  API_KEY_METADATA_UNAVAILABLE: "API key details unavailable",
-  DOMAIN_DETAILS_INCOMPLETE: "Domain details incomplete",
-  DOMAIN_LIST_INCOMPLETE: "Domain list incomplete",
-  dmarc_policy_none: "DMARC policy is set to none",
-  dmarc_missing: "No DMARC record",
-  spf_missing: "No SPF record",
-  dkim_missing: "No DKIM record",
-};
+const WARNING_TITLES = new Map<string, string>([
+  ["DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED", "Sender domain not verified"],
+  ["DOMAIN_NOT_VERIFIED", "Domain not verified"],
+  ["NO_DOMAINS", "No sending domain"],
+  ["INBOUND_RECOVERY_INCOMPLETE", "Recent replies need another check"],
+  ["INBOUND_RECOVERY_PENDING", "Checking recent replies"],
+  ["RESTRICTED_API_KEY", "Limited API key permissions"],
+  ["API_KEY_METADATA_UNAVAILABLE", "API key details unavailable"],
+  ["DOMAIN_DETAILS_INCOMPLETE", "Domain details incomplete"],
+  ["DOMAIN_LIST_INCOMPLETE", "Domain list incomplete"],
+  ["dmarc_policy_none", "DMARC policy is set to none"],
+  ["dmarc_missing", "No DMARC record"],
+  ["spf_missing", "No SPF record"],
+  ["dkim_missing", "No DKIM record"],
+]);
 
 /**
  * The message without an opening sentence that only restates the title
@@ -207,13 +232,53 @@ function warningBody(title: string, message: string): string {
 
   const [, first, rest] = match;
 
-  return first!.toLowerCase().includes(title.toLowerCase()) ? rest! : message;
+  if (first === undefined || rest === undefined) {
+    return message;
+  }
+
+  return first.toLowerCase().includes(title.toLowerCase()) ? rest : message;
 }
 
 function warningTitle(code: string): string {
-  return Object.hasOwn(WARNING_TITLES, code)
-    ? WARNING_TITLES[code]!
-    : "Delivery setup notice";
+  return WARNING_TITLES.get(code) ?? "Delivery setup notice";
+}
+
+function warningAlertVariant(
+  severity: DeliverabilityWarning["severity"],
+): "destructive" | "warning" | "info" {
+  if (severity === "error") {
+    return "destructive";
+  }
+
+  return severity === "warning" ? "warning" : "info";
+}
+
+function resolveSendDisabledReason(
+  unconfirmed: boolean,
+  connection: ConnectedConnectionSummary,
+  blockingWarning: DeliverabilityWarning | undefined,
+): string {
+  if (unconfirmed) {
+    return DISCONNECT_UNCONFIRMED;
+  }
+
+  if (!connection.hasValidationMetadata) {
+    return "Reconnect Resend to refresh test-send readiness.";
+  }
+
+  if (blockingWarning?.message !== undefined) {
+    return blockingWarning.message;
+  }
+
+  const needsDomainVerification =
+    !connection.domainAuthentication.some((domain) => domain.valid) &&
+    !connection.warnings.some(
+      (warning) => warning.code === "RESTRICTED_API_KEY",
+    );
+
+  return needsDomainVerification
+    ? "Verify a sending domain in Resend before sending a test."
+    : "Reconnect Resend to refresh test-send readiness.";
 }
 
 export function ResendConnectedView({
@@ -234,17 +299,11 @@ export function ResendConnectedView({
     (warning) => warning.severity === "error",
   );
 
-  const sendDisabledReason = unconfirmed
-    ? DISCONNECT_UNCONFIRMED
-    : connection.hasValidationMetadata
-      ? (blockingWarning?.message ??
-        (!connection.domainAuthentication.some((domain) => domain.valid) &&
-        !connection.warnings.some(
-          (warning) => warning.code === "RESTRICTED_API_KEY",
-        )
-          ? "Verify a sending domain in Resend before sending a test."
-          : "Reconnect Resend to refresh test-send readiness."))
-      : "Reconnect Resend to refresh test-send readiness.";
+  const sendDisabledReason = resolveSendDisabledReason(
+    unconfirmed,
+    connection,
+    blockingWarning,
+  );
 
   async function handleDisconnect() {
     setIsDisconnecting(true);
@@ -278,6 +337,28 @@ export function ResendConnectedView({
 
   const proofTimeLabel = formatValidatedAtUtcLabel(proofTime ?? undefined);
   const validatedAtLabel = formatValidatedAtUtcLabel(connection.validatedAt);
+  let inboundProofNotice: ReactNode = null;
+
+  if (connection.inboundProof?.status === "proved") {
+    inboundProofNotice = (
+      <CardDescription>
+        Replies to {connection.inboundProof.domain} are enabled.{" "}
+        {proofTime && proofTimeLabel && (
+          <>
+            Domain verified <time dateTime={proofTime}>{proofTimeLabel}</time>.
+          </>
+        )}
+      </CardDescription>
+    );
+  } else if (connection.inboundProof?.status === "unproved") {
+    inboundProofNotice = (
+      <CardDescription>
+        Replies to {connection.inboundProof.domain ?? "your sender domain"} are
+        held. Connect again with a key that can list domains to verify the
+        domain and receive replies.
+      </CardDescription>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -291,24 +372,7 @@ export function ResendConnectedView({
               <CardDescription>
                 API key: ********{connection.apiKeyHint ?? "----"}
               </CardDescription>
-              {connection.inboundProof?.status === "proved" ? (
-                <CardDescription>
-                  Replies to {connection.inboundProof.domain} are enabled.{" "}
-                  {proofTime && proofTimeLabel && (
-                    <>
-                      Domain verified{" "}
-                      <time dateTime={proofTime}>{proofTimeLabel}</time>.
-                    </>
-                  )}
-                </CardDescription>
-              ) : connection.inboundProof?.status === "unproved" ? (
-                <CardDescription>
-                  Replies to{" "}
-                  {connection.inboundProof.domain ?? "your sender domain"} are
-                  held. Connect again with a key that can list domains to verify
-                  the domain and receive replies.
-                </CardDescription>
-              ) : null}
+              {inboundProofNotice}
               {validatedAtLabel && connection.validatedAt ? (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Last verified{" "}
@@ -365,7 +429,7 @@ export function ResendConnectedView({
                     variant="destructive"
                     disabled={isDisconnecting || unconfirmed}
                     aria-busy={isDisconnecting}
-                    onClick={() => void handleDisconnect()}
+                    onClick={() => runDetached(handleDisconnect())}
                   >
                     {isDisconnecting ? "Disconnecting…" : "Disconnect"}
                   </Button>
@@ -449,13 +513,7 @@ export function ResendConnectedView({
           {connection.warnings.map((warning) => (
             <Alert
               key={`${warning.code}-${warning.message}`}
-              variant={
-                warning.severity === "error"
-                  ? "destructive"
-                  : warning.severity === "warning"
-                    ? "warning"
-                    : "info"
-              }
+              variant={warningAlertVariant(warning.severity)}
             >
               <AlertTitle>{warningTitle(warning.code)}</AlertTitle>
               <AlertDescription>
@@ -542,7 +600,7 @@ export function ResendDisconnectedView({
       return;
     }
 
-    void form.handleSubmit();
+    runDetached(form.handleSubmit());
   };
 
   return (
@@ -697,13 +755,7 @@ export function ResendDisconnectedView({
           {connectionWarnings.map((warning) => (
             <Alert
               key={`${warning.code}-${warning.message}`}
-              variant={
-                warning.severity === "error"
-                  ? "destructive"
-                  : warning.severity === "warning"
-                    ? "warning"
-                    : "info"
-              }
+              variant={warningAlertVariant(warning.severity)}
             >
               <AlertTitle>{warningTitle(warning.code)}</AlertTitle>
               <AlertDescription>{warning.message}</AlertDescription>
@@ -788,7 +840,7 @@ export function ResendTestDialog({
       return;
     }
 
-    void form.handleSubmit();
+    runDetached(form.handleSubmit());
   };
 
   return (
@@ -886,39 +938,53 @@ export function ResendTestDialog({
                 isSubmitting: state.isSubmitting,
               })}
             >
-              {({ canSubmit, isSubmitting }) => (
-                <Button
-                  aria-labelledby={`${pendingActionLabelId}-9`}
-                  focusableWhenDisabled={isSubmitting}
-                  disabled={!canSubmit || isSubmitting || sendHeld}
-                  onClick={handleTestSubmit}
-                  type="button"
-                >
-                  <span id={`${pendingActionLabelId}-9`} className="sr-only">
-                    {isSubmitting
-                      ? "Sending…"
-                      : testStatus === "success"
-                        ? "Send another"
-                        : "Send test"}
-                  </span>
-                  {isSubmitting ? (
+              {({ canSubmit, isSubmitting }) => {
+                let buttonLabel = "Send test";
+
+                if (isSubmitting) {
+                  buttonLabel = "Sending…";
+                } else if (testStatus === "success") {
+                  buttonLabel = "Send another";
+                }
+
+                let buttonContent: ReactNode = (
+                  <>
+                    <Send className="mr-2 size-4" />
+                    Send Test
+                  </>
+                );
+
+                if (isSubmitting) {
+                  buttonContent = (
                     <>
                       <Loader2 className="mr-2 size-4 animate-spin" />
                       Sending…
                     </>
-                  ) : testStatus === "success" ? (
+                  );
+                } else if (testStatus === "success") {
+                  buttonContent = (
                     <>
                       <RefreshCw className="mr-2 size-4" />
                       Send Another
                     </>
-                  ) : (
-                    <>
-                      <Send className="mr-2 size-4" />
-                      Send Test
-                    </>
-                  )}
-                </Button>
-              )}
+                  );
+                }
+
+                return (
+                  <Button
+                    aria-labelledby={`${pendingActionLabelId}-9`}
+                    focusableWhenDisabled={isSubmitting}
+                    disabled={!canSubmit || isSubmitting || sendHeld}
+                    onClick={handleTestSubmit}
+                    type="button"
+                  >
+                    <span id={`${pendingActionLabelId}-9`} className="sr-only">
+                      {buttonLabel}
+                    </span>
+                    {buttonContent}
+                  </Button>
+                );
+              }}
             </form.Subscribe>
           </DialogFooter>
         </form>

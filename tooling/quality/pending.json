@@ -1173,12 +1173,6 @@
   },
   {
     "rule": "typescript/no-unsafe-call",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 5
-  },
-  {
-    "rule": "typescript/no-unsafe-call",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 2
@@ -1543,12 +1537,6 @@
     "rule": "unicorn/no-useless-switch-case",
     "task": "RS-unicorn",
     "count": 9
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 2
   },
   {
     "rule": "unicorn/no-useless-undefined",

@@ -2,6 +2,28 @@ import { resolveMissionControlAutomationLifecycle } from "@asym/database/mission
 
 import type { MissionControlAutomationRuleDto } from "@asym/database/hooks";
 
+import { isNumber } from "../_lib/route-guards";
+
+export type AutomationRecentRunsSummary = {
+  summary: string;
+  lastFailure: string | null;
+  failing: boolean;
+};
+
+export type AutomationFailureAttribution = {
+  failingRules: MissionControlAutomationRuleDto[];
+  note: string | null;
+};
+
+const RULE_ACRONYMS = new Map<string, string>([
+  ["api", "API"],
+  ["crm", "CRM"],
+  ["id", "ID"],
+  ["pdf", "PDF"],
+  ["sms", "SMS"],
+  ["url", "URL"],
+]);
+
 export function formatTriggerKind(kind: string): string {
   return kind
     .split("_")
@@ -43,6 +65,30 @@ export function automationRepairNote(
   };
 }
 
+/**
+ * A readable title for a rule. Keys like "giving.thank-you-email" read as
+ * "Giving: thank you email"; names staff wrote are kept as written.
+ */
+export function automationRuleTitle(name: string): string {
+  if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)+$/.test(name) || !name.includes(".")) {
+    return name;
+  }
+
+  const [area = "", ...rest] = name.split(".");
+
+  const words = (part: string) =>
+    part
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map((word) => RULE_ACRONYMS.get(word) ?? word)
+      .join(" ");
+
+  const head = words(area);
+  const tail = rest.map(words).join(" ");
+
+  return `${head.charAt(0).toUpperCase()}${head.slice(1)}: ${tail}`;
+}
+
 export function filterAutomationRules(
   automationRules: MissionControlAutomationRuleDto[],
   search: string,
@@ -70,39 +116,6 @@ export function filterAutomationRules(
     );
   });
 }
-
-/**
- * A readable title for a rule. Keys like "giving.thank-you-email" read as
- * "Giving: thank you email"; names staff wrote are kept as written.
- */
-export function automationRuleTitle(name: string): string {
-  if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)+$/.test(name) || !name.includes(".")) {
-    return name;
-  }
-
-  const [area, ...rest] = name.split(".");
-
-  const words = (part: string) =>
-    part
-      .split(/[-_]+/)
-      .filter(Boolean)
-      .map((word) => RULE_ACRONYMS[word] ?? word)
-      .join(" ");
-
-  const head = words(area!);
-  const tail = rest.map(words).join(" ");
-
-  return `${head.charAt(0).toUpperCase()}${head.slice(1)}: ${tail}`;
-}
-
-const RULE_ACRONYMS: Record<string, string> = {
-  api: "API",
-  crm: "CRM",
-  id: "ID",
-  pdf: "PDF",
-  sms: "SMS",
-  url: "URL",
-};
 
 export function automationRunModeLabel(
   runMode: MissionControlAutomationRuleDto["runMode"],
@@ -151,9 +164,7 @@ const lastFailureFormatter = new Intl.DateTimeFormat("en-US", {
 export function automationRuleActivityReported(
   rule: Pick<MissionControlAutomationRuleDto, "runs24h" | "failedRuns24h">,
 ): boolean {
-  return (
-    typeof rule.runs24h === "number" && typeof rule.failedRuns24h === "number"
-  );
+  return isNumber(rule.runs24h) && isNumber(rule.failedRuns24h);
 }
 
 export function automationRecentRuns(
@@ -161,7 +172,7 @@ export function automationRecentRuns(
     MissionControlAutomationRuleDto,
     "runs24h" | "failedRuns24h" | "lastFailureAt"
   >,
-): { summary: string; lastFailure: string | null; failing: boolean } {
+): AutomationRecentRunsSummary {
   if (!automationRuleActivityReported(rule)) {
     return { summary: "Not reported", lastFailure: null, failing: false };
   }
@@ -217,7 +228,7 @@ function countWithVerb(count: number, singular: string, plural: string) {
 export function automationFailureAttribution(
   automationRules: MissionControlAutomationRuleDto[],
   summary: { failedRuns24h: number; failedRunsWithoutRule24h?: number },
-): { failingRules: MissionControlAutomationRuleDto[]; note: string | null } {
+): AutomationFailureAttribution {
   const failingRules = failingAutomationRules(automationRules);
 
   if (!automationRules.every(automationRuleActivityReported)) {
@@ -237,10 +248,9 @@ export function automationFailureAttribution(
 
   const remainder = Math.max(summary.failedRuns24h - attributed, 0);
 
-  const withoutRule =
-    typeof summary.failedRunsWithoutRule24h === "number"
-      ? Math.min(summary.failedRunsWithoutRule24h, remainder)
-      : 0;
+  const withoutRule = isNumber(summary.failedRunsWithoutRule24h)
+    ? Math.min(summary.failedRunsWithoutRule24h, remainder)
+    : 0;
 
   const unmatched = remainder - withoutRule;
 

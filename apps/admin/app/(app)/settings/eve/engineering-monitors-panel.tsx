@@ -46,6 +46,14 @@ function label(value: string): string {
     .join(" ");
 }
 
+function monitorStatusLabel(enabled: boolean, paused: boolean): string {
+  if (!enabled) {
+    return "Disabled";
+  }
+
+  return paused ? "Paused" : "Enabled";
+}
+
 export function EveEngineeringMonitorsPanel() {
   const query = useQuery({
     queryKey: QUERY_KEY,
@@ -104,11 +112,7 @@ export function EveEngineeringMonitorsPanel() {
                           : "secondary"
                       }
                     >
-                      {config.enabled
-                        ? config.paused
-                          ? "Paused"
-                          : "Enabled"
-                        : "Disabled"}
+                      {monitorStatusLabel(config.enabled, config.paused)}
                     </Badge>
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">

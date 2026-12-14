@@ -58,6 +58,7 @@ import {
 } from "./records-grid";
 import { toCrmRecord, toCrmRecordFromDetail } from "./types";
 import { CRM_PAGE_META } from "../../../components/table-page-meta";
+import { runDetached } from "../_lib/route-guards";
 import { ContributionDetailOverlay } from "../contributions/contribution-detail-overlay";
 import { isContributionGiftParam } from "../contributions/contribution-detail-query";
 import {
@@ -156,6 +157,188 @@ function useCrmUrlStateSync({
   }, [stateKey, urlKey]);
 }
 
+type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";
+
+/** Only the status is known; the copy never claims more than it says. */
+function linkedRecordFailureKind(cause: unknown): LinkedRecordFailure {
+  const status =
+    cause instanceof Error && "status" in cause ? cause.status : null;
+
+  if (status === 400 || status === 404) {
+    return "unavailable";
+  }
+
+  if (status === 401 || status === 403) {
+    return "forbidden";
+  }
+
+  return "failed";
+}
+
+const LINKED_RECORD_FAILURE_COPY: Record<LinkedRecordFailure, string> = {
+  unavailable:
+    "This link doesn't match a record in your organization's CRM. It may have been removed.",
+  forbidden: "You don't have access to CRM records with this account.",
+  failed: "The record didn't load. Check your connection and try again.",
+};
+
+function LinkedRecordAlert({
+  failure,
+  retrying,
+  onDismiss,
+  onRetry,
+}: {
+  failure: LinkedRecordFailure;
+  retrying: boolean;
+  onDismiss: () => void;
+  onRetry: () => void;
+}) {
+  return (
+    <Alert variant="destructive" className="mb-4">
+      <AlertCircle aria-hidden="true" />
+      <AlertTitle>Couldn&apos;t open that record</AlertTitle>
+      <AlertDescription>
+        <p>{LINKED_RECORD_FAILURE_COPY[failure]}</p>
+        <div className="flex flex-wrap gap-2">
+          {failure === "failed" ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={retrying}
+              onClick={onRetry}
+            >
+              Retry
+            </Button>
+          ) : null}
+          <Button size="sm" variant="ghost" onClick={onDismiss}>
+            Dismiss
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function CrmViewToolbar({
+  setView,
+  view,
+}: {
+  setView: React.Dispatch<React.SetStateAction<CrmView>>;
+  view: CrmView;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ToggleGroup
+        aria-label="CRM view"
+        variant="outline"
+        size="sm"
+        value={[view]}
+        onValueChange={(value) => {
+          const next = value[0];
+
+          if (next === "table" || next === "kanban") {
+            setView(next);
+          }
+        }}
+      >
+        {/* Icon-only toggles: the tooltip shows sighted users what each
+            icon means; the aria-label stays the accessible name. */}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ToggleGroupItem value="table" aria-label="Show CRM table view">
+                <List aria-hidden="true" />
+              </ToggleGroupItem>
+            }
+          />
+          <TooltipContent>Table</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ToggleGroupItem value="kanban" aria-label="Show CRM kanban view">
+                <Columns3 aria-hidden="true" />
+              </ToggleGroupItem>
+            }
+          />
+          <TooltipContent>Board by status</TooltipContent>
+        </Tooltip>
+      </ToggleGroup>
+      <Link
+        href="/crm/relationships"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        <Network aria-hidden="true" />
+        Relationships
+      </Link>
+      <Link
+        href="/crm/notes"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        <StickyNote aria-hidden="true" />
+        Notes
+      </Link>
+    </div>
+  );
+}
+
+function CrmResultsSection({
+  gridState,
+  showFreshness,
+  view,
+  onOpenRecord,
+}: {
+  gridState: ReturnType<typeof useAdminCrmRecordsInfiniteGrid>;
+  showFreshness: boolean;
+  view: CrmView;
+  onOpenRecord: (row: CrmGridRow) => void;
+}) {
+  const { columnFilters, onFiltersChange } = gridState;
+
+  return (
+    <div
+      id={CRM_RECORDS_LIST_ID}
+      tabIndex={-1}
+      className="relative flex min-w-0 scroll-mt-4 flex-col outline-none"
+    >
+      {/* The page actions and the toolbar put dozens of Tab stops before
+          the first record. */}
+      <CrmSkipLink targetId={CRM_RECORDS_LIST_ID}>Skip to records</CrmSkipLink>
+      <ContributionFreshnessIndicator show={showFreshness} />
+      {view === "table" ? (
+        <CrmRecordsGrid state={gridState} onOpenRecord={onOpenRecord} />
+      ) : (
+        <KanbanView
+          rows={gridState.rows}
+          onSelectRow={onOpenRecord}
+          search={getCrmSearchValue(columnFilters ?? [])}
+          onSearchChange={(value) =>
+            onFiltersChange((current) => withCrmSearch(current, value))
+          }
+          filters={
+            <CrmBoardFilters
+              rows={gridState.rows}
+              columnFilters={columnFilters ?? []}
+              onFiltersChange={onFiltersChange}
+            />
+          }
+          filtersActive={(columnFilters ?? []).length > 0}
+          onClearFilters={() => onFiltersChange([])}
+          hasMore={gridState.hasMore}
+          isFetchingMore={gridState.isFetchingMore}
+          onLoadMore={gridState.loadMore}
+          isLoading={gridState.isLoading}
+          error={gridState.tableError}
+          onRetry={() => {
+            runDetached(gridState.onRefresh());
+          }}
+          actions={<CrmBoardActions state={gridState} />}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function MissionControlCRM() {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -170,7 +353,7 @@ export default function MissionControlCRM() {
     ? giftParam
     : null;
 
-  const hasInvalidGiftParam = giftParam != null && selectedGiftParam == null;
+  const hasInvalidGiftParam = giftParam !== null && selectedGiftParam === null;
 
   const [donorSelection, setDonorSelection] = useState({
     donorParam,
@@ -415,17 +598,18 @@ export default function MissionControlCRM() {
   const giftOpenerRef = React.useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (openGiftId || !giftOpenerRef.current) {
-      return;
+    let cleanup: (() => void) | undefined;
+
+    if (!openGiftId && giftOpenerRef.current) {
+      // Wait for the sheet to close before returning focus to the
+      // gift row in the donor drawer (ADR-CD-023).
+      const opener = giftOpenerRef.current;
+      giftOpenerRef.current = null;
+      const timeout = window.setTimeout(() => opener.focus(), 0);
+      cleanup = () => window.clearTimeout(timeout);
     }
 
-    // Wait for the sheet to close before returning focus to the
-    // gift row in the donor drawer (ADR-CD-023).
-    const opener = giftOpenerRef.current;
-    giftOpenerRef.current = null;
-    const timeout = window.setTimeout(() => opener.focus(), 0);
-
-    return () => window.clearTimeout(timeout);
+    return cleanup;
   }, [openGiftId]);
 
   const openGift = useCallback(
@@ -486,7 +670,9 @@ export default function MissionControlCRM() {
             failure={linkedRecordFailure}
             retrying={routeDonorDetailQuery.isFetching}
             onDismiss={() => selectRecord(null)}
-            onRetry={() => void routeDonorDetailQuery.refetch()}
+            onRetry={() => {
+              runDetached(routeDonorDetailQuery.refetch());
+            }}
           />
         ) : null}
         <CrmResultsSection
@@ -502,7 +688,7 @@ export default function MissionControlCRM() {
           // A different record is a fresh drawer (no note draft carried over).
           key={drawerRecord.id}
           contact={drawerRecord}
-          open={selectedRecord != null}
+          open={selectedRecord !== null}
           onClose={() => selectRecord(null)}
           onClosed={() => setClosingRecord(null)}
           onOpenGift={openGift}
@@ -517,185 +703,5 @@ export default function MissionControlCRM() {
         onActionSuccess={markFreshness}
       />
     </>
-  );
-}
-
-type LinkedRecordFailure = "unavailable" | "forbidden" | "failed";
-
-/** Only the status is known; the copy never claims more than it says. */
-function linkedRecordFailureKind(error: unknown): LinkedRecordFailure {
-  const status =
-    error instanceof Error && "status" in error ? error.status : null;
-
-  if (status === 400 || status === 404) {
-    return "unavailable";
-  }
-
-  if (status === 401 || status === 403) {
-    return "forbidden";
-  }
-
-  return "failed";
-}
-
-const LINKED_RECORD_FAILURE_COPY: Record<LinkedRecordFailure, string> = {
-  unavailable:
-    "This link doesn't match a record in your organization's CRM. It may have been removed.",
-  forbidden: "You don't have access to CRM records with this account.",
-  failed: "The record didn't load. Check your connection and try again.",
-};
-
-function LinkedRecordAlert({
-  failure,
-  retrying,
-  onDismiss,
-  onRetry,
-}: {
-  failure: LinkedRecordFailure;
-  retrying: boolean;
-  onDismiss: () => void;
-  onRetry: () => void;
-}) {
-  return (
-    <Alert variant="destructive" className="mb-4">
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>Couldn&apos;t open that record</AlertTitle>
-      <AlertDescription>
-        <p>{LINKED_RECORD_FAILURE_COPY[failure]}</p>
-        <div className="flex flex-wrap gap-2">
-          {failure === "failed" ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={retrying}
-              onClick={onRetry}
-            >
-              Retry
-            </Button>
-          ) : null}
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
-            Dismiss
-          </Button>
-        </div>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-export function CrmViewToolbar({
-  setView,
-  view,
-}: {
-  setView: React.Dispatch<React.SetStateAction<CrmView>>;
-  view: CrmView;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <ToggleGroup
-        aria-label="CRM view"
-        variant="outline"
-        size="sm"
-        value={[view]}
-        onValueChange={(value) => {
-          const next = value[0];
-
-          if (next === "table" || next === "kanban") {
-            setView(next);
-          }
-        }}
-      >
-        {/* Icon-only toggles: the tooltip shows sighted users what each
-            icon means; the aria-label stays the accessible name. */}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ToggleGroupItem value="table" aria-label="Show CRM table view">
-                <List aria-hidden="true" />
-              </ToggleGroupItem>
-            }
-          />
-          <TooltipContent>Table</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ToggleGroupItem value="kanban" aria-label="Show CRM kanban view">
-                <Columns3 aria-hidden="true" />
-              </ToggleGroupItem>
-            }
-          />
-          <TooltipContent>Board by status</TooltipContent>
-        </Tooltip>
-      </ToggleGroup>
-      <Link
-        href="/crm/relationships"
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        <Network aria-hidden="true" />
-        Relationships
-      </Link>
-      <Link
-        href="/crm/notes"
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        <StickyNote aria-hidden="true" />
-        Notes
-      </Link>
-    </div>
-  );
-}
-
-function CrmResultsSection({
-  gridState,
-  showFreshness,
-  view,
-  onOpenRecord,
-}: {
-  gridState: ReturnType<typeof useAdminCrmRecordsInfiniteGrid>;
-  showFreshness: boolean;
-  view: CrmView;
-  onOpenRecord: (row: CrmGridRow) => void;
-}) {
-  const { columnFilters, onFiltersChange } = gridState;
-
-  return (
-    <div
-      id={CRM_RECORDS_LIST_ID}
-      tabIndex={-1}
-      className="relative flex min-w-0 scroll-mt-4 flex-col outline-none"
-    >
-      {/* The page actions and the toolbar put dozens of Tab stops before
-          the first record. */}
-      <CrmSkipLink targetId={CRM_RECORDS_LIST_ID}>Skip to records</CrmSkipLink>
-      <ContributionFreshnessIndicator show={showFreshness} />
-      {view === "table" ? (
-        <CrmRecordsGrid state={gridState} onOpenRecord={onOpenRecord} />
-      ) : (
-        <KanbanView
-          rows={gridState.rows}
-          onSelectRow={onOpenRecord}
-          search={getCrmSearchValue(columnFilters ?? [])}
-          onSearchChange={(value) =>
-            onFiltersChange((current) => withCrmSearch(current, value))
-          }
-          filters={
-            <CrmBoardFilters
-              rows={gridState.rows}
-              columnFilters={columnFilters ?? []}
-              onFiltersChange={onFiltersChange}
-            />
-          }
-          filtersActive={(columnFilters ?? []).length > 0}
-          onClearFilters={() => onFiltersChange([])}
-          hasMore={gridState.hasMore}
-          isFetchingMore={gridState.isFetchingMore}
-          onLoadMore={gridState.loadMore}
-          isLoading={gridState.isLoading}
-          error={gridState.tableError}
-          onRetry={() => void gridState.onRefresh()}
-          actions={<CrmBoardActions state={gridState} />}
-        />
-      )}
-    </div>
   );
 }

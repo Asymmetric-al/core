@@ -14,6 +14,7 @@ import { useId } from "react";
 
 import { crmGivingByYear } from "./giving-by-year";
 import type { CrmGivingYear } from "./giving-by-year";
+import { isNumber } from "../_lib/route-guards";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
@@ -76,7 +77,7 @@ const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
               content={
                 <ChartTooltipContent
                   formatter={(value) =>
-                    typeof value === "number"
+                    isNumber(value)
                       ? formatSharedContributionAmount(value, currencyCode)
                       : String(value)
                   }
