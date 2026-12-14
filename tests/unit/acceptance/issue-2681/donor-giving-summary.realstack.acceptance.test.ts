@@ -20,6 +20,9 @@ import type { Side, Staff } from "./wp8a-rest1-harness";
 const MIGRATION =
   "supabase/migrations/20270183010000_al2681_donor_giving_summary.sql";
 
+const UPKEEP =
+  "supabase/migrations/20270187010000_al2681_donor_giving_upkeep.sql";
+
 const TABLE = "private.donor_giving";
 const SNAPSHOT = "private.compute_donor_giving_snapshot(uuid,uuid[])";
 const REBUILD = "private.rebuild_donor_giving(uuid,uuid,integer)";
@@ -34,10 +37,8 @@ const REQUEST_ROLES = [
   "tenant_guard",
 ] as const;
 
-const migration = () => readFileSync(MIGRATION, "utf-8");
-
-const upBody = () => {
-  const sql = migration();
+const upBody = (file = MIGRATION) => {
+  const sql = readFileSync(file, "utf-8");
 
   return sql.slice(
     sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -45,8 +46,8 @@ const upBody = () => {
   );
 };
 
-const downBody = () =>
-  migration()
+const downBody = (file = MIGRATION) =>
+  readFileSync(file, "utf-8")
     .match(
       /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
     )?.[1]
@@ -480,13 +481,24 @@ describe.skipIf(!ADMIN_URL)(
       ).rows as Summary[];
     }
 
+    async function stamped(tenant: string) {
+      await role(db, null);
+
+      return (
+        await db.query(
+          `SELECT ${COLUMNS}, updated_at::text FROM private.donor_giving WHERE tenant_id = $1 ORDER BY donor_id, currency`,
+          [tenant],
+        )
+      ).rows;
+    }
+
     async function summary(tenant: string, donorId: string, currency: string) {
       return (await summaries(tenant)).find(
         (r) => r.donor_id === donorId && r.currency === currency,
       );
     }
 
-    it("creates the private table empty, forced under row security with no policy, owned by postgres and closed to every request role", () =>
+    it("creates the private table with no row of its own, forced under row security with no policy, owned by postgres and closed to every request role (D-18, AL-2681: the upkeep migration adds the four ledger triggers, so a row exists only where the ledger's own writes created it)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -494,7 +506,9 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
              c.relacl::text AS acl,
              (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies,
-             (SELECT count(*)::int FROM private.donor_giving) AS rows
+             (SELECT count(*)::int FROM private.donor_giving d WHERE NOT EXISTS (
+                SELECT 1 FROM public.posted_gifts g
+                 WHERE g.tenant_id = d.tenant_id AND g.donor_id = d.donor_id AND g.currency = d.currency)) AS rows
            FROM pg_class c WHERE c.oid = to_regclass($1)`,
           [TABLE],
         );
@@ -512,10 +526,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const triggers = await db.query(
           `SELECT t.tgname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving'`,
+            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' ORDER BY 1`,
         );
 
-        expect(triggers.rows).toEqual([]);
+        expect(triggers.rows).toEqual(
+          [
+            "posted_gift_entries_donor_giving",
+            "posted_gift_lines_donor_giving",
+            "posted_gift_successors_donor_giving",
+            "posted_gifts_donor_giving",
+          ].map((tgname) => ({ tgname })),
+        );
 
         for (const name of REQUEST_ROLES) {
           const privileges = await db.query(
@@ -690,9 +711,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(await summaries(A.tenant)).toEqual(before);
       }));
 
-    it("writes exact all-gift and named parts, counts and winning last gifts per currency, with explicit zero rows", () =>
+    it("writes exact all-gift and named parts, counts and winning last gifts per currency, with explicit zero rows (D-18, AL-2681: the other organization keeps the rows its own ledger writes maintain, untouched by this rebuild)", () =>
       inTx(db, async () => {
         const f = await ledger();
+        const other = await stamped(f.B.tenant);
         await rebuildAll(f.A.tenant);
 
         expect(await summary(f.A.tenant, f.giver, "usd")).toEqual({
@@ -742,16 +764,17 @@ describe.skipIf(!ADMIN_URL)(
           zero(f.empty, "cad"),
         );
         expect(await summaries(f.A.tenant)).toHaveLength(4);
-        expect(await summaries(f.B.tenant)).toEqual([]);
+        expect(await stamped(f.B.tenant)).toEqual(other);
       }));
 
-    it("matches an independent recompute from the refundable balances in both organizations, and a rebuild of one never touches the other", () =>
+    it("matches an independent recompute from the refundable balances in both organizations, and a rebuild of one never touches the other (D-18, AL-2681: the other organization's maintained rows stay exactly as its ledger writes left them)", () =>
       inTx(db, async () => {
         const f = await ledger();
         const tenants = [f.A.tenant, f.B.tenant];
 
+        const other = await stamped(f.B.tenant);
         await rebuildAll(f.A.tenant);
-        expect(await summaries(f.B.tenant)).toEqual([]);
+        expect(await stamped(f.B.tenant)).toEqual(other);
 
         const first = await summaries(f.A.tenant);
         await db.query("SELECT pg_sleep(0.01)");
@@ -1297,7 +1320,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog", () =>
+    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the upkeep migration's Down runs first and its Up last, because its triggers and functions depend on this table)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1339,8 +1362,11 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
 
+        const upkeepDown = downBody(UPKEEP);
         const down = downBody();
+        expect(upkeepDown).toBeTruthy();
         expect(down).toBeTruthy();
+        await db.query(upkeepDown!);
         await db.query(down!);
 
         expect(await catalog()).toEqual(
@@ -1355,6 +1381,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(gone.rows).toEqual([{ t: null, s: null, r: null }]);
 
         await db.query(upBody());
+        await db.query(upBody(UPKEEP));
         expect(await catalog()).toEqual(live);
       }));
   },
