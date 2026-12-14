@@ -1062,6 +1062,84 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces rules newly cleared from pending.json in RS-* Wave 3 Batch 1 (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+      writeProgram(directory, "packages/probe");
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      type Seed = {
+        rule: string;
+        file: string;
+        fail: string;
+        clean: string;
+        typed?: boolean;
+      };
+
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/media-has-caption",
+          file: "packages/probe/media-caption.tsx",
+          fail: 'export function Clip() {\n  return <video src="/clip.mp4" />;\n}\n',
+          clean:
+            'export function Clip() {\n  return (\n    <video src="/clip.mp4">\n      <track kind="captions" src="/clip.vtt" />\n    </video>\n  );\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-default-parameters",
+          file: "packages/probe/default-parameters.ts",
+          fail: 'export function greet(name?: string): string {\n  const resolved = name || "friend";\n\n  return resolved;\n}\n',
+          clean:
+            'export function greet(name = "friend"): string {\n  return name;\n}\n',
+        },
+      ];
+
+      const runBatch = (
+        batch: readonly Seed[],
+        mode: "fail" | "clean",
+        typed: boolean,
+      ) => {
+        for (const item of batch) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          [
+            ...(typed ? ["--typed"] : []),
+            "--format",
+            "json",
+            ...batch.map((item) => item.file),
+          ],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const untypedFail = runBatch(seeds, "fail", false);
+
+      for (const item of seeds) {
+        const rules = untypedFail.findings
+          .filter((entry) => entry.file === item.file)
+          .map((entry) => entry.rule);
+
+        expect(rules).toContain(item.rule);
+      }
+
+      const untypedClean = runBatch(seeds, "clean", false);
+
+      expect(untypedClean.findings).toEqual([]);
+    },
+    timeout,
+  );
+
+  it(
     "enforces the 2 rules RS-factory-console cleared from pending.json (VR-4)",
     () => {
       const directory = policyFixture();

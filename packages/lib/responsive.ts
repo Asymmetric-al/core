@@ -164,8 +164,8 @@ export function clamp(min: number, preferred: string, max: number): string {
 export function fluidSize(
   minSize: number,
   maxSize: number,
-  minVw: number = 320,
-  maxVw: number = 1536,
+  minVw = 320,
+  maxVw = 1536,
 ): string {
   const slope = (maxSize - minSize) / (maxVw - minVw);
   const yIntercept = minSize - slope * minVw;
@@ -258,8 +258,15 @@ export function getResponsiveValue<T>(
       return value.tablet;
     }
 
-    default: {
+    case "lg":
+    case "xl":
+    case "2xl": {
       return value.desktop;
+    }
+
+    default: {
+      const exhaustive: never = breakpoint;
+      throw new Error(`Unhandled breakpoint: ${String(exhaustive)}`);
     }
   }
 }

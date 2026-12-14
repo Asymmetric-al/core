@@ -64,8 +64,8 @@ export function validateSuppressions(entries) {
 // Native ESLint owns findings, formatting, fixes, and count-based suppressions.
 // This adapter only fixes cwd semantics and rejects degraded discovery/cache.
 export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
-  cwd = path.resolve(cwd);
-  rootDir = path.resolve(rootDir);
+  const resolvedCwd = path.resolve(cwd);
+  const resolvedRootDir = path.resolve(rootDir);
 
   const { values, positionals } = parseArgs({
     args,
@@ -91,26 +91,26 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
   }
 
   const workspace = uiWorkspaces.find(
-    (scope) => path.resolve(rootDir, scope) === path.resolve(cwd),
+    (scope) => path.resolve(resolvedRootDir, scope) === resolvedCwd,
   );
 
-  if (cwd !== rootDir && !workspace) {
+  if (resolvedCwd !== resolvedRootDir && !workspace) {
     throw new Error(
       "Run from the repository root or a supported UI workspace.",
     );
   }
 
-  const targets = positionals.length
-    ? positionals
-    : workspace
-      ? ["."]
-      : uiWorkspaces;
+  const defaultTargets = workspace ? ["."] : uiWorkspaces;
+  const targets = positionals.length ? positionals : defaultTargets;
 
-  const paths = targets.map((target) => path.resolve(cwd, target));
+  const paths = targets.map((target) => path.resolve(resolvedCwd, target));
 
   if (
     workspace &&
-    paths.some((target) => target !== cwd && !target.startsWith(cwd + path.sep))
+    paths.some(
+      (target) =>
+        target !== resolvedCwd && !target.startsWith(resolvedCwd + path.sep),
+    )
   ) {
     throw new Error(
       "Use the repository-root lint:ui command for cross-workspace paths.",
@@ -121,14 +121,14 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
     ? [workspace]
     : uiWorkspaces.filter((scope) =>
         paths.some((target) => {
-          const directory = path.resolve(rootDir, scope);
+          const directory = path.resolve(resolvedRootDir, scope);
           const globStart = target.search(/[*?{[]/);
 
           const prefix =
             globStart < 0 ? target : path.resolve(target.slice(0, globStart));
 
           return (
-            prefix === rootDir ||
+            prefix === resolvedRootDir ||
             prefix === directory ||
             prefix.startsWith(directory + path.sep) ||
             directory.startsWith(prefix + path.sep)
@@ -136,14 +136,17 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
         }),
       );
 
-  const configFile = path.join(rootDir, "tooling/quality/eslint-ui.config.mjs");
+  const configFile = path.join(
+    resolvedRootDir,
+    "tooling/quality/eslint-ui.config.mjs",
+  );
 
   const cliArgs = [
     "--no-config-lookup",
     "--config",
     configFile,
     "--suppressions-location",
-    path.join(rootDir, "tooling/eslint-config/suppressions.json"),
+    path.join(resolvedRootDir, "tooling/eslint-config/suppressions.json"),
   ];
 
   for (const [option, value] of Object.entries(values)) {
@@ -154,18 +157,49 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
     cliArgs.push(`--${option}`);
 
     if (typeof value === "string") {
-      cliArgs.push(option === "output-file" ? path.resolve(cwd, value) : value);
+      cliArgs.push(
+        option === "output-file" ? path.resolve(resolvedCwd, value) : value,
+      );
     }
   }
 
   return {
-    cwd: rootDir,
+    cwd: resolvedRootDir,
     args: [...cliArgs, ...paths],
     workspaces,
     workspace,
     configFile,
     raw: values.raw === true,
   };
+}
+
+export function runCheckedProcess(script, args, cwd) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, ...args], {
+      cwd,
+      stdio: ["inherit", "inherit", "pipe"],
+      shell: false,
+    });
+
+    let operationalWarning = false;
+    let tail = "";
+    child.stderr.on("data", (chunk) => {
+      process.stderr.write(chunk);
+      const text = tail + chunk.toString();
+      operationalWarning ||= text.includes("[@shadcn/lint]");
+      tail = text.slice(-32);
+    });
+    child.on("error", reject);
+    child.on("close", (status) => {
+      if (operationalWarning) {
+        console.error(
+          "Core design-system analysis emitted an upstream operational warning. Resolve the discovery/configuration problem above; a fallback result is not accepted.",
+        );
+      }
+
+      resolve(operationalWarning ? 2 : (status ?? 2));
+    });
+  });
 }
 
 export async function runLint({
@@ -221,35 +255,6 @@ export async function runLint({
       await rm(temporary, { recursive: true, force: true });
     }
   }
-}
-
-export function runCheckedProcess(script, args, cwd) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script, ...args], {
-      cwd,
-      stdio: ["inherit", "inherit", "pipe"],
-      shell: false,
-    });
-
-    let operationalWarning = false;
-    let tail = "";
-    child.stderr.on("data", (chunk) => {
-      process.stderr.write(chunk);
-      const text = tail + chunk.toString();
-      operationalWarning ||= text.includes("[@shadcn/lint]");
-      tail = text.slice(-32);
-    });
-    child.on("error", reject);
-    child.on("close", (status) => {
-      if (operationalWarning) {
-        console.error(
-          "Core design-system analysis emitted an upstream operational warning. Resolve the discovery/configuration problem above; a fallback result is not accepted.",
-        );
-      }
-
-      resolve(operationalWarning ? 2 : (status ?? 2));
-    });
-  });
 }
 
 if (

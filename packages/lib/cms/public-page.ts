@@ -102,6 +102,101 @@ const reservedPublicPageSegments = new Set<string>(
   PERMANENT_PUBLIC_PAGE_SEGMENTS,
 );
 
+const PUBLIC_CMS_REVALIDATE_SECONDS = 60;
+
+const SAFE_PUBLIC_CMS_HREF_PROTOCOLS = new Set([
+  "http:",
+  "https:",
+  "mailto:",
+  "tel:",
+]);
+
+function isUnknownString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumberAmount(
+  value: string | number | null | undefined,
+): value is number {
+  return typeof value === "number";
+}
+
+function isStringAmount(
+  value: string | number | null | undefined,
+): value is string {
+  return typeof value === "string";
+}
+
+function hasControlCharacter(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.codePointAt(index);
+
+    if (code !== undefined && (code <= 0x1f || code === 0x7f)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function encodePathSegments(path: string) {
+  return path
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+function normalizePublicCmsHost(host: string | null | undefined) {
+  if (!host) {
+    return null;
+  }
+
+  return host.replace(/:\d+$/, "").toLowerCase();
+}
+
+export function normalizePublicCmsLookupValue(value = "") {
+  try {
+    return decodeURIComponent(value).trim();
+  } catch {
+    return value.trim();
+  }
+}
+
+export function normalizePublicCmsPageSlug(segments: readonly string[] = []) {
+  const normalizedSegments = segments.flatMap((segment) => {
+    const mappedValue = normalizePublicCmsLookupValue(segment);
+
+    return mappedValue ? [mappedValue] : [];
+  });
+
+  return normalizedSegments.join("/") || "home";
+}
+
+function descriptorCacheToken(descriptor: PublicCmsPageDescriptor) {
+  switch (descriptor.kind) {
+    case "page": {
+      return encodeURIComponent(
+        normalizePublicCmsPageSlug(descriptor.slugSegments),
+      );
+    }
+
+    case "missionary-giving-page": {
+      return encodeURIComponent(
+        normalizePublicCmsLookupValue(descriptor.missionaryId),
+      );
+    }
+
+    case "project-page": {
+      return encodeURIComponent(normalizePublicCmsLookupValue(descriptor.slug));
+    }
+
+    default: {
+      const exhaustive: never = descriptor;
+      throw new Error(`Unhandled public CMS descriptor: ${String(exhaustive)}`);
+    }
+  }
+}
+
 function readPublicPageSlug(slug: string) {
   const [first = "", ...rest] = normalizePublicCmsPageSlug(
     slug.split("/"),
@@ -127,35 +222,6 @@ export function isReservedPublicPageSlug(slug: string): boolean {
   );
 }
 
-const PUBLIC_CMS_REVALIDATE_SECONDS = 60;
-
-const SAFE_PUBLIC_CMS_HREF_PROTOCOLS = new Set([
-  "http:",
-  "https:",
-  "mailto:",
-  "tel:",
-]);
-
-export function normalizePublicCmsLookupValue(value: string | undefined) {
-  const rawValue = value ?? "";
-
-  try {
-    return decodeURIComponent(rawValue).trim();
-  } catch {
-    return rawValue.trim();
-  }
-}
-
-export function normalizePublicCmsPageSlug(segments: readonly string[] = []) {
-  const normalizedSegments = segments.flatMap((segment) => {
-    const mappedValue = normalizePublicCmsLookupValue(segment);
-
-    return mappedValue ? [mappedValue] : [];
-  });
-
-  return normalizedSegments.join("/") || "home";
-}
-
 export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
   switch (descriptor.kind) {
     case "page": {
@@ -174,6 +240,11 @@ export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
       return `/api/cms/public/project-pages/${encodeURIComponent(
         normalizePublicCmsLookupValue(descriptor.slug),
       )}`;
+    }
+
+    default: {
+      const exhaustive: never = descriptor;
+      throw new Error(`Unhandled public CMS descriptor: ${String(exhaustive)}`);
     }
   }
 }
@@ -196,6 +267,11 @@ export function getPublicCmsDescriptorError(
       return normalizePublicCmsLookupValue(descriptor.slug)
         ? null
         : "Slug required";
+    }
+
+    default: {
+      const exhaustive: never = descriptor;
+      throw new Error(`Unhandled public CMS descriptor: ${String(exhaustive)}`);
     }
   }
 }
@@ -222,13 +298,13 @@ export function buildPublicCmsReadCachePolicy(
 }
 
 export function sanitizePublicCmsHref(value: unknown) {
-  if (typeof value !== "string") {
+  if (!isUnknownString(value)) {
     return null;
   }
 
   const trimmed = value.trim();
 
-  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+  if (!trimmed || hasControlCharacter(trimmed)) {
     return null;
   }
 
@@ -278,19 +354,19 @@ export function buildGivingCheckoutHref({
     params.set("fund_id", normalizedFundId);
   }
 
-  const normalizedAmount =
-    typeof amount === "number"
-      ? String(amount)
-      : typeof amount === "string"
-        ? amount.trim()
-        : "";
+  let normalizedAmount = "";
+
+  if (isNumberAmount(amount)) {
+    normalizedAmount = String(amount);
+  } else if (isStringAmount(amount)) {
+    normalizedAmount = amount.trim();
+  }
 
   if (normalizedAmount) {
     params.set("amount", normalizedAmount);
   }
 
-  const normalizedFrequency =
-    typeof frequency === "string" ? frequency.trim() : "";
+  const normalizedFrequency = isStringAmount(frequency) ? frequency.trim() : "";
 
   if (normalizedFrequency) {
     params.set("frequency", normalizedFrequency);
@@ -323,27 +399,12 @@ export function resolvePublicCmsCtaHref({
   return sanitizePublicCmsHref(rawHref);
 }
 
-export function isPublicCmsPublishedPagePayload(
-  value: unknown,
-): value is PublicCmsPublishedPagePayload {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-
-  const candidate = value as {
-    page?: unknown;
-    tenant?: unknown;
-  };
-
-  return isPublicCmsPage(candidate.page) && isPublicCmsTenant(candidate.tenant);
-}
-
 function isPublicCmsPage(value: unknown): value is PublicCmsPage {
-  if (!value || typeof value !== "object") {
+  if (value === null || typeof value !== "object") {
     return false;
   }
 
-  const page = value as PublicCmsPage;
+  const page = value as { id?: unknown; title?: unknown; slug?: unknown };
 
   return (
     typeof page.id === "string" &&
@@ -353,46 +414,26 @@ function isPublicCmsPage(value: unknown): value is PublicCmsPage {
 }
 
 function isPublicCmsTenant(value: unknown): value is PublicCmsTenantSummary {
-  if (!value || typeof value !== "object") {
+  if (value === null || typeof value !== "object") {
     return false;
   }
 
-  const tenant = value as PublicCmsTenantSummary;
+  const tenant = value as { slug?: unknown };
 
   return tenant.slug === null || typeof tenant.slug === "string";
 }
 
-function normalizePublicCmsHost(host: string | null | undefined) {
-  if (!host) {
-    return null;
+export function isPublicCmsPublishedPagePayload(
+  value: unknown,
+): value is PublicCmsPublishedPagePayload {
+  if (value === null || typeof value !== "object") {
+    return false;
   }
 
-  return host.replace(/:\d+$/, "").toLowerCase();
-}
+  const candidate = value as {
+    page?: unknown;
+    tenant?: unknown;
+  };
 
-function descriptorCacheToken(descriptor: PublicCmsPageDescriptor) {
-  switch (descriptor.kind) {
-    case "page": {
-      return encodeURIComponent(
-        normalizePublicCmsPageSlug(descriptor.slugSegments),
-      );
-    }
-
-    case "missionary-giving-page": {
-      return encodeURIComponent(
-        normalizePublicCmsLookupValue(descriptor.missionaryId),
-      );
-    }
-
-    case "project-page": {
-      return encodeURIComponent(normalizePublicCmsLookupValue(descriptor.slug));
-    }
-  }
-}
-
-function encodePathSegments(path: string) {
-  return path
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+  return isPublicCmsPage(candidate.page) && isPublicCmsTenant(candidate.tenant);
 }

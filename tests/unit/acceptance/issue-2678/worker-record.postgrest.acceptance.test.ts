@@ -12,10 +12,9 @@ import {
   vi,
 } from "vitest";
 
-import { downSql } from "./assignment-keys.helpers";
 import { proveOnlyProviderSession } from "../shared/provider-session";
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
-import { migration } from "./harness";
+import { downSql, migration } from "./harness";
 import {
   absent,
   anon,

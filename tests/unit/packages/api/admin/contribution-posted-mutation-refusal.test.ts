@@ -63,7 +63,6 @@ import {
   applyContributionCorrection,
   loadContributionDetailFromSupabase,
 } from "../../../../../packages/api/src/admin/contribution-operations/operations";
-import { refundContributionThroughStripe } from "../../../../../packages/api/src/admin/contribution-operations/refunds";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
@@ -657,9 +656,9 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     );
 
     const refundBody = (await refundResponse.json()) as { error?: string };
-    expect(refundResponse.status, JSON.stringify(refundBody)).toBe(409);
+    expect(refundResponse.status, JSON.stringify(refundBody)).toBe(410);
     expect(refundBody.error).toMatch(/posted gift/i);
-    expect(refundBody.error).toMatch(/corrections/i);
+    expect(refundBody.error).toMatch(/retired/i);
 
     const correctionResponse = await POST(
       new NextRequest(
@@ -693,28 +692,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(admin.refundAttemptInserts).toHaveLength(0);
   });
 
-  it("refuses refundContributionThroughStripe and applyContributionCorrection directly on posted line-based gifts", async () => {
+  it("refuses applyContributionCorrection directly on posted line-based gifts", async () => {
     const admin = makeAdminStub({
       intakeFormat: "line_based",
       stagedStatus: "posted",
       hasPostedGiftRow: true,
     });
-
-    const stripeSpy = vi.fn();
-
-    await expect(
-      refundContributionThroughStripe({
-        supabaseAdmin: admin.client,
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        amount: 4000,
-        reason: "Partial refund",
-        confirmationToken: "confirm-direct",
-        idempotencyKey: "refund-direct-r1",
-        createStripe: stripeSpy,
-      }),
-    ).rejects.toThrow(/posted gift/i);
-    expect(stripeSpy).not.toHaveBeenCalled();
 
     await expect(
       applyContributionCorrection({
@@ -731,80 +714,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(admin.adjustmentInserts).toHaveLength(0);
   });
 
-  it("allows refund on a paid unposted line-based gift and correction on a legacy gift", async () => {
-    const unpostedAdmin = makeAdminStub({
-      intakeFormat: "line_based",
-      stagedStatus: "needs_review",
-      hasPostedGiftRow: false,
-    });
-
-    const stripeMock = {
-      charges: {
-        retrieve: vi.fn().mockResolvedValue({
-          id: "ch_r1_test",
-          amount: 10_000,
-          amount_refunded: 0,
-        }),
-      },
-      paymentIntents: { retrieve: vi.fn() },
-      refunds: {
-        create: vi.fn().mockResolvedValue({
-          id: "re_r1_pending",
-          status: "pending",
-        }),
-      },
-    };
-
-    const claimAttemptChain = makeTableChain({
-      data: {
-        id: "attempt-r1-1",
-        tenant_id: TENANT_ID,
-        donation_id: DONATION_ID,
-        idempotency_key: "refund-unposted-r1",
-        requested_amount: 4000,
-        state: "claimed",
-        provider_outcome: null,
-        provider_reference_id: null,
-        correction_id: null,
-        claimed_at: "2026-12-01T00:10:00.000Z",
-        finalized_at: null,
-        created_at: "2026-12-01T00:10:00.000Z",
-        updated_at: "2026-12-01T00:10:00.000Z",
-      },
-      error: null,
-    });
-
-    const origFrom = unpostedAdmin.client.from as ReturnType<typeof vi.fn>;
-    origFrom.mockImplementation((table: string) => {
-      if (table === "contribution_refund_attempts") {
-        const chain = makeTableChain({ data: null, error: null });
-        chain.upsert = vi.fn(() => claimAttemptChain);
-        chain.update = vi.fn(() => claimAttemptChain);
-
-        return chain;
-      }
-
-      return makeAdminStub({
-        intakeFormat: "line_based",
-        stagedStatus: "needs_review",
-        hasPostedGiftRow: false,
-      }).client.from(table);
-    });
-
-    const outcome = await refundContributionThroughStripe({
-      supabaseAdmin: unpostedAdmin.client,
-      tenantId: TENANT_ID,
-      contributionId: DONATION_ID,
-      amount: 4000,
-      reason: "Pre-posting refund",
-      confirmationToken: "confirm-unposted",
-      idempotencyKey: "refund-unposted-r1",
-      createStripe: () => stripeMock as never,
-    });
-
-    expect(outcome.status).toBe("pending");
-    expect(stripeMock.refunds.create).toHaveBeenCalledOnce();
-
+  it("allows correction on a legacy gift", async () => {
     const legacyAdmin = makeAdminStub({
       intakeFormat: "legacy",
       stagedStatus: "posted",
@@ -956,123 +866,6 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
         /received and not counted/i,
       );
     }
-  });
-
-  it("shows the matching recovery reason on the gift's blocked posting action", async () => {
-    const { client } = makeAdminStub({
-      intakeFormat: "line_based",
-      stagedStatus: "needs_review",
-    });
-
-    const from = vi.mocked(client.from);
-    const original = from.getMockImplementation()!;
-    from.mockImplementation(((table: string) => {
-      if (table === "contribution_refund_attempts") {
-        return makeTableChain({
-          data: [{ id: "live", state: "claimed" }],
-          error: null,
-        });
-      }
-
-      if (table === "contribution_operation_audit_events") {
-        return makeTableChain({
-          data: [
-            {
-              operation: "refund",
-              reason: "Older payment requires review",
-              downstream_effects: { refundAttemptId: "old" },
-            },
-            {
-              operation: "refund",
-              reason: "The provider outcome could not be confirmed.",
-              downstream_effects: { refundAttemptId: "live" },
-            },
-          ],
-          error: null,
-        });
-      }
-
-      return original(table);
-    }) as typeof client.from);
-
-    const detail = await loadContributionDetailFromSupabase({
-      supabaseAdmin: client,
-      tenantId: TENANT_ID,
-      contributionId: DONATION_ID,
-    });
-
-    expect(
-      detail.actionAvailability.find(
-        (row) => row.actionType === "approve_staged_gift",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: "The provider outcome could not be confirmed.",
-    });
-  });
-
-  it("A2: reserves the refund attempt in the database before calling any Stripe endpoint and never calls Stripe if concurrent posting won the lock", async () => {
-    const unpostedAdmin = makeAdminStub({
-      intakeFormat: "line_based",
-      stagedStatus: "needs_review",
-      hasPostedGiftRow: false,
-    });
-
-    const callOrder: string[] = [];
-    (unpostedAdmin.client as unknown as Record<string, unknown>).rpc = vi.fn(
-      async (fn: string) => {
-        callOrder.push(`rpc:${fn}`);
-
-        if (fn === "claim_contribution_refund_attempt_locked") {
-          return {
-            data: null,
-            error: {
-              code: "23514",
-              message: "posted_gift_mutation_refused",
-            },
-          };
-        }
-
-        return { data: null, error: null };
-      },
-    );
-
-    const stripeMock = {
-      charges: {
-        retrieve: vi.fn(async () => {
-          callOrder.push("stripe:charges.retrieve");
-
-          return { id: "ch_r1_test", amount: 10_000, amount_refunded: 0 };
-        }),
-      },
-      paymentIntents: { retrieve: vi.fn() },
-      refunds: {
-        create: vi.fn(async () => {
-          callOrder.push("stripe:refunds.create");
-
-          return { id: "re_never", status: "succeeded" };
-        }),
-      },
-    };
-
-    await expect(
-      refundContributionThroughStripe({
-        supabaseAdmin: unpostedAdmin.client,
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        amount: 4000,
-        reason: "Race against posting",
-        confirmationToken: "confirm-a2-race",
-        idempotencyKey: "refund-a2-race-key",
-        createStripe: () => stripeMock as never,
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringMatching(/posted gift/i),
-    });
-    expect(callOrder).toEqual(["rpc:claim_contribution_refund_attempt_locked"]);
-    expect(stripeMock.charges.retrieve).not.toHaveBeenCalled();
-    expect(stripeMock.refunds.create).not.toHaveBeenCalled();
   });
 
   it("A6: blocks resend_receipt in availability and refuses POST resend_receipt for an unposted line-based gift while allowing it once posted", async () => {

@@ -67,7 +67,7 @@ export function OpenPartnerFromLink() {
       }
 
       requestedAtCountRef.current = loadedIds.length;
-      void loadMore();
+      Promise.resolve(loadMore()).catch(() => undefined);
 
       return;
     }

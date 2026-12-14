@@ -236,14 +236,31 @@ describe.skipIf(!ADMIN_URL)(
         await expect(counts(db, id.TA)).resolves.toEqual(before);
       }));
 
-    it("S1: a writer that supplies another worker's key gets the key the post's missionary derives: a restricted worker's update waits and is withheld, not approved under the other worker's automatic policy", () =>
+    it("S1: a restricted worker's update waits and is withheld under automatic policy, and cross-tenant or bogus worker keys are refused (D-18, AL-2678 worker-keys expand: derivation ended, so ministry_assignment_id is written directly and enforced by posts_assignment_fkey)", () =>
       inSavepoint(async () => {
         await automatic();
         await restrict(id.pM2, "restricted", "Cedar", null);
 
+        const submitted = await submit(
+          secondMissionary,
+          "Submitted restricted",
+        );
+
+        await expect(state(submitted)).resolves.toMatchObject({
+          ministry_assignment_id: id.m2,
+          review_state: "submitted",
+          worker_withheld: true,
+          author_user_id: id.UM2,
+        });
+        await anonRefused(submitted);
+
+        for (const caller of [follower, nonFollower]) {
+          await expect(sees(caller, submitted)).resolves.toBe(false);
+        }
+
         const inserted = await db.query(
           "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Crossed', 'Body', 'published', 'public') returning id",
-          [id.TA, id.UM2, id.mA],
+          [id.TA, id.UM2, id.m2],
         );
 
         const post = inserted.rows[0].id as string;
@@ -258,6 +275,21 @@ describe.skipIf(!ADMIN_URL)(
         for (const caller of [follower, nonFollower]) {
           await expect(sees(caller, post)).resolves.toBe(false);
         }
+
+        await db.query("savepoint bad_key");
+
+        const badKey = await db
+          .query(
+            "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Foreign key', 'Body', 'published', 'public')",
+            [id.TA, id.UM2, id.mB],
+          )
+          .then(
+            () => null,
+            (error: { code?: string }) => error.code ?? "err",
+          );
+
+        await db.query("rollback to savepoint bad_key");
+        expect(badKey).toBe("23503");
       }));
 
     it("S4: an approval or a rejection names the version the reviewer read: after the author's edit it is refused (22023) and the update waits with its new words; the version moves only with the words, and the current one approves", () =>
@@ -497,8 +529,8 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(post);
       }));
 
-    it.each(["login only", "login and assignment"])(
-      "S6: moving an approved post to a restricted worker by %s preserves the writer and version and withholds the post",
+    it.each(["assignment only", "login and assignment"])(
+      "S6: moving an approved post to a restricted worker by %s preserves the writer and version and withholds the post (D-18, AL-2678 worker-keys expand: derivation ended, so moving a post moves ministry_assignment_id)",
       (move) =>
         inSavepoint(async () => {
           const post = await submit(missionary, "Moves to another worker");
@@ -507,10 +539,10 @@ describe.skipIf(!ADMIN_URL)(
           await expect(sees(follower, post)).resolves.toBe(true);
           await restrict(id.pM2, "restricted", "Cedar", null);
 
-          if (move === "login only") {
+          if (move === "assignment only") {
             await db.query(
-              "update public.posts set missionary_id = $1 where id = $2",
-              [id.UM2, post],
+              "update public.posts set ministry_assignment_id = $1 where id = $2",
+              [id.m2, post],
             );
           } else {
             await db.query(

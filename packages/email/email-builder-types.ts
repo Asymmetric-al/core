@@ -1,10 +1,12 @@
+import type { EmailJsonObject, EmailJsonValue } from "./types";
+
 export const EMAIL_BUILDER_KINDS = ["unlayer", "react_email"] as const;
 
 export type EmailBuilderKind = (typeof EMAIL_BUILDER_KINDS)[number];
 
 export type EmailStudioTemplateStatus = "draft" | "published" | "archived";
 
-export interface EmailDesignEnvelope<TDesign = Record<string, unknown>> {
+export interface EmailDesignEnvelope<TDesign = EmailJsonObject> {
   builder: EmailBuilderKind;
   builderVersion: string;
   design: TDesign;
@@ -20,9 +22,10 @@ export interface EmailDesignEnvelope<TDesign = Record<string, unknown>> {
   };
 }
 
-export interface ReactEmailDesignJSON extends Record<string, unknown> {
+export interface ReactEmailDesignJSON {
   type: "doc";
-  content?: unknown[];
+  content?: EmailJsonValue[];
+  [key: string]: EmailJsonValue | undefined;
 }
 
 export interface EmailStudioExportOptions {
@@ -32,10 +35,20 @@ export interface EmailStudioExportOptions {
   minify?: boolean;
 }
 
+export type EmailStudioDesignDocument =
+  | EmailJsonObject
+  | {
+      readonly type?: unknown;
+      readonly content?: unknown;
+      readonly body?: unknown;
+      readonly counters?: unknown;
+      readonly schemaVersion?: unknown;
+    };
+
 export interface EmailStudioExportResult {
   builder: EmailBuilderKind;
   builderVersion: string;
-  design: Record<string, unknown>;
+  design: EmailStudioDesignDocument;
   html: string;
   text: string;
   subject?: string;
@@ -43,21 +56,21 @@ export interface EmailStudioExportResult {
 }
 
 export interface EmailStudioEditorHandle {
-  getBuilderKind(): EmailBuilderKind;
-  exportEmail(
+  getBuilderKind: () => EmailBuilderKind;
+  exportEmail: (
     options?: EmailStudioExportOptions,
-  ): Promise<EmailStudioExportResult>;
-  exportDesign(): Promise<Record<string, unknown>>;
-  saveDesign(
+  ) => Promise<EmailStudioExportResult>;
+  exportDesign: () => Promise<EmailStudioDesignDocument>;
+  saveDesign: (
     options?: EmailStudioExportOptions,
-  ): Promise<Record<string, unknown>>;
-  loadDesign(design: Record<string, unknown> | string): void;
-  undo(): void;
-  redo(): void;
-  focus?(): void;
-  canUndo?(): boolean;
-  canRedo?(): boolean;
-  insertMergeTag?(key: string): void;
+  ) => Promise<EmailStudioDesignDocument>;
+  loadDesign: (design: EmailStudioDesignDocument | string) => void;
+  undo: () => void;
+  redo: () => void;
+  focus?: () => void;
+  canUndo?: () => boolean;
+  canRedo?: () => boolean;
+  insertMergeTag?: (key: string) => void;
 }
 
 export const EMPTY_REACT_EMAIL_DESIGN: ReactEmailDesignJSON = {
@@ -65,7 +78,7 @@ export const EMPTY_REACT_EMAIL_DESIGN: ReactEmailDesignJSON = {
   content: [],
 };
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is EmailJsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -76,11 +89,19 @@ export function isEmailBuilderKind(value: unknown): value is EmailBuilderKind {
   );
 }
 
+const EMAIL_BUILDER_KIND_MAP = new Map<string, EmailBuilderKind>(
+  EMAIL_BUILDER_KINDS.map((kind) => [kind, kind]),
+);
+
 export function normalizeEmailBuilderKind(
-  value: unknown,
+  value: string | null | undefined,
   fallback: EmailBuilderKind = "react_email",
 ): EmailBuilderKind {
-  return isEmailBuilderKind(value) ? value : fallback;
+  if (!value) {
+    return fallback;
+  }
+
+  return EMAIL_BUILDER_KIND_MAP.get(value) ?? fallback;
 }
 
 export function isReactEmailDesignJSON(

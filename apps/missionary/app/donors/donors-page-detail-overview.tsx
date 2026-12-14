@@ -36,8 +36,6 @@ import { parseDisplayDate } from "./donors-page-dates";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-import type { ActivityType } from "./donor-types";
-
 export function DonorsPageDetailOverview() {
   const view = useDonorsPageViewFields();
   const { selected: selectedDonor } = view.donors;
@@ -125,7 +123,9 @@ export function DonorsPageDetailOverview() {
               ref={postRef}
               size="sm"
               className="h-8 rounded-xl px-4 font-semibold uppercase tracking-widest"
-              onClick={handleNoteComposerSave}
+              onClick={() => {
+                handleNoteComposerSave().catch(() => undefined);
+              }}
               disabled={postDisabled || anonymous}
               focusableWhenDisabled={noteComposer.isSaving || anonymous}
               aria-describedby={composerReason}
@@ -181,10 +181,10 @@ export function DonorsPageDetailOverview() {
                   whileHover={{ scale: 1.15 }}
                   className={cn(
                     "absolute left-0 top-1 size-8 rounded-xl flex items-center justify-center shadow-sm z-10",
-                    getActivityBg(activity.type as ActivityType),
+                    getActivityBg(activity.type),
                   )}
                 >
-                  {getActivityIcon(activity.type as ActivityType)}
+                  {getActivityIcon(activity.type)}
                 </motion.div>
 
                 <motion.div className="hover-lift bg-card p-4 rounded-2xl border border-border hover:border-border transition-[color,background-color,border-color,box-shadow,transform,opacity]">

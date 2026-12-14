@@ -77,24 +77,26 @@ export function AppSidebar({
 
   // Counts are always in words: a bare "4" beside Updates would read as four
   // updates. The spoken name says it in full and contains the visible words.
-  const cues: Record<string, { shown: string; spoken: string } | null> = {
-    "/tasks":
-      overdueTasks > 0
-        ? {
-            shown: `${overdueTasks} overdue`,
-            spoken: `${overdueTasks} overdue`,
-          }
-        : null,
-    "/feed":
-      isMissionary && followRequests > 0
-        ? followRequests === 1
-          ? { shown: "1 request", spoken: "1 request to follow you" }
-          : {
-              shown: `${followRequests} requests`,
-              spoken: `${followRequests} requests to follow you`,
-            }
-        : null,
-  };
+  const cues = new Map<string, { shown: string; spoken: string }>();
+
+  if (overdueTasks > 0) {
+    cues.set("/tasks", {
+      shown: `${overdueTasks} overdue`,
+      spoken: `${overdueTasks} overdue`,
+    });
+  }
+
+  if (isMissionary && followRequests > 0) {
+    cues.set(
+      "/feed",
+      followRequests === 1
+        ? { shown: "1 request", spoken: "1 request to follow you" }
+        : {
+            shown: `${followRequests} requests`,
+            spoken: `${followRequests} requests to follow you`,
+          },
+    );
+  }
 
   // The shell persists across routes, so the mobile sheet must close itself
   // when a destination is chosen.
@@ -146,7 +148,7 @@ export function AppSidebar({
               <SidebarMenu className="gap-0.5">
                 {group.items.map((item) => {
                   const isActive = isActivePath(pathname, item.href);
-                  const cue = cues[item.href] ?? null;
+                  const cue = cues.get(item.href) ?? null;
 
                   return (
                     <SidebarMenuItem key={item.href}>

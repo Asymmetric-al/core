@@ -17,7 +17,7 @@ function getGreeting(): string {
 }
 
 function subscribe() {
-  return () => {};
+  return () => undefined;
 }
 
 function getServerSnapshot(): null {

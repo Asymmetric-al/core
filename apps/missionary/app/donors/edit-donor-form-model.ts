@@ -56,13 +56,51 @@ export function buildEditDonorPatch(
   initial: EditDonorFormValues,
   values: EditDonorFormValues,
 ): EditDonorPatch {
-  const patch: Record<string, unknown> = {};
+  const patch: EditDonorPatch = {};
 
-  for (const key of Object.keys(values) as (keyof EditDonorFormValues)[]) {
-    if (values[key] !== initial[key]) {
-      patch[key] = values[key];
-    }
+  if (values.name !== initial.name) {
+    patch.name = values.name;
   }
 
-  return patch as EditDonorPatch;
+  if (values.phone !== initial.phone) {
+    patch.phone = values.phone;
+  }
+
+  if (values.mobile !== initial.mobile) {
+    patch.mobile = values.mobile;
+  }
+
+  if (values.work_phone !== initial.work_phone) {
+    patch.work_phone = values.work_phone;
+  }
+
+  if (values.preferred_contact !== initial.preferred_contact) {
+    patch.preferred_contact = values.preferred_contact;
+  }
+
+  if (values.location !== initial.location) {
+    patch.location = values.location;
+  }
+
+  if (values.website !== initial.website) {
+    patch.website = values.website;
+  }
+
+  if (values.organization !== initial.organization) {
+    patch.organization = values.organization;
+  }
+
+  if (values.spouse !== initial.spouse) {
+    patch.spouse = values.spouse;
+  }
+
+  if (values.birthday !== initial.birthday) {
+    patch.birthday = values.birthday;
+  }
+
+  if (values.anniversary !== initial.anniversary) {
+    patch.anniversary = values.anniversary;
+  }
+
+  return patch;
 }

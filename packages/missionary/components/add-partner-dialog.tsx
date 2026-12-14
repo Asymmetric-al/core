@@ -78,6 +78,10 @@ function AddPartnerButton({
   );
 }
 
+function logPartnerSubmitError(cause: unknown) {
+  console.error("Error submitting partner form:", cause);
+}
+
 export function AddPartnerDialog({
   onSuccess,
   onNotSetUp,
@@ -163,7 +167,7 @@ export function AddPartnerDialog({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            form.handleSubmit();
+            form.handleSubmit().catch(logPartnerSubmitError);
           }}
         >
           <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2">

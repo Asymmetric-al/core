@@ -50,7 +50,7 @@ function decodedPathname(pathname: string): string {
     return decodeURIComponent(pathname);
   } catch {
     return pathname.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
+      String.fromCodePoint(Number.parseInt(hex, 16)),
     );
   }
 }
@@ -79,57 +79,91 @@ export function scrubClientSecrets(value: string): string {
     .replaceAll(CLIENT_SECRET_VALUE_PATTERN, "[Filtered]");
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNonNullObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+function isUnknownArray(value: unknown): value is unknown[] {
+  return Array.isArray(value);
+}
+
+function isPlainObject(value: unknown): value is object {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
 
-  const proto = Object.getPrototypeOf(value);
+  const proto: unknown = Object.getPrototypeOf(value);
 
   return proto === Object.prototype || proto === null;
 }
 
-export function scrubInviteFragmentsDeep<T>(
+export function scrubInviteFragmentsDeep<T extends object>(
   value: T,
   depth = 0,
   seen = new WeakSet(),
 ): T {
-  if (depth > 16 || value === null || value === undefined) {
-    return value;
-  }
+  const stack: { node: object; depth: number }[] = [{ node: value, depth }];
 
-  if (typeof value === "string") {
-    return scrubClientSecrets(scrubInviteFragmentFromUrl(value)) as T;
-  }
+  while (stack.length > 0) {
+    const current = stack.pop();
 
-  if (typeof value !== "object") {
-    return value;
-  }
-
-  if (seen.has(value)) {
-    return value;
-  }
-
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) {
-      value[i] = scrubInviteFragmentsDeep(value[i], depth + 1, seen);
+    if (!current || current.depth > 16 || seen.has(current.node)) {
+      continue;
     }
 
-    return value;
-  }
+    seen.add(current.node);
 
-  if (isPlainRecord(value)) {
-    const record: Record<string, unknown> = value;
+    if (isUnknownArray(current.node)) {
+      for (let i = 0; i < current.node.length; i += 1) {
+        const item: unknown = current.node[i];
 
-    for (const key of Object.keys(record)) {
-      record[key] = scrubInviteFragmentsDeep(record[key], depth + 1, seen);
+        if (isStringValue(item)) {
+          current.node[i] = scrubClientSecrets(
+            scrubInviteFragmentFromUrl(item),
+          );
+        } else if (isNonNullObject(item)) {
+          stack.push({ node: item, depth: current.depth + 1 });
+        }
+      }
+    } else if (isPlainObject(current.node)) {
+      for (const key of Object.keys(current.node)) {
+        const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
+
+        if (!descriptor || !("value" in descriptor)) {
+          continue;
+        }
+
+        const item: unknown = descriptor.value;
+
+        if (isStringValue(item)) {
+          if (descriptor.writable === true) {
+            Object.defineProperty(current.node, key, {
+              ...descriptor,
+              value: scrubClientSecrets(scrubInviteFragmentFromUrl(item)),
+            });
+          }
+        } else if (isNonNullObject(item)) {
+          stack.push({ node: item, depth: current.depth + 1 });
+        }
+      }
     }
   }
 
   return value;
 }
+
+type HistoryStateValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly HistoryStateValue[]
+  | { readonly [key: string]: HistoryStateValue };
 
 type BrowserWindowLike = {
   location: {
@@ -139,8 +173,12 @@ type BrowserWindowLike = {
     hash: string;
   };
   history: {
-    state: unknown;
-    replaceState: (data: unknown, unused: string, url?: string | null) => void;
+    state: HistoryStateValue;
+    replaceState: (
+      data: HistoryStateValue,
+      unused: string,
+      url?: string | null,
+    ) => void;
   };
 };
 
@@ -248,15 +286,21 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
   };
 }
 
+type ReplayContainerLike = {
+  isEnabled?: () => boolean;
+  startRecording?: () => void;
+  stopRecording?: () => boolean;
+};
+
 type ReplayLifecycle = {
-  getRecordingMode(): "session" | "buffer" | undefined;
-  start(): void;
-  startBuffering(): void;
-  stop(options?: { flush?: boolean }): Promise<void>;
+  getRecordingMode: () => "session" | "buffer" | undefined;
+  start: () => void;
+  startBuffering: () => void;
+  stop: (options?: { flush?: boolean }) => Promise<void>;
 };
 
 type HistoryWrite = (
-  data: unknown,
+  data: HistoryStateValue,
   unused: string,
   url?: string | URL | null,
 ) => void;
@@ -267,11 +311,29 @@ type ReplayWindowLike = {
   setTimeout: (callback: () => void, delay: number) => number;
 };
 
-type ReplayContainerLike = {
-  isEnabled?: () => boolean;
-  startRecording?: () => void;
-  stopRecording?: () => boolean;
-};
+function isReplayContainerLike(value: unknown): value is ReplayContainerLike {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  return (
+    "startRecording" in value ||
+    "stopRecording" in value ||
+    "isEnabled" in value
+  );
+}
+
+function isStartRecordingMethod(
+  value: ReplayContainerLike["startRecording"],
+): value is () => void {
+  return typeof value === "function";
+}
+
+function isEnabledMethod(
+  value: ReplayContainerLike["isEnabled"],
+): value is () => boolean {
+  return typeof value === "function";
+}
 
 const guardedReplayContainers = new WeakSet<ReplayContainerLike>();
 
@@ -304,8 +366,12 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     return operatorAreaShown || isSignInScreen(pathname);
   };
 
-  const getContainer = (): ReplayContainerLike | undefined =>
-    (replay as { _replay?: ReplayContainerLike })._replay;
+  const getContainer = (): ReplayContainerLike | undefined => {
+    const descriptor = Object.getOwnPropertyDescriptor(replay, "_replay");
+    const candidate: unknown = descriptor?.value;
+
+    return isReplayContainerLike(candidate) ? candidate : undefined;
+  };
 
   const guardContainer = () => {
     const container = getContainer();
@@ -317,19 +383,21 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     guardedReplayContainers.add(container);
     const originalStartRecording = container.startRecording;
 
-    if (typeof originalStartRecording === "function") {
-      container.startRecording = function (this: ReplayContainerLike) {
+    if (isStartRecordingMethod(originalStartRecording)) {
+      container.startRecording = function startRecording(
+        this: ReplayContainerLike,
+      ) {
         if (
           halting ||
           isSignInScreen(win.location.pathname) ||
-          (typeof this.isEnabled === "function" && !this.isEnabled())
+          (isEnabledMethod(this.isEnabled) && !this.isEnabled())
         ) {
           this.stopRecording?.();
 
           return;
         }
 
-        return originalStartRecording.call(this);
+        originalStartRecording.call(this);
       };
     }
   };
@@ -350,28 +418,40 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
     const stopped = Promise.allSettled([replay.stop({ flush: false })]);
     stopping = stopped;
-    void stopped.then(() => {
-      if (stopping === stopped) {
-        stopping = null;
-      }
-
-      if (halting || isSignInScreen(win.location.pathname)) {
-        getContainer()?.stopRecording?.();
-
-        if (replay.getRecordingMode() !== undefined) {
-          halt();
+    stopped
+      .then(() => {
+        if (stopping === stopped) {
+          stopping = null;
         }
-      }
-    });
+
+        if (halting || isSignInScreen(win.location.pathname)) {
+          getContainer()?.stopRecording?.();
+
+          if (replay.getRecordingMode() !== undefined) {
+            halt();
+          }
+        }
+
+        return null;
+      })
+      .catch(() => undefined);
   };
 
   const resume = (): void => {
     if (replayOff(win.location.pathname)) {
-      return halt();
+      halt();
+
+      return;
     }
 
     if (stopping) {
-      void stopping.then(resume);
+      stopping
+        .then(() => {
+          resume();
+
+          return null;
+        })
+        .catch(() => undefined);
 
       return;
     }
@@ -401,7 +481,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
   const committed = () => {
     if (replayOff(win.location.pathname)) {
-      return halt();
+      halt();
+
+      return;
     }
 
     if (checkQueued) {
@@ -417,8 +499,8 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
   for (const method of ["pushState", "replaceState"] as const) {
     const write = win.history[method];
-    win.history[method] = function (
-      this: unknown,
+    win.history[method] = function trackedHistoryWrite(
+      this: ReplayWindowLike["history"],
       ...args: Parameters<HistoryWrite>
     ) {
       write.apply(this, args);
@@ -489,12 +571,12 @@ export function getSentryCompatibilityOptions() {
     // oxlint-disable-next-line typescript/no-deprecated -- with traceLifecycle static this callback still runs, and beforeSendSpan cannot drop a transaction or scrub its request, breadcrumbs and tags (AL-2728)
     beforeSendTransaction(event) {
       const name = event.transaction ?? "";
-      const target = event.contexts?.trace?.data?.["http.target"];
+      const target: unknown = event.contexts?.trace?.data?.["http.target"];
 
       if (
         TUNNEL_TRANSACTION.test(name) ||
         (PROXY_TRANSACTION.test(name) &&
-          typeof target === "string" &&
+          isStringValue(target) &&
           TUNNEL_PATHNAME.test(target))
       ) {
         return null;

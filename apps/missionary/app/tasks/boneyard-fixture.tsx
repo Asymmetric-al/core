@@ -119,9 +119,9 @@ export function MissionaryTasksListBoneyardFixture() {
         <TaskRow
           key={task.id}
           task={task}
-          onComplete={() => {}}
-          onEdit={() => {}}
-          onDelete={() => {}}
+          onComplete={() => undefined}
+          onEdit={() => undefined}
+          onDelete={() => undefined}
           index={index}
         />
       ))}

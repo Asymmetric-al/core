@@ -194,7 +194,9 @@ beforeAll(() => {
       compilerOptions: {
         strict: true,
         target: "ES2022",
-        jsx: "preserve",
+        jsx: "react-jsx",
+        moduleResolution: "bundler",
+        skipLibCheck: true,
         types: [],
       },
       files: targets.filter((file) => !file.endsWith(".js")),

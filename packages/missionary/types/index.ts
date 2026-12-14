@@ -208,6 +208,14 @@ export interface Follower {
   approved_at?: string;
 }
 
+export type NotificationDataValue =
+  | string
+  | number
+  | boolean
+  | null
+  | NotificationDataValue[]
+  | { [key: string]: NotificationDataValue };
+
 export interface Notification {
   id: string;
   tenant_id: string;
@@ -215,7 +223,7 @@ export interface Notification {
   notification_type: string;
   title: string;
   message?: string;
-  data: Record<string, unknown>;
+  data: Record<string, NotificationDataValue>;
   is_read: boolean;
   created_at: string;
 }

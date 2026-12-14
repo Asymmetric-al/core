@@ -43,6 +43,12 @@ function getThreshold(name: string): number {
   }
 }
 
+function hasSendBeacon(
+  nav: Navigator,
+): nav is Navigator & { sendBeacon: Navigator["sendBeacon"] } {
+  return typeof nav.sendBeacon === "function";
+}
+
 function sendToAnalytics(metric: Metric, endpoint: string) {
   const body = JSON.stringify({
     name: metric.name,
@@ -56,7 +62,7 @@ function sendToAnalytics(metric: Metric, endpoint: string) {
     userAgent: navigator.userAgent,
   });
 
-  if (navigator.sendBeacon) {
+  if (hasSendBeacon(navigator)) {
     navigator.sendBeacon(
       endpoint,
       new Blob([body], { type: "application/json" }),
@@ -67,7 +73,7 @@ function sendToAnalytics(metric: Metric, endpoint: string) {
       body,
       headers: { "Content-Type": "application/json" },
       keepalive: true,
-    });
+    }).catch(() => undefined);
   }
 }
 

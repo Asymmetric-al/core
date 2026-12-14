@@ -4,6 +4,7 @@ import {
 } from "@asym/ui/components/public/cms-media";
 
 import { readMediaBearingBlocks } from "./public-page-media-blocks";
+import type { PublicCmsLayoutInput } from "./public-page-media-blocks";
 
 /**
  * Renders the media of a published CMS page's layout blocks (Phase 5 (Public
@@ -23,7 +24,7 @@ import { readMediaBearingBlocks } from "./public-page-media-blocks";
 const PAGE_MEDIA_SIZES = "(min-width: 1024px) 896px, 100vw";
 
 type PublicCmsPageMediaProps = {
-  layout: unknown;
+  layout: PublicCmsLayoutInput;
   cmsBaseUrl: string | null | undefined;
 };
 
