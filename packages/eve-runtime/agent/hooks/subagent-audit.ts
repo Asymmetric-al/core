@@ -30,6 +30,7 @@ import { eveDynamicWorkflowState } from "../lib/workflow-state";
 
 import type { resolveEveSpecialistIdentity } from "../../src/specialists/identity";
 import type { EveDynamicWorkflowFailureSignal } from "@asym/api/eve/dynamic-workflow";
+import type { HookEventMap } from "eve/hooks";
 
 async function runtimeBoundary(input: {
   rootSessionId: string;
@@ -168,8 +169,12 @@ async function auditSubagentEvent(input: {
   });
 }
 
-function failureSignals(value: unknown): EveDynamicWorkflowFailureSignal[] {
-  const serialized = JSON.stringify(value) ?? String(value);
+type SubagentChildEvent = HookEventMap["subagent.event"]["data"]["event"];
+
+function failureSignals(
+  value: SubagentChildEvent,
+): EveDynamicWorkflowFailureSignal[] {
+  const serialized = JSON.stringify(value);
   const text = serialized.toLocaleLowerCase("en-US");
   const signals: EveDynamicWorkflowFailureSignal[] = ["step_error"];
 

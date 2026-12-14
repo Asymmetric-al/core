@@ -7,12 +7,10 @@ import {
 } from "@asym/api/eve/sandbox";
 import { defineTool } from "eve/tools";
 import { bash } from "eve/tools/defaults";
+import { z } from "zod";
 
 import { resolveSandboxClientContext } from "../../src/session-client-registry";
-
-interface BashInput {
-  command: string;
-}
+import { isNumber, isObjectValue } from "../../src/value-guards";
 
 interface BashOutput {
   exitCode: number;
@@ -21,17 +19,12 @@ interface BashOutput {
   truncated: boolean;
 }
 
-function parseBashInput(input: unknown): BashInput | null {
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    "command" in input &&
-    typeof input.command === "string"
-  ) {
-    return { command: input.command };
-  }
+const bashInput = z.object({ command: z.string() });
 
-  return null;
+function hasNumericExitCode(output: unknown): output is { exitCode: number } {
+  return (
+    isObjectValue(output) && "exitCode" in output && isNumber(output.exitCode)
+  );
 }
 
 function blockedOutput(message: string): BashOutput {
@@ -44,16 +37,19 @@ function blockedOutput(message: string): BashOutput {
 }
 
 export function createEveBashTool(
-  executeBash: typeof bash.execute = bash.execute,
+  executeBash: typeof bash.execute = (toolInput, ctx) =>
+    bash.execute(toolInput, ctx),
 ) {
   return defineTool({
     ...bash,
     approval({ toolInput }) {
-      const input = parseBashInput(toolInput);
+      const parsed = bashInput.safeParse(toolInput);
 
-      if (!input) {
+      if (!parsed.success) {
         return { type: "denied", reason: "Invalid sandbox command input." };
       }
+
+      const input = parsed.data;
 
       const scan = scanEveSandboxCommand(input.command);
 
@@ -72,11 +68,13 @@ export function createEveBashTool(
       return "user-approval";
     },
     async execute(rawInput, ctx) {
-      const input = parseBashInput(rawInput);
+      const parsed = bashInput.safeParse(rawInput);
 
-      if (!input) {
+      if (!parsed.success) {
         return blockedOutput("Invalid sandbox command input.");
       }
+
+      const input = parsed.data;
 
       const scan = scanEveSandboxCommand(input.command);
 
@@ -141,13 +139,14 @@ export function createEveBashTool(
       }
 
       try {
-        const output = (await executeBash(input, ctx)) as BashOutput;
+        const output = await executeBash(input, ctx);
 
         // The delegated tool is not guaranteed to return a numeric exitCode.
         // Treat a missing one as success, since a genuine failure throws and is
         // recorded by the catch below; assuming failure would mislabel the trail.
-        const exitCode =
-          typeof output?.exitCode === "number" ? output.exitCode : undefined;
+        const exitCode = hasNumericExitCode(output)
+          ? output.exitCode
+          : undefined;
 
         await recordEveSandboxAction({
           ...clientCtx,

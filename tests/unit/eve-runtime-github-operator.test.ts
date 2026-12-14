@@ -291,6 +291,76 @@ describe("Eve runtime GitHub operator", () => {
     ]);
   });
 
+  it("reuses a marked issue when other listed issues have no body", async () => {
+    const runId = "33333333-3333-4333-8333-333333333333";
+
+    const fetchMock = vi.fn(async () =>
+      Response.json([
+        { body: null, number: 5 },
+        {
+          body: `Existing.\n\n<!-- eve:github-operation:create_issue:${runId} -->`,
+          html_url: "https://github.com/Asymmetric-al/core/issues/77",
+          number: 77,
+        },
+      ]),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      performEveGithubOperation({
+        accountableTrigger: "github:42:delivery:one",
+        actorProfileId: "11111111-1111-4111-8111-111111111111",
+        identity: createGithubBotEveAuditIdentity({
+          botId: "eve[bot]",
+          initiatorId: "github:42",
+          initiatorType: "github_sender",
+        }),
+        installationId: 42,
+        owner: "Asymmetric-al",
+        repo: "core",
+        request: { operation: "create_issue", title: "Fix", body: "Body" },
+        runId,
+      }),
+    ).resolves.toEqual({
+      resourceId: "77",
+      resourceUrl: "https://github.com/Asymmetric-al/core/issues/77",
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a created issue that GitHub returns without a number", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(
+          Response.json(
+            { html_url: "https://github.com/Asymmetric-al/core/issues/78" },
+            { status: 201 },
+          ),
+        ),
+    );
+
+    await expect(
+      performEveGithubOperation({
+        accountableTrigger: "github:42:delivery:one",
+        actorProfileId: "11111111-1111-4111-8111-111111111111",
+        identity: createGithubBotEveAuditIdentity({
+          botId: "eve[bot]",
+          initiatorId: "github:42",
+          initiatorType: "github_sender",
+        }),
+        installationId: 42,
+        owner: "Asymmetric-al",
+        repo: "core",
+        request: { operation: "create_issue", title: "Fix", body: "Body" },
+        runId: "33333333-3333-4333-8333-333333333333",
+      }),
+    ).rejects.toThrow("returned an unexpected response");
+  });
+
   it("updates an issue-linked Eve pull request", async () => {
     const responses = [
       new Response(JSON.stringify({}), { status: 200 }),

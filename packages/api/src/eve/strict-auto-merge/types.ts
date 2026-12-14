@@ -31,7 +31,7 @@ export type EveStrictAutoMergeBlockReason =
   (typeof EVE_STRICT_AUTO_MERGE_BLOCK_REASONS)[number];
 
 export interface EveGithubRequiredCheck {
-  appId?: number;
+  appId?: number | null;
   context: string;
 }
 

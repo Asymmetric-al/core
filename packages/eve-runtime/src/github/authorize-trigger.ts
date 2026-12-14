@@ -1,3 +1,14 @@
+import { z } from "zod";
+
+import {
+  isGithubJsonObject,
+  isNumber,
+  isObjectValue,
+  isString,
+} from "../value-guards";
+
+import type { GithubJsonValue } from "../value-guards";
+
 /** Authorization for a signature-verified GitHub event, before Eve starts a turn. */
 const CORE = "/repos/Asymmetric-al/core";
 const WRITE_ROLES = new Set(["write", "maintain", "admin"]);
@@ -23,10 +34,33 @@ export interface GithubActor {
   type: string;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+const activeMembershipResponse = z.object({
+  state: z.literal("active"),
+  user: z.object({ id: z.number() }),
+});
+
+const collaboratorPermissionResponse = z.object({ permission: z.string() });
+
+function approvedAppProof(
+  appProof: GithubJsonValue | undefined,
+  approvedAppIds: ReadonlySet<number> | undefined,
+): boolean {
+  if (!isGithubJsonObject(appProof)) {
+    return false;
+  }
+
+  const { id, slug } = appProof;
+
+  return (
+    isNumber(id) &&
+    approvedAppIds?.has(id) === true &&
+    isString(slug) &&
+    slug.length > 0
+  );
+}
+
+function isNotFound(cause: unknown): boolean {
+  return isObjectValue(cause) && "status" in cause && cause.status === 404;
 }
 
 export function approvedCommandAppIds(value: string | undefined): Set<number> {
@@ -40,10 +74,10 @@ export function approvedCommandAppIds(value: string | undefined): Set<number> {
 
 export async function authorizeEveGithubActor(input: {
   actor: GithubActor;
-  appProof?: unknown;
+  appProof?: GithubJsonValue;
   approvedAppIds?: ReadonlySet<number>;
   approvedBotAccountIds?: ReadonlySet<number>;
-  onLookupError?: (error: unknown) => void;
+  onLookupError?: (cause: unknown) => void;
   request: GithubRequest;
 }): Promise<boolean> {
   const { actor, request } = input;
@@ -57,13 +91,8 @@ export async function authorizeEveGithubActor(input: {
   }
 
   if (actor.type === "Bot") {
-    const proof = record(input.appProof);
-
     return (
-      (typeof proof?.id === "number" &&
-        input.approvedAppIds?.has(proof.id) === true &&
-        typeof proof.slug === "string" &&
-        proof.slug.length > 0) ||
+      approvedAppProof(input.appProof, input.approvedAppIds) ||
       input.approvedBotAccountIds?.has(actor.id) === true
     );
   }
@@ -78,13 +107,12 @@ export async function authorizeEveGithubActor(input: {
       path: `/orgs/Asymmetric-al/memberships/${encodeURIComponent(actor.login)}`,
     });
 
-    const member = record(membership.body);
-    const user = record(member?.user);
+    const member = activeMembershipResponse.safeParse(membership.body);
 
     if (
       membership.status !== 200 ||
-      member?.state !== "active" ||
-      user?.id !== actor.id
+      !member.success ||
+      member.data.user.id !== actor.id
     ) {
       return false;
     }
@@ -94,16 +122,16 @@ export async function authorizeEveGithubActor(input: {
       path: `${CORE}/collaborators/${encodeURIComponent(actor.login)}/permission`,
     });
 
-    const role = record(permission.body)?.permission;
+    const role = collaboratorPermissionResponse.safeParse(permission.body);
 
     return (
       permission.status === 200 &&
-      typeof role === "string" &&
-      WRITE_ROLES.has(role.toLowerCase())
+      role.success &&
+      WRITE_ROLES.has(role.data.permission.toLowerCase())
     );
   } catch (error) {
     // An unavailable Members:read or Metadata:read API fails this command only.
-    if (record(error)?.status !== 404) {
+    if (!isNotFound(error)) {
       input.onLookupError?.(error);
     }
 

@@ -107,6 +107,71 @@ describe("Eve GitHub trigger authorization", () => {
     ).resolves.toBe(false);
   });
 
+  it.each([
+    ["an array", [{ id: 1234, slug: "approved" }]],
+    ["a string", "approved"],
+    ["an empty slug", { id: 1234, slug: "" }],
+    ["a string App ID", { id: "1234", slug: "approved" }],
+    ["a missing slug", { id: 1234 }],
+  ])(
+    "denies a configured App whose signed proof is %s",
+    async (_, appProof) => {
+      await expect(
+        authorizeEveGithubActor({
+          actor: { id: 99, login: "approved[bot]", type: "Bot" },
+          appProof,
+          approvedAppIds: new Set([1234]),
+          request: github("inactive", "none"),
+        }),
+      ).resolves.toBe(false);
+    },
+  );
+
+  it("fails closed without reporting an unavailable lookup when GitHub answers 404", async () => {
+    const lookupErrors: unknown[] = [];
+    const notFound = Object.assign(new Error("Not Found"), { status: 404 });
+
+    await expect(
+      authorizeEveGithubActor({
+        actor,
+        onLookupError: (cause) => {
+          lookupErrors.push(cause);
+        },
+        request: async () => {
+          throw notFound;
+        },
+      }),
+    ).resolves.toBe(false);
+    expect(lookupErrors).toEqual([]);
+  });
+
+  it("denies a membership or permission body that GitHub did not shape as expected", async () => {
+    for (const body of [
+      { state: "active", user: null },
+      { state: "active", user: { id: "42" } },
+      [{ state: "active", user: { id: 42 } }],
+    ]) {
+      await expect(
+        authorizeEveGithubActor({
+          actor,
+          request: async () => ({ body, status: 200 }),
+        }),
+      ).resolves.toBe(false);
+    }
+
+    await expect(
+      authorizeEveGithubActor({
+        actor,
+        request: async ({ path }) => ({
+          body: path.includes("/memberships/")
+            ? { state: "active", user: { id: 42 } }
+            : { permission: ["admin"] },
+          status: 200,
+        }),
+      }),
+    ).resolves.toBe(false);
+  });
+
   it("accepts a configured immutable App bot account on signed PR events", async () => {
     await expect(
       authorizeEveGithubActor({

@@ -15,10 +15,11 @@ import {
   eveGithubOperationRunId,
   runEveGithubOperatorTool,
 } from "../../src/github/tool-runtime";
+import { isString } from "../../src/value-guards";
 
 const operatorInput = z
   .object({
-    approvalId: z.string().uuid().optional(),
+    approvalId: z.uuid().optional(),
     baseBranch: z.string().optional(),
     body: z.string().optional(),
     branch: z.string().optional(),
@@ -67,7 +68,8 @@ async function isAuthorizedGithubSender(
     ),
     onLookupError: () =>
       console.error("[eve/github] authorization service unavailable"),
-    request: (input) => eveGithubRequest({ ...input, installationId }),
+    request: (input) =>
+      eveGithubRequest({ ...input, installationId }, z.unknown()),
   });
 }
 
@@ -84,18 +86,19 @@ export default defineDynamic({
       const appSlug = auth?.attributes.authorized_app_slug;
       const sessionPurpose = auth?.attributes.session_purpose;
 
-      const installationId =
-        typeof installation === "string" ? Number(installation) : Number.NaN;
+      const installationId = isString(installation)
+        ? Number(installation)
+        : Number.NaN;
 
       if (
         auth?.authenticator !== "github-webhook" ||
         repository !== "Asymmetric-al/core" ||
         !isEveGithubOperatorSessionPurpose(sessionPurpose) ||
-        typeof deliveryId !== "string" ||
+        !isString(deliveryId) ||
         deliveryId.length === 0 ||
-        typeof login !== "string" ||
+        !isString(login) ||
         login.length === 0 ||
-        typeof userType !== "string" ||
+        !isString(userType) ||
         !Number.isSafeInteger(installationId) ||
         installationId <= 0 ||
         !(await isAuthorizedGithubSender(
@@ -103,8 +106,8 @@ export default defineDynamic({
           login,
           auth.principalId,
           userType,
-          typeof appId === "string" ? appId : undefined,
-          typeof appSlug === "string" ? appSlug : undefined,
+          isString(appId) ? appId : undefined,
+          isString(appSlug) ? appSlug : undefined,
         ))
       ) {
         return null;

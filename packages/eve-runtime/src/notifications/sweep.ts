@@ -105,7 +105,7 @@ export async function runEveNotificationSweep() {
             actionId: "engineering.notification.deliver",
             identity: sessionIdentity,
             sessionId,
-            supabaseAdmin: admin.client!,
+            supabaseAdmin: admin.client,
             targetKey,
           }),
         governance,

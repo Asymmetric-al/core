@@ -140,9 +140,9 @@ export function reserveEveSpecialistModelStepInState(input: {
   limits: EveSpecialistBudget;
   nowMs: number;
   state: {
-    update(
+    update: (
       updater: (state: EveSpecialistBudgetState) => EveSpecialistBudgetState,
-    ): void;
+    ) => void;
   };
   stepKey: string;
 }): boolean {
@@ -177,8 +177,7 @@ function isValidUsage(
   }
 
   return [usage.costUsd, usage.inputTokens, usage.outputTokens].every(
-    (value) =>
-      typeof value === "number" && Number.isFinite(value) && value >= 0,
+    (value) => value !== undefined && Number.isFinite(value) && value >= 0,
   );
 }
 
