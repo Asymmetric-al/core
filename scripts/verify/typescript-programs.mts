@@ -204,19 +204,23 @@ function git(args: string[]) {
     .filter(Boolean);
 }
 
-function readJson(file: string): unknown {
-  return JSON.parse(readFileSync(path.join(root, file), "utf-8"));
+type ScriptsManifest = {
+  scripts: object;
+};
+
+function hasScripts(manifest: unknown): manifest is ScriptsManifest {
+  return (
+    typeof manifest === "object" &&
+    manifest !== null &&
+    "scripts" in manifest &&
+    typeof manifest.scripts === "object" &&
+    manifest.scripts !== null
+  );
 }
 
 /** A manifest's `scripts`, keeping only string values. */
 function scriptsOf(manifest: unknown): Record<string, string> {
-  if (
-    typeof manifest !== "object" ||
-    manifest === null ||
-    !("scripts" in manifest) ||
-    typeof manifest.scripts !== "object" ||
-    manifest.scripts === null
-  ) {
+  if (!hasScripts(manifest)) {
     return {};
   }
 
@@ -225,6 +229,14 @@ function scriptsOf(manifest: unknown): Record<string, string> {
       (entry): entry is [string, string] => typeof entry[1] === "string",
     ),
   );
+}
+
+function manifestScripts(file: string): Record<string, string> {
+  const manifest: unknown = JSON.parse(
+    readFileSync(path.join(root, file), "utf-8"),
+  );
+
+  return scriptsOf(manifest);
 }
 
 /** The configs a `typecheck:programs` script compiles, in order. */
@@ -242,7 +254,7 @@ export function programsScriptConfigs(script: string) {
 
 /** Every program: workspace typechecks, the root programs, then the listed ones. */
 export function discoverPrograms(): Program[] {
-  const scripts = scriptsOf(readJson("package.json"));
+  const scripts = manifestScripts("package.json");
 
   const workspaces = git([
     "ls-files",
@@ -256,7 +268,7 @@ export function discoverPrograms(): Program[] {
       /^(?:apps|packages|tooling)\/[^/]+\/package\.json$/.test(file),
     )
     .flatMap((file): Program[] => {
-      const typecheck = scriptsOf(readJson(file)).typecheck;
+      const typecheck = manifestScripts(file).typecheck;
 
       if (typecheck === undefined) {
         return [];
@@ -774,13 +786,10 @@ async function main(argv: readonly string[]) {
 }
 
 if (import.meta.main) {
-  main(process.argv.slice(2)).then(
-    (code) => {
-      process.exitCode = code;
-    },
-    (error: unknown) => {
-      console.error(error instanceof Error ? error.message : String(error));
-      process.exitCode = 2;
-    },
-  );
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 2;
+  }
 }

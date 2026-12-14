@@ -927,9 +927,9 @@ describe("evaluateTenantRlsCatalog: definers authenticated may execute outside t
     expect(TENANT_RLS_CATALOG_SQL).toContain(
       "'authenticated_execute', has_function_privilege('authenticated', p.oid, 'EXECUTE')",
     );
-    expect(String(tenantRlsCatalog.runTenantRlsCatalogGate)).toContain(
-      "authenticatedDefiners = undefined",
-    );
+    const gate = String(tenantRlsCatalog.runTenantRlsCatalogGate);
+    expect(gate).toMatch(/^\s*authenticatedDefiners,$/m);
+    expect(gate).not.toMatch(/authenticatedDefiners\s*=/);
     expect(
       readFileSync("scripts/verify/supabase-migrations.mjs", "utf-8"),
     ).toContain("authenticatedDefiners: AUTHENTICATED_DEFINERS");

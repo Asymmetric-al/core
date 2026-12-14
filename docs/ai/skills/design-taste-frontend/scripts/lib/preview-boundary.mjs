@@ -51,6 +51,6 @@ export function renderSceneContactSheet(a) {
   }
 
   return Promise.all(
-    [...document.images].map((image) => image.decode().catch(() => {})),
+    [...document.images].map((image) => image.decode().catch(() => undefined)),
   );
 }

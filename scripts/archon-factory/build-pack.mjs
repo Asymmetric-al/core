@@ -6,7 +6,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const here = import.meta.dirname;
 const repo = path.resolve(here, "..", "..");
@@ -116,6 +115,14 @@ export function manifest() {
   };
 }
 
+function readOrNull(file) {
+  try {
+    return readFileSync(file, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
 function main() {
   const check = process.argv.includes("--check");
   const problems = [];
@@ -123,11 +130,7 @@ function main() {
   for (const [file, [roleName, stage]] of Object.entries(STAGES)) {
     const target = path.join(pack, file);
     const expected = renderCommand(roleName, stage);
-    let actual = null;
-
-    try {
-      actual = readFileSync(target, "utf-8");
-    } catch {}
+    const actual = readOrNull(target);
 
     if (actual !== expected) {
       if (check) {
@@ -140,11 +143,7 @@ function main() {
 
   const manifestFile = path.join(pack, ".shared", "roles", "manifest.json");
   const expectedManifest = `${JSON.stringify(manifest(), null, 2)}\n`;
-  let actualManifest = null;
-
-  try {
-    actualManifest = readFileSync(manifestFile, "utf-8");
-  } catch {}
+  const actualManifest = readOrNull(manifestFile);
 
   if (actualManifest !== expectedManifest) {
     if (check) {

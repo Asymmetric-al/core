@@ -371,15 +371,13 @@ async function scanFile(rel) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  let targets;
 
-  if (argv.length > 0) {
-    targets = argv
-      .map((a) => path.relative(repoRoot, path.resolve(a)))
-      .filter(shouldScan);
-  } else {
-    targets = listMatchingFiles();
-  }
+  const targets =
+    argv.length > 0
+      ? argv
+          .map((a) => path.relative(repoRoot, path.resolve(a)))
+          .filter(shouldScan)
+      : listMatchingFiles();
 
   const all = [];
 
@@ -435,8 +433,10 @@ const isDirectExecution =
   path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isDirectExecution) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(error);
     process.exit(1);
-  });
+  }
 }

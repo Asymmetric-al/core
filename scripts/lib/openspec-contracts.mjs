@@ -209,16 +209,6 @@ function reference(capability, id) {
   return `Every clause in \`${contractPath(capability)}#contract-${id}\` MUST apply without exception.`;
 }
 
-export async function verifyContractReferences(
-  repoRoot,
-  capability,
-  content,
-  { allowLegacyInline = false } = {},
-) {
-  const entries = await readContracts(repoRoot, capability);
-  verifyReferences(capability, content, entries, { allowLegacyInline });
-}
-
 function verifyReferences(
   capability,
   content,
@@ -272,6 +262,16 @@ function verifyReferences(
       }
     }
   }
+}
+
+export async function verifyContractReferences(
+  repoRoot,
+  capability,
+  content,
+  { allowLegacyInline = false } = {},
+) {
+  const entries = await readContracts(repoRoot, capability);
+  verifyReferences(capability, content, entries, { allowLegacyInline });
 }
 
 async function prepareContractView({

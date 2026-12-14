@@ -10,9 +10,9 @@
  */
 import { config } from "dotenv";
 import { createClient } from "@supabase/supabase-js";
-import { resolve } from "node:path";
+import path from "node:path";
 
-config({ path: resolve(process.cwd(), ".env.local") });
+config({ path: path.resolve(process.cwd(), ".env.local") });
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
 
@@ -31,6 +31,16 @@ const smokePassword =
 function fail(msg) {
   console.error(`FAIL: ${msg}`);
   process.exit(1);
+}
+
+function anonCampaignProblem(error, data) {
+  if (error) {
+    return `PostgREST anon query failed: ${error.message}. Set SUPABASE_SERVICE_ROLE_KEY for a definitive DB check; anon should get 42501.`;
+  }
+
+  return data?.length
+    ? `anon can read campaigns: public exposure (${data.length} row(s))`
+    : "anon can query campaigns (0 rows) instead of 42501 permission denied; apply #2312's migration";
 }
 
 if (!url) {
@@ -77,13 +87,7 @@ if (service) {
     error?.code === "42501" || /permission denied/i.test(error?.message ?? "");
 
   if (!denied) {
-    fail(
-      error
-        ? `PostgREST anon query failed: ${error.message}. Set SUPABASE_SERVICE_ROLE_KEY for a definitive DB check; anon should get 42501.`
-        : data?.length
-          ? `anon can read campaigns: public exposure (${data.length} row(s))`
-          : "anon can query campaigns (0 rows) instead of 42501 permission denied; apply #2312's migration",
-    );
+    fail(anonCampaignProblem(error, data));
   }
 
   console.log(

@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { harness } from "./fixtures/harness";
-import { BackendError } from "../src/server/archon";
+import { fixtureDocument } from "./fixtures/state-fixture";
+import { editDocument, storedDocument } from "./state-documents";
+import { BackendError } from "../src/server/backend-error";
 import { proposalId, requestIds } from "../src/server/control";
 import { Factory, proposalRecord } from "../src/server/factory";
 
@@ -74,8 +76,8 @@ describe("factory snapshot", () => {
 
   it("never forwards node outputs, structured outputs, profile digests or private paths", async () => {
     const { factory, state } = harness();
-    state.set("core/issues/104", {
-      ...(state.value("core/issues/104") ?? {}),
+    editDocument(state, "core/issues/104", (value) => ({
+      ...value,
       blocker: {
         code: "x",
         detail:
@@ -83,7 +85,7 @@ describe("factory snapshot", () => {
         recovery: null,
         at: null,
       },
-    });
+    }));
     const text = JSON.stringify(await factory.snapshot());
     expect(text).not.toContain("SECRET-NODE-OUTPUT");
     expect(text).not.toContain("SECRET-STRUCTURED-OUTPUT");
@@ -339,8 +341,9 @@ describe("operator controls", () => {
 
     expect(prioritized.observed?.summary).toBe("#13 priority 90");
     expect(
-      state.value<{ priorities: Record<string, number> }>("core/scope")
-        ?.priorities["13"],
+      fixtureDocument.parse(storedDocument(state, "core/scope").priorities)[
+        "13"
+      ],
     ).toBe(90);
 
     const outside = await factory.execute(
@@ -762,17 +765,13 @@ describe("review regressions", () => {
   it("clips oversized agent text instead of hiding the work item", async () => {
     const { factory, state } = harness();
 
-    const item = state.value<
-      Record<string, unknown> & { brief: Record<string, unknown> }
-    >("core/issues/101");
-
-    state.set("core/issues/101", {
+    editDocument(state, "core/issues/101", (item) => ({
       ...item,
       brief: {
-        ...item?.brief,
+        ...fixtureDocument.parse(item.brief),
         repair: { kind: "implementation", items: ["x".repeat(9000)] },
       },
-    });
+    }));
     const detail = await factory.issue(101);
     // Legacy {kind, items} repairs read as the two-list shape (I2).
     const repaired = detail.item?.brief?.repair?.implementation[0] ?? "";
@@ -1011,10 +1010,10 @@ describe("owners and admission limit come from core-factory.json", () => {
     });
 
     proposeScope(state, "unchanged");
-    state.set("core/scope", {
-      ...(state.value("core/scope") ?? {}),
+    editDocument(state, "core/scope", (value) => ({
+      ...value,
       owner: "mallory",
-    });
+    }));
     await expect(
       factory.apply("op-fixture-scope", turn, {}, false),
     ).rejects.toThrow(/mallory|owner/);

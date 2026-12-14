@@ -51,11 +51,15 @@ function ledgerFailureReason(error) {
 }
 
 function ledgerQuery(query, databaseUrl, sql, label) {
+  let reason;
+
   try {
     return query({ databaseUrl, sql, label, sqlStateErrors: true });
   } catch (error) {
-    throw new Error(`Could not ${label}. ${ledgerFailureReason(error)}`);
+    reason = ledgerFailureReason(error);
   }
+
+  throw new Error(`Could not ${label}. ${reason}`);
 }
 
 function supabaseVersions(query, databaseUrl, exists) {

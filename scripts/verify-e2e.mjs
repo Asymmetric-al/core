@@ -1,18 +1,17 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 // Same report dir rule as playwright.config.ts, so a stale report is never read.
-const reportPath = path.resolve(
+const runReportPath = path.resolve(
   process.env.PLAYWRIGHT_REPORT_DIR || "playwright-report",
   "results.json",
 );
 
 const runPlaywright = () =>
   new Promise((resolve) => {
-    if (fs.existsSync(reportPath)) {
-      fs.rmSync(reportPath, { force: true });
+    if (fs.existsSync(runReportPath)) {
+      fs.rmSync(runReportPath, { force: true });
     }
 
     const projects = process.env.VERIFY_E2E_PROJECTS;
@@ -122,16 +121,25 @@ const collectFailures = (suite, parents = [], notRun = []) => {
         test.expectedStatus === "failed" && last?.status === "passed";
 
       const { tracePath, videoPath } = collectAttachments(result);
-      failures.push({
+
+      const failure = {
         test: testTitleBase,
         message: unexpectedPass
           ? "Expected to fail, but passed."
           : getErrorMessage(result),
         file: spec.file,
         line: spec.line || 0,
-        ...(tracePath ? { tracePath } : {}),
-        ...(videoPath ? { videoPath } : {}),
-      });
+      };
+
+      if (tracePath) {
+        failure.tracePath = tracePath;
+      }
+
+      if (videoPath) {
+        failure.videoPath = videoPath;
+      }
+
+      failures.push(failure);
     }
   }
 
@@ -238,11 +246,7 @@ const findInvalidField = (report) => {
   return findInvalidNested(report.suites);
 };
 
-/** Listed test cases per aggregate status, walking nested suites. */
-const countListed = (
-  suites,
-  counts = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 },
-) => {
+const tallyListed = (suites, counts) => {
   for (const suite of suites) {
     for (const spec of suite.specs || []) {
       for (const test of spec.tests || []) {
@@ -250,11 +254,15 @@ const countListed = (
       }
     }
 
-    countListed(suite.suites || [], counts);
+    tallyListed(suite.suites || [], counts);
   }
 
   return counts;
 };
+
+/** Listed test cases per aggregate status, walking nested suites. */
+const countListed = (suites) =>
+  tallyListed(suites, { expected: 0, unexpected: 0, flaky: 0, skipped: 0 });
 
 const collectFailuresFromReport = (report, reportPath) => {
   const failures = [];
@@ -357,14 +365,20 @@ export const summarizeRun = ({ exitCode, reportText, reportPath }) => {
   const traces = failures.map((failure) => failure.tracePath).filter(Boolean);
   const videos = failures.map((failure) => failure.videoPath).filter(Boolean);
 
+  const artifacts = { reportPath };
+
+  if (traces.length) {
+    artifacts.traces = traces;
+  }
+
+  if (videos.length) {
+    artifacts.videos = videos;
+  }
+
   const summary = {
     ok: failures.length === 0,
     failed: failures,
-    artifacts: {
-      reportPath,
-      ...(traces.length ? { traces } : {}),
-      ...(videos.length ? { videos } : {}),
-    },
+    artifacts,
   };
 
   return { summary, exit: summary.ok ? 0 : 1, flaky: report?.stats?.flaky };
@@ -375,12 +389,16 @@ const main = async () => {
   let reportText = null;
 
   try {
-    reportText = fs.readFileSync(reportPath, "utf-8");
+    reportText = fs.readFileSync(runReportPath, "utf-8");
   } catch {
     // Missing or unreadable: summarizeRun reports it (O7).
   }
 
-  const run = summarizeRun({ exitCode, reportText, reportPath });
+  const run = summarizeRun({
+    exitCode,
+    reportText,
+    reportPath: runReportPath,
+  });
 
   if (run.summary.ok && run.flaky > 0) {
     process.stderr.write(

@@ -12,12 +12,6 @@
   },
   {
     "rule": "anti-slop/no-chained-type-assertions",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-chained-type-assertions",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 70
@@ -54,12 +48,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 14
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 34
@@ -90,12 +78,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 27
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 41
@@ -105,12 +87,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 88
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 25
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -141,12 +117,6 @@
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 10
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 8
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -197,12 +167,6 @@
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 30
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 315
@@ -233,12 +197,6 @@
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 25
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 346
@@ -257,12 +215,6 @@
   },
   {
     "rule": "anti-slop/no-shape-in-symbol-names",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 2
-  },
-  {
-    "rule": "anti-slop/no-shape-in-symbol-names",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 81
@@ -272,12 +224,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 76
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 12
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
@@ -323,12 +269,6 @@
   },
   {
     "rule": "anti-slop/no-unknown-returns",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 2
-  },
-  {
-    "rule": "anti-slop/no-unknown-returns",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 24
@@ -353,12 +293,6 @@
   },
   {
     "rule": "anti-slop/no-unknown-returns",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-unknown-returns",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 156
@@ -368,12 +302,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 87
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 68
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -407,12 +335,6 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 11
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 862
@@ -433,12 +355,6 @@
     "rule": "eslint/default-case",
     "task": "RS-javascript",
     "count": 41
-  },
-  {
-    "rule": "eslint/default-param-last",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 2
   },
   {
     "rule": "eslint/eqeqeq",
@@ -542,12 +458,6 @@
   },
   {
     "rule": "eslint/no-eq-null",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 3
-  },
-  {
-    "rule": "eslint/no-eq-null",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 9
@@ -572,12 +482,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 141
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 67
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -608,12 +512,6 @@
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 31
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 32
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -678,12 +576,6 @@
   },
   {
     "rule": "eslint/no-shadow",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 3
-  },
-  {
-    "rule": "eslint/no-shadow",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 5
@@ -702,12 +594,6 @@
   },
   {
     "rule": "eslint/no-shadow",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 14
-  },
-  {
-    "rule": "eslint/no-shadow",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 99
@@ -717,12 +603,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 1
-  },
-  {
-    "rule": "eslint/no-template-curly-in-string",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 3
   },
   {
     "rule": "eslint/no-template-curly-in-string",
@@ -753,22 +633,10 @@
     "count": 4
   },
   {
-    "rule": "eslint/no-unused-vars",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 6
-  },
-  {
     "rule": "eslint/no-use-before-define",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 321
-  },
-  {
-    "rule": "eslint/no-use-before-define",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 129
   },
   {
     "rule": "eslint/no-use-before-define",
@@ -802,12 +670,6 @@
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 67
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 92
@@ -833,18 +695,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 86
-  },
-  {
-    "rule": "eslint/no-void",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 13
-  },
-  {
-    "rule": "eslint/no-void",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 1
   },
   {
     "rule": "eslint/no-void",
@@ -878,11 +728,6 @@
     "rule": "eslint/radix",
     "task": "RS-javascript",
     "count": 12
-  },
-  {
-    "rule": "eslint/sort-vars",
-    "task": "RS-javascript",
-    "count": 25
   },
   {
     "rule": "import/first",
@@ -948,20 +793,9 @@
     "count": 256
   },
   {
-    "rule": "jsdoc/require-param-description",
-    "task": "RS-jsdoc",
-    "count": 14
-  },
-  {
     "rule": "jsdoc/require-returns-description",
     "task": "RS-jsdoc",
     "count": 3
-  },
-  {
-    "rule": "jsdoc/require-yields",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 2
   },
   {
     "rule": "jsx-a11y/alt-text",
@@ -1095,12 +929,6 @@
     "count": 3
   },
   {
-    "rule": "playwright/prefer-to-have-length",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 1
-  },
-  {
     "rule": "playwright/prefer-web-first-assertions",
     "workspace": "tests",
     "task": "RS-tests",
@@ -1199,11 +1027,6 @@
     "count": 43
   },
   {
-    "rule": "react/memo-dependencies",
-    "task": "RS-react",
-    "count": 3
-  },
-  {
     "rule": "react/no-clone-element",
     "task": "RS-react",
     "count": 6
@@ -1247,12 +1070,6 @@
   },
   {
     "rule": "typescript/method-signature-style",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 3
-  },
-  {
-    "rule": "typescript/method-signature-style",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 102
@@ -1283,12 +1100,6 @@
   },
   {
     "rule": "typescript/method-signature-style",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 3
-  },
-  {
-    "rule": "typescript/method-signature-style",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 48
@@ -1298,12 +1109,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 19
-  },
-  {
-    "rule": "typescript/no-base-to-string",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 3
   },
   {
     "rule": "typescript/no-base-to-string",
@@ -1345,12 +1150,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 29
-  },
-  {
-    "rule": "typescript/no-deprecated",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 1
   },
   {
     "rule": "typescript/no-deprecated",
@@ -1404,12 +1203,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 61
-  },
-  {
-    "rule": "typescript/no-floating-promises",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 7
   },
   {
     "rule": "typescript/no-floating-promises",
@@ -1468,12 +1261,6 @@
   },
   {
     "rule": "typescript/no-non-null-assertion",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 15
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 66
@@ -1504,12 +1291,6 @@
   },
   {
     "rule": "typescript/no-non-null-assertion",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2640
@@ -1535,12 +1316,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 34
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 12
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
@@ -1620,12 +1395,6 @@
   },
   {
     "rule": "typescript/no-unsafe-assignment",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 18
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 138
@@ -1691,12 +1460,6 @@
   },
   {
     "rule": "typescript/no-unsafe-member-access",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 19
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 25
@@ -1739,12 +1502,6 @@
   },
   {
     "rule": "typescript/no-unsafe-return",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 10
@@ -1772,12 +1529,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 191
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 74
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -1814,12 +1565,6 @@
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 138
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 9
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -1911,12 +1656,6 @@
   },
   {
     "rule": "typescript/strict-boolean-expressions",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 37
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 134
@@ -1947,12 +1686,6 @@
   },
   {
     "rule": "typescript/strict-boolean-expressions",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 2
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
     "workspace": "tests",
     "task": "RS-tests",
     "count": 206
@@ -1962,12 +1695,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 51
-  },
-  {
-    "rule": "typescript/strict-void-return",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 3
   },
   {
     "rule": "typescript/strict-void-return",
@@ -2009,12 +1736,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 29
-  },
-  {
-    "rule": "typescript/unbound-method",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 1
   },
   {
     "rule": "typescript/unbound-method",
@@ -2121,12 +1842,6 @@
   },
   {
     "rule": "unicorn/no-useless-fallback-in-spread",
-    "workspace": "apps/factory-console",
-    "task": "RS-unicorn",
-    "count": 11
-  },
-  {
-    "rule": "unicorn/no-useless-fallback-in-spread",
     "workspace": "packages/api",
     "task": "RS-unicorn",
     "count": 1
@@ -2176,12 +1891,6 @@
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 7
-  },
-  {
-    "rule": "unicorn/no-useless-undefined",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 8
   },
   {
     "rule": "unicorn/no-useless-undefined",
@@ -2248,17 +1957,6 @@
     "count": 2
   },
   {
-    "rule": "unicorn/prefer-import-meta-properties",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 5
-  },
-  {
-    "rule": "unicorn/prefer-includes",
-    "task": "RS-unicorn",
-    "count": 2
-  },
-  {
     "rule": "unicorn/prefer-logical-operator-over-ternary",
     "task": "RS-unicorn",
     "count": 10
@@ -2304,12 +2002,6 @@
   },
   {
     "rule": "unicorn/prefer-response-static-json",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/prefer-response-static-json",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 1
@@ -2326,22 +2018,10 @@
     "count": 29
   },
   {
-    "rule": "unicorn/prefer-single-call",
-    "workspace": "scripts",
-    "task": "RS-unicorn",
-    "count": 1
-  },
-  {
     "rule": "unicorn/prefer-spread",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 15
-  },
-  {
-    "rule": "unicorn/prefer-spread",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 1
   },
   {
     "rule": "unicorn/prefer-spread",
@@ -2360,12 +2040,6 @@
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 4
-  },
-  {
-    "rule": "unicorn/prefer-spread",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 2
   },
   {
     "rule": "unicorn/prefer-spread",
@@ -2543,12 +2217,6 @@
   },
   {
     "rule": "vitest/require-to-throw-message",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 2
-  },
-  {
-    "rule": "vitest/require-to-throw-message",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 22
@@ -2558,12 +2226,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 111
-  },
-  {
-    "rule": "vitest/valid-expect",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 9
   },
   {
     "rule": "vitest/valid-expect",

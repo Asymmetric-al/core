@@ -32,45 +32,61 @@ type Pending = {
 
 type Count = { rule: string; workspace: string; scope: string; count: number };
 
-function record(value: unknown): value is Record<string, unknown> {
+function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isRuleName(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][\w-]*\/[a-z][\w-]*$/u.test(value);
+}
+
+const pendingKeys = new Set(["rule", "workspace", "task", "count"]);
+
+function isPendingEntry(item: unknown): item is Pending {
+  return (
+    isObject(item) &&
+    Object.keys(item).every((key) => pendingKeys.has(key)) &&
+    "rule" in item &&
+    isRuleName(item.rule) &&
+    "task" in item &&
+    typeof item.task === "string" &&
+    /^RS-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.task) &&
+    "count" in item &&
+    typeof item.count === "number" &&
+    Number.isSafeInteger(item.count) &&
+    item.count > 0 &&
+    (!("workspace" in item) ||
+      item.workspace === undefined ||
+      (typeof item.workspace === "string" &&
+        /^(?:\(root\)|\.?[a-z0-9][\w-]*|(?:apps|packages|tooling)\/[a-z0-9][\w-]*)$/.test(
+          item.workspace,
+        )))
+  );
 }
 
 export function parsePending(value: unknown): Pending[] {
   if (!Array.isArray(value)) {
-    throw new Error("Expected an array of pending rules");
+    throw new TypeError("Expected an array of pending rules");
   }
 
   const scopes = new Map<string, Set<string>>();
 
   return value.map((item: unknown, index) => {
-    if (!record(item)) {
+    if (!isObject(item)) {
       throw new Error(`Invalid pending entry ${index + 1}`);
     }
 
-    const { rule, workspace, task, count } = item;
-
-    if (
-      Object.keys(item).some(
-        (key) => !["rule", "workspace", "task", "count"].includes(key),
-      ) ||
-      typeof rule !== "string" ||
-      !/^[a-z][\w-]*\/[a-z][\w-]*$/.test(rule) ||
-      typeof task !== "string" ||
-      !/^RS-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(task) ||
-      typeof count !== "number" ||
-      !Number.isSafeInteger(count) ||
-      count <= 0 ||
-      (workspace !== undefined &&
-        (typeof workspace !== "string" ||
-          !/^(?:\(root\)|\.?[a-z0-9][\w-]*|(?:apps|packages|tooling)\/[a-z0-9][\w-]*)$/.test(
-            workspace,
-          )))
-    ) {
+    if (!isPendingEntry(item)) {
       throw new Error(
         `Malformed pending entry ${index + 1}: ${JSON.stringify(item)}`,
       );
     }
+
+    const { rule, workspace, task, count } = item;
 
     const seen = scopes.get(rule) ?? new Set<string>();
     const key = workspace ?? "*";
@@ -82,12 +98,12 @@ export function parsePending(value: unknown): Pending[] {
     seen.add(key);
     scopes.set(rule, seen);
 
-    return {
-      rule,
-      ...(workspace === undefined ? {} : { workspace }),
-      task,
-      count,
-    };
+    const entry: Pending =
+      workspace === undefined
+        ? { rule, task, count }
+        : { rule, workspace, task, count };
+
+    return entry;
   });
 }
 
@@ -112,14 +128,7 @@ export function overlapsParity(
   });
 }
 
-export const oneTimeAdditions: readonly Pending[] = [
-  {
-    rule: "eslint/no-unused-vars",
-    workspace: "scripts",
-    task: "RS-scripts",
-    count: 6,
-  },
-];
+export const oneTimeAdditions: readonly Pending[] = [];
 
 export function readPending(): Pending[] {
   try {
@@ -135,36 +144,91 @@ export function readPending(): Pending[] {
   }
 }
 
+type OxlintReport = {
+  number_of_files: number;
+  diagnostics: unknown[];
+};
+
+type OxlintDiagnostic = {
+  code: string;
+  filename: string;
+};
+
+function isNonemptyReport(report: unknown): report is OxlintReport {
+  return (
+    isObject(report) &&
+    "number_of_files" in report &&
+    typeof report.number_of_files === "number" &&
+    report.number_of_files >= 1 &&
+    "diagnostics" in report &&
+    Array.isArray(report.diagnostics)
+  );
+}
+
+function isOxlintDiagnostic(item: unknown): item is OxlintDiagnostic {
+  return (
+    isObject(item) &&
+    "code" in item &&
+    typeof item.code === "string" &&
+    "filename" in item &&
+    typeof item.filename === "string"
+  );
+}
+
+function ruleUrl(item: OxlintDiagnostic): string | undefined {
+  return "url" in item && isString(item.url) ? item.url : undefined;
+}
+
+function workspaceOf(first: string, second: string | undefined): string {
+  if (!second) {
+    return "(root)";
+  }
+
+  return ["apps", "packages", "tooling"].includes(first)
+    ? `${first}/${second}`
+    : first;
+}
+
+function scopeOf(file: string, first: string): string {
+  if (/(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\./.test(file)) {
+    return "tests";
+  }
+
+  return first === "apps" || first === "packages" ? "product" : "scripts";
+}
+
+function compareKeys(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+}
+
 export function countFindings(report: unknown): Count[] {
-  if (
-    !record(report) ||
-    typeof report.number_of_files !== "number" ||
-    report.number_of_files < 1 ||
-    !Array.isArray(report.diagnostics)
-  ) {
+  if (!isNonemptyReport(report)) {
     throw new Error("Expected a nonempty Oxlint JSON audit");
   }
 
   const counts = new Map<string, Count>();
 
   for (const item of report.diagnostics) {
-    if (
-      !record(item) ||
-      typeof item.code !== "string" ||
-      typeof item.filename !== "string"
-    ) {
+    if (!isOxlintDiagnostic(item)) {
       throw new Error(
         `Unclassified Oxlint diagnostic: ${JSON.stringify(item)}`,
       );
     }
 
-    const native =
-      typeof item.url === "string" &&
-      /^https:\/\/oxc\.rs\/docs\/guide\/usage\/linter\/rules\/([\w-]+)\/([\w-]+)\.html$/.exec(
-        item.url,
-      );
+    const url = ruleUrl(item);
 
-    const names = native || /^([\w-]+)\(([\w-]+)\)$/.exec(item.code);
+    const native =
+      url === undefined
+        ? null
+        : /^https:\/\/oxc\.rs\/docs\/guide\/usage\/linter\/rules\/([\w-]+)\/([\w-]+)\.html$/.exec(
+            url,
+          );
+
+    const names = native ?? /^([\w-]+)\(([\w-]+)\)$/.exec(item.code);
 
     if (!names?.[1] || !names[2]) {
       throw new Error(`Unclassified Oxlint rule: ${item.code}`);
@@ -182,17 +246,8 @@ export function countFindings(report: unknown): Count[] {
       throw new Error(`Expected repository-relative path: ${file}`);
     }
 
-    const workspace = second
-      ? ["apps", "packages", "tooling"].includes(first)
-        ? `${first}/${second}`
-        : first
-      : "(root)";
-
-    const scope = /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\./.test(file)
-      ? "tests"
-      : first === "apps" || first === "packages"
-        ? "product"
-        : "scripts";
+    const workspace = workspaceOf(first, second);
+    const scope = scopeOf(file, first);
 
     const key = `${rule}\t${workspace}\t${scope}`;
     const row = counts.get(key) ?? { rule, workspace, scope, count: 0 };
@@ -201,7 +256,7 @@ export function countFindings(report: unknown): Count[] {
   }
 
   return [...counts]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .sort(([left], [right]) => compareKeys(left, right))
     .map(([, row]) => row);
 }
 
@@ -304,9 +359,12 @@ function isOxlintMapped(
   item: unknown,
 ): item is { mapping: { kind: "oxlint"; name: string } } {
   return (
-    record(item) &&
-    record(item.mapping) &&
+    isObject(item) &&
+    "mapping" in item &&
+    isObject(item.mapping) &&
+    "kind" in item.mapping &&
     item.mapping.kind === "oxlint" &&
+    "name" in item.mapping &&
     typeof item.mapping.name === "string"
   );
 }
@@ -314,7 +372,7 @@ function isOxlintMapped(
 function parityNames(value: unknown) {
   const names = new Set<string>();
 
-  if (!record(value) || !Array.isArray(value.rules)) {
+  if (!isObject(value) || !("rules" in value) || !Array.isArray(value.rules)) {
     return names;
   }
 
@@ -325,10 +383,6 @@ function parityNames(value: unknown) {
   }
 
   return names;
-}
-
-function isRuleName(value: unknown): value is string {
-  return typeof value === "string" && /^[a-z][\w-]*\/[a-z][\w-]*$/u.test(value);
 }
 
 function readBaseParity(revision: string) {
@@ -348,8 +402,10 @@ function readBaseParity(revision: string) {
 
   for (const group of groups) {
     if (
-      !record(group) ||
+      !isObject(group) ||
+      !("rules" in group) ||
       !Array.isArray(group.rules) ||
+      !("files" in group) ||
       !Array.isArray(group.files) ||
       group.files.length === 0
     ) {
@@ -408,10 +464,14 @@ function writeCounts(content: string) {
 
 function isCountRow(row: unknown): row is Count {
   return (
-    record(row) &&
+    isObject(row) &&
+    "rule" in row &&
     typeof row.rule === "string" &&
+    "workspace" in row &&
     typeof row.workspace === "string" &&
+    "scope" in row &&
     typeof row.scope === "string" &&
+    "count" in row &&
     typeof row.count === "number" &&
     Number.isSafeInteger(row.count) &&
     row.count > 0
@@ -449,11 +509,11 @@ function checkCounts(rows: Count[]) {
 
   const saved: unknown = JSON.parse(readFileSync(countsFile, "utf-8"));
 
-  if (!record(saved)) {
+  if (!isObject(saved)) {
     throw new Error("Invalid lint-counts.json");
   }
 
-  const before = indexCounts(saved.counts);
+  const before = indexCounts("counts" in saved ? saved.counts : undefined);
   const after = indexCounts(rows);
 
   const changes = [...new Set([...before.keys(), ...after.keys()])]
@@ -619,14 +679,15 @@ async function main(args: string[]) {
   return 0;
 }
 
+async function run(args: string[]): Promise<void> {
+  process.exitCode = await main(args);
+}
+
+function reportCrash(error: unknown): void {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 2;
+}
+
 if (import.meta.main) {
-  main(process.argv.slice(2)).then(
-    (status) => {
-      process.exitCode = status;
-    },
-    (error: unknown) => {
-      console.error(error instanceof Error ? error.message : String(error));
-      process.exitCode = 2;
-    },
-  );
+  run(process.argv.slice(2)).catch(reportCrash);
 }

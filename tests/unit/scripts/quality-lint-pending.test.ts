@@ -481,6 +481,7 @@ describe("pending lint policy", () => {
       "react/immutability tests RS-tests 6",
       "react/exhaustive-deps tests RS-tests 2",
       "react/globals tests RS-tests 4",
+      "eslint/no-unused-vars scripts RS-scripts 6",
       "eslint/no-unused-vars tests RS-tests 57",
       "typescript/no-explicit-any tests RS-tests 185",
     ];
@@ -886,7 +887,38 @@ describe("lint count records", () => {
     (format) => {
       const parityFile = `tooling/quality/${format}.json`;
       const pendingFile = "tooling/quality/pending.json";
-      const unlisted = oneTimeAdditions.at(0)?.rule;
+      const script = join(directory, "scripts/verify/lint-pending.mts");
+
+      const emptyList =
+        "export const oneTimeAdditions: readonly Pending[] = [];";
+
+      const additions: typeof oneTimeAdditions = [
+        {
+          rule: "eslint/no-unused-vars",
+          workspace: "tests",
+          task: "RS-tests",
+          count: 57,
+        },
+        {
+          rule: "typescript/no-explicit-any",
+          workspace: "tests",
+          task: "RS-tests",
+          count: 185,
+        },
+      ];
+
+      const source = readFileSync(script, "utf-8");
+
+      expect(source).toContain(emptyList);
+      writeFileSync(
+        script,
+        source.replace(
+          emptyList,
+          `export const oneTimeAdditions: readonly Pending[] = ${JSON.stringify(additions)};`,
+        ),
+      );
+
+      const unlisted = additions.at(0)?.rule;
 
       const commit = (
         message: string,
@@ -935,13 +967,13 @@ describe("lint count records", () => {
       git("branch", "base");
       git("checkout", "--quiet", "-b", "change");
       commit("a change with the full record and the entries", full, [
-        ...oneTimeAdditions,
+        ...additions,
       ]);
       git("checkout", "--quiet", "base");
       commit("the base branch moves on and lists every rule", full, []);
       git("checkout", "--quiet", "change");
 
-      const rows = oneTimeAdditions.map((row) => ({
+      const rows = additions.map((row) => ({
         ...row,
         workspace: row.workspace ?? "",
       }));
@@ -978,12 +1010,12 @@ describe("lint count records", () => {
       expect(refused.status).toBe(1);
       git("checkout", "--quiet", "-b", "later", "base");
       commit("a change made from the base that lists every rule", full, [
-        ...oneTimeAdditions,
+        ...additions,
       ]);
       const admitted = verify();
       expect(admitted).toMatchObject({ status: 0, stderr: "" });
       expect(admitted.stdout).toContain(
-        `${oneTimeAdditions.length} pending scopes verified`,
+        `${additions.length} pending scopes verified`,
       );
     },
   );

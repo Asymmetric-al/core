@@ -104,6 +104,8 @@ export type ProtectedGrant = true | string[];
  * protected globs after-scope lets its scope reach. A malformed entry is
  * dropped, so the Console never shows a wider grant than the pack reads.
  */
+const grantGlobsSchema = z.array(z.string().max(200)).min(1).max(50);
+
 const allowProtectedSchema = z
   .record(z.string(), z.unknown())
   .catch({})
@@ -119,18 +121,9 @@ const allowProtectedSchema = z
             return [[issue, true]];
           }
 
-          if (
-            Array.isArray(grant) &&
-            grant.length > 0 &&
-            grant.length <= 50 &&
-            grant.every(
-              (glob) => typeof glob === "string" && glob.length <= 200,
-            )
-          ) {
-            return [[issue, grant as string[]]];
-          }
+          const globs = grantGlobsSchema.safeParse(grant);
 
-          return [];
+          return globs.success ? [[issue, globs.data]] : [];
         },
       ),
     ),
@@ -192,11 +185,14 @@ const requestSchema = z
     by: optionalText(80),
     at: text(64),
     policy: rebindSchema,
-    profile: z.unknown().optional(),
+    profile: z
+      .union([z.record(z.string(), z.unknown()), z.array(z.unknown())])
+      .nullish()
+      .catch(null),
   })
   .transform(({ profile, ...request }) => ({
     ...request,
-    profileRebound: profile !== null && typeof profile === "object",
+    profileRebound: profile !== null && profile !== undefined,
   }));
 
 /**
@@ -330,15 +326,20 @@ const prSchema = z.object({
 });
 
 /** Shared areas a parked round waits for, and the issues holding them. */
+const holderSchema = z.number().int().positive();
+
 const parkedSchema = z.object({
   areas: stringList(50),
   holders: z
     .record(z.string(), z.unknown())
     .transform((entries) =>
       Object.fromEntries(
-        Object.entries(entries).filter(
-          (entry): entry is [string, number] =>
-            Number.isSafeInteger(entry[1]) && (entry[1] as number) > 0,
+        Object.entries(entries).flatMap(
+          ([area, holder]): [string, number][] => {
+            const issue = holderSchema.safeParse(holder);
+
+            return issue.success ? [[area, issue.data]] : [];
+          },
         ),
       ),
     )
@@ -377,7 +378,7 @@ const nativeFaultsSchema = z.object({
       failureKind: optionalText(80),
       providerClass: optionalText(80),
       resetAt: optionalText(64),
-      retryAfterMs: z.number().int().nonnegative().safe().nullish(),
+      retryAfterMs: z.number().int().nonnegative().nullish(),
     }),
     40,
   ),
@@ -772,19 +773,26 @@ export function describeAction(action: ControlAction): string {
         ? "Analyze the factory now"
         : `Analyze ${action.scope.replace("issue:", "issue #")} now`;
     }
+
+    default: {
+      return actionKey(action);
+    }
   }
 }
 
-export type ControlOutcome =
-  | "applied"
-  | "already-applied"
-  | "requested"
-  | "started"
-  | "refused"
-  | "failed"
-  | "unknown"
+export const CONTROL_OUTCOMES = [
+  "applied",
+  "already-applied",
+  "requested",
+  "started",
+  "refused",
+  "failed",
+  "unknown",
   /** Took effect but left something behind (a cancelled run's containers). */
-  | "incomplete";
+  "incomplete",
+] as const;
+
+export type ControlOutcome = (typeof CONTROL_OUTCOMES)[number];
 
 /** Outcomes a same-id retry can settle; control.mjs is idempotent per id. */
 export function isRetryable(outcome: ControlOutcome) {
@@ -939,7 +947,11 @@ export type ChatView = {
   malformed: { name: string; reason: string }[];
 };
 
-export const REFUSAL_MESSAGES: Record<string, string> = {
+export interface RefusalMessages {
+  readonly [code: string]: string;
+}
+
+export const REFUSAL_MESSAGES: RefusalMessages = {
   "request-id-required": "The control needs a valid request id.",
   "invalid-issue": "That issue number is not valid.",
   "no-assignment": "This issue has no work item yet; it has not been admitted.",

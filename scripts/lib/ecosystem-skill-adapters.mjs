@@ -4,6 +4,9 @@ import path from "node:path";
 const START = "<!-- CORE-OVERLAY-START -->";
 const END = "<!-- CORE-OVERLAY-END -->";
 
+const hasControlCharacter = (text) =>
+  [...text].some((character) => character.codePointAt(0) < 0x20);
+
 async function optionalJson(file) {
   try {
     const entry = await lstat(file);
@@ -29,7 +32,8 @@ function checkedPath(relativePath) {
     typeof relativePath !== "string" ||
     relativePath.includes("\\") ||
     relativePath.includes(":") ||
-    /[\u0000-\u001F\u007F]/u.test(relativePath)
+    /\u007F/u.test(relativePath) ||
+    hasControlCharacter(relativePath)
   ) {
     throw new Error("Unsafe ecosystem adapter path");
   }

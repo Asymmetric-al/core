@@ -4,12 +4,23 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { harness } from "./fixtures/harness";
+import { storedDocument } from "./state-documents";
 import { interpret } from "../src/server/control";
 
 const PACK = path.resolve(
   import.meta.dirname,
   "../../../scripts/archon-factory/pack/.shared",
 );
+
+function lastCall(calls: string[][]) {
+  const argv = calls.at(-1);
+
+  if (argv === undefined) {
+    throw new Error("expected a control.mjs call");
+  }
+
+  return argv;
+}
 
 function refusal(code: string, exit = 1) {
   return {
@@ -38,7 +49,7 @@ describe("pack refusals", () => {
       for (const match of readFileSync(path.join(PACK, file), "utf-8").matchAll(
         /new (?:Refusal|NativeIdentityRefusal)\(\s*"([^"]+)"/g,
       )) {
-        codes.add(match[1]!);
+        codes.add(match[1]);
       }
     }
 
@@ -73,9 +84,8 @@ describe("pack refusals", () => {
 describe("per-issue end states survive a Console scope write", () => {
   function withExceptions() {
     const fixture = harness();
-    const scope = fixture.state.docs.get("core/scope")!;
     fixture.state.set("core/scope", {
-      ...(scope.value as Record<string, unknown>),
+      ...storedDocument(fixture.state, "core/scope"),
       endState: "MERGED",
       endStates: { "101": "PR_READY", "107": "PR_READY" },
     });
@@ -96,13 +106,12 @@ describe("per-issue end states survive a Console scope write", () => {
       ids.mint(),
     );
 
-    const argv = control.calls.at(-1)!;
+    const argv = lastCall(control.calls);
     expect(argv[argv.indexOf("--end-states") + 1]).toBe("101=PR_READY");
     expect(receipt.outcome).toBe("applied");
-    expect(
-      (state.docs.get("core/scope")!.value as Record<string, unknown>)
-        .endStates,
-    ).toEqual({ "101": "PR_READY" });
+    expect(storedDocument(state, "core/scope").endStates).toEqual({
+      "101": "PR_READY",
+    });
     expect(receipt.observed?.summary).toContain("#101 PR_READY");
   });
 
@@ -133,7 +142,7 @@ describe("per-issue end states survive a Console scope write", () => {
       {},
       false,
     );
-    const argv = control.calls.at(-1)!;
+    const argv = lastCall(control.calls);
     expect(argv.slice(0, 5)).toEqual([
       "scope",
       "--issues",

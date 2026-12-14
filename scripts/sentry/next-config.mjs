@@ -24,7 +24,7 @@ function readGitSha() {
   }
 }
 
-/** @param {Record<string, string | undefined>} [env] */
+/** @param {Record<string, string | undefined>} [env] The environment the release name is read from. */
 export function resolveSentryReleaseName(env = process.env) {
   for (const key of [
     "SENTRY_RELEASE",
@@ -43,12 +43,12 @@ export function resolveSentryReleaseName(env = process.env) {
   return readGitSha();
 }
 
-/** @param {Record<string, string | undefined>} [env] */
+/** @param {Record<string, string | undefined>} [env] The environment the deploy environment is read from. */
 export function resolveSentryDeployEnvironment(env = process.env) {
   return firstNonEmpty(env.VERCEL_TARGET_ENV, env.VERCEL_ENV, env.NODE_ENV);
 }
 
-/** @param {Record<string, string | undefined>} [env] */
+/** @param {Record<string, string | undefined>} [env] The environment the Sentry build options are read from. */
 export function buildSentryNextConfigOptions(env = process.env) {
   const authToken = firstNonEmpty(env.SENTRY_AUTH_TOKEN);
   const releaseName = resolveSentryReleaseName(env);

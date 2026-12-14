@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 
-import { fileURLToPath } from "node:url";
-
 export const SURFACES = Object.freeze(["admin", "donor", "missionary"]);
 
 const SURFACE_PREFIXES = Object.freeze({
@@ -188,9 +186,11 @@ async function runCli() {
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
-  runCli().catch((error) => {
+  try {
+    await runCli();
+  } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(message);
     process.exitCode = 1;
-  });
+  }
 }

@@ -1,8 +1,8 @@
-import { BackendError } from "./archon";
+import { BackendError } from "./backend-error";
 import type { Archon } from "./archon";
 import { askArgs, controlArgs, interpret } from "./control";
-import type { ControlRunner, RequestIds } from "./control";
-import { StateUnavailable } from "./state";
+import type { ControlResult, ControlRunner, RequestIds } from "./control";
+import { StateUnavailableError } from "./state";
 import type { StateDocument, StateReader } from "./state";
 import { scrub, scrubDeep } from "../lib/contracts";
 import type { EngineState, RunDetailView } from "../lib/contracts";
@@ -108,16 +108,106 @@ function clip(text: string | null | undefined, size: number) {
   return text.length > size ? `${text.slice(0, size)}…` : text;
 }
 
-function reasonOf(error: unknown, fallback: string) {
-  return error instanceof StateUnavailable || error instanceof BackendError
-    ? error.message
+function reasonOf(cause: unknown, fallback: string) {
+  return cause instanceof StateUnavailableError || cause instanceof BackendError
+    ? cause.message
     : fallback;
 }
 
+/**
+ * Who merged a MERGED issue. The pack can only merge an assignment whose end
+ * state is MERGED, so a MERGED issue with another end state was merged
+ * outside the factory; otherwise only an explicit record says.
+ */
+export function mergedOutside(item: WorkItem): boolean | null {
+  if (item.status !== "MERGED") {
+    return null;
+  }
+
+  if (item.pr?.mergedBy === "external") {
+    return true;
+  }
+
+  if (item.pr?.mergedBy === "factory") {
+    return false;
+  }
+
+  // record marks a merge the factory did not perform on the round itself.
+  if (
+    item.history.some((entry) => entry.outcome === "MERGED" && entry.external)
+  ) {
+    return true;
+  }
+
+  return item.assignment.endState === "MERGED" ? null : true;
+}
+
+/** The issue cancel-run reports it held, if any. */
+function heldIssue(json: ControlResult | null): number | null {
+  return json?.held?.issue ?? null;
+}
+
+function targetOf(
+  operation: NonNullable<ChatDoc["messages"][number]["operation"]>,
+) {
+  if (["hold", "release", "retry", "reopen"].includes(operation.kind)) {
+    return `issue:${operation.issue}`;
+  }
+
+  if (operation.kind === "assign-scope" || operation.kind === "reprioritize") {
+    return "scope";
+  }
+
+  return "factory";
+}
+
+type RequestHistory = { id: string; at: string }[];
+
+/** The pack keeps only the last 20 entries in each document's requests[]. */
+export const REQUEST_WINDOW = 20;
+
+export type ProposalRecord = { requestId: string; recorded: boolean | null };
+
+/**
+ * Whether a proposal is applied, from the target document's retained request
+ * history. When the history is full and its oldest entry is newer than the
+ * turn, an application could have been evicted: report unknown (null).
+ */
+export function proposalRecord(
+  history: RequestHistory,
+  prefix: string,
+  turnAt: string,
+): ProposalRecord {
+  const found = history.find((entry) => entry.id.startsWith(prefix));
+
+  if (found) {
+    return { requestId: found.id, recorded: true };
+  }
+
+  let oldest: string | null = null;
+
+  for (const entry of history) {
+    if (oldest === null || entry.at < oldest) {
+      oldest = entry.at;
+    }
+  }
+
+  // Fails closed: with a full history, anything but a provably older oldest
+  // entry (including unparseable timestamps) is reported as unknown.
+  const evictable =
+    history.length >= REQUEST_WINDOW &&
+    !(oldest !== null && Date.parse(oldest) <= Date.parse(turnAt));
+
+  return { requestId: prefix, recorded: evictable ? null : false };
+}
+
 export class Factory {
+  private readonly deps: FactoryDependencies;
+
   private readonly now: () => Date;
 
-  constructor(private readonly deps: FactoryDependencies) {
+  constructor(deps: FactoryDependencies) {
+    this.deps = deps;
     this.now = deps.now ?? (() => new Date());
   }
 
@@ -445,13 +535,17 @@ export class Factory {
 
     const linked =
       factory.state === "available"
-        ? factory.data.issues.flatMap((issue) =>
-            issue.run
-              ? [issue.run.id]
-              : issue.lease?.live
-                ? [issue.lease.runId]
-                : [],
-          )
+        ? factory.data.issues.flatMap((issue) => {
+            if (issue.run) {
+              return [issue.run.id];
+            }
+
+            if (issue.lease?.live) {
+              return [issue.lease.runId];
+            }
+
+            return [];
+          })
         : [];
 
     const engine = await this.engineState(page, linked);
@@ -611,16 +705,26 @@ export class Factory {
     ].slice(-ROUND_LIMIT);
 
     const { engine } = this.deps;
-    const details = new Map<string, RunDetailView | string>();
+
+    const details = new Map<
+      string,
+      { detail: RunDetailView; error: null } | { detail: null; error: string }
+    >();
 
     try {
       await engine.health();
       await Promise.all(
         [...new Set(traces.map((trace) => trace.run))].map(async (id) => {
           try {
-            details.set(id, await engine.detail(id, { checked: true }));
+            details.set(id, {
+              detail: await engine.detail(id, { checked: true }),
+              error: null,
+            });
           } catch (error) {
-            details.set(id, reasonOf(error, "Run detail unavailable"));
+            details.set(id, {
+              detail: null,
+              error: reasonOf(error, "Run detail unavailable"),
+            });
           }
         }),
       );
@@ -628,16 +732,22 @@ export class Factory {
       const reason = reasonOf(error, "Archon is unavailable");
 
       for (const trace of traces) {
-        details.set(trace.run, reason);
+        details.set(trace.run, { detail: null, error: reason });
       }
     }
 
     return traces.map((trace) => {
-      const detail = details.get(trace.run);
+      const read = details.get(trace.run);
 
-      if (!detail || typeof detail === "string") {
-        return { ...trace, error: detail ?? "Run detail unavailable" };
+      if (read === undefined) {
+        return { ...trace, error: "Run detail unavailable" };
       }
+
+      if (read.detail === null) {
+        return { ...trace, error: read.error };
+      }
+
+      const { detail } = read;
 
       const live = ["pending", "running", "paused"].includes(detail.run.status);
 
@@ -1174,6 +1284,12 @@ export class Factory {
           recorded: null,
         };
       }
+
+      default: {
+        const unhandled: never = action;
+
+        throw new Error(`Unhandled control action ${String(unhandled)}`);
+      }
     }
   }
 
@@ -1259,7 +1375,10 @@ export class Factory {
 
     const turn = doc?.messages.find(
       (entry) =>
-        entry.role === "samson" && entry.request === message && entry.operation,
+        entry.role === "samson" &&
+        entry.request === message &&
+        entry.operation !== undefined &&
+        entry.operation !== null,
     );
 
     if (!turn?.operation) {
@@ -1444,6 +1563,12 @@ export class Factory {
         variant = `p${overrides.priority}`;
         break;
       }
+
+      default: {
+        const unhandled: never = operation.kind;
+
+        throw new Error(`Unhandled proposal operation ${String(unhandled)}`);
+      }
     }
 
     const receipt = await this.execute(
@@ -1454,97 +1579,4 @@ export class Factory {
 
     return { ...receipt, label: `Apply Samson's proposal: ${receipt.label}` };
   }
-}
-
-/**
- * Who merged a MERGED issue. The pack can only merge an assignment whose end
- * state is MERGED, so a MERGED issue with another end state was merged
- * outside the factory; otherwise only an explicit record says.
- */
-export function mergedOutside(item: WorkItem): boolean | null {
-  if (item.status !== "MERGED") {
-    return null;
-  }
-
-  if (item.pr?.mergedBy === "external") {
-    return true;
-  }
-
-  if (item.pr?.mergedBy === "factory") {
-    return false;
-  }
-
-  // record marks a merge the factory did not perform on the round itself.
-  if (
-    item.history.some((entry) => entry.outcome === "MERGED" && entry.external)
-  ) {
-    return true;
-  }
-
-  return item.assignment.endState === "MERGED" ? null : true;
-}
-
-/** The issue cancel-run reports it held, if any. */
-function heldIssue(json: Record<string, unknown> | null): number | null {
-  const held = json?.held;
-
-  if (!held || typeof held !== "object") {
-    return null;
-  }
-
-  const issue = (held as Record<string, unknown>).issue;
-
-  return typeof issue === "number" && Number.isSafeInteger(issue) && issue > 0
-    ? issue
-    : null;
-}
-
-function targetOf(
-  operation: NonNullable<ChatDoc["messages"][number]["operation"]>,
-) {
-  if (["hold", "release", "retry", "reopen"].includes(operation.kind)) {
-    return `issue:${operation.issue}`;
-  }
-
-  if (operation.kind === "assign-scope" || operation.kind === "reprioritize") {
-    return "scope";
-  }
-
-  return "factory";
-}
-
-type RequestHistory = { id: string; at: string }[];
-
-/** The pack keeps only the last 20 entries in each document's requests[]. */
-export const REQUEST_WINDOW = 20;
-
-/**
- * Whether a proposal is applied, from the target document's retained request
- * history. When the history is full and its oldest entry is newer than the
- * turn, an application could have been evicted: report unknown (null).
- */
-export function proposalRecord(
-  history: RequestHistory,
-  prefix: string,
-  turnAt: string,
-): { requestId: string; recorded: boolean | null } {
-  const found = history.find((entry) => entry.id.startsWith(prefix));
-
-  if (found) {
-    return { requestId: found.id, recorded: true };
-  }
-
-  const oldest = history.reduce<string | null>(
-    (current, entry) =>
-      current === null || entry.at < current ? entry.at : current,
-    null,
-  );
-
-  // Fails closed: with a full history, anything but a provably older oldest
-  // entry (including unparseable timestamps) is reported as unknown.
-  const evictable =
-    history.length >= REQUEST_WINDOW &&
-    !(oldest !== null && Date.parse(oldest) <= Date.parse(turnAt));
-
-  return { requestId: prefix, recorded: evictable ? null : false };
 }

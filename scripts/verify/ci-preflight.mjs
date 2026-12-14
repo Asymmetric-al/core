@@ -405,6 +405,7 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
   const skipped = (stage, skip) => ({ ...stage, runs: [], skip });
 
   return stages
+    .values()
     .filter((stage) => !FAST_EXCLUDED.has(stage.id))
     .map((stage) => {
       if (!known) {
@@ -454,7 +455,8 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
       }
 
       return stage;
-    });
+    })
+    .toArray();
 }
 
 export function getPreflightStages({
@@ -584,7 +586,7 @@ export function failureLines({
   const shown = lastLines(tail);
 
   return [
-    `==> FAIL ${stage.id} (${error ? error : `exit ${exit ?? "unknown"}`})`,
+    `==> FAIL ${stage.id} (${error || `exit ${exit ?? "unknown"}`})`,
     `==> Re-run this stage alone: ${rerunCommand(stage, profile, full)}`,
     `==> Last ${shown.length} lines of ${stage.id}:`,
     ...shown,
@@ -859,13 +861,10 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  main().then(
-    (code) => {
-      process.exitCode = code;
-    },
-    (error) => {
-      console.error(error.message);
-      process.exitCode = 1;
-    },
-  );
+  try {
+    process.exitCode = await main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

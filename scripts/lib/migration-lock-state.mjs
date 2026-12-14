@@ -210,7 +210,8 @@ export function survivingChecks(state, table, actions, created) {
   }
 
   return new Set(
-    [...checks.values()]
+    checks
+      .values()
       .filter((check) => check.valid)
       .map((check) => check.column),
   );
