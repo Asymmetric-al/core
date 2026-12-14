@@ -2172,12 +2172,6 @@
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "apps/missionary",
     "task": "RS-apps-missionary",
     "count": 9

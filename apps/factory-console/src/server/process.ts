@@ -20,6 +20,16 @@ export type ProcessRunner = (
   },
 ) => Promise<ProcessResult>;
 
+function toChildProcessEnv(entries: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV };
+
+  if (!Object.hasOwn(entries, "NODE_ENV")) {
+    Reflect.deleteProperty(env, "NODE_ENV");
+  }
+
+  return Object.assign(env, entries);
+}
+
 /**
  * Spawn one process from an explicit argv array (never a shell), with an
  * explicit minimal environment, a hard timeout and bounded captured output.
@@ -52,7 +62,7 @@ export const runProcess: ProcessRunner = (argv, options) =>
     try {
       child = spawn(file, args, {
         cwd: options.cwd,
-        env: options.env as NodeJS.ProcessEnv,
+        env: toChildProcessEnv(options.env),
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],

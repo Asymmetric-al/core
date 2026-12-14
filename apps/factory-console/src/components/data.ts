@@ -4,19 +4,22 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
 import { z } from "zod";
 
+import {
+  analysisReportResponse,
+  artifactsResponse,
+  chatViewResponse,
+  controlReceiptResponse,
+  conversationResponse,
+  issueDetailResponse,
+  ledgerPageResponse,
+  performanceResponse,
+  requestIdResponse,
+  runDetailResponse,
+} from "./responses";
 import { isRetryable } from "../lib/factory";
 
-import type { RunDetailView } from "../lib/contracts";
-import type {
-  AnalysisReport,
-  ChatDoc,
-  ChatView,
-  ControlAction,
-  ControlReceipt,
-  IssueDetailView,
-} from "../lib/factory";
-import type { LedgerPage, LedgerQuery } from "../lib/ledger";
-import type { PerformanceView } from "../lib/performance";
+import type { ChatView, ControlAction, ControlReceipt } from "../lib/factory";
+import type { LedgerQuery } from "../lib/ledger";
 
 export class ApiError extends Error {
   status: number | null;
@@ -52,10 +55,11 @@ async function readJson(response: Response) {
 }
 
 /** Same-origin BFF call. Network loss is reported with status null. */
-export async function api<Value>(
+export async function api<Schema extends z.ZodType>(
   path: string,
+  schema: Schema,
   body?: RequestBody,
-): Promise<Value> {
+): Promise<z.output<Schema>> {
   const init: RequestInit = { cache: "no-store" };
 
   if (body !== undefined) {
@@ -84,7 +88,16 @@ export async function api<Value>(
     throw new ApiError(message, response.status);
   }
 
-  return result as Value;
+  const parsed = schema.safeParse(result);
+
+  if (!parsed.success) {
+    throw new ApiError(
+      `The Console server sent a response this page cannot read (HTTP ${response.status}). Reload the page; the page and its server may be on different versions.`,
+      response.status,
+    );
+  }
+
+  return parsed.data;
 }
 
 export const STALE_AFTER_MS = 45_000;
@@ -140,7 +153,7 @@ export function useLedger(
   return useQuery({
     queryKey: keys.ledger(scope, query),
     queryFn: async () => {
-      const page = await api<LedgerPage>(ledgerPath(query));
+      const page = await api(ledgerPath(query), ledgerPageResponse);
 
       return { ...page, receivedAt: Date.now() };
     },
@@ -162,10 +175,7 @@ export function usePerformance(
 ) {
   return useQuery({
     queryKey: keys.performance(scope),
-    queryFn: () =>
-      api<PerformanceView & { malformed: { name: string; reason: string }[] }>(
-        "performance",
-      ),
+    queryFn: () => api("performance", performanceResponse),
     enabled: active,
     refetchInterval: paused || !active ? false : PERFORMANCE_REFRESH_MS,
     refetchOnWindowFocus: !paused && active,
@@ -176,7 +186,7 @@ export function usePerformance(
 export function useIssue(scope: string, issue: number | null, paused: boolean) {
   return useQuery({
     queryKey: keys.issue(scope, issue ?? 0),
-    queryFn: () => api<IssueDetailView>(`issues/${issue}`),
+    queryFn: () => api(`issues/${issue}`, issueDetailResponse),
     enabled: issue !== null,
     // Controls in the sheet act on this read, so it is always re-read when the
     // sheet opens (cached data alone never authorizes an action).
@@ -190,7 +200,8 @@ export function useIssue(scope: string, issue: number | null, paused: boolean) {
 export function useRun(scope: string, run: string | null, paused: boolean) {
   return useQuery({
     queryKey: keys.run(scope, run ?? ""),
-    queryFn: () => api<RunDetailView>(`runs/${encodeURIComponent(run ?? "")}`),
+    queryFn: () =>
+      api(`runs/${encodeURIComponent(run ?? "")}`, runDetailResponse),
     enabled: Boolean(run),
     refetchOnMount: "always",
     refetchInterval: paused ? false : 10_000,
@@ -207,9 +218,7 @@ export function useArtifacts(
   return useQuery({
     queryKey: keys.artifacts(scope, run ?? ""),
     queryFn: () =>
-      api<{ files: { path: string; size: number; modifiedAt: string }[] }>(
-        `runs/${encodeURIComponent(run ?? "")}/artifacts`,
-      ),
+      api(`runs/${encodeURIComponent(run ?? "")}/artifacts`, artifactsResponse),
     enabled: Boolean(run) && enabled,
   });
 }
@@ -227,7 +236,7 @@ export function useChat(
 ) {
   return useQuery({
     queryKey: keys.chat(scope),
-    queryFn: () => api<ChatView>("chat"),
+    queryFn: () => api("chat", chatViewResponse),
     refetchInterval: (query) => {
       if (paused || idle) {
         return false;
@@ -248,9 +257,7 @@ export function useConversation(
   return useQuery({
     queryKey: keys.conversation(scope, id ?? ""),
     queryFn: () =>
-      api<{ observedAt: string; doc: ChatDoc | null }>(
-        `chat/${encodeURIComponent(id ?? "")}`,
-      ),
+      api(`chat/${encodeURIComponent(id ?? "")}`, conversationResponse),
     enabled: Boolean(id) && poll,
     refetchInterval: poll ? 3000 : false,
   });
@@ -260,7 +267,7 @@ export function useReport(scope: string, run: string | null) {
   return useQuery({
     queryKey: keys.report(scope, run ?? ""),
     queryFn: () =>
-      api<AnalysisReport>(`analysis/${encodeURIComponent(run ?? "")}`),
+      api(`analysis/${encodeURIComponent(run ?? "")}`, analysisReportResponse),
     enabled: Boolean(run),
   });
 }
@@ -310,7 +317,7 @@ export function useControl(scope: string) {
 
       try {
         if (!requestId) {
-          requestId = (await api<{ requestId: string }>("request-ids", {}))
+          requestId = (await api("request-ids", requestIdResponse, {}))
             .requestId;
           last.current = { action, confirmed, requestId };
           setState({
@@ -320,7 +327,7 @@ export function useControl(scope: string) {
           });
         }
 
-        const receipt = await api<ControlReceipt>("controls", {
+        const receipt = await api("controls", controlReceiptResponse, {
           requestId,
           action,
           confirmed,

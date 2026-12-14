@@ -10,7 +10,7 @@ import type { Span } from "./timing";
 import type { WorkItem } from "./factory";
 
 export const MIN_SAMPLE = 5;
-const OUTCOMES = ["PR_READY", "MERGED"] as const;
+export const OUTCOMES = ["PR_READY", "MERGED"] as const;
 
 type Outcome = (typeof OUTCOMES)[number];
 

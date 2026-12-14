@@ -37,6 +37,7 @@ import { Issues } from "./issues";
 import { EvidenceView, HistoryView } from "./ledger";
 import { Overview } from "./overview";
 import { Performance } from "./performance";
+import { snapshotResponse } from "./responses";
 import { RunDialog } from "./run-detail";
 import { Runs } from "./runs";
 import { Ago, ConsoleContext, ErrorNote, When } from "./shared";
@@ -218,7 +219,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const query = useQuery({
     queryKey: keys.snapshot(scope, offset),
     queryFn: async (): Promise<Observed> => {
-      const current = await api<Snapshot>(`snapshot?offset=${offset}`);
+      const current = await api(`snapshot?offset=${offset}`, snapshotResponse);
 
       if (consoleScope(current.identity) !== scope) {
         throw new Error(

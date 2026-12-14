@@ -780,16 +780,19 @@ export function describeAction(action: ControlAction): string {
   }
 }
 
-export type ControlOutcome =
-  | "applied"
-  | "already-applied"
-  | "requested"
-  | "started"
-  | "refused"
-  | "failed"
-  | "unknown"
+export const CONTROL_OUTCOMES = [
+  "applied",
+  "already-applied",
+  "requested",
+  "started",
+  "refused",
+  "failed",
+  "unknown",
   /** Took effect but left something behind (a cancelled run's containers). */
-  | "incomplete";
+  "incomplete",
+] as const;
+
+export type ControlOutcome = (typeof CONTROL_OUTCOMES)[number];
 
 /** Outcomes a same-id retry can settle; control.mjs is idempotent per id. */
 export function isRetryable(outcome: ControlOutcome) {

@@ -34,6 +34,11 @@ import type { ReceiptSource } from "./controls";
 import { ApiError, api, keys, useChat, useConversation } from "./data";
 import type { ControlState } from "./data";
 import {
+  askResponse,
+  controlReceiptResponse,
+  requestIdResponse,
+} from "./responses";
+import {
   Ago,
   EmptyNote,
   ErrorNote,
@@ -237,17 +242,14 @@ function useTurn(scope: string, select: (id: string | null) => void) {
 
       try {
         if (!requestId) {
-          const minted = (await api<{ requestId: string }>("request-ids", {}))
+          const minted = (await api("request-ids", requestIdResponse, {}))
             .requestId;
 
           requestId = minted;
           update((current) => ({ ...current, requestId: minted }));
         }
 
-        const result = await api<{
-          conversation: string;
-          receipt: ControlReceipt;
-        }>("chat/ask", {
+        const result = await api("chat/ask", askResponse, {
           requestId,
           conversation: input.conversation,
           question: input.question,
@@ -343,7 +345,12 @@ function useApply(scope: string) {
       });
 
       try {
-        const receipt = await api<ControlReceipt>("chat/apply", request);
+        const receipt = await api(
+          "chat/apply",
+          controlReceiptResponse,
+          request,
+        );
+
         setState({ phase: "done", receipt });
       } catch (error) {
         setState({

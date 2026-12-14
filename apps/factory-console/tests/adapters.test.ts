@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { isRetryable } from "../src/lib/factory";
 import {
@@ -570,5 +571,42 @@ describe("process runner", () => {
     );
 
     expect(ran).toMatchObject({ code: 0, stdout: "ok", spawnFailed: false });
+  });
+
+  it("passes the process its own environment and never the Console's NODE_ENV", async () => {
+    const childEnvironment = async (env: Record<string, string>) => {
+      const result = await runProcess(
+        [
+          process.execPath,
+          "-e",
+          "process.stdout.write(JSON.stringify(process.env))",
+        ],
+        { env, cwd: process.cwd(), timeoutMs: 20_000, maxOutput: 10_000 },
+      );
+
+      return z.record(z.string(), z.string()).parse(JSON.parse(result.stdout));
+    };
+
+    const base = {
+      PATH: "",
+      SystemRoot: process.env.SystemRoot ?? "",
+      CONSOLE_PROBE: "set",
+    };
+
+    expect(process.env).toMatchObject({ NODE_ENV: "test", VITEST: "true" });
+
+    const plain = await childEnvironment(base);
+
+    expect(plain).toMatchObject(base);
+    expect(plain).not.toHaveProperty("NODE_ENV");
+    expect(plain).not.toHaveProperty("VITEST");
+
+    const production = await childEnvironment({
+      ...base,
+      NODE_ENV: "production",
+    });
+
+    expect(production).toMatchObject({ ...base, NODE_ENV: "production" });
+    expect(production).not.toHaveProperty("VITEST");
   });
 });
