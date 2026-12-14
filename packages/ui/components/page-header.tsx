@@ -3,6 +3,8 @@
 import { SharedNamedViewTransition } from "@asym/ui/components/view-transitions";
 import { cn } from "@asym/ui/lib/utils";
 
+import { isEmptyNode } from "../lib/react-node";
+
 interface PageHeaderProps {
   title: string;
   description?: string;
@@ -44,7 +46,7 @@ export function PageHeader({
           </p>
         )}
       </div>
-      {children && (
+      {isEmptyNode(children) ? null : (
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">
           {children}
         </div>

@@ -7,6 +7,7 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isCallable } from "../../lib/guards";
 
 // Lets the listbox find the trigger that names it.
 const SelectTriggerContext = React.createContext<{
@@ -60,7 +61,7 @@ function SelectTrigger({
       ref={(element) => {
         trigger?.register(element);
 
-        if (typeof ref === "function") {
+        if (isCallable(ref)) {
           return ref(element);
         }
 

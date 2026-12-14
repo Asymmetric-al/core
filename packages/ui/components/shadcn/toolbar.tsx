@@ -13,10 +13,11 @@ const TEXT_ENTRY =
 // first and last control; focusing one moves Base UI's tab stop with it.
 // React bubbles keys from portaled content too, which is not the toolbar's.
 function focusToolbarEdge(event: KeyboardEvent<HTMLElement>) {
-  const target = event.target as Element;
+  const { target } = event;
 
   if (
     (event.key !== "Home" && event.key !== "End") ||
+    !(target instanceof Element) ||
     event.altKey ||
     event.ctrlKey ||
     event.metaKey ||

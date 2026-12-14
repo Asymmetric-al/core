@@ -31,11 +31,11 @@ export function SharedNamedViewTransition({
     reduceMotion !== true;
 
   if (!enabled) {
-    return className ? (
-      <div className={className}>{children}</div>
-    ) : (
-      <>{children}</>
-    );
+    if (className) {
+      return <div className={className}>{children}</div>;
+    }
+
+    return children;
   }
 
   return (
