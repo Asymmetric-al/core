@@ -438,7 +438,7 @@ type Seed = {
   typed?: boolean;
 };
 
-function enforceSeeds(seeds: readonly Seed[]) {
+function seedMisses(seeds: readonly Seed[]): string[] {
   const directory = policyFixture();
 
   directories.push(directory);
@@ -472,6 +472,8 @@ function enforceSeeds(seeds: readonly Seed[]) {
     return report(result.stdout, result.status);
   };
 
+  const misses: string[] = [];
+
   for (const typed of [false, true]) {
     const batch = seeds.filter((item) => (item.typed ?? false) === typed);
 
@@ -482,15 +484,23 @@ function enforceSeeds(seeds: readonly Seed[]) {
     const failed = runBatch(batch, "fail", typed);
 
     for (const item of batch) {
-      const rules = failed.findings
-        .filter((finding) => finding.file === item.file)
-        .map((finding) => finding.rule);
+      const fired = failed.findings.some(
+        (finding) => finding.file === item.file && finding.rule === item.rule,
+      );
 
-      expect(rules, item.rule).toContain(item.rule);
+      if (!fired) {
+        misses.push(`${item.rule} stayed silent on ${item.file}`);
+      }
     }
 
-    expect(runBatch(batch, "clean", typed).findings).toEqual([]);
+    for (const finding of runBatch(batch, "clean", typed).findings) {
+      misses.push(
+        `${finding.rule} fired on clean ${finding.file}:${finding.line}`,
+      );
+    }
   }
+
+  return misses;
 }
 
 // The real root config, launcher and backend in an isolated copy. No pending list is copied, so the whole policy
@@ -1049,7 +1059,7 @@ describe("lint scopes through the real root config", () => {
         },
       ];
 
-      enforceSeeds(seeds);
+      expect(seedMisses(seeds)).toEqual([]);
     },
     2 * timeout,
   );
@@ -1057,7 +1067,7 @@ describe("lint scopes through the real root config", () => {
   it(
     "enforces all 5 rules RS-scripts cleared from pending.json, in a script (VR-4)",
     () => {
-      enforceSeeds([
+      const seeds: readonly Seed[] = [
         {
           rule: "eslint/default-param-last",
           file: "scripts/probe/default-param-last.mjs",
@@ -1093,7 +1103,9 @@ describe("lint scopes through the real root config", () => {
           clean:
             "export function pair(list) {\n  list.push(1, 2);\n\n  return list;\n}\n",
         },
-      ]);
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
     },
     2 * timeout,
   );
