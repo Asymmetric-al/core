@@ -709,17 +709,34 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     page,
   }) => {
     await page.context().addInitScript(() => {
-      Object.defineProperty(window.localStorage, "setItem", {
+      const originalLocalSetItem = Storage.prototype.setItem.bind(
+        window.localStorage,
+      );
+
+      const originalSessionSetItem = Storage.prototype.setItem.bind(
+        window.sessionStorage,
+      );
+
+      Object.defineProperty(Storage.prototype, "setItem", {
         configurable: true,
-        value(key: string, value: string) {
-          if (key.startsWith("asym.checkout.")) {
+        value(this: Storage, key: string, value: string) {
+          if (
+            this === window.localStorage &&
+            key.startsWith("asym.checkout.")
+          ) {
             throw new DOMException(
               "The quota has been exceeded.",
               "QuotaExceededError",
             );
           }
 
-          Storage.prototype.setItem.call(window.localStorage, key, value);
+          if (this === window.localStorage) {
+            originalLocalSetItem(key, value);
+
+            return;
+          }
+
+          originalSessionSetItem(key, value);
         },
       });
     });

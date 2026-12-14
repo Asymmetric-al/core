@@ -410,8 +410,21 @@ test("a link-only page is served with X-Robots-Tag noindex", async ({
 test("a page load reads admission once, each prefetch that reaches the Site reads it once, and a page on the catch-all is reached only at navigation, with one read", async ({
   page,
 }) => {
+  const origin = releaseOrigin(world.host);
   const passed: { path: string; prefetch: boolean }[] = [];
-  await page.route(`${releaseOrigin(world.host)}/**`, async (route) => {
+  const inFlightRequests = new Set<object>();
+  page.on("request", (request) => {
+    if (request.url().startsWith(origin)) {
+      inFlightRequests.add(request);
+    }
+  });
+  page.on("requestfinished", (request) => {
+    inFlightRequests.delete(request);
+  });
+  page.on("requestfailed", (request) => {
+    inFlightRequests.delete(request);
+  });
+  await page.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
 
     if (url.pathname.startsWith("/_next/")) {
@@ -457,7 +470,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       { timeout: 15_000 },
     )
     .toBeGreaterThan(0);
-  await page.waitForLoadState("load");
+  await expect.poll(() => inFlightRequests.size, { timeout: 15_000 }).toBe(0);
   expect(reached("/about-us")).toHaveLength(0);
   await expect
     .poll(() => readsSince(before), {
@@ -474,7 +487,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
   expect(reached("/about-us")).toEqual([
     { path: "/about-us", prefetch: false },
   ]);
-  await page.waitForLoadState("load");
+  await expect.poll(() => inFlightRequests.size, { timeout: 15_000 }).toBe(0);
   await expect
     .poll(() => readsSince(before), {
       message: `requests that reached the Site: ${JSON.stringify(passed)}`,

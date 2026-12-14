@@ -169,10 +169,7 @@ async function cleanupPickerDraftIfNeeded(
     : deletePageDirectly(documentId));
 }
 
-function reportDraftCleanupFailures(
-  cleanupErrors: unknown[],
-  testBodyFailed: boolean,
-) {
+function recordDraftCleanupAnnotation(cleanupErrors: unknown[]) {
   if (cleanupErrors.length === 0) {
     return;
   }
@@ -181,8 +178,10 @@ function reportDraftCleanupFailures(
     type: "cleanup",
     description: `${cleanupErrors.length} draft cleanup action(s) failed`,
   });
+}
 
-  if (!testBodyFailed) {
+function throwIfDraftCleanupFailed(cleanupErrors: unknown[]) {
+  if (cleanupErrors.length > 0) {
     throw new AggregateError(cleanupErrors, "Draft cleanup failed");
   }
 }
@@ -257,7 +256,6 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     const browserErrors: string[] = [];
     page.on("pageerror", (error) => browserErrors.push(error.message));
     let documentId: string | number | undefined;
-    let testBodyFailed = false;
     const cleanupErrors: unknown[] = [];
 
     try {
@@ -345,9 +343,6 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await page.reload();
       await expect(title).toHaveValue("Native draft check saved");
       expect(browserErrors).toEqual([]);
-    } catch (error) {
-      testBodyFailed = true;
-      throw error;
     } finally {
       try {
         await deleteNativeDraftIfCreated(page, documentId);
@@ -365,9 +360,11 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       } catch (error) {
         cleanupErrors.push(error);
       }
+
+      recordDraftCleanupAnnotation(cleanupErrors);
     }
 
-    reportDraftCleanupFailures(cleanupErrors, testBodyFailed);
+    throwIfDraftCleanupFailed(cleanupErrors);
   });
 
   // AL-2677, F1 and F13 (fix check G6): where CI runs this spec, Web

@@ -75,7 +75,7 @@ async function authenticateAsDemoAdmin(
   return true;
 }
 
-async function runAuthenticatedSiteStudioTour(page: Page): Promise<boolean> {
+async function runAuthenticatedSiteStudioTour(page: Page): Promise<void> {
   const demoAdminAvailable = await isDemoAdminAvailable(page.request);
 
   if (!demoAdminAvailable) {
@@ -85,9 +85,8 @@ async function runAuthenticatedSiteStudioTour(page: Page): Promise<boolean> {
     await page.getByLabel("Email").fill("staff@example.com");
     await page.getByLabel("Password").fill("••••••••");
     await page.getByRole("button", { name: /sign in/i }).click();
-    await expect(page.locator("body")).toBeVisible();
 
-    return true;
+    return;
   }
 
   const didAuth = await authenticateAsDemoAdmin(page.request, page.context());
@@ -97,7 +96,7 @@ async function runAuthenticatedSiteStudioTour(page: Page): Promise<boolean> {
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("Password")).toBeVisible();
 
-    return true;
+    return;
   }
 
   await page.goto(`${adminBaseURL}/web-studio`);
@@ -112,8 +111,6 @@ async function runAuthenticatedSiteStudioTour(page: Page): Promise<boolean> {
     "Tenants",
   ];
 
-  let visitedCollections = 0;
-
   for (const label of candidateLinks) {
     const link = page.getByRole("link", { name: new RegExp(label, "i") });
 
@@ -124,14 +121,7 @@ async function runAuthenticatedSiteStudioTour(page: Page): Promise<boolean> {
     await link.first().click();
     await page.waitForLoadState("domcontentloaded");
     await expect(page.locator("body")).toBeVisible();
-    visitedCollections += 1;
   }
-
-  if (visitedCollections === 0) {
-    await expect(page.locator("body")).toBeVisible();
-  }
-
-  return true;
 }
 
 test.describe("@manual Site Studio CMS video tour", () => {
@@ -149,6 +139,7 @@ test.describe("@manual Site Studio CMS video tour", () => {
   test("authenticated Site Studio navigation when demo admin is available", async ({
     page,
   }) => {
-    expect(await runAuthenticatedSiteStudioTour(page)).toBe(true);
+    await runAuthenticatedSiteStudioTour(page);
+    await expect(page.locator("body")).toBeVisible();
   });
 });
