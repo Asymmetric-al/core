@@ -56,7 +56,7 @@ const tenantEmailSettingsRowSchema = z.object({
   spf_verified: z.boolean(),
   deliverability_score: z.number().nullable(),
   webhook_url: z.string().nullable(),
-  validation_snapshot: z.unknown().optional(),
+  validation_snapshot: z.json().catch(null).optional(),
   updated_at: z.string(),
 });
 
