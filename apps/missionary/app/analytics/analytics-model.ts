@@ -66,6 +66,30 @@ function sum(gifts: AnalyticsGift[]) {
   return gifts.reduce((total, gift) => total + gift.amountCents, 0);
 }
 
+function median(values: number[]): number | null {
+  if (values.length === 0) {
+    return null;
+  }
+
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const middleValue = sorted[middle];
+
+  if (middleValue === undefined) {
+    return null;
+  }
+
+  if (sorted.length % 2 === 1) {
+    return middleValue;
+  }
+
+  const previousValue = sorted[middle - 1];
+
+  return previousValue === undefined
+    ? null
+    : Math.round((previousValue + middleValue) / 2);
+}
+
 /** The last 12 months of giving against the 12 months before. */
 export function givingYear(gifts: AnalyticsGift[], now: Date) {
   const done = completed(gifts);
@@ -94,19 +118,6 @@ export function givingYear(gifts: AnalyticsGift[], now: Date) {
       ? median(last.map((gift) => gift.amountCents))
       : null,
   };
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) {
-    return null;
-  }
-
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-
-  return sorted.length % 2 === 1
-    ? sorted[middle]!
-    : Math.round((sorted[middle - 1]! + sorted[middle]!) / 2);
 }
 
 /**

@@ -30,7 +30,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <LoginScreen
       appId="donor"
       nextPath={nextPath}
-      demoOnly={serverEnv.DEMO_ONLY_LOGIN === true}
+      demoOnly={serverEnv.DEMO_ONLY_LOGIN}
       title={copy.title}
       subtitle={copy.subtitle}
       registerHref="/register"

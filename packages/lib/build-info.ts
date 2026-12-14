@@ -13,11 +13,19 @@ export type BuildInfo = {
 
 const DEFAULT_REF_FALLBACK = "develop";
 
-function pickFirstEnv(names: string[]): string | undefined {
-  for (const name of names) {
-    const value = serverEnv[name as keyof typeof serverEnv];
+type ServerEnvKey = keyof typeof serverEnv;
 
-    if (typeof value === "string") {
+function isStringEnvValue(
+  value: (typeof serverEnv)[ServerEnvKey],
+): value is string {
+  return typeof value === "string";
+}
+
+function pickFirstEnv(names: readonly ServerEnvKey[]): string | undefined {
+  for (const name of names) {
+    const value = serverEnv[name];
+
+    if (isStringEnvValue(value)) {
       const trimmed = value.trim();
 
       if (trimmed) {

@@ -25,6 +25,74 @@ type LexicalNode = {
   url?: unknown;
 };
 
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumberValue(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+function isBooleanValue(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+function isLexicalRootContainer(value: unknown): value is { root?: unknown } {
+  return value !== null && typeof value === "object";
+}
+
+function isLexicalNode(value: unknown): value is LexicalNode {
+  return value !== null && typeof value === "object";
+}
+
+function getChildren(node: LexicalNode) {
+  return Array.isArray(node.children)
+    ? node.children.filter(isLexicalNode)
+    : [];
+}
+
+function releaseImageWidth(slot: "banner" | "feature" | "photo"): number {
+  switch (slot) {
+    case "banner": {
+      return 1600;
+    }
+
+    case "photo": {
+      return 320;
+    }
+
+    case "feature": {
+      return 960;
+    }
+
+    default: {
+      const exhaustive: never = slot;
+      throw new Error(`Unhandled release image slot: ${String(exhaustive)}`);
+    }
+  }
+}
+
+function releaseImageClassName(slot: "banner" | "feature" | "photo"): string {
+  switch (slot) {
+    case "photo": {
+      return "aspect-square w-32 rounded-md object-cover";
+    }
+
+    case "banner": {
+      return "aspect-video w-full object-cover";
+    }
+
+    case "feature": {
+      return "aspect-video w-full rounded-md object-contain";
+    }
+
+    default: {
+      const exhaustive: never = slot;
+      throw new Error(`Unhandled release image slot: ${String(exhaustive)}`);
+    }
+  }
+}
+
 export function renderReleaseImage(
   image: ReleaseImage | null,
   slot: "banner" | "feature" | "photo",
@@ -33,7 +101,7 @@ export function renderReleaseImage(
     return null;
   }
 
-  const width = slot === "banner" ? 1600 : slot === "photo" ? 320 : 960;
+  const width = releaseImageWidth(slot);
   const src = custodyImagePath(`/api/media/${image.assetId}?variant=w${width}`);
 
   if (!src) {
@@ -49,49 +117,14 @@ export function renderReleaseImage(
       height={slot === "photo" ? 320 : (width * 9) / 16}
       loading={slot === "banner" ? "eager" : "lazy"}
       decoding="async"
-      className={
-        slot === "photo"
-          ? "aspect-square w-32 rounded-md object-cover"
-          : slot === "banner"
-            ? "aspect-video w-full object-cover"
-            : "aspect-video w-full rounded-md object-contain"
-      }
+      className={releaseImageClassName(slot)}
     />
   );
 }
 
-export function renderPublicCmsPageContent(
-  content: unknown,
-  pageId: string,
-): ReactNode[] | null {
-  if (!content || typeof content !== "object") {
-    return null;
-  }
-
-  const root = (content as { root?: unknown }).root;
-
-  if (!isLexicalNode(root)) {
-    return null;
-  }
-
-  const children = getChildren(root);
-
-  if (!children.length) {
-    return null;
-  }
-
-  const rendered = children.flatMap((node, index) => {
-    const result = renderLexicalNode(node, `${pageId}-${index}`);
-
-    return result ? [result] : [];
-  });
-
-  return rendered.length ? rendered : null;
-}
-
 function renderInlineText(node: LexicalNode, key: string): ReactNode {
-  let content: ReactNode = typeof node.text === "string" ? node.text : null;
-  const format = typeof node.format === "number" ? node.format : 0;
+  let content: ReactNode = isStringValue(node.text) ? node.text : null;
+  const format = isNumberValue(node.format) ? node.format : 0;
 
   if ((format & 1) === 1) {
     content = <strong key={`${key}-strong`}>{content}</strong>;
@@ -104,13 +137,58 @@ function renderInlineText(node: LexicalNode, key: string): ReactNode {
   return content;
 }
 
-function renderChildren(node: LexicalNode, key: string) {
-  return getChildren(node).map((child, index) =>
-    renderLexicalNode(child, `${key}-${index}`),
+function renderLink(node: LexicalNode, children: ReactNode, key: string) {
+  const fields: { url?: unknown; newTab?: unknown } = isLexicalNode(node.fields)
+    ? node.fields
+    : {};
+
+  const href = readPublicLinkAddress(fields.url ?? node.url);
+
+  if (href === null) {
+    return <Fragment key={key}>{children}</Fragment>;
+  }
+
+  return fields.newTab === true ? (
+    <a key={key} href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ) : (
+    <a key={key} href={href}>
+      {children}
+    </a>
   );
 }
 
+function renderHeading(node: LexicalNode, children: ReactNode, key: string) {
+  switch (node.tag) {
+    case "h3": {
+      return <h3 key={key}>{children}</h3>;
+    }
+
+    case "h4": {
+      return <h4 key={key}>{children}</h4>;
+    }
+
+    case "h5": {
+      return <h5 key={key}>{children}</h5>;
+    }
+
+    case "h6": {
+      return <h6 key={key}>{children}</h6>;
+    }
+
+    default: {
+      return <h2 key={key}>{children}</h2>;
+    }
+  }
+}
+
 function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
+  const renderChildren = (parent: LexicalNode, parentKey: string) =>
+    getChildren(parent).map((child, index) =>
+      renderLexicalNode(child, `${parentKey}-${index}`),
+    );
+
   switch (node.type) {
     case "text": {
       return renderInlineText(node, key);
@@ -144,11 +222,11 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
     }
 
     case "link": {
-      return renderLink(node, key);
+      return renderLink(node, renderChildren(node, key), key);
     }
 
     case "heading": {
-      return renderHeading(node, key);
+      return renderHeading(node, renderChildren(node, key), key);
     }
 
     case "list": {
@@ -156,7 +234,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
         return (
           <ol
             key={key}
-            start={typeof node.start === "number" ? node.start : undefined}
+            start={isNumberValue(node.start) ? node.start : undefined}
           >
             {renderChildren(node, key)}
           </ol>
@@ -169,10 +247,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
             {getChildren(node).map((child, index) => {
               const itemKey = `${key}-${index}`;
 
-              if (
-                child.type !== "listitem" ||
-                typeof child.checked !== "boolean"
-              ) {
+              if (child.type !== "listitem" || !isBooleanValue(child.checked)) {
                 return renderLexicalNode(child, itemKey);
               }
 
@@ -208,7 +283,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
       return (
         <li
           key={key}
-          value={typeof node.value === "number" ? node.value : undefined}
+          value={isNumberValue(node.value) ? node.value : undefined}
         >
           {renderChildren(node, key)}
         </li>
@@ -231,60 +306,36 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
   }
 }
 
-function renderLink(node: LexicalNode, key: string) {
-  const fields: { url?: unknown; newTab?: unknown } = isLexicalNode(node.fields)
-    ? node.fields
-    : {};
-
-  const href = readPublicLinkAddress(fields.url ?? node.url);
-
-  if (href === null) {
-    return <Fragment key={key}>{renderChildren(node, key)}</Fragment>;
+export function renderPublicCmsPageContent(
+  content: unknown,
+  pageId: string,
+): ReactNode[] | null {
+  if (!isLexicalRootContainer(content)) {
+    return null;
   }
 
-  return fields.newTab === true ? (
-    <a key={key} href={href} target="_blank" rel="noopener noreferrer">
-      {renderChildren(node, key)}
-    </a>
-  ) : (
-    <a key={key} href={href}>
-      {renderChildren(node, key)}
-    </a>
-  );
-}
+  const root = content.root;
 
-function renderHeading(node: LexicalNode, key: string) {
-  const children = renderChildren(node, key);
-
-  switch (node.tag) {
-    case "h3": {
-      return <h3 key={key}>{children}</h3>;
-    }
-
-    case "h4": {
-      return <h4 key={key}>{children}</h4>;
-    }
-
-    case "h5": {
-      return <h5 key={key}>{children}</h5>;
-    }
-
-    case "h6": {
-      return <h6 key={key}>{children}</h6>;
-    }
-
-    default: {
-      return <h2 key={key}>{children}</h2>;
-    }
+  if (!isLexicalNode(root)) {
+    return null;
   }
-}
 
-function isLexicalNode(value: unknown): value is LexicalNode {
-  return Boolean(value && typeof value === "object");
-}
+  const children = getChildren(root);
 
-function getChildren(node: LexicalNode) {
-  return Array.isArray(node.children)
-    ? node.children.filter(isLexicalNode)
-    : [];
+  if (!children.length) {
+    return null;
+  }
+
+  const rendered = children.flatMap((node, index) => {
+    const result = renderLexicalNode(node, `${pageId}-${index}`);
+
+    return result !== null &&
+      result !== undefined &&
+      result !== false &&
+      result !== ""
+      ? [result]
+      : [];
+  });
+
+  return rendered.length ? rendered : null;
 }

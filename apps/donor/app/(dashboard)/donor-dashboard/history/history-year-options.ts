@@ -10,9 +10,7 @@ export function mergeHistoryYearOptions(input: {
   loadedYears?: readonly number[];
   statementYears?: readonly number[];
 }): string[] {
-  const years = new Set(
-    getHistoryYearOptions(input.now).map((year) => Number(year)),
-  );
+  const years = new Set(getHistoryYearOptions(input.now).map(Number));
 
   for (const year of [
     ...(input.loadedYears ?? []),

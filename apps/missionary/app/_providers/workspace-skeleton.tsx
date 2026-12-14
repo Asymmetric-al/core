@@ -36,7 +36,10 @@ export function WorkspaceSkeleton({
           <Skeleton className="size-6" />
           <Skeleton className="h-4 w-32" />
         </div>
-        {children ? (
+        {children !== undefined &&
+        children !== null &&
+        children !== false &&
+        children !== "" ? (
           <div className="container-responsive py-responsive-section">
             {children}
           </div>

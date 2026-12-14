@@ -69,7 +69,7 @@ const SAFE_NEXT_PATH =
 const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
 
 function extractRawPathname(url: string | undefined): string | null {
-  if (typeof url !== "string" || !url) {
+  if (!url) {
     return null;
   }
 

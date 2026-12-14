@@ -7373,7 +7373,7 @@
   {
     "file": "packages/lib/audit/logger.ts",
     "scope": "production",
-    "line": 64,
+    "line": 75,
     "column": 29,
     "kind": "call",
     "name": "createAdminClient",

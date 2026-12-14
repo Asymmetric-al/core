@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 
 import { LegalPageShell } from "@/components/openpolicy/legal-page-shell";
 import { PrivacyPolicyDocument } from "@/components/openpolicy/privacy-policy";
-import openPolicyConfig from "@/openpolicy";
+import { openPolicyConfig } from "@/openpolicy";
 
 export async function generateMetadata(): Promise<Metadata> {
   return await publicLeafMetadata("privacy");

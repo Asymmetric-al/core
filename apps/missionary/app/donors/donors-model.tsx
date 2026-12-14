@@ -18,7 +18,8 @@ import {
   Users,
 } from "lucide-react";
 
-import type { ActivityType, GiftType, RecurringStatus } from "./donor-types";
+import type { TaskType } from "@asym/lib/hooks/use-tasks";
+import type { ActivityType, RecurringStatus } from "./donor-types";
 import type { ElementType } from "react";
 
 export { formatCents as formatCurrency } from "@asym/missionary/components/money-units";
@@ -110,15 +111,19 @@ export const AVAILABLE_TAGS = [
 
 type StatusBadgeVariant = "success" | "info" | "warning" | "secondary";
 
-export function getStatusBadge(status: string) {
-  const variants: Record<string, StatusBadgeVariant> = {
-    Active: "success",
-    Lapsed: "secondary",
-    New: "info",
-    "At Risk": "warning",
-  };
+const STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
+  ["Active", "success"],
+  ["Lapsed", "secondary"],
+  ["New", "info"],
+  ["At Risk", "warning"],
+]);
 
-  return <Badge variant={variants[status] ?? "secondary"}>{status}</Badge>;
+export function getStatusBadge(status: string) {
+  return (
+    <Badge variant={STATUS_BADGE_VARIANTS.get(status) ?? "secondary"}>
+      {status}
+    </Badge>
+  );
 }
 
 export function getRecurringStatusBadge(status: RecurringStatus) {
@@ -204,7 +209,11 @@ export function getActivityBg(type: ActivityType) {
   }
 }
 
-export function getGiftTypeIcon(type: GiftType | string | undefined) {
+export function getGiftTypeIcon(type: string | undefined) {
+  if (type === undefined) {
+    return <DollarSign className="size-3.5" />;
+  }
+
   switch (type) {
     case "Online": {
       return <CreditCard className="size-3.5" />;
@@ -237,6 +246,10 @@ export function getGiftTypeIcon(type: GiftType | string | undefined) {
 }
 
 export function getPaymentMethodIcon(method: string | undefined) {
+  if (method === undefined) {
+    return <CreditCard className="size-4 text-muted-foreground" />;
+  }
+
   switch (method) {
     case "Online": {
       return <CreditCard className="size-4 text-info" />;
@@ -276,10 +289,14 @@ export function getTagLabel(tagId: string) {
   );
 }
 
-export const TASK_TYPE_CONFIG: Record<
-  string,
-  { label: string; icon: ElementType; color: string; bgColor: string }
-> = {
+export interface TaskTypeVisual {
+  label: string;
+  icon: ElementType;
+  color: string;
+  bgColor: string;
+}
+
+export const TASK_TYPE_CONFIG = {
   call: {
     label: "Call",
     icon: Phone,
@@ -316,4 +333,4 @@ export const TASK_TYPE_CONFIG: Record<
     color: "text-info",
     bgColor: "bg-info/10",
   },
-};
+} satisfies Record<TaskType, TaskTypeVisual>;

@@ -34,16 +34,17 @@ const SHORT_DAY = new Intl.DateTimeFormat("en-US", {
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "long" });
 
-function brandName(brand: string) {
-  const names: Record<string, string> = {
-    visa: "Visa",
-    mastercard: "Mastercard",
-    amex: "American Express",
-    discover: "Discover",
-  };
+const CARD_BRAND_NAMES = new Map<string, string>([
+  ["visa", "Visa"],
+  ["mastercard", "Mastercard"],
+  ["amex", "American Express"],
+  ["discover", "Discover"],
+]);
 
+function brandName(brand: string) {
   return (
-    names[brand.toLowerCase()] ?? brand.charAt(0).toUpperCase() + brand.slice(1)
+    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
+    brand.charAt(0).toUpperCase() + brand.slice(1)
   );
 }
 
@@ -93,16 +94,21 @@ export function overviewAlerts({
     }
 
     const name = recipientName(gift);
+
     // A separate paid gift does not establish that this charge recovered.
     // The alert clears when this gift's own status changes or it ages out.
-    alerts.push({
+    const failedAlert: OverviewAlert = {
       id: `failed-${gift.id}`,
       title: "A gift didn’t go through",
       detail: `Your ${formatGiftMoney(originalGiftUnits(gift), gift.currency)} gift to ${name} on ${SHORT_DAY.format(makeDisplayDate(gift.date))} didn’t go through. Check your card or choose another way to pay.`,
-      ...(wallet?.status === "linked" || wallet?.status === "not_linked"
-        ? { href: "/donor-dashboard/wallet", action: "Update payment method" }
-        : {}),
-    });
+    };
+
+    if (wallet?.status === "linked" || wallet?.status === "not_linked") {
+      failedAlert.href = "/donor-dashboard/wallet";
+      failedAlert.action = "Update payment method";
+    }
+
+    alerts.push(failedAlert);
     break;
   }
 
@@ -110,7 +116,10 @@ export function overviewAlerts({
     const thisMonth = now.getFullYear() * 12 + now.getMonth();
 
     for (const method of wallet.methods) {
-      if (method.kind !== "card" || !method.expMonth || !method.expYear) {
+      const expMonth = method.expMonth ?? 0;
+      const expYear = method.expYear ?? 0;
+
+      if (method.kind !== "card" || expMonth === 0 || expYear === 0) {
         continue;
       }
 
@@ -118,7 +127,7 @@ export function overviewAlerts({
         continue;
       }
 
-      const expires = method.expYear * 12 + (method.expMonth - 1);
+      const expires = expYear * 12 + (expMonth - 1);
 
       if (expires > thisMonth + 1) {
         continue;
@@ -130,7 +139,7 @@ export function overviewAlerts({
 
       const when = expired
         ? `Your ${card} has expired.`
-        : `Your ${card} expires at the end of ${MONTH.format(new Date(method.expYear, method.expMonth - 1, 1))}.`;
+        : `Your ${card} expires at the end of ${MONTH.format(new Date(expYear, expMonth - 1, 1))}.`;
 
       const uses =
         gifts > 0
@@ -157,22 +166,35 @@ export function nextScheduledGift(
 ) {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  const upcoming = (snapshot?.recurringGifts ?? [])
-    .filter(
-      (gift) =>
-        ACTIVE.has(gift.status.toLowerCase()) &&
-        gift.nextChargeAt &&
-        gift.nextChargeAt.slice(0, 10) >= today,
-    )
-    .sort((a, b) => a.nextChargeAt!.localeCompare(b.nextChargeAt!));
+  const upcoming: {
+    gift: DonorPortalSnapshot["recurringGifts"][number];
+    nextChargeAt: string;
+  }[] = [];
+
+  for (const gift of snapshot?.recurringGifts ?? []) {
+    const chargeAt = gift.nextChargeAt ?? "";
+
+    if (
+      ACTIVE.has(gift.status.toLowerCase()) &&
+      chargeAt.length > 0 &&
+      chargeAt.slice(0, 10) >= today
+    ) {
+      upcoming.push({ gift, nextChargeAt: chargeAt });
+    }
+  }
+
+  upcoming.sort((a, b) => a.nextChargeAt.localeCompare(b.nextChargeAt));
 
   const next = upcoming[0];
 
   return next
     ? {
-        amount: formatGiftMoney(originalGiftUnits(next), next.currency),
-        name: recipientName(next),
-        date: next.nextChargeAt!,
+        amount: formatGiftMoney(
+          originalGiftUnits(next.gift),
+          next.gift.currency,
+        ),
+        name: recipientName(next.gift),
+        date: next.nextChargeAt,
       }
     : null;
 }
@@ -251,7 +273,7 @@ export function lastSupported(
   snapshot: DonorPortalSnapshot | undefined,
 ): DonorPortalGiftMissionary | null {
   const latest = [...(snapshot?.donations ?? [])]
-    .filter((gift) => isSettledGift(gift.status) && gift.missionary)
+    .filter((gift) => isSettledGift(gift.status) && gift.missionary !== null)
     .sort((a, b) => b.date.localeCompare(a.date))[0];
 
   return latest?.missionary ?? null;

@@ -81,7 +81,7 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
     );
   }
 
-  if (input.amountCents) {
+  if (input.amountCents !== null && input.amountCents !== 0) {
     params.set("amount", (input.amountCents / 100).toFixed(2));
   }
 

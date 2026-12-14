@@ -60,21 +60,9 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 14
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 2
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
@@ -138,21 +126,9 @@
   },
   {
     "rule": "anti-slop/no-known-value-widening",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 5
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 25
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 7
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -189,12 +165,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "anti-slop/no-known-value-widening",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 13
   },
   {
     "rule": "anti-slop/no-known-value-widening",
@@ -269,21 +239,9 @@
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 24
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 30
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 8
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
@@ -320,12 +278,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 54
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 25
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
@@ -389,21 +341,9 @@
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 8
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 12
-  },
-  {
-    "rule": "anti-slop/no-unknown-parameters",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 3
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
@@ -445,7 +385,7 @@
     "rule": "anti-slop/no-unknown-parameters",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
-    "count": 9
+    "count": 7
   },
   {
     "rule": "anti-slop/no-unknown-parameters",
@@ -470,12 +410,6 @@
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 2
-  },
-  {
-    "rule": "anti-slop/no-unknown-returns",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 3
   },
   {
     "rule": "anti-slop/no-unknown-returns",
@@ -527,21 +461,9 @@
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 6
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 68
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 1
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -572,12 +494,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 7
-  },
-  {
-    "rule": "anti-slop/no-unsafe-dictionary-type",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 12
   },
   {
     "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -785,21 +701,9 @@
   },
   {
     "rule": "eslint/no-nested-ternary",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 28
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 67
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 29
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -830,12 +734,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 3
-  },
-  {
-    "rule": "eslint/no-nested-ternary",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 2
   },
   {
     "rule": "eslint/no-nested-ternary",
@@ -924,21 +822,9 @@
   },
   {
     "rule": "eslint/no-shadow",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 1
-  },
-  {
-    "rule": "eslint/no-shadow",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 3
-  },
-  {
-    "rule": "eslint/no-shadow",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 1
   },
   {
     "rule": "eslint/no-shadow",
@@ -1036,21 +922,9 @@
   },
   {
     "rule": "eslint/no-use-before-define",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 23
-  },
-  {
-    "rule": "eslint/no-use-before-define",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 129
-  },
-  {
-    "rule": "eslint/no-use-before-define",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 28
   },
   {
     "rule": "eslint/no-use-before-define",
@@ -1093,12 +967,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 1
-  },
-  {
-    "rule": "eslint/no-use-before-define",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 22
   },
   {
     "rule": "eslint/no-use-before-define",
@@ -1154,21 +1022,9 @@
   },
   {
     "rule": "eslint/no-void",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 7
-  },
-  {
-    "rule": "eslint/no-void",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 13
-  },
-  {
-    "rule": "eslint/no-void",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 6
   },
   {
     "rule": "eslint/no-void",
@@ -1225,12 +1081,6 @@
     "workspace": "packages/auth",
     "task": "RS-packages-auth",
     "count": 7
-  },
-  {
-    "rule": "import/first",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 1
   },
   {
     "rule": "import/first",
@@ -1329,12 +1179,6 @@
     "rule": "jsx-a11y/label-has-associated-control",
     "task": "RS-accessibility",
     "count": 17
-  },
-  {
-    "rule": "jsx-a11y/media-has-caption",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 1
   },
   {
     "rule": "jsx-a11y/no-noninteractive-element-interactions",
@@ -1625,12 +1469,6 @@
   },
   {
     "rule": "typescript/method-signature-style",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 4
-  },
-  {
-    "rule": "typescript/method-signature-style",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 10
@@ -1655,12 +1493,6 @@
   },
   {
     "rule": "typescript/no-base-to-string",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-base-to-string",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 3
@@ -1681,12 +1513,6 @@
     "rule": "typescript/no-base-to-string",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-base-to-string",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
     "count": 1
   },
   {
@@ -1716,12 +1542,6 @@
     "rule": "typescript/no-deprecated",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
-    "count": 1
-  },
-  {
-    "rule": "typescript/no-deprecated",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
     "count": 1
   },
   {
@@ -1791,33 +1611,15 @@
   },
   {
     "rule": "typescript/no-floating-promises",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-floating-promises",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 7
   },
   {
     "rule": "typescript/no-floating-promises",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 23
-  },
-  {
-    "rule": "typescript/no-floating-promises",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 7
-  },
-  {
-    "rule": "typescript/no-floating-promises",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 3
   },
   {
     "rule": "typescript/no-floating-promises",
@@ -1876,21 +1678,9 @@
   },
   {
     "rule": "typescript/no-non-null-assertion",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 8
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 15
-  },
-  {
-    "rule": "typescript/no-non-null-assertion",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 7
   },
   {
     "rule": "typescript/no-non-null-assertion",
@@ -1976,12 +1766,6 @@
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 5
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 107
@@ -2003,12 +1787,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 6
-  },
-  {
-    "rule": "typescript/no-unnecessary-type-assertion",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 4
   },
   {
     "rule": "typescript/no-unnecessary-type-assertion",
@@ -2040,21 +1818,9 @@
   },
   {
     "rule": "typescript/no-unsafe-argument",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 12
-  },
-  {
-    "rule": "typescript/no-unsafe-argument",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 13
   },
   {
     "rule": "typescript/no-unsafe-argument",
@@ -2082,12 +1848,6 @@
   },
   {
     "rule": "typescript/no-unsafe-assignment",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
     "workspace": "packages/api",
     "task": "RS-packages-api",
     "count": 138
@@ -2112,12 +1872,6 @@
   },
   {
     "rule": "typescript/no-unsafe-assignment",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 7
-  },
-  {
-    "rule": "typescript/no-unsafe-assignment",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 8
@@ -2133,12 +1887,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 5
-  },
-  {
-    "rule": "typescript/no-unsafe-call",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
   },
   {
     "rule": "typescript/no-unsafe-call",
@@ -2171,21 +1919,9 @@
   },
   {
     "rule": "typescript/no-unsafe-member-access",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 19
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 1
   },
   {
     "rule": "typescript/no-unsafe-member-access",
@@ -2213,12 +1949,6 @@
   },
   {
     "rule": "typescript/no-unsafe-member-access",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 10
-  },
-  {
-    "rule": "typescript/no-unsafe-member-access",
     "workspace": "packages/missionary",
     "task": "RS-packages-missionary",
     "count": 1
@@ -2243,20 +1973,8 @@
   },
   {
     "rule": "typescript/no-unsafe-return",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
-    "count": 3
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
     "count": 3
   },
   {
@@ -2270,12 +1988,6 @@
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 2
-  },
-  {
-    "rule": "typescript/no-unsafe-return",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 3
   },
   {
     "rule": "typescript/no-unsafe-return",
@@ -2297,21 +2009,9 @@
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 14
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 74
-  },
-  {
-    "rule": "typescript/no-unsafe-type-assertion",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 9
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -2359,7 +2059,7 @@
     "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/lib",
     "task": "RS-packages-lib",
-    "count": 8
+    "count": 3
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",
@@ -2469,21 +2169,9 @@
   },
   {
     "rule": "typescript/strict-boolean-expressions",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 27
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 37
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 13
   },
   {
     "rule": "typescript/strict-boolean-expressions",
@@ -2514,12 +2202,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 24
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 22
   },
   {
     "rule": "typescript/strict-boolean-expressions",
@@ -2559,21 +2241,9 @@
   },
   {
     "rule": "typescript/strict-void-return",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 4
-  },
-  {
-    "rule": "typescript/strict-void-return",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
     "count": 3
-  },
-  {
-    "rule": "typescript/strict-void-return",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 10
   },
   {
     "rule": "typescript/strict-void-return",
@@ -2630,27 +2300,9 @@
   },
   {
     "rule": "typescript/unbound-method",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 5
-  },
-  {
-    "rule": "typescript/unbound-method",
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 2
-  },
-  {
-    "rule": "typescript/unbound-method",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 2
-  },
-  {
-    "rule": "typescript/unbound-method",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 1
   },
   {
     "rule": "typescript/unbound-method",
@@ -2863,12 +2515,6 @@
     "count": 33
   },
   {
-    "rule": "unicorn/prefer-default-parameters",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 1
-  },
-  {
     "rule": "unicorn/prefer-dom-node-append",
     "task": "RS-unicorn",
     "count": 15
@@ -2893,12 +2539,6 @@
     "rule": "unicorn/prefer-import-meta-properties",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/prefer-import-meta-properties",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
     "count": 2
   },
   {
@@ -2937,18 +2577,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 15
-  },
-  {
-    "rule": "unicorn/prefer-query-selector",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/prefer-query-selector",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 1
   },
   {
     "rule": "unicorn/prefer-query-selector",
@@ -3005,20 +2633,8 @@
   },
   {
     "rule": "unicorn/prefer-spread",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/prefer-spread",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/prefer-spread",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
     "count": 1
   },
   {
@@ -3038,12 +2654,6 @@
     "workspace": "packages/email",
     "task": "RS-packages-email",
     "count": 1
-  },
-  {
-    "rule": "unicorn/prefer-spread",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 2
   },
   {
     "rule": "unicorn/prefer-spread",

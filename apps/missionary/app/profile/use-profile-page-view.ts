@@ -8,6 +8,7 @@ import {
 import { fetchResult, readErrorMessage } from "@asym/lib/http/fetch-result";
 import { useRetainedDraft } from "@asym/ui/hooks";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryObserverResult } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -26,6 +27,7 @@ import {
   BIO_MAX_WORDS,
   countWords,
   initialProfile,
+  isProfileJsonValue,
   mapApiProfileToProfileData,
   TAGLINE_MAX_LENGTH,
 } from "./profile-model";
@@ -33,6 +35,7 @@ import {
 import type {
   PreviewMode,
   ProfileData,
+  ProfileJsonObject,
   ValidationErrors,
 } from "./profile-model";
 import type * as React from "react";
@@ -60,6 +63,53 @@ type ProfilePageUiAction =
     }
   | { type: "REJECT_SAVE" };
 
+function isPreviewModeUpdater(
+  payload: PreviewMode | ((prev: PreviewMode) => PreviewMode),
+): payload is (prev: PreviewMode) => PreviewMode {
+  return typeof payload === "function";
+}
+
+function isValidationErrorsUpdater(
+  payload: ValidationErrors | ((prev: ValidationErrors) => ValidationErrors),
+): payload is (prev: ValidationErrors) => ValidationErrors {
+  return typeof payload === "function";
+}
+
+function isValidationErrorField(
+  field: keyof ProfileData,
+): field is keyof ValidationErrors {
+  switch (field) {
+    case "firstName":
+    case "lastName":
+    case "phone":
+    case "website":
+    case "ministryFocus":
+    case "bio": {
+      return true;
+    }
+
+    case "avatarUrl":
+    case "coverUrl":
+    case "displayName":
+    case "email":
+    case "facebook":
+    case "instagram":
+    case "location":
+    case "reviewState":
+    case "revisionId":
+    case "twitter":
+    case "youtube": {
+      return false;
+    }
+
+    default: {
+      const exhaustive: never = field;
+
+      return exhaustive;
+    }
+  }
+}
+
 function profilePageUiReducer(
   state: ProfilePageUiState,
   action: ProfilePageUiAction,
@@ -70,10 +120,9 @@ function profilePageUiReducer(
     }
 
     case "SET_PREVIEW_MODE": {
-      const next =
-        typeof action.payload === "function"
-          ? action.payload(state.previewMode)
-          : action.payload;
+      const next = isPreviewModeUpdater(action.payload)
+        ? action.payload(state.previewMode)
+        : action.payload;
 
       return { ...state, previewMode: next };
     }
@@ -83,10 +132,9 @@ function profilePageUiReducer(
     }
 
     case "SET_VALIDATION_ERRORS": {
-      const next =
-        typeof action.payload === "function"
-          ? action.payload(state.validationErrors)
-          : action.payload;
+      const next = isValidationErrorsUpdater(action.payload)
+        ? action.payload(state.validationErrors)
+        : action.payload;
 
       return { ...state, validationErrors: next };
     }
@@ -171,7 +219,7 @@ type ProfilePageViewModel = {
   /** A refetch failed over a loaded profile, which stays editable. */
   refreshError: string | null;
   /** Requests the saved profile again after a failed load or refetch. */
-  refetch: () => Promise<unknown>;
+  refetch: () => Promise<QueryObserverResult<ProfileData | null>>;
   profile: ProfileData;
   validationErrors: ValidationErrors;
   rejectedSaveCount: number;
@@ -255,15 +303,17 @@ export function useProfilePageView(): ProfilePageViewModel {
     enabled: canRead,
     queryFn: async () => {
       const res = await ownApiFetch("/api/profile");
-      let data: unknown = null;
+      let payload: ProfileJsonObject | null = null;
 
       try {
-        data = await res.json();
+        const raw: unknown = await res.json();
+
+        if (isProfileJsonValue(raw)) {
+          payload = asObject(raw);
+        }
       } catch {
         // Leave as null; we'll surface a generic error.
       }
-
-      const payload = asObject(data);
 
       if (!isCurrent()) {
         return null;
@@ -309,11 +359,14 @@ export function useProfilePageView(): ProfilePageViewModel {
 
   // The page shows this inline as an alert, its one announcement: a toast
   // would read the same message out again on every failed load.
-  const loadError = profileQuery.error
-    ? profileQuery.error instanceof Error
-      ? profileQuery.error.message
-      : "Failed to load profile"
-    : null;
+  let loadError: string | null = null;
+
+  if (profileQuery.error) {
+    loadError =
+      profileQuery.error instanceof Error
+        ? profileQuery.error.message
+        : "Failed to load profile";
+  }
 
   // A failed refetch keeps the loaded data, so the editor can stay.
   const loaded = profileQuery.data !== undefined;
@@ -322,7 +375,7 @@ export function useProfilePageView(): ProfilePageViewModel {
 
   useEffect(() => {
     if (!saveSuccess) {
-      return;
+      return () => undefined;
     }
 
     const timeout = setTimeout(() => setSaveSuccess(false), 2000);
@@ -355,7 +408,7 @@ export function useProfilePageView(): ProfilePageViewModel {
   useLayoutEffect(() => {
     originalProfileRef.current = originalProfile;
     profileRef.current = profile;
-  }, [draft, originalProfile, profile]);
+  }, [originalProfile, profile]);
 
   const validateProfile = useCallback(
     (data: ProfileData): boolean => {
@@ -388,13 +441,13 @@ export function useProfilePageView(): ProfilePageViewModel {
         }
       }
 
-      if (data.website && data.website.length > 0) {
-        if (
-          !data.website.startsWith("http://") &&
-          !data.website.startsWith("https://")
-        ) {
-          errors.website = "Website should start with http:// or https://";
-        }
+      if (
+        data.website &&
+        data.website.length > 0 &&
+        !data.website.startsWith("http://") &&
+        !data.website.startsWith("https://")
+      ) {
+        errors.website = "Website should start with http:// or https://";
       }
 
       setValidationErrors(errors);
@@ -420,7 +473,7 @@ export function useProfilePageView(): ProfilePageViewModel {
       });
       setSaveSuccess(false);
 
-      if (validationErrors[field as keyof ValidationErrors]) {
+      if (isValidationErrorField(field) && validationErrors[field]) {
         setValidationErrors((prev) => ({ ...prev, [field]: undefined }));
       }
     },
@@ -559,7 +612,24 @@ export function useProfilePageView(): ProfilePageViewModel {
           (!save ||
             !hasPersonalFieldChanges(snapshot, originalProfileRef.current));
 
-        const requestBody = publicOnlySubmit
+        const requestBody: {
+          displayName: string;
+          firstName?: string;
+          lastName?: string;
+          bio: string;
+          tagline: string;
+          location?: string;
+          phone?: string;
+          avatarUrl: string | null;
+          socialLinks?: {
+            facebook: string;
+            instagram: string;
+            twitter: string;
+            youtube: string;
+            website: string;
+          };
+          submitPublicProfile?: true;
+        } = publicOnlySubmit
           ? {
               displayName: snapshot.displayName,
               bio: snapshot.bio,
@@ -583,8 +653,11 @@ export function useProfilePageView(): ProfilePageViewModel {
                 youtube: snapshot.youtube,
                 website: snapshot.website,
               },
-              ...(submitPublicProfile ? { submitPublicProfile: true } : {}),
             };
+
+        if (!publicOnlySubmit && submitPublicProfile) {
+          requestBody.submitPublicProfile = true;
+        }
 
         // fetchResult never throws, so no try/finally is needed here (the React
         // Compiler cannot lower those yet); HTTP error payloads arrive as data.
@@ -670,7 +743,9 @@ export function useProfilePageView(): ProfilePageViewModel {
           break;
         }
 
-        const body = asObject(await result.response.json().catch(() => null));
+        const rawBody: unknown = await result.response.json().catch(() => null);
+
+        const body = isProfileJsonValue(rawBody) ? asObject(rawBody) : null;
 
         if (
           !(save ? save.isCurrent() : isCurrent()) ||
@@ -683,9 +758,15 @@ export function useProfilePageView(): ProfilePageViewModel {
           break;
         }
 
-        const saved = body?.profile
-          ? mapApiProfileToProfileData(body.profile)
-          : snapshot;
+        const saved =
+          body !== null &&
+          body.profile !== undefined &&
+          body.profile !== null &&
+          body.profile !== false &&
+          body.profile !== "" &&
+          body.profile !== 0
+            ? mapApiProfileToProfileData(body.profile)
+            : snapshot;
 
         const notice = asString(body?.public_profile_notice);
 
@@ -735,7 +816,7 @@ export function useProfilePageView(): ProfilePageViewModel {
 
       if (restartQueued) {
         saveCancelledRef.current = false;
-        void runPersistProfile(restartSubmitPublic);
+        runPersistProfile(restartSubmitPublic).catch(() => undefined);
       }
     },
     [
@@ -849,7 +930,7 @@ export function useProfilePageView(): ProfilePageViewModel {
     queryClient.setQueryData<ProfileData | null>(["profile"], withdrawn);
     originalProfileRef.current = withdrawn;
     toast.success("Profile revision withdrawn");
-    void refetchProfile();
+    refetchProfile().catch(() => undefined);
   }, [
     canWrite,
     isCurrent,

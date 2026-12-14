@@ -110,7 +110,9 @@ export function FormField({
       <LabeledField
         label={
           <>
-            {Icon && <Icon className="size-3.5" aria-hidden="true" />}
+            {Icon !== undefined && (
+              <Icon className="size-3.5" aria-hidden="true" />
+            )}
             {label}
           </>
         }
@@ -123,13 +125,32 @@ export function FormField({
   );
 }
 
-const socialIcons: Record<string, React.ElementType> = {
-  instagram: Instagram,
-  facebook: Facebook,
-  twitter: Twitter,
-  youtube: Youtube,
-  website: Globe,
-};
+function renderSocialIcon(platform: string) {
+  const iconClass =
+    "size-4 text-muted-foreground hover:text-muted-foreground transition-colors";
+
+  switch (platform) {
+    case "instagram": {
+      return <Instagram className={iconClass} />;
+    }
+
+    case "facebook": {
+      return <Facebook className={iconClass} />;
+    }
+
+    case "twitter": {
+      return <Twitter className={iconClass} />;
+    }
+
+    case "youtube": {
+      return <Youtube className={iconClass} />;
+    }
+
+    default: {
+      return <Globe className={iconClass} />;
+    }
+  }
+}
 
 export function SocialIcon({
   platform,
@@ -142,8 +163,6 @@ export function SocialIcon({
     return null;
   }
 
-  const Icon = socialIcons[platform] || Globe;
-
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.8 }}
@@ -153,7 +172,7 @@ export function SocialIcon({
       whileTap={{ scale: 0.98 }}
       transition={springTransition}
     >
-      <Icon className="size-4 text-muted-foreground hover:text-muted-foreground transition-colors" />
+      {renderSocialIcon(platform)}
     </motion.div>
   );
 }
@@ -162,7 +181,7 @@ export function SocialIcon({
 // so the item's own toggle colors are left out.
 const previewOption: Extract<
   React.ComponentProps<typeof ToggleGroupItem>["render"],
-  (...args: never[]) => unknown
+  (...args: never[]) => React.ReactElement
 > = (props, state) => (
   <button
     {...props}
@@ -253,7 +272,7 @@ export function MobilePreviewFrame({
     const container = containerRef.current;
 
     if (!container) {
-      return;
+      return () => undefined;
     }
 
     const calculateScale = () => {
@@ -307,7 +326,7 @@ export function DesktopPreviewFrame({
     const container = containerRef.current;
 
     if (!container) {
-      return;
+      return () => undefined;
     }
 
     const calculateScale = () => {
@@ -479,7 +498,14 @@ export function ProfileHeaderActions({
   // form until Save is usable again. The page renders Save twice; only the
   // copy that moved focus brings it back.
   React.useLayoutEffect(() => {
-    const formElement = form ? document.getElementById(form) : null;
+    const formSelector = form
+      ? `[id="${form.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`
+      : null;
+
+    const formElement = formSelector
+      ? document.querySelector<HTMLElement>(formSelector)
+      : null;
+
     const save = saveRef.current;
 
     if (!formElement || !save) {
@@ -501,6 +527,58 @@ export function ProfileHeaderActions({
       }
     }
   }, [form, saveDisabled]);
+
+  let saveLabel = "Save changes";
+
+  if (isSaving) {
+    saveLabel = "Saving…";
+  } else if (saveSuccess) {
+    saveLabel = "Saved";
+  }
+
+  let saveButtonContent: React.ReactNode;
+
+  if (isSaving) {
+    saveButtonContent = (
+      <motion.div
+        key="saving"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.15 }}
+      >
+        <Loader2 className="size-4 animate-spin" />
+      </motion.div>
+    );
+  } else if (saveSuccess) {
+    saveButtonContent = (
+      <motion.div
+        key="success"
+        initial={{ opacity: 0, scale: 0.8 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.8 }}
+        className="flex items-center"
+        transition={springTransition}
+      >
+        <CheckCircle2 className="mr-1.5 size-4" />
+        Saved
+      </motion.div>
+    );
+  } else {
+    saveButtonContent = (
+      <motion.div
+        key="save"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="flex items-center"
+        transition={{ duration: 0.15 }}
+      >
+        <Save className="mr-1.5 size-4" />
+        Save changes
+      </motion.div>
+    );
+  }
 
   return (
     <div className="flex items-center gap-2 flex-wrap">
@@ -531,50 +609,20 @@ export function ProfileHeaderActions({
           focusableWhenDisabled={!form && isSaving}
           type={form ? "submit" : "button"}
           form={form}
-          onClick={onSave}
+          onClick={
+            onSave
+              ? () => {
+                  Promise.resolve(onSave()).catch(() => undefined);
+                }
+              : undefined
+          }
           disabled={saveDisabled}
           size="sm"
         >
           <span id={`${pendingActionLabelId}-28`} className="sr-only">
-            {isSaving ? "Saving…" : saveSuccess ? "Saved" : "Save changes"}
+            {saveLabel}
           </span>
-          <AnimatePresence mode="wait">
-            {isSaving ? (
-              <motion.div
-                key="saving"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-              >
-                <Loader2 className="size-4 animate-spin" />
-              </motion.div>
-            ) : saveSuccess ? (
-              <motion.div
-                key="success"
-                initial={{ opacity: 0, scale: 0.8 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.8 }}
-                className="flex items-center"
-                transition={springTransition}
-              >
-                <CheckCircle2 className="mr-1.5 size-4" />
-                Saved
-              </motion.div>
-            ) : (
-              <motion.div
-                key="save"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="flex items-center"
-                transition={{ duration: 0.15 }}
-              >
-                <Save className="mr-1.5 size-4" />
-                Save changes
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <AnimatePresence mode="wait">{saveButtonContent}</AnimatePresence>
         </Button>
       </motion.div>
     </div>

@@ -51,6 +51,7 @@ import React, {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -75,12 +76,30 @@ type TextField = keyof ProfileFormFields;
 
 type NameError = { field: "firstName" | "lastName"; message: string };
 
-function responseStatus(error: unknown): number | null {
-  return error instanceof Error &&
+function hasNumericStatus(error: unknown): error is Error & { status: number } {
+  return (
+    error instanceof Error &&
     "status" in error &&
     typeof error.status === "number"
-    ? error.status
-    : null;
+  );
+}
+
+function hasStringError(value: unknown): value is { error: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "error" in value &&
+    typeof value.error === "string"
+  );
+}
+
+function hasStringUrl(value: unknown): value is { url: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "url" in value &&
+    typeof value.url === "string"
+  );
 }
 
 function TabLoading({ label }: { label: string }) {
@@ -151,7 +170,9 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const effectiveRefreshFailedAfterSave =
     refreshFailedAfterSave && !recoveredAfterRefreshFailure;
 
-  const snapshotErrorStatus = responseStatus(snapshot.error);
+  const snapshotErrorStatus = hasNumericStatus(snapshot.error)
+    ? snapshot.error.status
+    : null;
 
   const isAuthOrScopeRefusal =
     snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
@@ -187,17 +208,18 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const contextValue = useMemo(
+    () => ({
+      retry,
+      keepFormOnRefreshError,
+      beginSaveRefreshGuard,
+      endSaveRefreshGuard,
+    }),
+    [retry, keepFormOnRefreshError, beginSaveRefreshGuard, endSaveRefreshGuard],
+  );
+
   return (
-    <SettingsRetryContext
-      value={{
-        retry,
-        keepFormOnRefreshError,
-        beginSaveRefreshGuard,
-        endSaveRefreshGuard,
-      }}
-    >
-      {children}
-    </SettingsRetryContext>
+    <SettingsRetryContext value={contextValue}>{children}</SettingsRetryContext>
   );
 }
 
@@ -253,23 +275,18 @@ export async function uploadDonorAvatar(file: File): Promise<string> {
 
   const body: unknown = await response.json().catch(() => null);
 
-  const record =
-    typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>)
-      : null;
-
   if (!response.ok) {
     const message =
-      typeof record?.error === "string" && record.error.trim().length > 0
-        ? record.error
+      hasStringError(body) && body.error.trim().length > 0
+        ? body.error
         : "Upload failed.";
 
     throw new Error(message);
   }
 
   const canonical =
-    typeof record?.url === "string" && !record.url.includes("?")
-      ? custodyImagePath(record.url)
+    hasStringUrl(body) && !body.url.includes("?")
+      ? custodyImagePath(body.url)
       : null;
 
   if (!canonical) {
@@ -395,6 +412,16 @@ function DetailsCard({
     }
   }, [saveDisabled]);
 
+  let saveStatusMessage = "";
+
+  if (saveStatus === "saved_refresh_failed") {
+    saveStatusMessage = SAVED_REFRESH_FAILED_MESSAGE;
+  } else if (saveStatus === "saved") {
+    saveStatusMessage = "Saved.";
+  }
+
+  const liveAnnouncement = pending ? "Saving…" : saveStatusMessage;
+
   return (
     <form
       ref={formRef}
@@ -413,13 +440,7 @@ function DetailsCard({
         footer={
           <div className="flex w-full flex-col-reverse items-center justify-between gap-3 sm:flex-row">
             <p role="status" aria-atomic="true" className="sr-only">
-              {pending
-                ? "Saving…"
-                : saveStatus === "saved_refresh_failed"
-                  ? SAVED_REFRESH_FAILED_MESSAGE
-                  : saveStatus === "saved"
-                    ? "Saved."
-                    : ""}
+              {liveAnnouncement}
             </p>
             <p
               role={errorMessage ? "alert" : undefined}
@@ -428,12 +449,7 @@ function DetailsCard({
                 errorMessage ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {errorMessage ??
-                (saveStatus === "saved_refresh_failed"
-                  ? SAVED_REFRESH_FAILED_MESSAGE
-                  : saveStatus === "saved"
-                    ? "Saved."
-                    : "")}
+              {errorMessage ?? saveStatusMessage}
             </p>
             <Button ref={saveRef} type="submit" disabled={pending || !canWrite}>
               {pending ? (
@@ -533,7 +549,9 @@ function ProfileTab() {
 
   const { revokeRead } = retained;
   useEffect(() => {
-    const status = responseStatus(snapshot.error);
+    const status = hasNumericStatus(snapshot.error)
+      ? snapshot.error.status
+      : null;
 
     if (status === 401 || status === 403) {
       revokeRead();
@@ -618,9 +636,11 @@ function ProfileTab() {
       const matched = retained.finishSave(save, true);
 
       if (current) {
-        setSaveStatus(
-          matched ? (refreshFailed ? "saved_refresh_failed" : "saved") : "idle",
-        );
+        if (matched) {
+          setSaveStatus(refreshFailed ? "saved_refresh_failed" : "saved");
+        } else {
+          setSaveStatus("idle");
+        }
       }
     } catch (error) {
       endSaveRefreshGuard();
@@ -630,7 +650,7 @@ function ProfileTab() {
         return;
       }
 
-      const status = responseStatus(error);
+      const status = hasNumericStatus(error) ? error.status : null;
 
       if (status === 401) {
         retained.revokeRead();
@@ -698,7 +718,7 @@ function ProfileTab() {
         nameError={nameError}
         onFieldChange={setField}
         onSave={() => {
-          void handleSave();
+          handleSave().catch(() => undefined);
         }}
         pending={update.isPending || retained.isSaving}
         saveStatus={saveStatus}
@@ -797,7 +817,10 @@ function EmailPrivacyTab() {
     const turn = (latest.current[key] ?? 0) + 1;
     latest.current[key] = turn;
 
-    const run = queue.current.then(async () => {
+    const previous = queue.current;
+
+    const run = (async () => {
+      await previous;
       beginSaveRefreshGuard();
 
       try {
@@ -819,11 +842,39 @@ function EmailPrivacyTab() {
           setPending((current) => ({ ...current, [key]: undefined }));
         }
       }
-    });
+    })();
 
     queue.current = run;
     await run;
   };
+
+  let emailStatusMessage = "";
+
+  switch (status) {
+    case "saved": {
+      emailStatusMessage = "Saved.";
+      break;
+    }
+
+    case "saved_refresh_failed": {
+      emailStatusMessage = SAVED_REFRESH_FAILED_MESSAGE;
+      break;
+    }
+
+    case "error": {
+      emailStatusMessage = "Couldn’t save that change. Try again.";
+      break;
+    }
+
+    case "idle": {
+      break;
+    }
+
+    default: {
+      const exhaustive: never = status;
+      throw new Error(`Unhandled email settings status: ${String(exhaustive)}`);
+    }
+  }
 
   return (
     <motion.div
@@ -839,9 +890,11 @@ function EmailPrivacyTab() {
           label="News and appeals"
           description="Stories, newsletters and the occasional appeal from the organization."
           checked={news}
-          onCheckedChange={(checked) =>
-            void save("news", checked, { doNotEmail: !checked })
-          }
+          onCheckedChange={(checked) => {
+            save("news", checked, { doNotEmail: !checked }).catch(
+              () => undefined,
+            );
+          }}
         />
       </SettingsCard>
       <SettingsCard
@@ -852,14 +905,14 @@ function EmailPrivacyTab() {
           label="Show my name to the missionaries I support"
           description="When this is off, they see “Anonymous partner” instead."
           checked={showName}
-          onCheckedChange={(checked) =>
-            void save("showName", checked, {
+          onCheckedChange={(checked) => {
+            save("showName", checked, {
               givingPreferences: {
                 ...givingPreferences,
                 defaultAnonymousToRecipient: !checked,
               },
-            })
-          }
+            }).catch(() => undefined);
+          }}
         />
       </SettingsCard>
       <p
@@ -869,13 +922,7 @@ function EmailPrivacyTab() {
           status === "error" ? "text-destructive" : "text-muted-foreground",
         )}
       >
-        {status === "saved"
-          ? "Saved."
-          : status === "saved_refresh_failed"
-            ? SAVED_REFRESH_FAILED_MESSAGE
-            : status === "error"
-              ? "Couldn’t save that change. Try again."
-              : ""}
+        {emailStatusMessage}
       </p>
     </motion.div>
   );

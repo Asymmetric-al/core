@@ -6,7 +6,7 @@
  */
 
 /** UTF-8 byte order mark. Prefix CSV payloads so Excel renders non-ASCII text. */
-export const CSV_UTF8_BOM = String.fromCharCode(0xfe_ff);
+export const CSV_UTF8_BOM = String.fromCodePoint(0xfe_ff);
 
 /** RFC 4180 record separator (CRLF). */
 export const CSV_RECORD_SEPARATOR = "\r\n";
@@ -32,20 +32,23 @@ const SPREADSHEET_IGNORABLE_LEADING_CHARS = new Set<string>([
   "\u00A0", // no-break space
 ]);
 
-function coerceToCellString(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
+function isCsvString(value: unknown): value is string {
+  return typeof value === "string";
+}
 
-  if (typeof value === "string") {
-    return value;
-  }
+function isCsvScalar(
+  value: unknown,
+): value is number | boolean | bigint | symbol {
+  return (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint" ||
+    typeof value === "symbol"
+  );
+}
 
-  if (typeof value === "object") {
-    return JSON.stringify(value);
-  }
-
-  return String(value);
+function isCsvObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
 }
 
 /**
@@ -68,7 +71,16 @@ function coerceToCellString(value: unknown): string {
  * csvSafeCell("Ada Lovelace")      // "\"Ada Lovelace\""
  */
 export function csvSafeCell(value: unknown): string {
-  const raw = coerceToCellString(value);
+  let raw = "";
+
+  if (isCsvString(value)) {
+    raw = value;
+  } else if (isCsvObject(value)) {
+    raw = JSON.stringify(value) ?? "";
+  } else if (isCsvScalar(value)) {
+    raw = String(value);
+  }
+
   let formulaProbeIndex = 0;
 
   while (

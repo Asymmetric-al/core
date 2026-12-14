@@ -46,7 +46,10 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
   );
 
   const createPost = useMutation({
-    mutationFn: async (data: { content: string; media: MediaItem[] }) => {
+    mutationFn: async (data: {
+      content: string;
+      media: MediaItem[];
+    }): Promise<void> => {
       const res = await ownApiFetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -57,10 +60,12 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
         throw new Error("Failed to create post");
       }
 
-      return await res.json();
+      await res.json().catch(() => null);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["posts"] });
+      queryClient
+        .invalidateQueries({ queryKey: ["posts"] })
+        .catch(() => undefined);
       handleClose();
     },
   });
@@ -74,7 +79,7 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    const files = [...(e.target.files ?? [])];
 
     if (files.length === 0) {
       return;
@@ -145,7 +150,9 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
                       src={preview}
                       className="size-full object-cover"
                       aria-label={`Video preview ${index + 1}`}
-                    />
+                    >
+                      <track kind="captions" />
+                    </video>
                   ) : (
                     <Image
                       src={preview}

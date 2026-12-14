@@ -85,7 +85,12 @@ export function EmptyState({
         </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {action !== undefined &&
+      action !== null &&
+      action !== false &&
+      action !== "" ? (
+        <EmptyContent>{action}</EmptyContent>
+      ) : null}
     </Empty>
   );
 }

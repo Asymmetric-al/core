@@ -59,13 +59,32 @@ export function isAllowedPostLinkHref(value: string): boolean {
   return normalizePostLinkHref(value) !== null;
 }
 
-type RichTextRecord = Record<string, unknown>;
+type RichTextJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RichTextJsonValue[]
+  | { readonly [key: string]: RichTextJsonValue };
 
-function isRichTextRecord<T>(value: T): value is T & RichTextRecord {
+interface RichTextRecord {
+  [key: string]: RichTextJsonValue;
+}
+
+function isStringValue(value: RichTextJsonValue): value is string {
+  return typeof value === "string";
+}
+
+function isRichTextRecord(value: RichTextJsonValue): value is RichTextRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function isRichTextList(value: unknown): value is readonly unknown[] {
+function isUnknownRichTextRecord(value: unknown): value is RichTextRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isRichTextList(value: unknown): value is readonly RichTextJsonValue[] {
   return Array.isArray(value);
 }
 
@@ -75,13 +94,13 @@ function sanitizeLinkMark(mark: RichTextRecord): RichTextRecord | null {
   }
 
   const attrs = isRichTextRecord(mark.attrs) ? mark.attrs : null;
-  const href = typeof attrs?.href === "string" ? attrs.href : null;
+  const href = attrs && isStringValue(attrs.href) ? attrs.href : null;
   let sanitizedHref: string | null = null;
 
   if (href) {
     try {
-      sanitizedHref = isAllowedPostLinkHref(href) ? href : null;
-      new URL(href);
+      const parsed = new URL(href);
+      sanitizedHref = parsed.href && isAllowedPostLinkHref(href) ? href : null;
     } catch {
       sanitizedHref = normalizePostLinkHref(href);
     }
@@ -104,7 +123,7 @@ function sanitizeRichTextNode(node: RichTextRecord): RichTextRecord {
   const sanitizedNode: RichTextRecord = { ...node };
 
   if (isRichTextList(node.marks)) {
-    const sanitizedMarks = node.marks.flatMap((mark) => {
+    const sanitizedMarks = node.marks.flatMap((mark): RichTextJsonValue[] => {
       if (!isRichTextRecord(mark)) {
         return mark === null ? [] : [mark];
       }
@@ -130,10 +149,10 @@ function sanitizeRichTextNode(node: RichTextRecord): RichTextRecord {
   return sanitizedNode;
 }
 
-export function mapPostImages<T>(
-  node: T,
+export function mapPostImages(
+  node: RichTextJsonValue,
   source: (path: string) => string,
-): T | RichTextRecord {
+): RichTextJsonValue {
   if (!isRichTextRecord(node) || !isRichTextList(node.content)) {
     return node;
   }
@@ -161,21 +180,15 @@ function parsedDoc(content: string): RichTextRecord | null {
   try {
     const parsed: unknown = JSON.parse(content);
 
-    return isRichTextRecord(parsed) && parsed.type === "doc" ? parsed : null;
+    return isUnknownRichTextRecord(parsed) && parsed.type === "doc"
+      ? parsed
+      : null;
   } catch {
     return null;
   }
 }
 
 const canonicalPath = (path: string) => path;
-
-export function normalizeStoredPostContent(content: string): string {
-  const doc = parsedDoc(content);
-
-  return doc
-    ? JSON.stringify(mapPostImages(sanitizeRichTextNode(doc), canonicalPath))
-    : legacyPostHtml(content);
-}
 
 const legacyPostTags = [
   "p",
@@ -286,6 +299,14 @@ function legacyPostHtml(content: string): string {
   }
 
   return parsedDoc(html) ? html.replace("{", "&#123;") : html;
+}
+
+export function normalizeStoredPostContent(content: string): string {
+  const doc = parsedDoc(content);
+
+  return doc
+    ? JSON.stringify(mapPostImages(sanitizeRichTextNode(doc), canonicalPath))
+    : legacyPostHtml(content);
 }
 
 export function withholdPostImages(

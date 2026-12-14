@@ -9,7 +9,7 @@ import {
 
 import type { ReactNode } from "react";
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => undefined;
 
 /**
  * False on the server and during the hydration render, true once the client
@@ -52,16 +52,22 @@ export interface LocaleFormatters {
   /** True once formatting reflects the visitor's own locale and time zone. */
   readonly hydrated: boolean;
   /** Same output shape as `Date#toLocaleDateString()` unless options are given. */
-  formatDate(value: DateInput, options?: Intl.DateTimeFormatOptions): string;
-  /** Same output shape as `Date#toLocaleString()` unless options are given. */
-  formatDateTime(
+  formatDate: (
     value: DateInput,
     options?: Intl.DateTimeFormatOptions,
-  ): string;
+  ) => string;
+  /** Same output shape as `Date#toLocaleString()` unless options are given. */
+  formatDateTime: (
+    value: DateInput,
+    options?: Intl.DateTimeFormatOptions,
+  ) => string;
   /** Same output shape as `Date#toLocaleTimeString()` unless options are given. */
-  formatTime(value: DateInput, options?: Intl.DateTimeFormatOptions): string;
+  formatTime: (
+    value: DateInput,
+    options?: Intl.DateTimeFormatOptions,
+  ) => string;
   /** A cached formatter for callers that already own an options object. */
-  dateTimeFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat;
+  dateTimeFormat: (options: Intl.DateTimeFormatOptions) => Intl.DateTimeFormat;
 }
 
 const DATE_DEFAULTS: Intl.DateTimeFormatOptions = {

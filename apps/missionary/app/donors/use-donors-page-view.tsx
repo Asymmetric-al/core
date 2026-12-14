@@ -28,8 +28,96 @@ import type {
   DonorsStatFilterType,
 } from "./donors-page-model";
 
-import type { Address, Donor } from "./donor-types";
+import type {
+  Address,
+  Activity,
+  ActivityType,
+  Donor,
+  GiftType,
+  RecurringDonation,
+  RecurringStatus,
+} from "./donor-types";
 import type { SessionProfile } from "@asym/auth/session-profile";
+
+type MissionaryDonorRow = NonNullable<
+  ReturnType<typeof useMissionaryDonorRows>["data"]
+>[number];
+
+function isActivityType(value: string): value is ActivityType {
+  switch (value) {
+    case "gift":
+    case "note":
+    case "call":
+    case "email":
+    case "meeting":
+    case "pledge_started":
+    case "pledge_completed": {
+      return true;
+    }
+
+    default: {
+      return false;
+    }
+  }
+}
+
+function isGiftType(value: string): value is GiftType {
+  switch (value) {
+    case "Online":
+    case "Check":
+    case "Cash":
+    case "Bank Transfer":
+    case "Stock":
+    case "In-Kind": {
+      return true;
+    }
+
+    default: {
+      return false;
+    }
+  }
+}
+
+function isRecurringStatus(value: string): value is RecurringStatus {
+  switch (value) {
+    case "active":
+    case "completed":
+    case "paused":
+    case "cancelled": {
+      return true;
+    }
+
+    default: {
+      return false;
+    }
+  }
+}
+
+function toDonor(row: MissionaryDonorRow): Donor {
+  const activities: Activity[] = row.activities.map((activity) => ({
+    ...activity,
+    type: isActivityType(activity.type) ? activity.type : "note",
+    gift_type:
+      activity.gift_type !== undefined && isGiftType(activity.gift_type)
+        ? activity.gift_type
+        : undefined,
+  }));
+
+  const recurring_donations: RecurringDonation[] = row.recurring_donations.map(
+    (recurring) => ({
+      ...recurring,
+      status: isRecurringStatus(recurring.status)
+        ? recurring.status
+        : "cancelled",
+    }),
+  );
+
+  return {
+    ...row,
+    activities,
+    recurring_donations,
+  };
+}
 
 type DonorsPageViewModel = {
   profile: SessionProfile | null;
@@ -144,7 +232,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
-    void refetchDonors();
+    refetchDonors().catch(() => undefined);
   }, [refetchDonors]);
 
   const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
@@ -164,16 +252,11 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const donors = React.useMemo(
     () =>
-      (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),
+      (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(toDonor(row))),
     [donorsQuery.data],
   );
 
-  const error =
-    donorsQuery.error instanceof Error
-      ? donorsQuery.error.message
-      : donorsQuery.error
-        ? String(donorsQuery.error)
-        : null;
+  const error = donorsQuery.error ? donorsQuery.error.message : null;
 
   const handleRefreshDonors = React.useCallback(async () => {
     await Promise.all([
@@ -213,7 +296,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const selectedDonor = React.useMemo(
-    () => donors.find((d) => d.id === selectedDonorId) || null,
+    () => donors.find((d) => d.id === selectedDonorId) ?? null,
     [donors, selectedDonorId],
   );
 
@@ -243,7 +326,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     noteSession && isOpenFor(noteSession.donorId) ? noteSession : null;
 
   const copyToClipboard = React.useCallback((text: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(text).catch(() => undefined);
     toast.success(`${label} copied to clipboard`);
   }, []);
 
@@ -344,7 +427,7 @@ function useDonorsPageView(): DonorsPageViewModel {
             ? { ...previous, text: "", open: false }
             : previous,
         );
-        void handleRefreshDonors();
+        handleRefreshDonors().catch(() => undefined);
       } else if (isWorkerRecordNotSetUpError(outcome)) {
         refusedNotSetUp();
       } else {
