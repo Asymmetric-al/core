@@ -1,3 +1,5 @@
+import { toJsonObject } from "@asym/database/types";
+
 import { PDF_TEMPLATE_CATEGORIES } from "./answers";
 import type {
   PDF_TEMPLATE_ENGINES,
@@ -338,7 +340,7 @@ export async function createPdfTemplate(input: {
 }): Promise<PdfTemplateRow> {
   const { data, error } = await input.client.rpc("create_pdf_template", {
     p_tenant_id: input.tenantId,
-    p_payload: toTemplatePayload(input.template),
+    p_payload: toJsonObject(toTemplatePayload(input.template)),
   });
 
   if (error) {
@@ -357,7 +359,7 @@ export async function updatePdfTemplate(input: {
   const { data, error } = await input.client.rpc("update_pdf_template", {
     p_tenant_id: input.tenantId,
     p_template_id: input.templateId,
-    p_patch: toPatchPayload(input.patch),
+    p_patch: toJsonObject(toPatchPayload(input.patch)),
   });
 
   if (error) {

@@ -18,15 +18,33 @@ export type AdminSupabaseFluentFilterBuilder<
 > = AdminSupabaseFilterMethods<TRow, TSelf>;
 
 interface AdminSupabaseFilterMethods<TRow extends object, TSelf> {
-  eq(column: SupabaseColumn<TRow>, value: SupabaseFilterValue): TSelf;
-  neq(column: SupabaseColumn<TRow>, value: SupabaseFilterValue): TSelf;
-  gt(column: SupabaseColumn<TRow>, value: SupabaseFilterValue): TSelf;
-  lt(column: SupabaseColumn<TRow>, value: SupabaseFilterValue): TSelf;
-  gte(column: SupabaseColumn<TRow>, value: SupabaseFilterValue): TSelf;
-  lte(column: SupabaseColumn<TRow>, value: SupabaseFilterValue): TSelf;
-  in(
-    column: SupabaseColumn<TRow>,
-    values: readonly SupabaseFilterValue[],
+  eq<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
+  ): TSelf;
+  neq<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
+  ): TSelf;
+  gt<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
+  ): TSelf;
+  lt<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
+  ): TSelf;
+  gte<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
+  ): TSelf;
+  lte<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
+  ): TSelf;
+  in<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    values: readonly NonNullable<TRow[ColumnName]>[],
   ): TSelf;
   is(column: SupabaseColumn<TRow>, value: null): TSelf;
   not(
@@ -34,9 +52,9 @@ interface AdminSupabaseFilterMethods<TRow extends object, TSelf> {
     operator: string,
     value: SupabaseFilterValue,
   ): TSelf;
-  overlaps(
-    column: SupabaseColumn<TRow>,
-    value: readonly SupabaseFilterValue[],
+  overlaps<ColumnName extends SupabaseColumn<TRow>>(
+    column: ColumnName,
+    value: NonNullable<TRow[ColumnName]>,
   ): TSelf;
   /**
    * Raw PostgREST OR filter expression, for example:

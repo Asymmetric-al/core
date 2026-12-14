@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -384,11 +385,11 @@ async function readDirectoryRows(
 ) {
   const { data, error } = await sessionClient.rpc(
     "member_care_directory_rows",
-    {
+    rpcArgs("member_care_directory_rows", {
       p_tenant_id: tenantId,
       p_personnel_id: null,
       p_limit: MEMBER_CARE_DIRECTORY_LIMIT,
-    },
+    }),
   );
 
   if (error) {

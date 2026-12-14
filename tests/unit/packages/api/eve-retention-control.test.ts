@@ -305,7 +305,7 @@ describe("Eve retention controls", () => {
           holdType: "legal",
           reason: "Kept for review",
           scopeType: "run_summary",
-          sessionClient: { rpc },
+          sessionClient: { rpc } as never,
           targetId: "00000000-0000-4000-8000-0000000000c1",
         }),
       ).rejects.toThrow("eve_retention_mutation_failed");

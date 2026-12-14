@@ -1,4 +1,5 @@
 import { hasContextCapability } from "@asym/auth/context";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
 import {
@@ -28,12 +29,7 @@ import {
   workersFailure,
   workersOutcomeUnknown,
 } from "./contract";
-import type {
-  RpcError,
-  WorkerRow,
-  WorkersOperation,
-  WorkersRpcClient,
-} from "./contract";
+import type { RpcError, WorkerRow, WorkersOperation } from "./contract";
 import { normalizesToNothing } from "./safety-text";
 import {
   deliveryOf,
@@ -61,7 +57,7 @@ const codeOf = (error: RpcError | null) =>
 type Prepared<T> =
   | {
       ok: true;
-      client: WorkersRpcClient;
+      client: RequestSessionClient;
       assignmentId: string;
       row: WorkerRow;
       body: T;
@@ -172,15 +168,18 @@ export const POST_RESTRICT = withWorkersWrite(
 
       const { alias, level, doNotPublish, reason } = prepared.body;
 
-      const result = await prepared.client.rpc("restrict_worker_publication", {
-        p_tenant_id: auth.tenantId,
-        p_party_id: prepared.row.party_id,
-        p_security_level: level ?? null,
-        p_public_alias:
-          alias !== undefined && !normalizesToNothing(alias) ? alias : null,
-        p_do_not_publish: doNotPublish ?? null,
-        p_reason: reason,
-      });
+      const result = await prepared.client.rpc(
+        "restrict_worker_publication",
+        rpcArgs("restrict_worker_publication", {
+          p_tenant_id: auth.tenantId,
+          p_party_id: prepared.row.party_id,
+          p_security_level: level ?? null,
+          p_public_alias:
+            alias !== undefined && !normalizesToNothing(alias) ? alias : null,
+          p_do_not_publish: doNotPublish ?? null,
+          p_reason: reason,
+        }),
+      );
 
       return await answerAfterCommand(
         "restrict",
@@ -209,13 +208,16 @@ export const POST_LIFT = withWorkersWrite(
 
       const { level, clearDoNotPublish, reason } = prepared.body;
 
-      const result = await prepared.client.rpc("lift_worker_restriction", {
-        p_tenant_id: auth.tenantId,
-        p_party_id: prepared.row.party_id,
-        p_security_level: level ?? null,
-        p_clear_do_not_publish: clearDoNotPublish === true,
-        p_reason: reason,
-      });
+      const result = await prepared.client.rpc(
+        "lift_worker_restriction",
+        rpcArgs("lift_worker_restriction", {
+          p_tenant_id: auth.tenantId,
+          p_party_id: prepared.row.party_id,
+          p_security_level: level ?? null,
+          p_clear_do_not_publish: clearDoNotPublish === true,
+          p_reason: reason,
+        }),
+      );
 
       return await answerAfterCommand(
         "lift",
@@ -344,18 +346,21 @@ export const POST_CREATE = withWorkersWrite(
 
     const client = rpcClient(sessionClient);
 
-    const result = await client.rpc("create_worker", {
-      p_tenant_id: auth.tenantId,
-      p_display_name: displayName,
-      p_legal_name: legalName,
-      p_real_country: realCountry ?? null,
-      p_precise_location: preciseLocation ?? null,
-      p_security_level: level ?? null,
-      p_public_alias:
-        alias === undefined || normalizesToNothing(alias) ? null : alias,
-      p_legal_entity_id: legalEntityId ?? null,
-      p_reason: reason,
-    });
+    const result = await client.rpc(
+      "create_worker",
+      rpcArgs("create_worker", {
+        p_tenant_id: auth.tenantId,
+        p_display_name: displayName,
+        p_legal_name: legalName,
+        p_real_country: realCountry ?? null,
+        p_precise_location: preciseLocation ?? null,
+        p_security_level: level ?? null,
+        p_public_alias:
+          alias === undefined || normalizesToNothing(alias) ? null : alias,
+        p_legal_entity_id: legalEntityId ?? null,
+        p_reason: reason,
+      }),
+    );
 
     if (result.error) {
       return await refusal("create", result.error, requestId);
@@ -422,17 +427,20 @@ export const POST_INVITE = withWorkersWrite(
         });
       }
 
-      const { data, error } = await prepared.client.rpc("invite_worker", {
-        p_tenant_id: auth.tenantId,
-        p_email: email,
-        p_party_id: prepared.row.party_id,
-        p_display_name: null,
-        p_legal_name: null,
-        p_real_country: null,
-        p_precise_location: null,
-        p_legal_entity_id: null,
-        p_reason: reason,
-      });
+      const { data, error } = await prepared.client.rpc(
+        "invite_worker",
+        rpcArgs("invite_worker", {
+          p_tenant_id: auth.tenantId,
+          p_email: email,
+          p_party_id: prepared.row.party_id,
+          p_display_name: null,
+          p_legal_name: null,
+          p_real_country: null,
+          p_precise_location: null,
+          p_legal_entity_id: null,
+          p_reason: reason,
+        }),
+      );
 
       const staffRefusal = databaseStaffRefusal(error);
 

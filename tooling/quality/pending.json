@@ -24,12 +24,6 @@
   },
   {
     "rule": "anti-slop/no-chained-type-assertions",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-chained-type-assertions",
     "workspace": "packages/ui",
     "task": "RS-packages-ui",
     "count": 4

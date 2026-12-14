@@ -10,6 +10,7 @@ import type {
   RefundRecordContext,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 import type Stripe from "stripe";
 
 type SupabaseAdmin = AdminSupabaseClient;
@@ -532,7 +533,10 @@ async function finishLegacyRefundReviewAudit(
 
   const { error } = await supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .update({ recovery_context: context, updated_at: new Date().toISOString() })
+    .update({
+      recovery_context: toJsonObject(context),
+      updated_at: new Date().toISOString(),
+    })
     .eq("tenant_id", marked.tenant_id)
     .eq("id", marked.id)
     .eq("updated_at", marked.updated_at)
@@ -571,12 +575,12 @@ export async function adoptLegacyRefundForReview(input: {
       pending
         ? { updated_at: new Date().toISOString() }
         : {
-            recovery_context: {
+            recovery_context: toJsonObject({
               ...attempt.recoveryContext,
               needsPerson: true,
               reason,
               auditPending: true,
-            },
+            }),
             updated_at: new Date().toISOString(),
           },
     )
@@ -676,10 +680,10 @@ export async function appendContributionOperationAuditEvent(input: {
       resource_id: input.event.contributionId,
       source_surface: input.event.sourceSurface,
       reason: input.event.reason ?? null,
-      before_snapshot: input.event.beforeSummary ?? {},
-      after_snapshot: input.event.afterSummary ?? {},
-      provider_outcome: input.event.providerOutcome ?? {},
-      downstream_effects: input.event.downstreamEffects ?? {},
+      before_snapshot: toJsonObject(input.event.beforeSummary ?? {}),
+      after_snapshot: toJsonObject(input.event.afterSummary ?? {}),
+      provider_outcome: toJsonObject(input.event.providerOutcome ?? {}),
+      downstream_effects: toJsonObject(input.event.downstreamEffects ?? {}),
     })
     .select("id")
     .single();
@@ -710,9 +714,9 @@ export async function createContributionCorrectionRecord(input: {
       reason: input.correction.reason,
       source_surface: input.correction.sourceSurface,
       actor_profile_id: input.correction.actorProfileId,
-      before_summary: input.correction.beforeSummary ?? {},
-      after_summary: input.correction.afterSummary ?? {},
-      provider_outcome: input.correction.providerOutcome ?? {},
+      before_summary: toJsonObject(input.correction.beforeSummary ?? {}),
+      after_summary: toJsonObject(input.correction.afterSummary ?? {}),
+      provider_outcome: toJsonObject(input.correction.providerOutcome ?? {}),
       // Only applied corrections carry an applied timestamp; pending and
       // failed records must not imply the change took effect (#265).
       applied_at:

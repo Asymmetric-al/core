@@ -1,4 +1,5 @@
 import { visitorAddress } from "@asym/auth/visitor-address";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
 import { readCommentAuthors } from "./authors";
@@ -16,11 +17,14 @@ export const PATCH = withOperation<CommentContext>(
     const body = (await ensureJsonBody(request)) as { content?: string };
 
     const comment = await runCommand<{ user_id?: string | null } | null>(
-      sessionClient.rpc("update_admin_post_comment", {
-        p_tenant_id: auth.tenantId,
-        p_comment_id: commentId,
-        p_content: body.content ?? null,
-      }),
+      sessionClient.rpc(
+        "update_admin_post_comment",
+        rpcArgs("update_admin_post_comment", {
+          p_tenant_id: auth.tenantId,
+          p_comment_id: commentId,
+          p_content: body.content ?? null,
+        }),
+      ),
       { notFound: NOT_FOUND, fallback: "Failed to update comment" },
     );
 
@@ -46,12 +50,15 @@ export const DELETE = withOperation<CommentContext>(
   async ({ auth, request, sessionClient }, context) => {
     const { commentId } = await context!.params;
     await runCommand(
-      sessionClient.rpc("delete_admin_post_comment_thread", {
-        p_tenant_id: auth.tenantId,
-        p_comment_id: commentId,
-        p_ip_address: visitorAddress(request),
-        p_user_agent: request.headers.get("user-agent"),
-      }),
+      sessionClient.rpc(
+        "delete_admin_post_comment_thread",
+        rpcArgs("delete_admin_post_comment_thread", {
+          p_tenant_id: auth.tenantId,
+          p_comment_id: commentId,
+          p_ip_address: visitorAddress(request),
+          p_user_agent: request.headers.get("user-agent"),
+        }),
+      ),
       { notFound: NOT_FOUND, fallback: "Failed to delete comment" },
     );
 

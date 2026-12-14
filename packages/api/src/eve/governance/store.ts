@@ -17,6 +17,7 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveAuditEventRecord } from "../audit/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 const governanceStateRowSchema = z.object({
   release_enabled: z.boolean(),
@@ -148,7 +149,7 @@ export async function recordEveGovernanceDecision(input: {
       "record_eve_governance_decision_for_session",
       {
         p_tenant_id: input.tenantId,
-        p_record: {
+        p_record: toJsonObject({
           id: input.record.id,
           action: input.record.action,
           target: input.record.target ?? null,
@@ -158,7 +159,7 @@ export async function recordEveGovernanceDecision(input: {
           stateVersion: input.record.stateVersion ?? null,
           accountableTrigger: input.record.accountableTrigger ?? null,
           summary: input.record.summary ?? {},
-        },
+        }),
       },
     );
 
@@ -177,7 +178,7 @@ export async function recordEveGovernanceDecision(input: {
     const { error } = await commandClient(input.supabaseAdmin).rpc(
       "record_eve_governance_decision_for_worker",
       {
-        p_record: {
+        p_record: toJsonObject({
           id: input.record.id,
           action: input.record.action,
           target: input.record.target ?? null,
@@ -188,7 +189,7 @@ export async function recordEveGovernanceDecision(input: {
           initiatedByProfileId: input.record.initiatedByProfileId ?? null,
           accountableTrigger: input.record.accountableTrigger ?? null,
           summary: input.record.summary ?? {},
-        },
+        }),
       },
     );
 
@@ -212,7 +213,7 @@ export async function recordEveGovernanceDecision(input: {
       state_version: input.record.stateVersion ?? null,
       initiated_by_profile_id: input.record.initiatedByProfileId ?? null,
       accountable_trigger: input.record.accountableTrigger ?? null,
-      summary: input.record.summary ?? {},
+      summary: toJsonObject(input.record.summary ?? {}),
       updated_at: now,
     },
     { onConflict: "id" },

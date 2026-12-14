@@ -1,5 +1,7 @@
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
+import { isRecord } from "../shared/json-coerce";
+
 export async function readReceiptAttempt(
   client: AdminSupabaseClient,
   tenantId: string,
@@ -110,6 +112,7 @@ export function isLinkedReceiptReplay(
 ) {
   return (
     latest?.resend_of === parentId &&
-    latest.metadata?.receipt_resend_request_key === requestKey
+    isRecord(latest.metadata) &&
+    latest.metadata.receipt_resend_request_key === requestKey
   );
 }

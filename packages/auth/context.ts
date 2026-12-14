@@ -79,7 +79,7 @@ import type {
   RoleClass,
 } from "./principal/types";
 import type { RequestScope } from "@asym/database/request-scope-headers";
-import type { UserRole } from "@asym/database/types";
+import type { Database, UserRole } from "@asym/database/types";
 
 export interface AuthContext {
   userId: string | null;
@@ -118,14 +118,14 @@ export interface AuthContextOptions {
 
 export function createBearerSupabaseClient(
   token: string,
-): SupabaseClient | null {
+): SupabaseClient<Database> | null {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
     return null;
   }
 
-  return createClient(url, key, {
+  return createClient<Database>(url, key, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -140,7 +140,7 @@ export function createBearerSupabaseClient(
 
 async function createAuthContextClient(
   request?: Request,
-): Promise<SupabaseClient | null> {
+): Promise<SupabaseClient<Database> | null> {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
@@ -166,7 +166,7 @@ async function createAuthContextClient(
       return null;
     }
 
-    return createServerClient(
+    return createServerClient<Database>(
       url,
       key,
       sessionCookieClient(policy, {
@@ -199,7 +199,7 @@ async function createAuthContextClient(
       return null;
     }
 
-    return createServerClient(
+    return createServerClient<Database>(
       url,
       key,
       sessionCookieClient(policy, { getAll: () => requestCookies }).options,

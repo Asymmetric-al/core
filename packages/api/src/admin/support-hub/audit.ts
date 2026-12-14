@@ -1,3 +1,4 @@
+import { toJsonObject } from "@asym/database/types";
 import type { getAdminClient } from "@asym/database/supabase/admin";
 
 type SupportAuditClient = NonNullable<
@@ -21,7 +22,7 @@ function toAuditRow(entry: SupportAuditEntry) {
     actor_agent_id: null,
     verb: entry.verb,
     body: entry.body,
-    metadata: entry.metadata,
+    metadata: toJsonObject(entry.metadata),
   };
 }
 

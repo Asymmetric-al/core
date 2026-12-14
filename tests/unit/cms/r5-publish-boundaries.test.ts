@@ -60,7 +60,10 @@ function findFulfilBoundaryReferences(
   const dbFunctionCallers: string[] = [];
 
   for (const { rel, text } of entries) {
-    if (rel === "packages/api/src/cms/publish/fulfil.ts") {
+    if (
+      rel === "packages/api/src/cms/publish/fulfil.ts" ||
+      rel === "packages/database/types/supabase.generated.ts"
+    ) {
       continue;
     }
 

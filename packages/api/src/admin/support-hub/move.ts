@@ -6,7 +6,6 @@ import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 import type {
-  BulkMoveResult,
   MoveConversationResult,
   RetryFailedBulkMoveResult,
 } from "./move-service";
@@ -51,10 +50,6 @@ function assertMoveCommand(error: { code?: string; message?: string } | null) {
 
   throw new ApiHttpError(500, "Support move command failed.");
 }
-
-type BulkMoveCommandResult = Omit<BulkMoveResult, "batchOperationId"> & {
-  batchOperationId: string | null;
-};
 
 /**
  * Explicit audited Support Hub conversation move. Tenant scoping, reason
@@ -128,7 +123,7 @@ export const bulkMovePOST = withOperation(
 
     assertMoveCommand(error);
 
-    return NextResponse.json(data as BulkMoveCommandResult);
+    return NextResponse.json(data);
   },
   { capability: "admin.dashboard.access" },
 );

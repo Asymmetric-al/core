@@ -16,6 +16,7 @@ import type {
   ContributionSourceSurface,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdmin = AdminSupabaseClient;
 
@@ -414,7 +415,7 @@ async function insertApprovalNotifications(
         channel: notification.channel,
         kind: notification.kind,
         dedupe_key: notification.dedupeKey,
-        payload,
+        payload: toJsonObject(payload),
       })),
       { onConflict: "tenant_id,dedupe_key", ignoreDuplicates: true },
     )
@@ -462,10 +463,10 @@ async function appendApprovalAuditEvent(input: {
       resource_id: input.event.contributionId,
       source_surface: input.event.sourceSurface,
       reason: input.event.reason ?? null,
-      before_snapshot: input.event.beforeSummary ?? {},
-      after_snapshot: input.event.afterSummary ?? {},
-      provider_outcome: input.event.providerOutcome ?? {},
-      downstream_effects: input.event.downstreamEffects ?? {},
+      before_snapshot: toJsonObject(input.event.beforeSummary ?? {}),
+      after_snapshot: toJsonObject(input.event.afterSummary ?? {}),
+      provider_outcome: toJsonObject(input.event.providerOutcome ?? {}),
+      downstream_effects: toJsonObject(input.event.downstreamEffects ?? {}),
     })
     .select("id")
     .single();
@@ -532,7 +533,7 @@ async function ensurePendingCorrectionRequestSlaNotifications(input: {
         kind: notification.kind,
         dedupe_key: notification.dedupeKey,
       })),
-      p_payload: input.payload,
+      p_payload: toJsonObject(input.payload),
     },
   );
 

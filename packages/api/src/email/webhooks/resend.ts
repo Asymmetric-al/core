@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 import { verifyResendWebhookSignature } from "@asym/email";
 import type {
   ResendInboundEventData,
@@ -291,7 +292,7 @@ async function applyEvent(
 ): Promise<JsonRecord> {
   const { data, error } = await mailClient(supabaseAdmin).rpc(
     "mail_delivery_apply_event",
-    { p_event: event },
+    { p_event: toJsonObject(event) },
   );
 
   if (error) {

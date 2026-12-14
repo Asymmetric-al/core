@@ -5,6 +5,7 @@ import { z } from "zod";
 import { extractEmailAddress } from "../../email/address";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 export type InboundWorkerClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -153,7 +154,7 @@ export async function routeInboundToSupportHub(
 
   const { data, error } = await client.rpc(
     "inbound_email_route_to_support_hub",
-    {
+    rpcArgs("inbound_email_route_to_support_hub", {
       p_expected_tenant_id: parsed.data.tenantId,
       p_inbound_email_id: parsed.data.inboundEmailRowId,
       p_inbox_id: inboxId,
@@ -169,7 +170,7 @@ export async function routeInboundToSupportHub(
       p_body_text: parsed.data.bodyText,
       p_body_html: parsed.data.bodyHtml,
       p_received_at: parsed.data.receivedAt,
-    },
+    }),
   );
 
   if (error) {

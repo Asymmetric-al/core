@@ -1,5 +1,4 @@
 import {
-  receiptFileJobClient,
   resolveProductionReceiptRenderer,
   runReceiptFileJob,
 } from "../../receipt-files/render-job";
@@ -10,7 +9,7 @@ async function runWithAdminClient() {
   const client = requireWorkflowAdminClient("receipt_file_schedule");
 
   return await runReceiptFileJob({
-    client: receiptFileJobClient(client),
+    client,
     resolveRenderer: () => resolveProductionReceiptRenderer(),
   });
 }

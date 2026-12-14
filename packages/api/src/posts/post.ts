@@ -1,5 +1,6 @@
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { visitorAddress } from "@asym/auth/visitor-address";
+import { rpcArgs } from "@asym/database/types";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -62,18 +63,21 @@ const patchPost = withOperation<PostRouteContext>(
 
     const { data: answer, error: commandError } = await commandClient(
       sessionClient,
-    ).rpc("save_ministry_update", {
-      p_tenant_id: ctx.tenantId,
-      p_post_id: postId,
-      p_title: title ?? null,
-      p_content: normalizeStoredPostContent(content),
-      p_media: media ?? null,
-      p_visibility: visibility,
-      p_post_type: post_type ?? null,
-      p_publish: status === "published",
-      p_expected_updated_at: expected_updated_at ?? null,
-      p_expected_draft: autosave === true,
-    });
+    ).rpc(
+      "save_ministry_update",
+      rpcArgs("save_ministry_update", {
+        p_tenant_id: ctx.tenantId,
+        p_post_id: postId,
+        p_title: title ?? null,
+        p_content: normalizeStoredPostContent(content),
+        p_media: media ?? null,
+        p_visibility: visibility,
+        p_post_type: post_type ?? null,
+        p_publish: status === "published",
+        p_expected_updated_at: expected_updated_at ?? null,
+        p_expected_draft: autosave === true,
+      }),
+    );
 
     if (commandError) {
       if (commandError.code === "40001") {
@@ -150,12 +154,12 @@ const deletePost = withOperation<PostRouteContext>(
 
     const { data: deleted, error } = await commandClient(sessionClient).rpc(
       "delete_own_ministry_update",
-      {
+      rpcArgs("delete_own_ministry_update", {
         p_tenant_id: ctx.tenantId,
         p_post_id: postId,
         p_ip_address: visitorAddress(request),
         p_user_agent: request.headers.get("user-agent"),
-      },
+      }),
     );
 
     if (error) {
