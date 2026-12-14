@@ -218,6 +218,15 @@
     "database": "generated"
   },
   {
+    "file": "apps/admin/src/cms/tenancy/publish-read-client.ts",
+    "scope": "production",
+    "line": 90,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "toPublishReadClient",
+    "database": "structural"
+  },
+  {
     "file": "apps/admin/src/cms/tenancy/tenant-scoped.ts",
     "scope": "production",
     "line": 245,
@@ -7298,6 +7307,24 @@
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/apps/admin/al-2728-behavior-preservation.test.ts",
+    "scope": "test",
+    "line": 161,
+    "column": 23,
+    "kind": "call",
+    "name": "toPublishReadClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/apps/admin/al-2728-behavior-preservation.test.ts",
+    "scope": "test",
+    "line": 175,
+    "column": 23,
+    "kind": "call",
+    "name": "toPublishReadClient",
+    "database": "structural"
   },
   {
     "file": "tests/unit/apps/admin/web-studio-core-session-host.test.ts",
