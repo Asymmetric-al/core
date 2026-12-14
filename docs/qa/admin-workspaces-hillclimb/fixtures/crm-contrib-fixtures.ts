@@ -2813,13 +2813,9 @@ for (const [index, donor] of DONORS.entries()) {
 
 function profileForDonor(donor: DonorRecord | null) {
   if (!donor?.profile_id) return null;
-  const [first, ...rest] = donor.name.split(" ");
   return {
     display_name: donor.type === "individual" ? donor.name : null,
-    first_name: donor.type === "individual" ? (first ?? null) : null,
-    last_name: donor.type === "individual" ? rest.join(" ") || null : null,
     email: donor.email,
-    avatar_url: null,
   };
 }
 
@@ -2867,7 +2863,6 @@ function buildHubRow(donation: DonationRecord): ContributionGridRow {
           status: staged.status,
           review_reason: staged.review_reason,
           receipt_status: staged.receipt_status,
-          receipt_send_log_id: staged.receipt_send_log_id,
           crm_post_status: staged.crm_post_status,
         }
       : null,
