@@ -1,4 +1,5 @@
 import { eveSharedContextWriteSchema } from "./schema";
+import { isPlainObject, isString } from "../value-guards";
 
 import type {
   EveSharedContextClaim,
@@ -6,6 +7,8 @@ import type {
   EveSharedContextRisk,
 } from "./types";
 import type { EveSpecialistId } from "../subagent-catalog/types";
+import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
 // The shared-context contract forbids "secrets, credentials, payment data,
 // donor/customer PII, private keys, one-time codes, sensitive tenant facts, raw
@@ -24,21 +27,33 @@ const FORBIDDEN_VALUE_PATTERNS = [
   /\b(?:otp|one[- ]time code)\b\s*[:=]?\s*\d{4,8}\b/iu,
 ] as const;
 
+export interface EvePreparedSharedContextClaim {
+  claim: EveSharedContextClaim;
+  conflict?: EveSharedContextConflict;
+}
+
 export class EveSharedContextValidationError extends Error {
+  readonly code: "forbidden_sensitive_content" | "invalid_context_write";
+
   constructor(
-    readonly code: "forbidden_sensitive_content" | "invalid_context_write",
+    code: "forbidden_sensitive_content" | "invalid_context_write",
     message: string,
   ) {
     super(message);
+    this.code = code;
+    this.name = "EveSharedContextValidationError";
   }
 }
 
-function containsForbiddenContent(value: unknown, key?: string): boolean {
+function containsForbiddenContent(
+  value: Json | undefined,
+  key?: string,
+): boolean {
   if (key && FORBIDDEN_KEY_PATTERN.test(key)) {
     return true;
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     return FORBIDDEN_VALUE_PATTERNS.some((pattern) => pattern.test(value));
   }
 
@@ -46,7 +61,7 @@ function containsForbiddenContent(value: unknown, key?: string): boolean {
     return value.some((entry) => containsForbiddenContent(entry));
   }
 
-  if (value && typeof value === "object") {
+  if (isPlainObject(value)) {
     return Object.entries(value).some(([entryKey, entry]) =>
       containsForbiddenContent(entry, entryKey),
     );
@@ -73,10 +88,7 @@ export function prepareEveSharedContextClaim(input: {
   tenantId: string;
   write: unknown;
   writerSubagentId: EveSpecialistId;
-}): {
-  claim: EveSharedContextClaim;
-  conflict?: EveSharedContextConflict;
-} {
+}): EvePreparedSharedContextClaim {
   const parsed = eveSharedContextWriteSchema.safeParse(input.write);
 
   if (!parsed.success) {
@@ -88,7 +100,7 @@ export function prepareEveSharedContextClaim(input: {
 
   const contentToValidate = { ...parsed.data, relatedClaimIds: [] };
 
-  if (containsForbiddenContent(contentToValidate)) {
+  if (containsForbiddenContent(toJson(contentToValidate))) {
     throw new EveSharedContextValidationError(
       "forbidden_sensitive_content",
       "Sensitive content is forbidden in shared run context.",
@@ -112,31 +124,31 @@ export function prepareEveSharedContextClaim(input: {
     claim.relatedClaimIds.includes(candidate.id),
   );
 
-  if (claim.relationship !== "independent") {
-    if (
-      related.length !== claim.relatedClaimIds.length ||
+  if (
+    claim.relationship !== "independent" &&
+    (related.length !== claim.relatedClaimIds.length ||
       related.some(
         (candidate) =>
           candidate.fieldPath !== claim.fieldPath ||
           candidate.rootSessionId !== claim.rootSessionId ||
           candidate.tenantId !== claim.tenantId,
-      )
-    ) {
-      throw new EveSharedContextValidationError(
-        "invalid_context_write",
-        "A relationship may reference only visible claims for the same field and run.",
-      );
-    }
+      ))
+  ) {
+    throw new EveSharedContextValidationError(
+      "invalid_context_write",
+      "A relationship may reference only visible claims for the same field and run.",
+    );
   }
 
   if (claim.relationship !== "contradicts") {
     return { claim };
   }
 
-  const risk = related.reduce(
-    (current, candidate) => highestRisk(current, candidate.risk),
-    claim.risk,
-  );
+  let risk = claim.risk;
+
+  for (const candidate of related) {
+    risk = highestRisk(risk, candidate.risk);
+  }
 
   return {
     claim,

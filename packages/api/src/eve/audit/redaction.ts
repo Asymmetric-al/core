@@ -1,3 +1,12 @@
+import type {
+  EveAuditDebugMetadata,
+  EveAuditJsonValue,
+  EveAuditRedactedMetadata,
+} from "./types";
+import { isBoolean, isNumber, isString } from "../value-guards";
+
+import type { Json, JsonObject } from "@asym/database/types";
+
 const REDACTION_VERSION = "eve-audit-v1" as const;
 const REDACTED = "[redacted]";
 const MAX_DEPTH = 6;
@@ -32,7 +41,7 @@ const NUMBER_VALUE_PATTERNS: [RegExp, string][] = [
   [/\b(?:\d[ -]*?){13,19}\b/g, "[redacted-payment-number]"],
 ];
 
-const IDENTIFIER_SHAPE_PATTERN =
+const IDENTIFIER_CANDIDATE_PATTERN =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 const IDENTIFIER_PATTERN =
@@ -55,7 +64,7 @@ function replaceNumbersOutsideIdentifiers(value: string): string {
   let sanitized = "";
   let from = 0;
 
-  for (const match of value.matchAll(IDENTIFIER_SHAPE_PATTERN)) {
+  for (const match of value.matchAll(IDENTIFIER_CANDIDATE_PATTERN)) {
     if (!IDENTIFIER_PATTERN.test(match[0])) {
       sanitized += replaceNumbers(
         value.slice(from, match.index + match[0].length),
@@ -101,29 +110,31 @@ export function redactEveArtifactText(value: string): string {
   return replaceSensitiveStringValues(redactedLabels);
 }
 
+function isAuditArray(
+  value: EveAuditJsonValue,
+): value is readonly EveAuditJsonValue[] {
+  return Array.isArray(value);
+}
+
 function redactEveValue(
-  value: unknown,
+  value: EveAuditJsonValue,
   depth: number,
   redactMessageBodies: boolean,
   insideMessages: boolean,
-): unknown {
+): Json {
   if (depth > MAX_DEPTH) {
     return "[depth-limited]";
   }
 
-  if (typeof value === "string") {
+  if (isString(value)) {
     return sanitizeString(value);
   }
 
-  if (
-    value === null ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
+  if (value === null || isNumber(value) || isBoolean(value)) {
     return value;
   }
 
-  if (Array.isArray(value)) {
+  if (isAuditArray(value)) {
     return value
       .slice(0, MAX_ARRAY_ITEMS)
       .map((item) =>
@@ -131,21 +142,19 @@ function redactEveValue(
       );
   }
 
-  if (typeof value !== "object") {
-    return String(value);
+  if (value === undefined) {
+    return "undefined";
   }
 
-  const entries = Object.entries(value as Record<string, unknown>).slice(
-    0,
-    MAX_OBJECT_KEYS,
-  );
+  const entries = Object.entries(value).slice(0, MAX_OBJECT_KEYS);
 
   const messageObject =
     redactMessageBodies && (insideMessages || Object.hasOwn(value, "role"));
 
-  return Object.fromEntries(
-    entries.map(([key, childValue]) => [
-      key,
+  const redacted: JsonObject = {};
+
+  for (const [key, childValue] of entries) {
+    redacted[key] =
       SENSITIVE_KEY_PATTERN.test(key) ||
       AUTHORITATIVE_KEY_PATTERN.test(key) ||
       (messageObject && /^content$/i.test(key))
@@ -155,24 +164,43 @@ function redactEveValue(
             depth + 1,
             redactMessageBodies,
             /^messages$/i.test(key),
-          ),
-    ]),
-  );
+          );
+  }
+
+  return redacted;
 }
 
-export function redactEveAuditValue(value: unknown, depth = 0): unknown {
+export function redactEveAuditValue(value: EveAuditJsonValue, depth = 0): Json {
   return redactEveValue(value, depth, false, false);
 }
 
+export function redactEveAuditObject(
+  value: EveAuditDebugMetadata,
+): EveAuditRedactedMetadata {
+  const redacted: EveAuditRedactedMetadata = {};
+
+  for (const [key, childValue] of Object.entries(value).slice(
+    0,
+    MAX_OBJECT_KEYS,
+  )) {
+    redacted[key] =
+      SENSITIVE_KEY_PATTERN.test(key) || AUTHORITATIVE_KEY_PATTERN.test(key)
+        ? REDACTED
+        : redactEveValue(childValue, 1, false, /^messages$/i.test(key));
+  }
+
+  return redacted;
+}
+
 /** Redact audit-sensitive fields plus bodies in message-shaped replay JSON. */
-export function redactEveReplayValue(value: unknown): unknown {
+export function redactEveReplayValue(value: EveAuditJsonValue): Json {
   return redactEveValue(value, 0, true, false);
 }
 
-export function summarizeEveAuditValue(value: unknown): string {
+export function summarizeEveAuditValue(value: EveAuditJsonValue): string {
   const redacted = redactEveAuditValue(value);
 
-  if (typeof redacted === "string") {
+  if (isString(redacted)) {
     return redacted;
   }
 

@@ -79,6 +79,17 @@ export const EVE_LAUNCH_RUNBOOKS = {
   state_inspection: "docs/guides/operations/eve-launch.md",
 } as const;
 
+export const EVE_LAUNCH_RUNBOOK_IDS = [
+  "activation",
+  "approvals_and_budgets",
+  "audit_and_replay",
+  "emergency_and_kill_switches",
+  "notifications",
+  "retention_and_holds",
+  "rollback_and_recovery",
+  "state_inspection",
+] as const;
+
 export type EveLaunchRunbookId = keyof typeof EVE_LAUNCH_RUNBOOKS;
 
 export const EVE_LAUNCH_CANARY_IDS = [
@@ -205,7 +216,7 @@ export interface EveLaunchRecord {
   activatedAt: string;
   activatedByProfileId: string;
   canaryDeadline: string;
-  canaryResults?: Record<EveLaunchCanaryId, boolean>;
+  canaryResults?: Record<string, boolean>;
   closedAt?: string;
   id: string;
   manifestId: string;

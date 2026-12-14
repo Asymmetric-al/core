@@ -23,7 +23,6 @@ import {
   loadActiveEveModelPolicyBinding,
   loadEveLaunchAdminView,
 } from "./store";
-import { EVE_LAUNCH_CANARY_IDS } from "./types";
 import { readJsonBodyOrNull, toErrorResponse } from "../../shared/http-errors";
 import {
   createRequestSessionClient,
@@ -39,11 +38,14 @@ import { loadEveGovernanceSnapshot } from "../governance";
 const safeReason = eveLaunchSafeTextSchema;
 
 const canaryResultsSchema = z
-  .object(
-    Object.fromEntries(
-      EVE_LAUNCH_CANARY_IDS.map((id) => [id, z.boolean()]),
-    ) as Record<(typeof EVE_LAUNCH_CANARY_IDS)[number], z.ZodBoolean>,
-  )
+  .object({
+    audit_recorded: z.boolean(),
+    budget_enforced: z.boolean(),
+    non_destructive_canary: z.boolean(),
+    notification_safe: z.boolean(),
+    state_visible: z.boolean(),
+    trigger_gate_current: z.boolean(),
+  })
   .strict();
 
 const mutationSchema = z.discriminatedUnion("kind", [
@@ -62,7 +64,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
       expectedStateVersion: z.number().int().positive(),
       justification: safeReason,
       kind: z.literal("activate"),
-      manifestId: z.string().uuid(),
+      manifestId: z.uuid(),
     })
     .strict(),
   z
@@ -76,7 +78,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("canary"),
-      launchId: z.string().uuid(),
+      launchId: z.uuid(),
       reason: safeReason,
       results: canaryResultsSchema,
       status: z.enum(["completed", "failed"]),
@@ -216,20 +218,18 @@ export const POST = withPlatformOperation(
           sessionClient,
         });
       } else if (data.kind === "safety_control") {
-        if (data.mode === "emergency_off") {
-          await engageEveEmergencyOff({
-            expectedStateVersion: data.expectedStateVersion,
-            reason: data.reason,
-            sessionClient,
-          });
-        } else {
-          await setEveReleaseControl({
-            expectedStateVersion: data.expectedStateVersion,
-            mode: data.mode,
-            reason: data.reason,
-            sessionClient,
-          });
-        }
+        await (data.mode === "emergency_off"
+          ? engageEveEmergencyOff({
+              expectedStateVersion: data.expectedStateVersion,
+              reason: data.reason,
+              sessionClient,
+            })
+          : setEveReleaseControl({
+              expectedStateVersion: data.expectedStateVersion,
+              mode: data.mode,
+              reason: data.reason,
+              sessionClient,
+            }));
       } else {
         await closeEveLaunchCanary({
           auth,

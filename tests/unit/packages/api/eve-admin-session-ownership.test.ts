@@ -11,6 +11,7 @@ import { createAdminEveSessionIdentity } from "../../../../packages/api/src/eve/
 import {
   assertEveSessionOwnership,
   claimEveSessionOwnership,
+  loadEveSessionOwnership,
 } from "../../../../packages/api/src/eve/session-ownership/store";
 
 import type { AuthContext } from "@asym/auth/context";
@@ -221,6 +222,19 @@ describe("Eve admin auth and session ownership", () => {
     ).toBeNull();
   });
 
+  it("refuses a stored snapshot with an unknown role (fails closed)", () => {
+    const snapshot = toEveSessionAuthSnapshot(adminIdentity());
+    expect(
+      identityFromEveSessionAuthSnapshot({
+        ...snapshot,
+        attributes: {
+          ...snapshot.attributes,
+          role: "forged_role",
+        },
+      }),
+    ).toBeNull();
+  });
+
   // AL-2675: the context carries no profile role, and a primary role name
   // does not authorize an admin session without the flagged staff row.
   it.each(["donor", "missionary"] as const)(
@@ -397,5 +411,18 @@ describe("Eve admin auth and session ownership", () => {
         supabaseAdmin: client as unknown as AdminSupabaseClient,
       }),
     ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("rejects malformed ownership rows when loading session ownership", async () => {
+    const { client } = readClient(
+      ownershipRow({ identity_mode: "unexpected" }),
+    );
+
+    await expect(
+      loadEveSessionOwnership({
+        sessionId: "session-owned",
+        supabaseAdmin: client as unknown as AdminSupabaseClient,
+      }),
+    ).rejects.toThrow();
   });
 });

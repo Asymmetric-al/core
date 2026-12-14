@@ -4,7 +4,7 @@ import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_ENVIRONMENTS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
-  EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_SLICE_IDS,
 } from "./types";
 
@@ -36,7 +36,7 @@ export const eveLaunchTargetSchema = z
 const evidenceSchema = z
   .object({
     digest: z.string().regex(/^[0-9a-f]{64}$/u),
-    expiresAt: z.string().datetime({ offset: true }),
+    expiresAt: z.iso.datetime({ offset: true }),
     kind: z.enum([
       "audit_event",
       "ci_check",
@@ -45,7 +45,7 @@ const evidenceSchema = z
       "runbook_check",
       "test_report",
     ]),
-    observedAt: z.string().datetime({ offset: true }),
+    observedAt: z.iso.datetime({ offset: true }),
     reference: eveLaunchSafeTextSchema,
     result: z.enum(["failed", "passed"]),
     summary: eveLaunchSafeTextSchema,
@@ -67,12 +67,7 @@ const runbookSchema = z
         message:
           "Launch evidence must contain only safe summaries and references.",
       }),
-    runbookId: z.enum(
-      Object.keys(EVE_LAUNCH_RUNBOOKS) as [
-        keyof typeof EVE_LAUNCH_RUNBOOKS,
-        ...(keyof typeof EVE_LAUNCH_RUNBOOKS)[],
-      ],
-    ),
+    runbookId: z.enum(EVE_LAUNCH_RUNBOOK_IDS),
   })
   .strict();
 
@@ -86,8 +81,8 @@ export const eveLaunchManifestDocumentSchema = z
         })
         .strict(),
     ),
-    expiresAt: z.string().datetime({ offset: true }),
-    generatedAt: z.string().datetime({ offset: true }),
+    expiresAt: z.iso.datetime({ offset: true }),
+    generatedAt: z.iso.datetime({ offset: true }),
     observations: z.array(eveLaunchSafeTextSchema).max(20),
     reversal: z.array(
       z
@@ -106,12 +101,7 @@ export const eveLaunchManifestDocumentSchema = z
           implementationRevision: z.string().regex(/^[0-9a-f]{40}$/u),
           operationalEvidence: evidenceSchema,
           responsibleReviewer: eveLaunchSafeTextSchema,
-          runbookId: z.enum(
-            Object.keys(EVE_LAUNCH_RUNBOOKS) as [
-              keyof typeof EVE_LAUNCH_RUNBOOKS,
-              ...(keyof typeof EVE_LAUNCH_RUNBOOKS)[],
-            ],
-          ),
+          runbookId: z.enum(EVE_LAUNCH_RUNBOOK_IDS),
           sliceId: z.enum(EVE_LAUNCH_SLICE_IDS),
           status: z.enum(["draft_only", "implemented", "open_work"]),
         })
@@ -137,7 +127,7 @@ export const eveLaunchStoredManifestDocumentSchema =
 export const eveLaunchReviewSchema = z
   .object({
     decision: z.enum(["approved", "rejected"]),
-    manifestId: z.string().uuid(),
+    manifestId: z.uuid(),
     reviewerRole: z.enum(["release", "security"]),
     summary: eveLaunchSafeTextSchema,
   })
@@ -147,7 +137,7 @@ export const eveLaunchPermissionMutationSchema = z
   .object({
     enabled: z.boolean(),
     permission: z.enum(["release.review", "release.activate"]),
-    profileId: z.string().uuid(),
+    profileId: z.uuid(),
     reason: eveLaunchSafeTextSchema,
   })
   .strict();

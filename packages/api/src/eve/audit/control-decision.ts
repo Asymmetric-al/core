@@ -4,6 +4,7 @@ import { createEveAuditStore, createSessionEveAuditStore } from "./store";
 import type {
   EveAuditDecisionSummaryInput,
   EveAuditEventRecord,
+  EveAuditJsonValue,
   EveAuditPolicySnapshot,
   EveAuditResult,
   EveVerifiedAuditIdentity,
@@ -13,7 +14,7 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export interface EveControlDecisionDebug {
   source: string;
-  [key: string]: unknown;
+  [key: string]: EveAuditJsonValue;
 }
 
 export interface EveControlDecisionInput {

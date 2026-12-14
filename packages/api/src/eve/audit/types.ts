@@ -1,4 +1,19 @@
-import type { UserRole } from "@asym/database/types";
+import type { Json, UserRole } from "@asym/database/types";
+
+export type EveAuditJsonValue =
+  | boolean
+  | number
+  | string
+  | null
+  | undefined
+  | readonly EveAuditJsonValue[]
+  | { readonly [key: string]: EveAuditJsonValue };
+
+export type EveAuditDebugMetadata = {
+  readonly [key: string]: EveAuditJsonValue;
+};
+
+export type EveAuditRedactedMetadata = Record<string, Json>;
 
 export const EVE_AUDIT_IDENTITY_MODES = [
   "admin",
@@ -18,7 +33,7 @@ export const EVE_AUDIT_RESULTS = [
 
 export type EveAuditResult = (typeof EVE_AUDIT_RESULTS)[number];
 
-declare const verifiedIdentity: unique symbol;
+export const verifiedAuditIdentityBrand = Symbol("eve.verifiedAuditIdentity");
 
 /**
  * An identity constructed from an authenticated route, service configuration,
@@ -26,7 +41,7 @@ declare const verifiedIdentity: unique symbol;
  * this type without deliberately bypassing TypeScript at the server boundary.
  */
 export interface EveVerifiedAuditIdentity {
-  readonly [verifiedIdentity]: true;
+  readonly [verifiedAuditIdentityBrand]: true;
   actorId: string;
   actorProfileId?: string;
   actorRole?: UserRole;
@@ -63,7 +78,7 @@ export interface EveAuditEventInput {
   evidence: unknown;
   change: unknown;
   decision: EveAuditDecisionSummaryInput;
-  debug?: Record<string, unknown>;
+  debug?: EveAuditDebugMetadata;
 }
 
 export interface EveAuditEventRecord {
@@ -88,11 +103,11 @@ export interface EveAuditEventRecord {
   evidenceSummary: string;
   changeSummary: string;
   decisionSummary: string;
-  debugMetadata: Record<string, unknown>;
+  debugMetadata: EveAuditRedactedMetadata;
   redactionVersion: "eve-audit-v1";
   createdAt: string;
 }
 
 export interface EveAuditStore {
-  append(record: EveAuditEventRecord): Promise<void>;
+  append: (record: EveAuditEventRecord) => Promise<void>;
 }

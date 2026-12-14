@@ -24,6 +24,7 @@ import {
   removeExpiredEveReplayArtifactObject,
   uploadEveReplayArtifactObject,
 } from "../../storage/media-store";
+import { assertNever } from "../value-guards";
 
 export const GET = withOperation(
   async ({ auth, requestId, sessionClient }) => {
@@ -50,11 +51,9 @@ export const POST = withOperation(
         await ensureJsonBody(request),
       );
 
-      let result: unknown;
-
       switch (mutation.action) {
         case "store_artifact": {
-          result = await storeEveReplayArtifact({
+          const result = await storeEveReplayArtifact({
             artifactKind: mutation.artifactKind,
             content: mutation.content,
             redactedSummary: mutation.redactedSummary,
@@ -67,22 +66,24 @@ export const POST = withOperation(
                 removeEveReplayArtifactObject(auth, removeInput),
             },
           });
-          break;
+
+          return NextResponse.json({ result, requestId });
         }
 
         case "download_artifact": {
-          result = await createEveReplayDownload({
+          const result = await createEveReplayDownload({
             auth,
             sessionClient,
             createSignedUrl: (signInput) =>
               createEveReplayArtifactSignedUrl(auth, signInput),
             ...mutation,
           });
-          break;
+
+          return NextResponse.json({ result, requestId });
         }
 
         case "set_hold": {
-          result = {
+          const result = {
             holdId: await setEveRetentionHold({
               holdType: mutation.holdType,
               reason: mutation.reason,
@@ -91,7 +92,8 @@ export const POST = withOperation(
               targetId: mutation.targetId,
             }),
           };
-          break;
+
+          return NextResponse.json({ result, requestId });
         }
 
         case "clear_hold": {
@@ -136,9 +138,11 @@ export const POST = withOperation(
             requestId,
           } satisfies EveRetentionExpiryAnswer);
         }
-      }
 
-      return NextResponse.json({ result, requestId });
+        default: {
+          return assertNever(mutation);
+        }
+      }
     } catch (error) {
       return toErrorResponse(
         error,

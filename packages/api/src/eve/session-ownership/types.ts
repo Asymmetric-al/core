@@ -1,10 +1,12 @@
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { MembershipRole, UserRole } from "@asym/database/types";
 
-declare const verifiedEveSessionIdentity: unique symbol;
+export const verifiedEveSessionIdentityBrand = Symbol(
+  "eve.verifiedSessionIdentity",
+);
 
 interface EveSessionIdentityBase {
-  readonly [verifiedEveSessionIdentity]: true;
+  readonly [verifiedEveSessionIdentityBrand]: true;
   actorId: string;
   identityMode: "admin" | "service";
   initiatorId: string;

@@ -26,7 +26,7 @@ const mutationSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     kind: z.literal("recipient"),
-    profileId: z.string().uuid(),
+    profileId: z.uuid(),
     enabled: z.boolean(),
     optedOut: z.boolean(),
   }),
@@ -82,19 +82,17 @@ export const PATCH = withOperation(
     }
 
     try {
-      if (parsed.data.kind === "channel") {
-        await updateEveNotificationChannel({
-          ...parsed.data,
-          requestId,
-          sessionClient,
-        });
-      } else {
-        await setEveNotificationRecipient({
-          ...parsed.data,
-          requestId,
-          sessionClient,
-        });
-      }
+      await (parsed.data.kind === "channel"
+        ? updateEveNotificationChannel({
+            ...parsed.data,
+            requestId,
+            sessionClient,
+          })
+        : setEveNotificationRecipient({
+            ...parsed.data,
+            requestId,
+            sessionClient,
+          }));
 
       return NextResponse.json({
         ...(await adminView({ sessionClient, tenantId: auth.tenantId })),

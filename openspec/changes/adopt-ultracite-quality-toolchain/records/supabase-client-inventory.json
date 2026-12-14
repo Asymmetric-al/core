@@ -1800,8 +1800,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 168,
-    "column": 13,
+    "line": 179,
+    "column": 18,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1809,8 +1809,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 245,
-    "column": 13,
+    "line": 272,
+    "column": 18,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1818,8 +1818,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 306,
-    "column": 13,
+    "line": 361,
+    "column": 24,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1827,8 +1827,8 @@
   {
     "file": "packages/api/src/eve/admin-memory/control.ts",
     "scope": "production",
-    "line": 340,
-    "column": 13,
+    "line": 399,
+    "column": 24,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1836,7 +1836,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 115,
+    "line": 116,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1845,7 +1845,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 167,
+    "line": 194,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1854,7 +1854,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 235,
+    "line": 236,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1863,7 +1863,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 307,
+    "line": 308,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1872,7 +1872,7 @@
   {
     "file": "packages/api/src/eve/approval-budget/control.ts",
     "scope": "production",
-    "line": 388,
+    "line": 393,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1899,7 +1899,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 339,
+    "line": 341,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1908,7 +1908,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 364,
+    "line": 366,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -1917,7 +1917,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 396,
+    "line": 398,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1926,7 +1926,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 420,
+    "line": 422,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1935,7 +1935,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 445,
+    "line": 447,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1944,7 +1944,7 @@
   {
     "file": "packages/api/src/eve/engineering-monitors/store.ts",
     "scope": "production",
-    "line": 466,
+    "line": 468,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -1953,8 +1953,8 @@
   {
     "file": "packages/api/src/eve/governance/control.ts",
     "scope": "production",
-    "line": 82,
-    "column": 13,
+    "line": 51,
+    "column": 18,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -1962,7 +1962,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 82,
+    "line": 85,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1971,7 +1971,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 103,
+    "line": 106,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -1980,7 +1980,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 148,
+    "line": 153,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1989,7 +1989,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 178,
+    "line": 183,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -1998,7 +1998,7 @@
   {
     "file": "packages/api/src/eve/governance/store.ts",
     "scope": "production",
-    "line": 308,
+    "line": 313,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2007,7 +2007,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/control.ts",
     "scope": "production",
-    "line": 53,
+    "line": 54,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2016,7 +2016,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/route.ts",
     "scope": "production",
-    "line": 183,
+    "line": 185,
     "column": 35,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -2025,7 +2025,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 104,
+    "line": 103,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2034,7 +2034,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 286,
+    "line": 283,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2043,7 +2043,7 @@
   {
     "file": "packages/api/src/eve/launch-readiness/store.ts",
     "scope": "production",
-    "line": 448,
+    "line": 451,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -2052,7 +2052,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 158,
+    "line": 159,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2061,7 +2061,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 232,
+    "line": 233,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2070,7 +2070,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 295,
+    "line": 296,
     "column": 15,
     "kind": "call",
     "name": "commandClient",
@@ -2079,7 +2079,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 299,
+    "line": 300,
     "column": 15,
     "kind": "call",
     "name": "commandClient",
@@ -2088,7 +2088,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 348,
+    "line": 349,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2097,7 +2097,7 @@
   {
     "file": "packages/api/src/eve/model-policy/control.ts",
     "scope": "production",
-    "line": 409,
+    "line": 410,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2106,7 +2106,7 @@
   {
     "file": "packages/api/src/eve/model-policy/store.ts",
     "scope": "production",
-    "line": 115,
+    "line": 111,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2115,7 +2115,7 @@
   {
     "file": "packages/api/src/eve/model-policy/store.ts",
     "scope": "production",
-    "line": 189,
+    "line": 186,
     "column": 35,
     "kind": "call",
     "name": "commandClient",
@@ -2124,8 +2124,8 @@
   {
     "file": "packages/api/src/eve/notifications/delivery.ts",
     "scope": "production",
-    "line": 533,
-    "column": 5,
+    "line": 562,
+    "column": 7,
     "kind": "call",
     "name": "mailClient",
     "database": "generated"
@@ -2133,7 +2133,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 166,
+    "line": 174,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2142,7 +2142,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 415,
+    "line": 406,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -2151,7 +2151,7 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 439,
+    "line": 430,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -2160,17 +2160,8 @@
   {
     "file": "packages/api/src/eve/notifications/store.ts",
     "scope": "production",
-    "line": 835,
-    "column": 7,
-    "kind": "call",
-    "name": "commandClient",
-    "database": "generated"
-  },
-  {
-    "file": "packages/api/src/eve/notifications/store.ts",
-    "scope": "production",
-    "line": 837,
-    "column": 9,
+    "line": 829,
+    "column": 21,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -2178,7 +2169,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 152,
+    "line": 193,
     "column": 18,
     "kind": "call",
     "name": "commandClient",
@@ -2187,7 +2178,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 321,
+    "line": 355,
     "column": 33,
     "kind": "call",
     "name": "commandClient",
@@ -2196,7 +2187,7 @@
   {
     "file": "packages/api/src/eve/retention/control.ts",
     "scope": "production",
-    "line": 345,
+    "line": 379,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -2205,7 +2196,7 @@
   {
     "file": "packages/api/src/eve/retention/expiry.ts",
     "scope": "production",
-    "line": 274,
+    "line": 277,
     "column": 12,
     "kind": "call",
     "name": "commandClient",
@@ -2223,7 +2214,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 126,
+    "line": 136,
     "column": 20,
     "kind": "factory",
     "name": "createServerClient",
@@ -2233,7 +2224,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 185,
+    "line": 195,
     "column": 1,
     "kind": "wrapper",
     "name": "createAdminEveSessionIdentity",
@@ -2242,7 +2233,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 220,
+    "line": 234,
     "column": 1,
     "kind": "wrapper",
     "name": "resolveAdminEveSessionIdentityWithClient",
@@ -2251,7 +2242,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 229,
+    "line": 243,
     "column": 12,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -2260,7 +2251,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 235,
+    "line": 249,
     "column": 20,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -2269,7 +2260,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 250,
+    "line": 264,
     "column": 9,
     "kind": "call",
     "name": "createBearerSessionClient",
@@ -2278,7 +2269,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 262,
+    "line": 281,
     "column": 1,
     "kind": "wrapper",
     "name": "resolveAdminEveSessionIdentity",
@@ -2287,7 +2278,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 268,
+    "line": 287,
     "column": 26,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentityWithClient",
@@ -2296,7 +2287,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/identity.ts",
     "scope": "production",
-    "line": 339,
+    "line": 360,
     "column": 18,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -2305,7 +2296,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/route-auth.ts",
     "scope": "production",
-    "line": 69,
+    "line": 71,
     "column": 1,
     "kind": "wrapper",
     "name": "authorizeEveAdminRouteRequestWithSession",
@@ -2314,7 +2305,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/route-auth.ts",
     "scope": "production",
-    "line": 79,
+    "line": 81,
     "column": 28,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentityWithClient",
@@ -2323,7 +2314,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/route-auth.ts",
     "scope": "production",
-    "line": 129,
+    "line": 131,
     "column": 26,
     "kind": "call",
     "name": "authorizeEveAdminRouteRequestWithSession",
@@ -2332,7 +2323,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/store.ts",
     "scope": "production",
-    "line": 101,
+    "line": 107,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -2341,7 +2332,7 @@
   {
     "file": "packages/api/src/eve/session-ownership/store.ts",
     "scope": "production",
-    "line": 161,
+    "line": 167,
     "column": 29,
     "kind": "call",
     "name": "commandClient",
@@ -2350,7 +2341,7 @@
   {
     "file": "packages/api/src/eve/shared-context/store.ts",
     "scope": "production",
-    "line": 325,
+    "line": 329,
     "column": 31,
     "kind": "call",
     "name": "commandClient",
@@ -2359,7 +2350,7 @@
   {
     "file": "packages/api/src/eve/shared-context/store.ts",
     "scope": "production",
-    "line": 339,
+    "line": 343,
     "column": 31,
     "kind": "call",
     "name": "commandClient",
@@ -8730,7 +8721,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 44,
     "column": 18,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8739,7 +8730,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 88,
+    "line": 89,
     "column": 26,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentity",
@@ -8748,7 +8739,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 112,
+    "line": 113,
     "column": 7,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8757,7 +8748,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 120,
     "column": 7,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8766,7 +8757,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 230,
+    "line": 244,
     "column": 9,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8775,7 +8766,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 257,
+    "line": 271,
     "column": 7,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8784,7 +8775,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 264,
+    "line": 278,
     "column": 20,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -8793,7 +8784,7 @@
   {
     "file": "tests/unit/packages/api/eve-admin-session-ownership.test.ts",
     "scope": "test",
-    "line": 316,
+    "line": 330,
     "column": 28,
     "kind": "call",
     "name": "resolveAdminEveSessionIdentity",

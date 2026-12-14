@@ -12,7 +12,9 @@ import { z } from "zod";
 
 import { createBearerSessionClient } from "../../shared/request-session-client";
 import type { RequestSessionClient } from "../../shared/request-session-client";
+import { isString } from "../value-guards";
 
+import { verifiedEveSessionIdentityBrand } from "./types";
 import type {
   EveAdminIdentityResolution,
   EveAdminSessionIdentity,
@@ -25,10 +27,18 @@ const serviceIdentitySchema = z.object({
   initiatorId: z.string().trim().min(1).max(200),
   initiatorType: z.enum(["admin", "schedule", "system"]),
   serviceId: z.string().trim().min(1).max(200),
-  tenantId: z.string().uuid(),
+  tenantId: z.uuid(),
 });
 
 const membershipRolesSchema = z.array(z.enum(["donor", "missionary", "staff"]));
+
+const userRoleSchema = z.enum([
+  "donor",
+  "missionary",
+  "admin",
+  "staff",
+  "super_admin",
+]);
 
 /**
  * Eve admin sessions belong to Mission Control, which acts on staff rows
@@ -196,24 +206,28 @@ export function createAdminEveSessionIdentity(
 
   const scope = extractRequestScope(auth);
 
+  const identity: EveAdminSessionIdentity = {
+    [verifiedEveSessionIdentityBrand]: true,
+    actorId: auth.userId,
+    actorIsTenantAdmin: true,
+    actorMembershipRoles: auth.memberships
+      .filter((membership) => membership.isActive)
+      .map((membership) => membership.role),
+    actorProfileId: auth.profileId,
+    actorRole: auth.role,
+    identityMode: "admin",
+    initiatorId: auth.userId,
+    initiatorType: "authenticated_admin",
+    tenantId: auth.tenantId,
+  };
+
+  if (scope?.assignmentId) {
+    identity.activeAssignmentId = scope.assignmentId;
+  }
+
   return {
     ok: true,
-    identity: {
-      ...(scope?.assignmentId
-        ? { activeAssignmentId: scope.assignmentId }
-        : {}),
-      actorId: auth.userId,
-      actorIsTenantAdmin: true,
-      actorMembershipRoles: auth.memberships
-        .filter((membership) => membership.isActive)
-        .map((membership) => membership.role),
-      actorProfileId: auth.profileId,
-      actorRole: auth.role,
-      identityMode: "admin",
-      initiatorId: auth.userId,
-      initiatorType: "authenticated_admin",
-      tenantId: auth.tenantId,
-    } as EveAdminSessionIdentity,
+    identity,
   };
 }
 
@@ -253,10 +267,15 @@ export async function resolveAdminEveSessionIdentityWithClient(
     }
   }
 
-  return {
-    ...resolved,
-    ...(sessionClient ? { sessionClient, sessionRequest: bearerRequest } : {}),
-  };
+  if (sessionClient) {
+    return {
+      ...resolved,
+      sessionClient,
+      sessionRequest: bearerRequest,
+    };
+  }
+
+  return resolved;
 }
 
 export async function resolveAdminEveSessionIdentity(
@@ -286,28 +305,30 @@ export function createServiceEveSessionIdentity(input: {
   const parsed = serviceIdentitySchema.parse(input);
 
   return {
+    [verifiedEveSessionIdentityBrand]: true,
     actorId: parsed.serviceId,
     identityMode: "service",
     initiatorId: parsed.initiatorId,
     initiatorType: parsed.initiatorType,
     tenantId: parsed.tenantId,
-  } as EveServiceSessionIdentity;
+  };
 }
 
 export function toEveSessionAuthSnapshot(
   identity: EveAdminSessionIdentity,
 ): EveSessionAuthSnapshot {
+  const baseAttributes = {
+    identityMode: identity.identityMode,
+    membershipRoles: identity.actorMembershipRoles,
+    profileId: identity.actorProfileId,
+    role: identity.actorRole,
+    tenantId: identity.tenantId,
+  };
+
   return {
-    attributes: {
-      identityMode: identity.identityMode,
-      membershipRoles: identity.actorMembershipRoles,
-      ...(identity.actorIsTenantAdmin
-        ? { [TENANT_ADMIN_ATTRIBUTE]: "true" }
-        : {}),
-      profileId: identity.actorProfileId,
-      role: identity.actorRole,
-      tenantId: identity.tenantId,
-    },
+    attributes: identity.actorIsTenantAdmin
+      ? { ...baseAttributes, [TENANT_ADMIN_ATTRIBUTE]: "true" }
+      : baseAttributes,
     authenticator: "asym-supabase-admin",
     principalId: identity.actorId,
     principalType: "user",
@@ -330,8 +351,8 @@ export function identityFromEveSessionAuthSnapshot(
     attributes.membershipRoles,
   );
 
-  const tenantId =
-    typeof attributes.tenantId === "string" ? attributes.tenantId : null;
+  const tenantId = isString(attributes.tenantId) ? attributes.tenantId : null;
+  const roleResult = userRoleSchema.safeParse(attributes.role);
 
   // A snapshot written before AL-2675 has no flag and is refused (fails closed).
   const isTenantAdmin = attributes[TENANT_ADMIN_ATTRIBUTE] === "true";
@@ -348,12 +369,8 @@ export function identityFromEveSessionAuthSnapshot(
           tenantId: tenantId ?? "",
         }))
       : [],
-    profileId:
-      typeof attributes.profileId === "string" ? attributes.profileId : null,
-    role:
-      typeof attributes.role === "string"
-        ? (attributes.role as AuthenticatedContext["role"])
-        : null,
+    profileId: isString(attributes.profileId) ? attributes.profileId : null,
+    role: roleResult.success ? roleResult.data : null,
     tenantId,
     userId: snapshot.principalId,
   });

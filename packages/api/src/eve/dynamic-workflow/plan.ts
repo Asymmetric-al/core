@@ -5,6 +5,7 @@ import {
   EVE_DELEGATION_CAPS,
   EVE_SPECIALIST_CATALOG,
 } from "../subagent-catalog";
+import { isPlainObject } from "../value-guards";
 import { eveDynamicWorkflowPlanSchema } from "./schema";
 import { EveDynamicWorkflowValidationError } from "./types";
 import type {
@@ -13,13 +14,23 @@ import type {
   EveDynamicWorkflowStep,
   EveValidatedDynamicWorkflowPlan,
 } from "./types";
+import { toJson } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
-function canonicalize(value: unknown): string {
+export interface EveDynamicWorkflowStepInput {
+  message: string;
+}
+
+export interface EveDynamicWorkflowStepAuthorization {
+  stepId: string;
+}
+
+function canonicalize(value: Json | undefined): string {
   if (Array.isArray(value)) {
-    return `[${value.map(canonicalize).join(",")}]`;
+    return `[${value.map((item) => canonicalize(item)).join(",")}]`;
   }
 
-  if (value !== null && typeof value === "object") {
+  if (isPlainObject(value)) {
     const entries = Object.entries(value).sort(([left], [right]) =>
       left.localeCompare(right),
     );
@@ -33,13 +44,15 @@ function canonicalize(value: unknown): string {
 }
 
 function digestPlan(plan: EveDynamicWorkflowPlan): string {
-  return createHash("sha256").update(canonicalize(plan)).digest("hex");
+  return createHash("sha256")
+    .update(canonicalize(toJson(plan)))
+    .digest("hex");
 }
 
 export function createEveDynamicWorkflowStepInput(input: {
   plan: EveDynamicWorkflowPlan;
   step: EveDynamicWorkflowStep;
-}): { message: string } {
+}): EveDynamicWorkflowStepInput {
   const { plan, step } = input;
 
   return {
@@ -60,7 +73,7 @@ export function authorizeEveDynamicWorkflowSubagentRequest(input: {
   requestInput: unknown;
   specialistId: string;
   state: EveDynamicWorkflowRuntimeState;
-}): { stepId: string } {
+}): EveDynamicWorkflowStepAuthorization {
   const plan = input.state.plan;
 
   if (!plan || !["prepared", "running"].includes(input.state.status)) {
@@ -69,6 +82,9 @@ export function authorizeEveDynamicWorkflowSubagentRequest(input: {
       "A current workflow ticket is required before subagent orchestration.",
     );
   }
+
+  const normalizedRequestInput =
+    input.requestInput === undefined ? undefined : toJson(input.requestInput);
 
   const step = plan.steps.find((candidate) => {
     const state = input.state.steps[candidate.id];
@@ -84,8 +100,10 @@ export function authorizeEveDynamicWorkflowSubagentRequest(input: {
     }
 
     return (
-      canonicalize(input.requestInput) ===
-      canonicalize(createEveDynamicWorkflowStepInput({ plan, step: candidate }))
+      canonicalize(normalizedRequestInput) ===
+      canonicalize(
+        toJson(createEveDynamicWorkflowStepInput({ plan, step: candidate })),
+      )
     );
   });
 
@@ -172,7 +190,7 @@ export function validateEveDynamicWorkflowPlan(input: {
     );
   }
 
-  const plan = parsed.data as EveDynamicWorkflowPlan;
+  const plan: EveDynamicWorkflowPlan = parsed.data;
 
   if (plan.rootSessionId !== input.rootSessionId) {
     throw new EveDynamicWorkflowValidationError(
