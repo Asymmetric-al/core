@@ -1082,12 +1082,16 @@ const PROFILE_TAB_LABELS = Object.fromEntries(
   PROFILE_TABS.map((tab) => [tab.value, tab.label]),
 ) as Record<ProfileTab, string>;
 
+const NO_GOALS: MemberCareGoal[] = [];
+
+const NO_REQUIREMENTS: MemberCareRequirement[] = [];
+
 export function PersonnelProfile({
   personnel,
   activities,
   privateNotes,
-  goals = [],
-  requirements = [],
+  goals = NO_GOALS,
+  requirements = NO_REQUIREMENTS,
 }: PersonnelProfileProps) {
   const [tab, setTab] = useState<ProfileTab>("overview");
 

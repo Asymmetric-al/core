@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     governanceStateVersion: 1,
     reason: "governance_allowed",
   } as EveSandboxWriteDecision,
+  recordAction: vi.fn(async () => true),
   writeFileExecute: vi.fn(async () => ({ ok: true })),
 }));
 
@@ -30,7 +31,7 @@ const mocks = vi.hoisted(() => ({
 // place so the approval assertions below still exercise production logic.
 vi.mock("@asym/api/eve/sandbox", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/api/eve/sandbox")>()),
-  recordEveSandboxAction: async () => true,
+  recordEveSandboxAction: mocks.recordAction,
   resolveEveSandboxNetworkDecision: async () => mocks.decision,
   resolveEveSandboxWriteDecision: async () => mocks.writeDecision,
 }));
@@ -204,6 +205,41 @@ describe("Eve sandbox authored controls", () => {
     expect(mocks.bashExecute).toHaveBeenCalledWith(
       { command: "git status --short" },
       expect.anything(),
+    );
+  });
+
+  it.each([
+    {
+      label: "a non-zero exit code as failed",
+      output: { exitCode: 2, stderr: "", stdout: "", truncated: false },
+      result: "failed",
+    },
+    {
+      label: "a zero exit code as succeeded",
+      output: { exitCode: 0, stderr: "", stdout: "", truncated: false },
+      result: "succeeded",
+    },
+    {
+      label: "a missing exit code as succeeded",
+      output: { stdout: "done" },
+      result: "succeeded",
+    },
+  ])("audits $label", async ({ output, result }) => {
+    mocks.recordAction.mockClear();
+    const testTool = createEveBashTool(async () => output);
+
+    await expect(
+      testTool.execute?.({ command: "git status --short" }, {
+        getSandbox: async () => ({
+          setNetworkPolicy: vi.fn(async () => undefined),
+        }),
+        session: { id: "session-one" },
+      } as never),
+    ).resolves.toEqual(output);
+
+    expect(mocks.recordAction).toHaveBeenCalledTimes(2);
+    expect(mocks.recordAction).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "command", result }),
     );
   });
 

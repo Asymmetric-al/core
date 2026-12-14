@@ -144,6 +144,10 @@ const KILL_SWITCH_COPY: Record<
 
 const GOVERNANCE_PATH = "/api/admin/eve/governance";
 
+function noSwitchUnconfirmed(): boolean {
+  return false;
+}
+
 function loadEveGovernance(): Promise<EveGovernanceResponse> {
   return readRoute(
     () =>
@@ -750,7 +754,7 @@ export function EveGovernanceView({
   switchesHeld = false,
   unconfirmedWrite,
   unconfirmedReadFailed = false,
-  isSwitchUnconfirmed = () => false,
+  isSwitchUnconfirmed = noSwitchUnconfirmed,
   onConfirmKillSwitch,
   onSetKillSwitch,
   onRetry,

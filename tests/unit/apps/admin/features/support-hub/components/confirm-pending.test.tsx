@@ -19,6 +19,7 @@ function Harness({ action }: { action: () => Promise<void> }) {
 
   return (
     <button
+      type="button"
       onClick={() =>
         void confirm({
           title: "Delete this label?",

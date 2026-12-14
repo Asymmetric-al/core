@@ -88,9 +88,13 @@ export function EmailStudioTemplatePickerDialog({
             {templates.map((template) => (
               <li key={template.id} className="flex">
                 <Item
-                  render={
-                    <button type="button" onClick={() => onSelect(template)} />
-                  }
+                  render={(props) => (
+                    <button
+                      {...props}
+                      type="button"
+                      onClick={() => onSelect(template)}
+                    />
+                  )}
                   size="sm"
                   className="w-full"
                 >

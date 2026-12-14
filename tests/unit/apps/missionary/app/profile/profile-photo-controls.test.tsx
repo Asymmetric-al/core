@@ -17,7 +17,7 @@ vi.mock("@asym/ui/components/primitives/image-upload", () => ({
   }) => {
     uploads.submitters.push(uploadFile);
 
-    return <>{children}</>;
+    return children;
   },
 }));
 

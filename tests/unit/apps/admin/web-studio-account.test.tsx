@@ -64,6 +64,10 @@ vi.mock(
   },
 );
 
+const { accountDocumentInfo } = vi.hoisted(() => ({
+  accountDocumentInfo: { docConfig: { fields: ["email", "role"] } },
+}));
+
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js",
   async () => {
@@ -96,9 +100,7 @@ vi.mock(
       const { payload } = props.initPageResult.req;
 
       return (
-        <client.DocumentInfoContext.Provider
-          value={{ docConfig: { fields: ["email", "role"] } }}
-        >
+        <client.DocumentInfoContext.Provider value={accountDocumentInfo}>
           <h1 className="doc-header__title">{props.user.email}</h1>
           {
             RenderServerComponent({
@@ -176,7 +178,7 @@ async function renderAccountRoute() {
     },
   }) as ReactNode;
 
-  return render(<>{view}</>);
+  return render(view);
 }
 
 describe("Web Studio account route", () => {

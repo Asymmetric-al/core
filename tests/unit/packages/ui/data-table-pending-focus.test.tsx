@@ -49,12 +49,12 @@ vi.mock("../../../../packages/ui/components/shadcn/drawer", () => ({
   }: {
     render?: React.ReactElement;
     children?: React.ReactNode;
-  }) => render ?? <>{children}</>,
+  }) => render ?? children,
   DrawerVirtualKeyboardProvider: ({
     children,
   }: {
     children: React.ReactNode;
-  }) => <>{children}</>,
+  }) => children,
 }));
 
 const rows = Array.from({ length: 8 }, (_, i) => ({
@@ -64,6 +64,8 @@ const rows = Array.from({ length: 8 }, (_, i) => ({
 
 const columns = [{ accessorKey: "name", header: "Name" }];
 
+const ignoreAction = () => {};
+
 function Harness({
   kind = "pagination",
   search = false,
@@ -71,7 +73,7 @@ function Harness({
   transition = true,
   delayPending = false,
   delayedRefresh = false,
-  onAction = () => {},
+  onAction = ignoreAction,
 }: {
   kind?: "pagination" | "standard" | "responsive";
   search?: boolean;
@@ -127,9 +129,14 @@ function Harness({
 
   return (
     <>
-      <button onClick={() => setPending(true)}>Unrelated URL transition</button>
-      <button onClick={() => setLoading(true)}>Background load</button>
+      <button type="button" onClick={() => setPending(true)}>
+        Unrelated URL transition
+      </button>
+      <button type="button" onClick={() => setLoading(true)}>
+        Background load
+      </button>
       <button
+        type="button"
         onClick={() => {
           setPending(false);
           setLoading(false);
@@ -137,7 +144,10 @@ function Harness({
       >
         Finish
       </button>
-      <button onClick={() => setColumnFilters([{ id: "name", value: "Ada" }])}>
+      <button
+        type="button"
+        onClick={() => setColumnFilters([{ id: "name", value: "Ada" }])}
+      >
         Restore filters
       </button>
       <div data-testid="chrome">

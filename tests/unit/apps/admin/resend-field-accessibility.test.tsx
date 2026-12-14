@@ -18,8 +18,10 @@ import {
 import { useResendConnectForm } from "../../../../apps/admin/app/(app)/settings/integrations/resend/use-resend-forms";
 import type { DeliverabilityWarning } from "@asym/email/types";
 
+const NO_WARNINGS: DeliverabilityWarning[] = [];
+
 function ConnectionForm({
-  warnings = [],
+  warnings = NO_WARNINGS,
 }: { warnings?: DeliverabilityWarning[] } = {}) {
   const form = useResendConnectForm({ onSubmit: vi.fn() });
   const [showApiKey, setShowApiKey] = useState(false);

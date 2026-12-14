@@ -3986,7 +3986,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 37,
+    "line": 40,
     "column": 1,
     "kind": "wrapper",
     "name": "getGithubWorkerAdminClient",
@@ -3995,7 +3995,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 39,
+    "line": 42,
     "column": 17,
     "kind": "call",
     "name": "getAdminClient",
@@ -4004,7 +4004,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 203,
+    "line": 136,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4013,7 +4013,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 230,
+    "line": 161,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4022,7 +4022,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 255,
+    "line": 250,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4031,7 +4031,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 391,
+    "line": 393,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4040,7 +4040,7 @@
   {
     "file": "packages/eve-runtime/agent/hooks/subagent-audit.ts",
     "scope": "production",
-    "line": 41,
+    "line": 42,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4049,7 +4049,7 @@
   {
     "file": "packages/eve-runtime/agent/hooks/subagent-audit.ts",
     "scope": "production",
-    "line": 127,
+    "line": 128,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4058,7 +4058,7 @@
   {
     "file": "packages/eve-runtime/agent/hooks/subagent-audit.ts",
     "scope": "production",
-    "line": 336,
+    "line": 341,
     "column": 30,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4076,7 +4076,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/bash.ts",
     "scope": "production",
-    "line": 91,
+    "line": 89,
     "column": 31,
     "kind": "call",
     "name": "resolveSandboxClientContext",
@@ -4085,7 +4085,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/workflow_guard.ts",
     "scope": "production",
-    "line": 61,
+    "line": 64,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4094,7 +4094,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/workflow_guard.ts",
     "scope": "production",
-    "line": 163,
+    "line": 164,
     "column": 24,
     "kind": "call",
     "name": "resolveEveRuntimeDbAccess",
@@ -4103,7 +4103,7 @@
   {
     "file": "packages/eve-runtime/agent/tools/write_file.ts",
     "scope": "production",
-    "line": 77,
+    "line": 65,
     "column": 31,
     "kind": "call",
     "name": "resolveSandboxClientContext",
@@ -4112,7 +4112,7 @@
   {
     "file": "packages/eve-runtime/src/admin-session-auth.ts",
     "scope": "production",
-    "line": 105,
+    "line": 117,
     "column": 13,
     "kind": "call",
     "name": "authorizeEveAdminRouteRequestWithSession",
@@ -4121,7 +4121,7 @@
   {
     "file": "packages/eve-runtime/src/admin-session-auth.ts",
     "scope": "production",
-    "line": 158,
+    "line": 163,
     "column": 10,
     "kind": "call",
     "name": "getAdminSnapshotClient",
@@ -4130,7 +4130,7 @@
   {
     "file": "packages/eve-runtime/src/admin-session-auth.ts",
     "scope": "production",
-    "line": 162,
+    "line": 167,
     "column": 9,
     "kind": "call",
     "name": "getAdminSessionClient",
@@ -4139,7 +4139,7 @@
   {
     "file": "packages/eve-runtime/src/admin-session-auth.ts",
     "scope": "production",
-    "line": 196,
+    "line": 201,
     "column": 14,
     "kind": "call",
     "name": "getAdminSnapshotClient",
@@ -4148,7 +4148,7 @@
   {
     "file": "packages/eve-runtime/src/admin-session-auth.ts",
     "scope": "production",
-    "line": 200,
+    "line": 205,
     "column": 13,
     "kind": "call",
     "name": "getAdminSessionClient",
@@ -4166,7 +4166,7 @@
   {
     "file": "packages/eve-runtime/src/github/tool-runtime.ts",
     "scope": "production",
-    "line": 267,
+    "line": 278,
     "column": 12,
     "kind": "call",
     "name": "resolveGithubWorkerAdminClient",

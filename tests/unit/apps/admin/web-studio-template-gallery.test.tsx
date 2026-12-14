@@ -8,8 +8,10 @@ import { TemplateGalleryView } from "../../../../apps/admin/src/cms-ui/web-studi
 const fixture = vi.hoisted(() => ({ search: "" }));
 
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props} />
+  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
   ),
   useSearchParams: () => new URLSearchParams(fixture.search),
 }));

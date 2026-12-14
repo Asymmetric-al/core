@@ -328,7 +328,7 @@ export function ReportsPageView({
             variant="outline"
             size="sm"
             className="self-start sm:hidden"
-            render={<a href={`#${FUNDS_HEADING_ID}`} />}
+            href={`#${FUNDS_HEADING_ID}`}
           >
             <ArrowDown aria-hidden="true" />
             Jump to {group.plural}

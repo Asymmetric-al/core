@@ -86,7 +86,7 @@ const cases = [
     "apps/donor/features/check.tsx",
     "jsx-a11y(role-has-required-aria-props)",
     'export const Check = () => <div role="checkbox" />;',
-    'export const Check = () => <div role="checkbox" aria-checked={true} />;',
+    'export const Check = () => <div role="checkbox" aria-checked={true} aria-label="Check" />;',
   ],
   [
     "apps/donor/features/load.ts",

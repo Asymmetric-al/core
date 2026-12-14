@@ -131,16 +131,32 @@ export function DocumentPreviewMenu({
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
             <DropdownMenuItem
-              render={<a href={previewURL} target="_blank" rel="noreferrer" />}
+              render={({ children, ...props }) => (
+                <a
+                  {...props}
+                  href={previewURL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {children}
+                </a>
+              )}
             >
               <ExternalLink aria-hidden="true" />
               Open preview
               <span className="sr-only"> (opens in a new tab)</span>
             </DropdownMenuItem>
             <DropdownMenuItem
-              render={
-                <a href={publishedURL} target="_blank" rel="noreferrer" />
-              }
+              render={({ children, ...props }) => (
+                <a
+                  {...props}
+                  href={publishedURL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {children}
+                </a>
+              )}
             >
               <ExternalLink aria-hidden="true" />
               Open published page

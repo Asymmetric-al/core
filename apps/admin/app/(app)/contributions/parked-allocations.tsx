@@ -66,7 +66,10 @@ async function directory(kind: Kind, offset: number, signal: AbortSignal) {
 }
 
 async function eligiblePage(
-  decision: ParkedProviderWorkItem,
+  decision: Pick<
+    ParkedProviderWorkItem,
+    "kind" | "id" | "generation" | "evidenceEventId"
+  >,
   kind: Kind,
   offset: number,
   signal: AbortSignal,
@@ -120,21 +123,33 @@ function AllocationRow({
   const scope = useDocumentScope();
   const id = useId();
 
+  const {
+    kind: decisionKind,
+    id: decisionId,
+    generation,
+    evidenceEventId,
+  } = decision;
+
   const options = useInfiniteQuery({
     queryKey: [
       "parked-allocation-destinations",
       scope?.tenantId,
       scope?.userId,
       scope?.assignmentId,
-      decision.kind,
-      decision.id,
-      decision.generation,
-      decision.evidenceEventId,
+      decisionKind,
+      decisionId,
+      generation,
+      evidenceEventId,
       line.kind,
     ],
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) =>
-      eligiblePage(decision, line.kind, pageParam, signal),
+      eligiblePage(
+        { kind: decisionKind, id: decisionId, generation, evidenceEventId },
+        line.kind,
+        pageParam,
+        signal,
+      ),
     getNextPageParam: (last) => last.next,
   });
 

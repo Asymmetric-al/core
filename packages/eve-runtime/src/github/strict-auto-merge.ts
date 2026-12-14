@@ -1,10 +1,12 @@
 import { detectEveGithubProtectedAreas } from "@asym/api/eve/github-review";
+import { z } from "zod";
 
 import {
   eveGithubRequest,
-  EveGithubRequestError,
   githubPathPart,
+  nullWhenGithubStatus,
 } from "./client";
+import { isString } from "../value-guards";
 
 import type {
   EveGithubBranchProtectionEvidence,
@@ -14,38 +16,113 @@ import type {
   EveStrictAutoMergeInput,
 } from "@asym/api/eve/strict-auto-merge";
 
-interface PullRequestResponse {
-  base?: { ref?: string };
-  body?: string | null;
-  draft?: boolean;
-  head?: { ref?: string; sha?: string };
-  html_url?: string;
-  mergeable?: boolean | null;
-  mergeable_state?: string;
-  merged?: boolean;
-  state?: string;
-}
+const ignoredResponse = z.unknown();
 
-interface BranchProtectionResponse {
-  enforce_admins?: { enabled?: boolean };
-  required_conversation_resolution?: { enabled?: boolean };
-  required_pull_request_reviews?: {
-    bypass_pull_request_allowances?: {
-      apps?: unknown[];
-      teams?: unknown[];
-      users?: unknown[];
-    };
-    dismiss_stale_reviews?: boolean;
-    require_code_owner_reviews?: boolean;
-    require_last_push_approval?: boolean;
-    required_approving_review_count?: number;
-  } | null;
-  required_status_checks?: {
-    checks?: { app_id?: number; context?: string }[];
-    contexts?: string[];
-    strict?: boolean;
-  } | null;
-}
+const pullRequestResponse = z.object({
+  base: z.object({ ref: z.string().optional() }).optional(),
+  body: z.string().nullish(),
+  draft: z.boolean().optional(),
+  head: z
+    .object({ ref: z.string().optional(), sha: z.string().optional() })
+    .optional(),
+  html_url: z.string().optional(),
+  mergeable: z.boolean().nullish(),
+  mergeable_state: z.string().optional(),
+  merged: z.boolean().optional(),
+  state: z.string().optional(),
+});
+
+const enabledSetting = z.object({ enabled: z.boolean().optional() });
+
+const branchProtectionResponse = z.object({
+  enforce_admins: enabledSetting.optional(),
+  required_conversation_resolution: enabledSetting.optional(),
+  required_pull_request_reviews: z
+    .object({
+      bypass_pull_request_allowances: z
+        .object({
+          apps: z.array(z.unknown()).optional(),
+          teams: z.array(z.unknown()).optional(),
+          users: z.array(z.unknown()).optional(),
+        })
+        .optional(),
+      dismiss_stale_reviews: z.boolean().optional(),
+      require_code_owner_reviews: z.boolean().optional(),
+      require_last_push_approval: z.boolean().optional(),
+      required_approving_review_count: z.number().optional(),
+    })
+    .nullish(),
+  required_status_checks: z
+    .object({
+      checks: z
+        .array(
+          z.object({
+            app_id: z.number().nullish(),
+            context: z.unknown().optional(),
+          }),
+        )
+        .optional(),
+      contexts: z.array(z.string()).optional(),
+      strict: z.boolean().optional(),
+    })
+    .nullish(),
+});
+
+type BranchProtectionResponse = z.output<typeof branchProtectionResponse>;
+
+const issueResponse = z.object({ pull_request: z.unknown().optional() });
+
+const changedFilesResponse = z.array(
+  z.object({ filename: z.unknown().optional() }),
+);
+
+const rulesetsResponse = z.array(z.unknown());
+
+const checkRunsResponse = z.object({
+  check_runs: z
+    .array(
+      z.object({
+        app: z.object({ id: z.number().optional() }).nullish(),
+        conclusion: z.string().nullish(),
+        name: z.unknown().optional(),
+        status: z.string().nullish(),
+      }),
+    )
+    .optional(),
+});
+
+const commitStatusesResponse = z.object({
+  statuses: z
+    .array(
+      z.object({
+        context: z.unknown().optional(),
+        state: z.string().nullish(),
+      }),
+    )
+    .optional(),
+});
+
+const reviewsResponse = z.array(
+  z.object({
+    commit_id: z.string().nullish(),
+    state: z.unknown().optional(),
+    submitted_at: z.string().nullish(),
+    user: z
+      .object({
+        login: z.unknown().optional(),
+        type: z.string().nullish(),
+      })
+      .nullish(),
+  }),
+);
+
+const issueCommentsResponse = z.array(z.object({ body: z.string().nullish() }));
+
+const mergeResponse = z.object({
+  merged: z.boolean().optional(),
+  message: z.string().optional(),
+  sha: z.string().optional(),
+});
 
 function root(input: EveStrictAutoMergeInput): string {
   return `/repos/${githubPathPart(input.owner)}/${githubPathPart(input.repo)}`;
@@ -69,7 +146,7 @@ function bodyClosesIssue(
   body: string,
   issueNumber: number | undefined,
 ): boolean {
-  if (!issueNumber) {
+  if (issueNumber === undefined) {
     return false;
   }
 
@@ -80,21 +157,21 @@ async function issueExists(
   input: EveStrictAutoMergeInput,
   issueNumber: number | undefined,
 ): Promise<boolean> {
-  if (!issueNumber) {
+  if (issueNumber === undefined) {
     return false;
   }
 
-  const issue = await eveGithubRequest<{ pull_request?: unknown }>({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root(input)}/issues/${issueNumber}`,
-  }).catch((error: unknown) => {
-    if (error instanceof EveGithubRequestError && error.status === 404) {
-      return null;
-    }
-
-    throw error;
-  });
+  const issue = await nullWhenGithubStatus(
+    eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root(input)}/issues/${issueNumber}`,
+      },
+      issueResponse,
+    ),
+    [404],
+  );
 
   return issue !== null && issue.body.pull_request === undefined;
 }
@@ -106,14 +183,17 @@ async function changedPaths(input: EveStrictAutoMergeInput): Promise<{
   const paths: string[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await eveGithubRequest<{ filename?: string }[]>({
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root(input)}/pulls/${input.pullRequestNumber}/files?per_page=100&page=${page}`,
-    });
+    const response = await eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root(input)}/pulls/${input.pullRequestNumber}/files?per_page=100&page=${page}`,
+      },
+      changedFilesResponse,
+    );
 
     for (const file of response.body) {
-      if (typeof file.filename === "string") {
+      if (isString(file.filename)) {
         paths.push(file.filename);
       }
     }
@@ -134,7 +214,7 @@ function protectionEvidence(
   const checkSettings = protection.required_status_checks;
 
   const checks = checkSettings?.checks?.flatMap((check) =>
-    typeof check.context === "string"
+    isString(check.context)
       ? [{ appId: check.app_id, context: check.context }]
       : [],
   );
@@ -165,17 +245,17 @@ async function loadProtection(
   input: EveStrictAutoMergeInput,
   baseBranch: string,
 ): Promise<EveGithubBranchProtectionEvidence | null> {
-  const response = await eveGithubRequest<BranchProtectionResponse>({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root(input)}/branches/${githubPathPart(baseBranch)}/protection`,
-  }).catch((error: unknown) => {
-    if (error instanceof EveGithubRequestError && error.status === 404) {
-      return null;
-    }
-
-    throw error;
-  });
+  const response = await nullWhenGithubStatus(
+    eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root(input)}/branches/${githubPathPart(baseBranch)}/protection`,
+      },
+      branchProtectionResponse,
+    ),
+    [404],
+  );
 
   return response ? protectionEvidence(response.body) : null;
 }
@@ -184,17 +264,17 @@ async function activeRulesetCount(
   input: EveStrictAutoMergeInput,
   baseBranch: string,
 ): Promise<number> {
-  const response = await eveGithubRequest<unknown[]>({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root(input)}/rules/branches/${githubPathPart(baseBranch)}`,
-  }).catch((error: unknown) => {
-    if (error instanceof EveGithubRequestError && error.status === 404) {
-      return null;
-    }
-
-    throw error;
-  });
+  const response = await nullWhenGithubStatus(
+    eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root(input)}/rules/branches/${githubPathPart(baseBranch)}`,
+      },
+      rulesetsResponse,
+    ),
+    [404],
+  );
 
   return response ? response.body.length : 1;
 }
@@ -206,23 +286,19 @@ async function observedChecks(
   const checks: EveGithubObservedCheck[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await eveGithubRequest<{
-      check_runs?: {
-        app?: { id?: number };
-        conclusion?: string | null;
-        name?: string;
-        status?: string;
-      }[];
-    }>({
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root(input)}/commits/${headSha}/check-runs?per_page=100&page=${page}`,
-    });
+    const response = await eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root(input)}/commits/${headSha}/check-runs?per_page=100&page=${page}`,
+      },
+      checkRunsResponse,
+    );
 
     const runs = response.body.check_runs ?? [];
 
     for (const run of runs) {
-      if (typeof run.name !== "string") {
+      if (!isString(run.name)) {
         continue;
       }
 
@@ -239,16 +315,17 @@ async function observedChecks(
     }
   }
 
-  const statuses = await eveGithubRequest<{
-    statuses?: { context?: string; state?: string }[];
-  }>({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root(input)}/commits/${headSha}/status?per_page=100`,
-  });
+  const statuses = await eveGithubRequest(
+    {
+      installationId: input.installationId,
+      method: "GET",
+      path: `${root(input)}/commits/${headSha}/status?per_page=100`,
+    },
+    commitStatusesResponse,
+  );
 
   for (const status of statuses.body.statuses ?? []) {
-    if (typeof status.context !== "string") {
+    if (!isString(status.context)) {
       continue;
     }
 
@@ -264,33 +341,28 @@ async function observedReviews(
   const reviews: EveGithubObservedReview[] = [];
 
   for (let page = 1; page <= 30; page += 1) {
-    const response = await eveGithubRequest<
+    const response = await eveGithubRequest(
       {
-        commit_id?: string | null;
-        state?: string;
-        submitted_at?: string | null;
-        user?: { login?: string; type?: string } | null;
-      }[]
-    >({
-      installationId: input.installationId,
-      method: "GET",
-      path: `${root(input)}/pulls/${input.pullRequestNumber}/reviews?per_page=100&page=${page}`,
-    });
+        installationId: input.installationId,
+        method: "GET",
+        path: `${root(input)}/pulls/${input.pullRequestNumber}/reviews?per_page=100&page=${page}`,
+      },
+      reviewsResponse,
+    );
 
     for (const review of response.body) {
-      if (
-        typeof review.user?.login !== "string" ||
-        typeof review.state !== "string"
-      ) {
+      const login = review.user?.login;
+
+      if (!isString(login) || !isString(review.state)) {
         continue;
       }
 
       reviews.push({
         commitId: review.commit_id,
-        login: review.user.login,
+        login,
         state: review.state,
         submittedAt: review.submitted_at,
-        userType: review.user.type,
+        userType: review.user?.type,
       });
     }
 
@@ -305,11 +377,14 @@ async function observedReviews(
 export async function inspectEveStrictAutoMerge(
   input: EveStrictAutoMergeInput,
 ): Promise<EveStrictAutoMergeEvidence> {
-  const pull = await eveGithubRequest<PullRequestResponse>({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root(input)}/pulls/${input.pullRequestNumber}`,
-  });
+  const pull = await eveGithubRequest(
+    {
+      installationId: input.installationId,
+      method: "GET",
+      path: `${root(input)}/pulls/${input.pullRequestNumber}`,
+    },
+    pullRequestResponse,
+  );
 
   const baseBranch = pull.body.base?.ref ?? "";
   const headRef = pull.body.head?.ref ?? "";
@@ -336,7 +411,7 @@ export async function inspectEveStrictAutoMerge(
     issueBranchVerified: issueVerified,
     issueLinkVerified:
       issueVerified &&
-      typeof pull.body.body === "string" &&
+      isString(pull.body.body) &&
       bodyClosesIssue(pull.body.body, issueNumber),
     issueNumber,
     mergeable: pull.body.mergeable ?? null,
@@ -368,11 +443,14 @@ export async function escalateEveStrictAutoMerge(input: {
   const repositoryRoot = `/repos/${githubPathPart(input.owner)}/${githubPathPart(input.repo)}`;
 
   for (let page = 1; page <= 30; page += 1) {
-    const comments = await eveGithubRequest<{ body?: string }[]>({
-      installationId: input.installationId,
-      method: "GET",
-      path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments?per_page=100&page=${page}`,
-    });
+    const comments = await eveGithubRequest(
+      {
+        installationId: input.installationId,
+        method: "GET",
+        path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments?per_page=100&page=${page}`,
+      },
+      issueCommentsResponse,
+    );
 
     if (comments.body.some((comment) => comment.body?.includes(marker))) {
       return;
@@ -408,12 +486,15 @@ export async function escalateEveStrictAutoMerge(input: {
     marker,
   ].join("\n");
 
-  await eveGithubRequest({
-    body: { body },
-    installationId: input.installationId,
-    method: "POST",
-    path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments`,
-  });
+  await eveGithubRequest(
+    {
+      body: { body },
+      installationId: input.installationId,
+      method: "POST",
+      path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments`,
+    },
+    ignoredResponse,
+  );
 }
 
 export async function mergeEveStrictAutoMerge(input: {
@@ -422,25 +503,18 @@ export async function mergeEveStrictAutoMerge(input: {
 }) {
   const path = `${root(input.request)}/pulls/${input.request.pullRequestNumber}/merge`;
 
-  const response = await eveGithubRequest<{
-    merged?: boolean;
-    message?: string;
-    sha?: string;
-  }>({
-    body: { merge_method: "merge", sha: input.evidence.headSha },
-    installationId: input.request.installationId,
-    method: "PUT",
-    path,
-  }).catch((error: unknown) => {
-    if (
-      error instanceof EveGithubRequestError &&
-      [405, 409, 422].includes(error.status)
-    ) {
-      return null;
-    }
-
-    throw error;
-  });
+  const response = await nullWhenGithubStatus(
+    eveGithubRequest(
+      {
+        body: { merge_method: "merge", sha: input.evidence.headSha },
+        installationId: input.request.installationId,
+        method: "PUT",
+        path,
+      },
+      mergeResponse,
+    ),
+    [405, 409, 422],
+  );
 
   return response
     ? {
