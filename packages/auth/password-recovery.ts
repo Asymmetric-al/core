@@ -1,5 +1,7 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 
+import { isNumeric, isObjectValue } from "./guards";
+
 export const PASSWORD_RECOVERY_PATHS = {
   request: "/forgot-password",
   callback: "/forgot-password/callback",
@@ -9,6 +11,15 @@ export const PASSWORD_RECOVERY_PATHS = {
 export const PASSWORD_RECOVERY_WINDOW_SECONDS = 60 * 60;
 
 const CLOCK_SKEW_SECONDS = 60;
+
+type AmrEntryClaim = {
+  readonly method?: unknown;
+  readonly timestamp?: unknown;
+};
+
+function isAmrEntryClaim(value: unknown): value is AmrEntryClaim {
+  return isObjectValue(value);
+}
 
 export function passwordRecoveryRedirectUrl(origin: string): string {
   return new URL(
@@ -26,20 +37,18 @@ export function passwordRecoveryStartedAt(
   }
 
   let latest: number | null = null;
+  const entries: readonly unknown[] = amr;
 
-  for (const entry of amr as unknown[]) {
-    if (!entry || typeof entry !== "object") {
+  for (const entry of entries) {
+    if (!isAmrEntryClaim(entry)) {
       continue;
     }
 
-    const { method, timestamp } = entry as {
-      method?: unknown;
-      timestamp?: unknown;
-    };
+    const { method, timestamp } = entry;
 
     if (
       method === "recovery" &&
-      typeof timestamp === "number" &&
+      isNumeric(timestamp) &&
       timestamp <= nowSeconds + CLOCK_SKEW_SECONDS &&
       nowSeconds - timestamp <= PASSWORD_RECOVERY_WINDOW_SECONDS &&
       (latest === null || timestamp > latest)

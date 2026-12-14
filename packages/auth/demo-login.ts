@@ -60,8 +60,7 @@ function servedForms(pathname: string): string[] | null {
   const forms = new Set<string>();
   const pending = [pathname, decoded];
 
-  while (pending.length > 0) {
-    const form = pending.shift()!;
+  for (let form = pending.shift(); form !== undefined; form = pending.shift()) {
     const lower = form.toLowerCase();
 
     if (forms.has(lower)) {
@@ -125,9 +124,13 @@ function doorwayLanding(
 }
 
 function namesAnotherApp(pathname: string): boolean {
-  const first = pathname
-    .split("/", 2)[1]!
-    .replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
+  const [, segment] = pathname.split("/", 2);
+
+  if (segment === undefined) {
+    return true;
+  }
+
+  const first = segment.replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase());
 
   return OTHER_APP_SEGMENTS.has(first);
 }

@@ -10,6 +10,7 @@ import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
 import { signOutOnServer as defaultSignOutOnServer } from "./client-signout";
 import type { ServerSignOutResult } from "./client-signout";
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
+import { isText, isTruthValue } from "./guards";
 
 import type { SessionProfile, SessionUser } from "./session-profile";
 
@@ -43,10 +44,13 @@ export type SignOutClientSessionResult =
 
 let queryCacheUserId: string | null | undefined;
 let queryCacheSignal: string | null | undefined;
-const sessionCleanup = new Set<() => () => boolean | void>();
+
+type SessionCleanupCapture = () => (() => boolean) | (() => void);
+
+const sessionCleanup = new Set<SessionCleanupCapture>();
 
 export function registerClientSessionCleanup(
-  captureCleanup: () => () => boolean | void,
+  captureCleanup: SessionCleanupCapture,
 ) {
   sessionCleanup.add(captureCleanup);
 
@@ -69,7 +73,9 @@ export function runSessionChangeCleanups() {
   markSharedBrowserSessionChange();
   clearScopedBrowserStorage({ reloadClaims: "crossing" });
 
-  for (const cleanup of [...sessionChangeCleanup]) {
+  const snapshot = [...sessionChangeCleanup];
+
+  for (const cleanup of snapshot) {
     cleanup();
   }
 }
@@ -85,7 +91,9 @@ export function registerSessionEndCleanup(cleanup: () => void) {
 }
 
 export function runSessionEndCleanups() {
-  for (const cleanup of [...sessionEndCleanup]) {
+  const snapshot = [...sessionEndCleanup];
+
+  for (const cleanup of snapshot) {
     cleanup();
   }
 }
@@ -225,35 +233,30 @@ export function subscribeToClientAuthState(
   let version = 0;
   let seenSignal = readBrowserSessionSignal();
 
-  function load(previousSignal = seenSignal) {
+  function reportLoadFailure(cause: unknown) {
+    logger.warn("[auth] client auth state load failed", cause);
+  }
+
+  async function load(previousSignal = seenSignal) {
     const current = ++version;
     const readSignal = seenSignal;
-    void fetchClientAuthOutcome({ includeProfile })
-      .then((outcome) => {
-        if (!active || current !== version) {
-          return;
-        }
+    const outcome = await fetchClientAuthOutcome({ includeProfile });
 
-        const liveSignal = readBrowserSessionSignal();
+    if (!active || current !== version) {
+      return;
+    }
 
-        if (readSignal !== liveSignal) {
-          seenSignal = liveSignal;
-          load(readSignal);
+    const liveSignal = readBrowserSessionSignal();
 
-          return;
-        }
+    if (readSignal !== liveSignal) {
+      seenSignal = liveSignal;
+      load(readSignal).catch(reportLoadFailure);
 
-        isolateQueryCacheForOutcome(
-          outcome,
-          logger,
-          previousSignal,
-          readSignal,
-        );
-        onState(outcome.state);
-      })
-      .catch((error) => {
-        logger.warn("[auth] client auth state load failed", error);
-      });
+      return;
+    }
+
+    isolateQueryCacheForOutcome(outcome, logger, previousSignal, readSignal);
+    onState(outcome.state);
   }
 
   function recheck() {
@@ -272,10 +275,10 @@ export function subscribeToClientAuthState(
 
     const previousSignal = seenSignal;
     seenSignal = signal;
-    load(previousSignal);
+    load(previousSignal).catch(reportLoadFailure);
   }
 
-  load();
+  load().catch(reportLoadFailure);
 
   if (typeof window !== "undefined") {
     window.addEventListener("focus", recheck);
@@ -316,14 +319,16 @@ export async function signOutClientSession(
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
 
-  const serverSignOut = await signOutOnServer().catch((error) => {
-    logger.warn("[auth] server signout request failed", error);
+  function serverSignOutFailed(cause: unknown): ServerSignOutResult {
+    logger.warn("[auth] server signout request failed", cause);
 
     return {
       ok: false,
       message: DEFAULT_SIGN_OUT_ERROR,
     };
-  });
+  }
+
+  const serverSignOut = await signOutOnServer().catch(serverSignOutFailed);
 
   if (!serverSignOut.ok) {
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
@@ -334,17 +339,23 @@ export async function signOutClientSession(
 
   const liveSignal = readBrowserSessionSignal() ?? null;
 
-  const cleanedOwners = cleanups
-    .map((cleanup) => cleanup())
-    .filter((owned) => typeof owned === "boolean");
+  const cleanedOwners: boolean[] = [];
+
+  for (const cleanup of cleanups) {
+    const owned = cleanup();
+
+    if (isTruthValue(owned)) {
+      cleanedOwners.push(owned);
+    }
+  }
 
   const liveSessionReplaced =
     liveSignal !== null &&
     (signingOutSignal === null || liveSignal !== signingOutSignal);
 
   const switchedToDifferentKnownUser =
-    signingOutUserId != null &&
-    queryCacheUserId != null &&
+    isText(signingOutUserId) &&
+    isText(queryCacheUserId) &&
     queryCacheUserId !== signingOutUserId;
 
   const sessionCookieCleared = signingOutSignal !== null && liveSignal === null;

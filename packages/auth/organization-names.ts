@@ -1,10 +1,12 @@
 import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isObjectValue, isText } from "./guards";
+
 export interface OrganizationNamesRpcClient {
-  rpc(
+  rpc: (
     fn: "current_user_organizations",
-  ): PromiseLike<{ data: unknown; error: unknown }>;
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
 }
 
 export class OrganizationNamesReadError extends Error {
@@ -17,25 +19,26 @@ export class OrganizationNamesReadError extends Error {
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+type OrganizationNameRow = {
+  readonly tenant_id?: unknown;
+  readonly name?: unknown;
+};
+
+function isOrganizationNameRow(value: unknown): value is OrganizationNameRow {
+  return isObjectValue(value) && !Array.isArray(value);
 }
 
 export function parseOrganizationNameRow(
   value: unknown,
 ): { tenantId: string; name: string } | null {
-  if (!isPlainObject(value)) {
+  if (!isOrganizationNameRow(value)) {
     return null;
   }
 
   const tenantId = value.tenant_id;
   const name = value.name;
 
-  if (
-    typeof tenantId !== "string" ||
-    !CANONICAL_UUID.test(tenantId) ||
-    typeof name !== "string"
-  ) {
+  if (!isText(tenantId) || !CANONICAL_UUID.test(tenantId) || !isText(name)) {
     return null;
   }
 
@@ -50,7 +53,9 @@ export async function readOrganizationNames(
       ? await client.rpc("current_user_organizations")
       : await client.rpc("current_user_organizations");
 
-  if (error) {
+  const failed = Boolean(error);
+
+  if (failed) {
     throw new OrganizationNamesReadError("current_user_organizations failed", {
       cause: error,
     });

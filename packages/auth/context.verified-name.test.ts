@@ -3,6 +3,15 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAuthContextReader } from "./context";
+import type { AuthSessionClient, RequestCookieJar } from "./context";
+import { createE2EAuthCookieValue } from "./e2e-auth";
+import type { E2EAuthMembership } from "./e2e-auth";
+import { readDocumentScope, readServerNameTenantState } from "./tenant-server";
+
+import type { ActiveAssignment } from "./principal/types";
+import type { MembershipRole, StaffSubrole } from "@asym/database/types";
+
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -17,8 +26,8 @@ let next = 0x7_00;
 
 function row(
   tenant: string,
-  role: "donor" | "missionary" | "staff",
-  staffRole: string | null = null,
+  role: MembershipRole,
+  staffRole: StaffSubrole | null = null,
 ) {
   next += 1;
 
@@ -43,7 +52,7 @@ const R_A = row(TA, "staff", "development");
 const R_B = row(TB, "staff", "development");
 const R = [R_A, R_B];
 
-function asAssignment(r: ReturnType<typeof row>) {
+function asAssignment(r: ReturnType<typeof row>): ActiveAssignment {
   return {
     assignmentId: r.id,
     userId: USER,
@@ -55,17 +64,37 @@ function asAssignment(r: ReturnType<typeof row>) {
   };
 }
 
-const mocks = vi.hoisted(() => ({
-  user: null as { id: string } | null,
-  rows: [] as unknown[],
-  rpcCalls: 0,
-  headers: new Map<string, string>(),
-  headersCalls: 0,
-  bypass: false,
-  bypassRows: [] as unknown[],
-}));
+function asMembership(r: ReturnType<typeof row>): E2EAuthMembership {
+  return {
+    id: r.id,
+    tenantId: r.tenant_id,
+    role: r.role,
+    staffRole: r.staff_role,
+    isTenantAdmin: false,
+  };
+}
 
-function client() {
+const mocks = vi.hoisted(() => {
+  const state = {
+    user: null as { id: string } | null,
+    rows: [] as unknown[],
+    rpcCalls: 0,
+    headers: new Map<string, string>(),
+    headersCalls: 0,
+    requestHeaders: () => {
+      state.headersCalls += 1;
+
+      return {
+        get: (name: string) => state.headers.get(name) ?? null,
+        has: (name: string) => state.headers.has(name),
+      };
+    },
+  };
+
+  return state;
+});
+
+function client(): AuthSessionClient {
   return {
     auth: {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
@@ -95,7 +124,13 @@ function client() {
   };
 }
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+function emptyCookieJar(): RequestCookieJar {
+  return {
+    getAll: () => [],
+    get: () => undefined,
+    set: vi.fn<RequestCookieJar["set"]>(),
+  };
+}
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -103,57 +138,18 @@ vi.mock("next/headers", () => ({
     get: () => undefined,
     set: vi.fn(),
   }),
-  headers: async () => {
-    mocks.headersCalls += 1;
+  headers: async () => mocks.requestHeaders(),
+}));
 
-    return {
-      get: (name: string) => mocks.headers.get(name) ?? null,
-      has: (name: string) => mocks.headers.has(name),
-    };
+const { getAuthContext } = createAuthContextReader({
+  cookies: async () => emptyCookieJar(),
+  headers: async () => mocks.requestHeaders(),
+  connection: async () => {
+    await Promise.resolve();
   },
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "unit-test-public-key",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => client(),
-  parseCookieHeader: (header: string) =>
-    header
-      .split(";")
-      .map((pair) => pair.trim())
-      .filter(Boolean)
-      .map((pair) => {
-        const [name, ...value] = pair.split("=");
-
-        return { name: name!, value: value.join("=") };
-      }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => client(),
-}));
-
-vi.mock("./e2e-auth", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
-  isE2EAuthBypassEnabled: () => mocks.bypass,
-  assertSupabaseDatasourceAllowedForE2EBypass: () => undefined,
-  getE2EAuthCookieNameForRequest: () => "asym_e2e_auth",
-  getE2EAuthCookieNameForProxyHost: () => "asym_e2e_auth",
-  parseE2EAuthCookieValue: async (value: string | undefined) =>
-    value === "e2e" ? { userId: USER, role: "staff" } : null,
-}));
-
-vi.mock("./principal/e2e-assignments", () => ({
-  listE2EAuthAssignments: () => mocks.bypassRows,
-}));
-
-import { getAuthContext } from "./context";
-import { readDocumentScope, readServerNameTenantState } from "./tenant-server";
+  createServerClient: client,
+  createClient: client,
+});
 
 function apiRequest(headers: Record<string, string>) {
   return new Request("http://localhost/api/x", {
@@ -172,8 +168,6 @@ beforeEach(() => {
   mocks.rpcCalls = 0;
   mocks.headers.clear();
   mocks.headersCalls = 0;
-  mocks.bypass = false;
-  mocks.bypassRows = [];
   on();
 });
 
@@ -318,7 +312,7 @@ describe("on: a name header that cannot be trusted fails closed", () => {
           tenantId: TA,
           role: "staff",
           memberships: [],
-          assignment: asAssignment(R_A) as never,
+          assignment: asAssignment(R_A),
           profileId: "profile-p",
           isAuthenticated: true,
         }),
@@ -401,8 +395,15 @@ describe("on, AL-2671 N5 part 2 invariant 3: Core's own name names no organizati
         apiRequest(value === null ? {} : { [NAME]: value }),
       );
 
-      expect(context.isAuthenticated, String(value)).toBe(false);
-      expect(context.assignmentDenial, String(value)).toBe("no_assignment");
+      expect({
+        value,
+        isAuthenticated: context.isAuthenticated,
+        assignmentDenial: context.assignmentDenial,
+      }).toEqual({
+        value,
+        isAuthenticated: false,
+        assignmentDenial: "no_assignment",
+      });
     }
   });
 });
@@ -450,19 +451,30 @@ describe("the assistant's routes never read the name", () => {
 });
 
 describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashboard fixtures carry the name's generation and the claim)", () => {
+  let bypassCookie = "";
+
   beforeEach(() => {
     mocks.user = null;
-    mocks.bypass = true;
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
   });
+
+  async function bypassAs(rows: readonly ReturnType<typeof row>[]) {
+    bypassCookie = await createE2EAuthCookieValue({
+      userId: USER,
+      role: "staff",
+      tenantId: null,
+      memberships: rows.map(asMembership),
+    });
+  }
 
   function bypassRequest(headers: Record<string, string>) {
     return new Request("http://localhost/api/x", {
-      headers: { cookie: "asym_e2e_auth=e2e", ...headers },
+      headers: { cookie: `asym_e2e_auth=${bypassCookie}`, ...headers },
     });
   }
 
   it("refuses a claim of B on name A, with or without a role class", async () => {
-    mocks.bypassRows = P.map(asAssignment);
+    await bypassAs(P);
 
     const roleClasses: Record<string, string>[] = [
       { "x-asym-role-class": "staff" },
@@ -486,7 +498,7 @@ describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashb
   });
 
   it("narrows to the name before its single-row pick when there is no role class", async () => {
-    mocks.bypassRows = R.map(asAssignment);
+    await bypassAs(R);
     expect((await getAuthContext(bypassRequest({}))).isAuthenticated).toBe(
       false,
     );
@@ -495,7 +507,7 @@ describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashb
   });
 
   it("never picks the sole row of another organization", async () => {
-    mocks.bypassRows = [R_A].map(asAssignment);
+    await bypassAs([R_A]);
     expect(
       (await getAuthContext(bypassRequest({ [NAME]: TA, ...GEN }))).tenantId,
     ).toBe(TA);
@@ -512,7 +524,7 @@ describe("on: the E2E bypass refuses the same conflicts (D-18, N2 part 2a: dashb
   });
 
   it("gives no bypass identity when the name fails closed", async () => {
-    mocks.bypassRows = [R_A].map(asAssignment);
+    await bypassAs([R_A]);
 
     const context = await getAuthContext(
       bypassRequest({ [NAME]: "not-a-uuid" }),
@@ -536,7 +548,7 @@ describe("on: readDocumentScope compares the name (D-18, N2 part 2a: the page's 
         tenantId: TB,
         role: "staff",
         memberships: [],
-        assignment: asAssignment(R_B) as never,
+        assignment: asAssignment(R_B),
         profileId: "profile-p",
         isAuthenticated: true,
       }),
@@ -551,7 +563,7 @@ describe("on: readDocumentScope compares the name (D-18, N2 part 2a: the page's 
         tenantId: TB,
         role: "staff",
         memberships: [],
-        assignment: asAssignment(R_B) as never,
+        assignment: asAssignment(R_B),
         profileId: "profile-p",
         isAuthenticated: true,
       }),
@@ -584,14 +596,14 @@ describe.each([
       ["an assignment of B", { "x-asym-assignment": "" }],
     ] as const)(
       "getAuthContext(request), %s, answers as without it",
-      async (_label, headers) => {
+      async (_claim, headers) => {
         for (const rows of [P, R, [R_A]]) {
           mocks.rows = rows;
-          const claims: Record<string, string> = { ...headers };
 
-          if ("x-asym-assignment" in claims) {
-            claims["x-asym-assignment"] = P_DEV_B.id;
-          }
+          const claims =
+            "x-asym-assignment" in headers
+              ? { ...headers, "x-asym-assignment": P_DEV_B.id }
+              : headers;
 
           const without = await getAuthContext(apiRequest(claims));
 

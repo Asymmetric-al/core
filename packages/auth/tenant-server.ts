@@ -24,6 +24,20 @@ import {
 import type { AuthContext } from "./context";
 import type { DocumentScope } from "@asym/database/document-scope";
 
+export async function readServerNameTenantState(): Promise<NameTenantState> {
+  if (!isServeUnderPathsEnabled()) {
+    return { kind: "off" };
+  }
+
+  try {
+    return readNameTenantState(await headers());
+  } catch (error) {
+    unstable_rethrow(error);
+
+    return { kind: "absent" };
+  }
+}
+
 export async function readAddressPrefix(): Promise<string | null> {
   const prefix = (await headers()).get(ADDRESS_PREFIX_HEADER);
 
@@ -45,12 +59,15 @@ function nameDocumentScope(
   nameTenantId: string | null,
   generation: NameGenerationState,
 ): DocumentScope {
-  const subRole =
-    addressPrefix === "" ? null : parseSubRoleAddress(addressPrefix)!.subRole;
+  const named =
+    addressPrefix === "" ? null : parseSubRoleAddress(addressPrefix);
+
+  const subRole = named === null ? null : named.subRole;
 
   const { assignment } = auth;
 
   if (
+    (addressPrefix !== "" && named === null) ||
     nameTenantId === null ||
     !auth.isAuthenticated ||
     !auth.userId ||
@@ -64,15 +81,16 @@ function nameDocumentScope(
     );
   }
 
-  return {
+  const scope = {
     userId: auth.userId,
     tenantId: nameTenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix,
-    ...(generation.kind === "valid"
-      ? { generation: generation.generation }
-      : {}),
   };
+
+  return generation.kind === "valid"
+    ? { ...scope, generation: generation.generation }
+    : scope;
 }
 
 export async function readServerSessionSignal(): Promise<
@@ -84,20 +102,6 @@ export async function readServerSessionSignal(): Promise<
     unstable_rethrow(error);
 
     return undefined;
-  }
-}
-
-export async function readServerNameTenantState(): Promise<NameTenantState> {
-  if (!isServeUnderPathsEnabled()) {
-    return { kind: "off" };
-  }
-
-  try {
-    return readNameTenantState(await headers());
-  } catch (error) {
-    unstable_rethrow(error);
-
-    return { kind: "absent" };
   }
 }
 
@@ -150,7 +154,15 @@ export async function readDocumentScope(
     return null;
   }
 
-  const { tenantId, subRole } = parseTenantAddress(addressPrefix)!;
+  const address = parseTenantAddress(addressPrefix);
+
+  if (address === null) {
+    throw new Error(
+      `The resolved assignment does not match the page address "${addressPrefix}".`,
+    );
+  }
+
+  const { tenantId, subRole } = address;
   const { assignment } = auth;
   const nameTenantId = nameTenantIdOf(name);
 
@@ -168,16 +180,18 @@ export async function readDocumentScope(
     );
   }
 
-  return {
+  const scope = {
     userId: auth.userId,
     tenantId,
     assignmentId: assignment.assignmentId,
     addressPrefix,
-    ...(generation.kind === "valid"
-      ? { generation: generation.generation }
-      : {}),
-    sessionSignal: await readServerSessionSignal(),
   };
+
+  const sessionSignal = await readServerSessionSignal();
+
+  return generation.kind === "valid"
+    ? { ...scope, generation: generation.generation, sessionSignal }
+    : { ...scope, sessionSignal };
 }
 
 export async function readPortalDocumentScope(

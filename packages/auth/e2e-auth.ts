@@ -1,5 +1,6 @@
 import { isProtectedDeployment } from "@asym/env/target-env";
 
+import { isNumeric, isObjectValue, isText, isTruthValue } from "./guards";
 import { STAFF_SUBROLES } from "./staff-subroles";
 
 import type {
@@ -8,8 +9,10 @@ import type {
   UserRole,
 } from "@asym/database/types";
 
+const SHARED_E2E_AUTH_COOKIE_NAME = "asym_e2e_auth";
+
 /** @deprecated Prefer the surface-specific names in `E2E_AUTH_COOKIE_NAMES`. */
-export const E2E_AUTH_COOKIE_NAME = "asym_e2e_auth";
+export const E2E_AUTH_COOKIE_NAME = SHARED_E2E_AUTH_COOKIE_NAME;
 
 export type E2EAuthAppSurface = "donor" | "admin" | "missionary";
 
@@ -31,7 +34,7 @@ export function inferE2EAuthSurfaceFromHost(
     .toLowerCase()
     .replace(/^\[(.*)\]$/, "$1");
 
-  const portMatch = normalized.match(/:(\d+)$/);
+  const portMatch = /:(\d+)$/.exec(normalized);
 
   if (!portMatch) {
     return null;
@@ -89,6 +92,14 @@ export function getE2EAuthCookieNameForProxyHost(
   return null;
 }
 
+export function e2eAuthCookieNamesToRead(
+  surfaceCookieName: string | null,
+): readonly string[] {
+  return surfaceCookieName === null
+    ? [SHARED_E2E_AUTH_COOKIE_NAME]
+    : [surfaceCookieName, SHARED_E2E_AUTH_COOKIE_NAME];
+}
+
 const E2E_AUTH_BYPASS_VALUES = new Set(["1", "true"]);
 
 const USER_ROLES: readonly UserRole[] = [
@@ -98,8 +109,6 @@ const USER_ROLES: readonly UserRole[] = [
   "staff",
   "super_admin",
 ];
-
-const USER_ROLE_SET = new Set(USER_ROLES);
 
 const E2E_AUTH_TOKEN_TTL_SECONDS = 60 * 60;
 
@@ -124,60 +133,75 @@ export const E2E_BYPASS_ASSIGNMENT_ID = "00000000-0000-4000-8000-0000000e2e00";
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const MEMBERSHIP_ROLES: readonly MembershipRole[] = [
-  "donor",
-  "missionary",
-  "staff",
-];
+interface E2EAuthMembershipFields {
+  id?: unknown;
+  tenantId?: unknown;
+  role?: unknown;
+  staffRole?: unknown;
+  isTenantAdmin?: unknown;
+}
 
-function parseE2EAuthMembership(raw: unknown): E2EAuthMembership | null {
-  if (raw === null || typeof raw !== "object") {
-    return null;
+interface E2EAuthPayloadFields {
+  exp?: unknown;
+  userId?: unknown;
+  role?: unknown;
+  tenantId?: unknown;
+  profileId?: unknown;
+  memberships?: unknown;
+}
+
+function isUserRole(value: unknown): value is UserRole {
+  return USER_ROLES.some((role) => role === value);
+}
+
+function isMembershipRole(value: unknown): value is MembershipRole {
+  return value === "donor" || value === "missionary" || value === "staff";
+}
+
+function isStaffSubrole(value: unknown): value is StaffSubrole {
+  return STAFF_SUBROLES.some((subrole) => subrole === value);
+}
+
+function isCanonicalUuid(value: unknown): value is string {
+  return isText(value) && CANONICAL_UUID.test(value);
+}
+
+function isE2EAuthMembershipFields(
+  value: unknown,
+): value is E2EAuthMembershipFields {
+  return isObjectValue(value);
+}
+
+function isE2EAuthPayloadFields(value: unknown): value is E2EAuthPayloadFields {
+  return isObjectValue(value);
+}
+
+function isE2EAuthMembership(value: unknown): value is E2EAuthMembership {
+  if (!isE2EAuthMembershipFields(value)) {
+    return false;
   }
 
-  const { id, tenantId, role, staffRole, isTenantAdmin } = raw as Record<
-    string,
-    unknown
-  >;
+  const { id, tenantId, role, staffRole, isTenantAdmin } = value;
 
-  if (typeof id !== "string" || !CANONICAL_UUID.test(id)) {
-    return null;
-  }
+  return (
+    isCanonicalUuid(id) &&
+    isCanonicalUuid(tenantId) &&
+    isMembershipRole(role) &&
+    (staffRole === null || isStaffSubrole(staffRole)) &&
+    (role === "staff") === (staffRole !== null) &&
+    isTruthValue(isTenantAdmin) &&
+    (!isTenantAdmin || role === "staff")
+  );
+}
 
-  if (typeof tenantId !== "string" || !CANONICAL_UUID.test(tenantId)) {
-    return null;
-  }
-
-  if (!MEMBERSHIP_ROLES.includes(role as MembershipRole)) {
-    return null;
-  }
-
-  if (
-    staffRole !== null &&
-    !STAFF_SUBROLES.includes(staffRole as StaffSubrole)
-  ) {
-    return null;
-  }
-
-  if ((role === "staff") !== (staffRole !== null)) {
-    return null;
-  }
-
-  if (typeof isTenantAdmin !== "boolean") {
-    return null;
-  }
-
-  if (isTenantAdmin && role !== "staff") {
-    return null;
-  }
-
-  return {
-    id,
-    tenantId,
-    role: role as MembershipRole,
-    staffRole: staffRole as StaffSubrole | null,
-    isTenantAdmin,
-  };
+function copyE2EAuthMembership({
+  id,
+  tenantId,
+  role,
+  staffRole,
+  isTenantAdmin,
+}: E2EAuthMembership): E2EAuthMembership {
+  return { id, tenantId, role, staffRole, isTenantAdmin };
 }
 
 export function isCanonicalE2EAuthTenantId(value: unknown): value is string {
@@ -257,22 +281,25 @@ const E2E_PLACEHOLDER_SUPABASE_HOST = "example.supabase.co";
 const E2E_AUTH_DEV_FALLBACK_SECRET =
   "asym-e2e-dev-fallback-key-loopback-and-example-placeholder-only";
 
-function getE2EAuthSecret(): string | null {
-  const explicit = process.env.E2E_AUTH_SECRET?.trim();
+const E2E_BYPASS_LOOPBACK_HOSTNAMES = new Set([
+  "localhost",
+  "127.0.0.1",
+  "0.0.0.0",
+  "::1",
+  "host.docker.internal",
+]);
 
-  if (explicit) {
-    return explicit;
+function isLoopbackDatasourceHostname(hostname: string): boolean {
+  const normalized = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[(.*)\]$/, "$1");
+
+  if (E2E_BYPASS_LOOPBACK_HOSTNAMES.has(normalized)) {
+    return true;
   }
 
-  if (isNonConfidentialE2EDatasource(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
-    return E2E_AUTH_DEV_FALLBACK_SECRET;
-  }
-
-  return null;
-}
-
-export function hasE2EAuthSecret(): boolean {
-  return getE2EAuthSecret() !== null;
+  return normalized.endsWith(".local") || normalized.endsWith(".localhost");
 }
 
 function isNonConfidentialE2EDatasource(
@@ -296,17 +323,35 @@ function isNonConfidentialE2EDatasource(
   );
 }
 
+function getE2EAuthSecret(): string | null {
+  const explicit = process.env.E2E_AUTH_SECRET?.trim();
+
+  if (explicit) {
+    return explicit;
+  }
+
+  if (isNonConfidentialE2EDatasource(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
+    return E2E_AUTH_DEV_FALLBACK_SECRET;
+  }
+
+  return null;
+}
+
+export function hasE2EAuthSecret(): boolean {
+  return getE2EAuthSecret() !== null;
+}
+
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
 
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]!);
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
   }
 
   return btoa(binary)
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replace(/=+$/, "");
+    .replace(/[=]+$/, "");
 }
 
 function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
@@ -315,8 +360,12 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64 + "=".repeat(pad));
   const bytes = new Uint8Array(binary.length);
 
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
+  for (let index = 0; index < binary.length; index += 1) {
+    const code = binary.codePointAt(index);
+
+    if (code !== undefined) {
+      bytes[index] = code;
+    }
   }
 
   return bytes;
@@ -401,14 +450,22 @@ export async function createE2EAuthCookieValue(
     );
   }
 
-  const payload: SignedE2EAuthPayload = {
+  const claims: E2EAuthSession = {
     userId: session.userId,
     role: session.role,
     tenantId: session.tenantId,
-    ...(session.profileId === undefined
-      ? {}
-      : { profileId: session.profileId }),
-    ...(session.memberships ? { memberships: session.memberships } : {}),
+  };
+
+  if (session.profileId !== undefined) {
+    claims.profileId = session.profileId;
+  }
+
+  if (session.memberships) {
+    claims.memberships = session.memberships;
+  }
+
+  const payload: SignedE2EAuthPayload = {
+    ...claims,
     exp: Math.floor(Date.now() / 1000) + E2E_AUTH_TOKEN_TTL_SECONDS,
   };
 
@@ -453,90 +510,69 @@ export async function parseE2EAuthCookieValue(
     return null;
   }
 
-  let parsed: Partial<SignedE2EAuthPayload>;
+  let decoded: unknown;
 
   try {
-    parsed = JSON.parse(
-      decodeBase64Url(payloadSegment),
-    ) as Partial<SignedE2EAuthPayload>;
+    decoded = JSON.parse(decodeBase64Url(payloadSegment));
   } catch {
     return null;
   }
 
-  if (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp)) {
+  if (!isE2EAuthPayloadFields(decoded)) {
+    return null;
+  }
+
+  const { exp, userId, role, tenantId, profileId, memberships } = decoded;
+
+  if (!isNumeric(exp) || !Number.isFinite(exp)) {
     return null;
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
 
-  if (parsed.exp <= nowSeconds) {
+  if (exp <= nowSeconds) {
     return null;
   }
 
-  if (
-    typeof parsed.userId !== "string" ||
-    !parsed.userId ||
-    typeof parsed.role !== "string" ||
-    !USER_ROLE_SET.has(parsed.role as UserRole)
-  ) {
+  if (!isText(userId) || !userId || !isUserRole(role)) {
     return null;
   }
 
-  const profileId =
-    typeof parsed.profileId === "string"
-      ? parsed.profileId
-      : parsed.profileId === null
-        ? null
-        : undefined;
+  let parsedMemberships: E2EAuthMembership[] | undefined;
 
-  let memberships: E2EAuthMembership[] | undefined;
-
-  if (parsed.memberships !== undefined) {
-    if (!Array.isArray(parsed.memberships)) {
+  if (memberships !== undefined) {
+    if (!Array.isArray(memberships)) {
       return null;
     }
 
-    memberships = [];
+    const entries: readonly unknown[] = memberships;
 
-    for (const raw of parsed.memberships as unknown[]) {
-      const membership = parseE2EAuthMembership(raw);
+    parsedMemberships = [];
 
-      if (!membership) {
+    for (const raw of entries) {
+      if (!isE2EAuthMembership(raw)) {
         return null;
       }
 
-      memberships.push(membership);
+      parsedMemberships.push(copyE2EAuthMembership(raw));
     }
   }
 
-  return {
-    userId: parsed.userId,
-    role: parsed.role as UserRole,
-    tenantId: typeof parsed.tenantId === "string" ? parsed.tenantId : null,
-    ...(profileId === undefined ? {} : { profileId }),
-    ...(memberships ? { memberships } : {}),
+  const session: E2EAuthSession = {
+    userId,
+    role,
+    tenantId: isText(tenantId) ? tenantId : null,
   };
-}
 
-const E2E_BYPASS_LOOPBACK_HOSTNAMES = new Set([
-  "localhost",
-  "127.0.0.1",
-  "0.0.0.0",
-  "::1",
-  "host.docker.internal",
-]);
-
-function isLoopbackDatasourceHostname(hostname: string): boolean {
-  const normalized = hostname
-    .trim()
-    .toLowerCase()
-    .replace(/^\[(.*)\]$/, "$1");
-
-  if (E2E_BYPASS_LOOPBACK_HOSTNAMES.has(normalized)) {
-    return true;
+  if (isText(profileId) || profileId === null) {
+    session.profileId = profileId;
   }
 
-  return normalized.endsWith(".local") || normalized.endsWith(".localhost");
+  if (parsedMemberships) {
+    session.memberships = parsedMemberships;
+  }
+
+  return session;
 }
 
 export function extractSupabaseProjectRef(
@@ -554,9 +590,9 @@ export function extractSupabaseProjectRef(
     return null;
   }
 
-  const match = hostname.match(/^([a-z0-9-]+)\.supabase\.[a-z]{2,}$/);
+  const match = /^([a-z0-9-]+)\.supabase\.[a-z]{2,}$/.exec(hostname);
 
-  return match ? match[1]! : null;
+  return match?.[1] ?? null;
 }
 
 function getAllowedE2EBypassDatasources(): Set<string> {
@@ -615,11 +651,13 @@ export function assertSupabaseDatasourceAllowedForE2EBypass(
     return;
   }
 
-  let host = "<unparseable>";
+  let host: string;
 
   try {
     host = supabaseUrl ? new URL(supabaseUrl).host : "<unset>";
-  } catch {}
+  } catch {
+    host = "<unparseable>";
+  }
 
   console.error(
     `[auth] E2E bypass blocked: Supabase datasource "${host}" is not in ` +

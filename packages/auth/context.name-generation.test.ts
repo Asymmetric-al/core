@@ -8,6 +8,20 @@ import {
   vi,
 } from "vitest";
 
+import { createAuthContextReader } from "./context";
+import type {
+  AuthContext,
+  AuthContextOptions,
+  AuthSessionClient,
+  RequestCookieJar,
+} from "./context";
+import { createE2EAuthCookieValue } from "./e2e-auth";
+import type { E2EAuthMembership } from "./e2e-auth";
+import { readDocumentScope, readServerNameGeneration } from "./tenant-server";
+
+import type { ActiveAssignment } from "./principal/types";
+import type { MembershipRole, StaffSubrole } from "@asym/database/types";
+
 const USER = "00000000-0000-4000-8000-0000000000b1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -19,8 +33,8 @@ let next = 0x9_00;
 
 function row(
   tenant: string,
-  role: "donor" | "missionary" | "staff",
-  staffRole: string | null = null,
+  role: MembershipRole,
+  staffRole: StaffSubrole | null = null,
 ) {
   next += 1;
 
@@ -44,13 +58,23 @@ const P = [P_DEV_A, P_FIN_A, P_DEV_B, P_MISS_A, P_MISS_B];
 const Q_A = row(TA, "staff", "member_care");
 const Q = [Q_A];
 
-function asAssignment(r: ReturnType<typeof row>) {
+function asAssignment(r: ReturnType<typeof row>): ActiveAssignment {
   return {
     assignmentId: r.id,
     userId: USER,
     tenantId: r.tenant_id,
     revision: "e2e-bypass",
     membershipRole: r.role,
+    staffRole: r.staff_role,
+    isTenantAdmin: false,
+  };
+}
+
+function asMembership(r: ReturnType<typeof row>): E2EAuthMembership {
+  return {
+    id: r.id,
+    tenantId: r.tenant_id,
+    role: r.role,
     staffRole: r.staff_role,
     isTenantAdmin: false,
   };
@@ -69,18 +93,32 @@ const network = vi.hoisted(() => {
   return { reached, fetchSpy };
 });
 
-const mocks = vi.hoisted(() => ({
-  user: null as { id: string } | null,
-  rows: [] as unknown[],
-  rpcCalls: 0,
-  headers: new Map<string, string>(),
-  headersCalls: 0,
-  bypass: false,
-  bypassRows: [] as unknown[],
-  headersThrow: false,
-}));
+const mocks = vi.hoisted(() => {
+  const state = {
+    user: null as { id: string } | null,
+    rows: [] as unknown[],
+    rpcCalls: 0,
+    headers: new Map<string, string>(),
+    headersCalls: 0,
+    headersThrow: false,
+    requestHeaders: () => {
+      state.headersCalls += 1;
 
-function client() {
+      if (state.headersThrow) {
+        throw new Error("outside a request");
+      }
+
+      return {
+        get: (name: string) => state.headers.get(name) ?? null,
+        has: (name: string) => state.headers.has(name),
+      };
+    },
+  };
+
+  return state;
+});
+
+function client(): AuthSessionClient {
   return {
     auth: {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
@@ -110,7 +148,13 @@ function client() {
   };
 }
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+function emptyCookieJar(): RequestCookieJar {
+  return {
+    getAll: () => [],
+    get: () => undefined,
+    set: vi.fn<RequestCookieJar["set"]>(),
+  };
+}
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -118,62 +162,52 @@ vi.mock("next/headers", () => ({
     get: () => undefined,
     set: vi.fn(),
   }),
-  headers: async () => {
-    mocks.headersCalls += 1;
+  headers: async () => mocks.requestHeaders(),
+}));
 
-    if (mocks.headersThrow) {
-      throw new Error("outside a request");
-    }
-
-    return {
-      get: (name: string) => mocks.headers.get(name) ?? null,
-      has: (name: string) => mocks.headers.has(name),
-    };
+const { getAuthContext } = createAuthContextReader({
+  cookies: async () => emptyCookieJar(),
+  headers: async () => mocks.requestHeaders(),
+  connection: async () => {
+    await Promise.resolve();
   },
-}));
+  createServerClient: client,
+  createClient: client,
+});
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "unit-test-public-key",
-  }),
-}));
+class UntrimmedHeaders extends Headers {
+  readonly #sent: ReadonlyMap<string, string>;
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => client(),
-  parseCookieHeader: (header: string) =>
-    header
-      .split(";")
-      .map((pair) => pair.trim())
-      .filter(Boolean)
-      .map((pair) => {
-        const [name, ...value] = pair.split("=");
+  constructor(sent: ReadonlyMap<string, string>) {
+    super();
+    this.#sent = sent;
+  }
 
-        return { name: name!, value: value.join("=") };
-      }),
-}));
+  override get(name: string): string | null {
+    return this.#sent.get(name.toLowerCase()) ?? null;
+  }
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => client(),
-}));
+  override has(name: string): boolean {
+    return this.#sent.has(name.toLowerCase());
+  }
+}
 
-vi.mock("./e2e-auth", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
-  isE2EAuthBypassEnabled: () => mocks.bypass,
-  assertSupabaseDatasourceAllowedForE2EBypass: () => undefined,
-  getE2EAuthCookieNameForRequest: () => "asym_e2e_auth",
-  getE2EAuthCookieNameForProxyHost: () => "asym_e2e_auth",
-  parseE2EAuthCookieValue: async (value: string | undefined) =>
-    value === "e2e" ? { userId: USER, role: "staff" } : null,
-}));
+function untrimmedRequest(sent: ReadonlyMap<string, string>): Request {
+  const request = new Request("http://localhost/api/x");
 
-vi.mock("./principal/e2e-assignments", () => ({
-  listE2EAuthAssignments: () => mocks.bypassRows,
-}));
+  Object.defineProperty(request, "headers", {
+    value: new UntrimmedHeaders(sent),
+  });
 
-import { getAuthContext } from "./context";
-import type { AuthContext, AuthContextOptions } from "./context";
-import { readDocumentScope, readServerNameGeneration } from "./tenant-server";
+  return request;
+}
+
+function optionalHeader(
+  name: string,
+  value: string | null,
+): Record<string, string> {
+  return value === null ? {} : { [name]: value };
+}
 
 type GenerationOptions = AuthContextOptions & {
   allowAbsentScopeGeneration?: true;
@@ -207,7 +241,7 @@ function onName(
 ) {
   return {
     [NAME]: TA,
-    ...(generation === null ? {} : { [NAME_GEN]: generation }),
+    ...optionalHeader(NAME_GEN, generation),
     ...extra,
   };
 }
@@ -216,7 +250,7 @@ function resolve(
   headers: Record<string, string>,
   options: GenerationOptions = {},
 ) {
-  return getAuthContext(apiRequest(headers), options as AuthContextOptions);
+  return getAuthContext(apiRequest(headers), options);
 }
 
 const GENERATION_REFUSED = {
@@ -259,7 +293,7 @@ function authOf(r: ReturnType<typeof row>): AuthContext {
     tenantId: r.tenant_id,
     role: "staff",
     memberships: [],
-    assignment: asAssignment(r) as never,
+    assignment: asAssignment(r),
     profileId: "profile-p",
     isAuthenticated: true,
   };
@@ -276,8 +310,6 @@ beforeEach(() => {
   mocks.rpcCalls = 0;
   mocks.headers.clear();
   mocks.headersCalls = 0;
-  mocks.bypass = false;
-  mocks.bypassRows = [];
   mocks.headersThrow = false;
   on();
   vi.stubGlobal("fetch", network.fetchSpy);
@@ -320,7 +352,7 @@ describe("on: an own-API call claims the name's generation", () => {
         mocks.rpcCalls = 0;
 
         const context = await resolve(
-          onName({ ...scope, ...(claim === null ? {} : { [CLAIM]: claim }) }),
+          onName({ ...scope, ...optionalHeader(CLAIM, claim) }),
         );
 
         expect(
@@ -335,19 +367,13 @@ describe("on: an own-API call claims the name's generation", () => {
     for (const claim of ["7 7", " 7", "7 ", "\t7", "7\u00A0"]) {
       mocks.rpcCalls = 0;
 
-      const sent: Record<string, string> = {
-        "x-asym-role-class": "staff",
-        ...onName({ "x-asym-assignment": P_DEV_A.id }),
-        [CLAIM]: claim,
-      };
+      const sent = new Map([
+        ["x-asym-role-class", "staff"],
+        ...Object.entries(onName({ "x-asym-assignment": P_DEV_A.id })),
+        [CLAIM, claim],
+      ]);
 
-      const request = {
-        url: "http://localhost/api/x",
-        headers: {
-          get: (name: string) => sent[name.toLowerCase()] ?? null,
-          has: (name: string) => name.toLowerCase() in sent,
-        },
-      } as unknown as Request;
+      const request = untrimmedRequest(sent);
 
       expect(
         generationOutcome(await getAuthContext(request)),
@@ -402,7 +428,7 @@ describe("on: an own-API call claims the name's generation", () => {
         onName({
           "x-asym-tenant": TB,
           "x-asym-assignment": P_DEV_B.id,
-          ...(claim === null ? {} : { [CLAIM]: claim }),
+          ...optionalHeader(CLAIM, claim),
         }),
       );
 
@@ -482,17 +508,25 @@ describe("on: a name without a trusted generation fails closed", () => {
 });
 
 describe("on: the E2E bypass refuses the same conflicts", () => {
-  beforeEach(() => {
+  let bypassCookie = "";
+
+  beforeEach(async () => {
     mocks.user = null;
-    mocks.bypass = true;
-    mocks.bypassRows = P.map(asAssignment);
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
+
+    bypassCookie = await createE2EAuthCookieValue({
+      userId: USER,
+      role: "staff",
+      tenantId: null,
+      memberships: P.map(asMembership),
+    });
   });
 
   function bypass(headers: Record<string, string>) {
     return getAuthContext(
       new Request("http://localhost/api/x", {
         headers: {
-          cookie: "asym_e2e_auth=e2e",
+          cookie: `asym_e2e_auth=${bypassCookie}`,
           "x-asym-role-class": "staff",
           ...headers,
         },
@@ -511,7 +545,7 @@ describe("on: the E2E bypass refuses the same conflicts", () => {
       const context = await bypass(
         onName({
           "x-asym-assignment": P_DEV_A.id,
-          ...(claim === null ? {} : { [CLAIM]: claim }),
+          ...optionalHeader(CLAIM, claim),
         }),
       );
 
@@ -648,7 +682,7 @@ describe.each([
         addressPrefix: `/${TA}`,
         sessionSignal: null,
       });
-      expect(Object.keys(scope!).sort()).toEqual([
+      expect(Object.keys(scope ?? {}).sort()).toEqual([
         "addressPrefix",
         "assignmentId",
         "sessionSignal",

@@ -66,7 +66,7 @@ interface Branch {
 
 function decodeAsciiEscapes(text: string): string {
   return text.replaceAll(/%([0-7][0-9A-Fa-f])/g, (_escape, hex: string) =>
-    String.fromCharCode(Number.parseInt(hex, 16)),
+    String.fromCodePoint(Number.parseInt(hex, 16)),
   );
 }
 
@@ -115,10 +115,12 @@ function indexPath(text: string): IndexedPath {
   const data = slash > DATA_PREFIX.length ? slash : -1;
   let dataBreak = text.length;
 
-  for (let index = data + 1; data !== -1 && index < text.length; index += 1) {
-    if (isLineBreak(text[index]!)) {
-      dataBreak = index;
-      break;
+  if (data !== -1) {
+    for (let index = data + 1; index < text.length; index += 1) {
+      if (isLineBreak(text.charAt(index))) {
+        dataBreak = index;
+        break;
+      }
     }
   }
 
@@ -267,22 +269,26 @@ function reachOf(paths: readonly IndexedPath[]): OperatorPathReach {
   };
 }
 
+interface CanonicalImages {
+  text: string;
+  images: number[];
+}
+
 function canonicalImages(
   pieces: readonly string[],
   count: number,
-): { text: string; images: number[] } {
+): CanonicalImages {
   const parts: string[] = [];
   const images = [0];
   let length = 0;
   let parameter = false;
   let slash = false;
 
-  for (let index = 0; index < count; index += 1) {
-    const piece = pieces[index]!;
+  for (const piece of pieces.slice(0, count)) {
     let part = "";
 
     for (let at = 0; at < piece.length; at += 1) {
-      const unit = piece[at]!;
+      const unit = piece.charAt(at);
 
       if (parameter && unit !== "/") {
         continue;
@@ -329,9 +335,9 @@ function changed(
 function primaryPieces(pieces: readonly string[], count: number): string[] {
   const decoded: string[] = [];
 
-  for (let index = 0; index < count; index += 1) {
+  for (const piece of pieces.slice(0, count)) {
     try {
-      decoded.push(decodeURIComponent(pieces[index]!));
+      decoded.push(decodeURIComponent(piece));
     } catch {
       break;
     }
@@ -370,7 +376,13 @@ function reachesOperator(
   const path = indexPath(text);
 
   for (let cut = branch.first; cut <= branch.last; cut += 1) {
-    if (parses(cut) && (reachAt(path, images[cut]!) & OPERATOR) !== 0) {
+    const image = images[cut];
+
+    if (
+      parses(cut) &&
+      image !== undefined &&
+      (reachAt(path, image) & OPERATOR) !== 0
+    ) {
       return true;
     }
   }
@@ -385,7 +397,7 @@ function reachesOperator(
 
 function authorityAt(text: string): number {
   for (let index = 1; index < text.length; index += 1) {
-    const unit = text[index]!;
+    const unit = text.charAt(index);
 
     if (unit === "\t" || unit === "\n" || unit === "\r") {
       continue;
@@ -403,21 +415,35 @@ function addressParses(pieces: readonly string[]): (cut: number) => boolean {
   const decodedAt = authorityAt(decoded.join(""));
   const rawEnds = [0];
   const decodedEnds = [0];
-  pieces.forEach((piece, index) => {
-    rawEnds.push(rawEnds[index]! + piece.length);
+  let rawLength = 0;
+  let decodedLength = 0;
 
-    if (index < decoded.length) {
-      decodedEnds.push(decodedEnds[index]! + decoded[index]!.length);
+  for (const [index, piece] of pieces.entries()) {
+    rawLength += piece.length;
+    rawEnds.push(rawLength);
+
+    const decodedPiece = decoded[index];
+
+    if (decodedPiece !== undefined) {
+      decodedLength += decodedPiece.length;
+      decodedEnds.push(decodedLength);
     }
-  });
+  }
 
-  return (cut) =>
-    !(raw !== -1 && rawEnds[cut]! > raw) &&
-    !(
-      cut <= decoded.length &&
-      decodedAt !== -1 &&
-      decodedEnds[cut]! > decodedAt
+  return (cut) => {
+    const rawEnd = rawEnds[cut];
+    const decodedEnd = decodedEnds[cut];
+
+    return (
+      !(raw !== -1 && rawEnd !== undefined && rawEnd > raw) &&
+      !(
+        cut <= decoded.length &&
+        decodedAt !== -1 &&
+        decodedEnd !== undefined &&
+        decodedEnd > decodedAt
+      )
     );
+  };
 }
 
 function operatorBehind(source: Source): boolean {

@@ -6,7 +6,7 @@ import { providerDidNotAnswer } from "./provider-answer";
 
 interface ClaimsReader {
   auth: {
-    getClaims(): Promise<{
+    getClaims: () => Promise<{
       data: { claims?: { amr?: unknown } } | null;
       error: unknown;
     }>;
@@ -30,7 +30,7 @@ export interface KeySetWatch {
 export function keySetWatch(inner?: typeof fetch): KeySetWatch {
   const watch: KeySetWatch = {
     failed: false,
-    fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       const keySet = KEY_SET_PATH.test(url);
 
@@ -51,7 +51,7 @@ export function keySetWatch(inner?: typeof fetch): KeySetWatch {
 
         throw error;
       }
-    }) as typeof fetch,
+    },
   };
 
   return watch;
@@ -60,15 +60,18 @@ export function keySetWatch(inner?: typeof fetch): KeySetWatch {
 export async function readRecoveryWindow(
   supabase: ClaimsReader,
   nowSeconds = Math.floor(Date.now() / 1000),
-  keySet: { failed: boolean } = { failed: false },
+  keySet?: { failed: boolean },
 ): Promise<{ secondsLeft: number; startedAt: number } | null> {
   const { data, error } = await supabase.auth.getClaims();
 
-  if (error && (keySet.failed || providerDidNotAnswer(error))) {
+  if (
+    Boolean(error) &&
+    (keySet?.failed === true || providerDidNotAnswer(error))
+  ) {
     throw new RecoveryWindowUnreadableError();
   }
 
-  if (error || !data?.claims) {
+  if (Boolean(error) || !data?.claims) {
     return null;
   }
 

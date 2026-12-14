@@ -1,3 +1,5 @@
+import { isObjectValue, isText } from "./guards";
+
 const KNOWN_ADDRESS_CODES: ReadonlySet<string> = new Set([
   "over_email_send_rate_limit",
   "email_address_not_authorized",
@@ -5,19 +7,25 @@ const KNOWN_ADDRESS_CODES: ReadonlySet<string> = new Set([
   "email_exists",
 ]);
 
-export function answerReadsAsSent(error: unknown): boolean {
-  if (error === null || error === undefined) {
+type AuthEmailAnswer = {
+  readonly status?: unknown;
+  readonly code?: unknown;
+};
+
+function isAuthEmailAnswer(value: unknown): value is AuthEmailAnswer {
+  return isObjectValue(value);
+}
+
+export function answerReadsAsSent(cause: unknown): boolean {
+  if (cause === null || cause === undefined) {
     return true;
   }
 
-  if (typeof error !== "object") {
+  if (!isAuthEmailAnswer(cause)) {
     return false;
   }
 
-  const { status, code } = error as { status?: unknown; code?: unknown };
+  const { status, code } = cause;
 
-  return (
-    status === 429 ||
-    (typeof code === "string" && KNOWN_ADDRESS_CODES.has(code))
-  );
+  return status === 429 || (isText(code) && KNOWN_ADDRESS_CODES.has(code));
 }
