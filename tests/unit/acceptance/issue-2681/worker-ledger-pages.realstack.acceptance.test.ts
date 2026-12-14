@@ -111,19 +111,29 @@ function keyedByGift(scan: Plan) {
   return /\btenant_id\b/.test(keys) && /\bposted_gift_id\b/.test(keys);
 }
 
+function indexName(scan: Plan) {
+  const bitmapIndex = scan.Plans?.find(
+    (child) => child["Node Type"] === "Bitmap Index Scan",
+  );
+
+  return scan["Index Name"] ?? bitmapIndex?.["Index Name"];
+}
+
 function keyedByWorkerOrFund(scan: Plan) {
   const keys =
     scan["Index Cond"] ??
     scan.Plans?.map((child) => child["Index Cond"]).find(Boolean) ??
     "";
 
+  const name = indexName(scan);
+
   const byMissionary =
-    scan["Index Name"] === "posted_gift_lines_tenant_missionary_idx" &&
+    name === "posted_gift_lines_tenant_missionary_idx" &&
     /\btenant_id\b/.test(keys) &&
     /\bmissionary_id\b/.test(keys);
 
   const byFund =
-    scan["Index Name"] === "posted_gift_lines_tenant_fund_idx" &&
+    name === "posted_gift_lines_tenant_fund_idx" &&
     /\btenant_id\b/.test(keys) &&
     /\bfund_id\b/.test(keys);
 
@@ -1535,9 +1545,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.replays, `${label} replays`).toBe(0);
 
           for (const c of result.calls) {
-            expect(c.hasWorkerIndex, `${label} call ${c.call} index`).toBe(
-              true,
-            );
+            expect(
+              c.hasWorkerIndex,
+              `${label} call ${c.call} reads through the keyed index, as an index scan or a bitmap scan on it`,
+            ).toBe(true);
             expect(c.unkeyedEntries, `${label} call ${c.call} entries`).toEqual(
               [],
             );
