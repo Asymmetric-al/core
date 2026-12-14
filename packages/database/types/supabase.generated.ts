@@ -15948,6 +15948,10 @@ export type Database = {
         Args: { p_account_id: string; p_page: Json };
         Returns: Json;
       };
+      compare_provider_reversals: {
+        Args: { p_account_id: string; p_page: Json };
+        Returns: Json;
+      };
       complete_eve_notification_attempt: {
         Args: {
           p_error_code: string;
@@ -19680,6 +19684,36 @@ export type Database = {
           donation_id: string;
           line_count: number;
           lines: Json;
+        }[];
+      };
+      staff_posted_lines_page: {
+        Args: {
+          p_after_date?: string;
+          p_after_gift_id?: string;
+          p_after_line?: number;
+          p_donor_id?: string;
+          p_from?: string;
+          p_fund_id?: string;
+          p_take?: number;
+          p_to?: string;
+          p_worker_id?: string;
+        };
+        Returns: {
+          currency: string;
+          designation: string;
+          donor_id: string;
+          effective_amount_cents: number;
+          fund_id: string;
+          gift_date: string;
+          is_anonymous: boolean;
+          is_void: boolean;
+          legal_entity_id: string;
+          line_number: number;
+          missionary_id: string;
+          posted_gift_id: string;
+          posted_gift_line_id: string;
+          recorded_outside_asym: boolean;
+          tenant_id: string;
         }[];
       };
       staff_resolve_metrics_worker: {
