@@ -19,6 +19,7 @@ import {
 import * as React from "react";
 import { toast } from "sonner";
 
+import { isText } from "../../../lib/guards";
 import { cn } from "@asym/ui/lib/utils";
 
 import { useOptionalEditorContext } from "./editor-context";
@@ -139,7 +140,7 @@ function editorToolbarEnabledTools(
           return true;
         }
 
-        return Boolean(onImageUpload || onImageClick);
+        return onImageUpload !== undefined || onImageClick !== undefined;
       }),
   );
 }
@@ -182,348 +183,6 @@ type SectionProps = {
   toolbarState: EditorToolbarState;
 };
 
-function EditorToolbarFormattingSection({
-  editor,
-  enabledTools,
-  toolbarState,
-}: SectionProps) {
-  const disabled = !toolbarState.isEditable;
-
-  return (
-    <div className="flex items-center gap-0.5">
-      {enabledTools.has("bold") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().toggleBold().run()}
-          active={toolbarState.isBold}
-          disabled={disabled}
-          label="Bold"
-          shortcut={SHORTCUTS.bold}
-        >
-          <Bold />
-        </ToolbarButton>
-      )}
-      {enabledTools.has("italic") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().toggleItalic().run()}
-          active={toolbarState.isItalic}
-          disabled={disabled}
-          label="Italic"
-          shortcut={SHORTCUTS.italic}
-        >
-          <Italic />
-        </ToolbarButton>
-      )}
-      {enabledTools.has("underline") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().toggleUnderline().run()}
-          active={toolbarState.isUnderline}
-          disabled={disabled}
-          label="Underline"
-          shortcut={SHORTCUTS.underline}
-        >
-          <Underline />
-        </ToolbarButton>
-      )}
-    </div>
-  );
-}
-
-function EditorToolbarHeadingsSection({
-  editor,
-  enabledTools,
-  toolbarState,
-}: SectionProps) {
-  const disabled = !toolbarState.isEditable;
-
-  return (
-    <div className="flex items-center gap-0.5">
-      {enabledTools.has("heading") && (
-        <>
-          <ToolbarButton
-            onClick={() =>
-              editor.chain().focus().toggleHeading({ level: 1 }).run()
-            }
-            active={toolbarState.isHeading1}
-            disabled={disabled}
-            label="Heading 1"
-            shortcut={SHORTCUTS.heading1}
-          >
-            <Heading1 />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={() =>
-              editor.chain().focus().toggleHeading({ level: 2 }).run()
-            }
-            active={toolbarState.isHeading2}
-            disabled={disabled}
-            label="Heading 2"
-            shortcut={SHORTCUTS.heading2}
-          >
-            <Heading2 />
-          </ToolbarButton>
-        </>
-      )}
-      {enabledTools.has("blockquote") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().toggleBlockquote().run()}
-          active={toolbarState.isBlockquote}
-          disabled={disabled}
-          label="Quote"
-          shortcut={SHORTCUTS.blockquote}
-        >
-          <Quote />
-        </ToolbarButton>
-      )}
-    </div>
-  );
-}
-
-function EditorToolbarListsSection({
-  editor,
-  enabledTools,
-  toolbarState,
-}: SectionProps) {
-  const disabled = !toolbarState.isEditable;
-
-  return (
-    <div className="flex items-center gap-0.5">
-      {enabledTools.has("bulletList") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().toggleBulletList().run()}
-          active={toolbarState.isBulletList}
-          disabled={disabled}
-          label="Bullet list"
-          shortcut={SHORTCUTS.bulletList}
-        >
-          <List />
-        </ToolbarButton>
-      )}
-      {enabledTools.has("orderedList") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().toggleOrderedList().run()}
-          active={toolbarState.isOrderedList}
-          disabled={disabled}
-          label="Numbered list"
-          shortcut={SHORTCUTS.orderedList}
-        >
-          <ListOrdered />
-        </ToolbarButton>
-      )}
-    </div>
-  );
-}
-
-function EditorToolbarMediaSection({
-  editor,
-  enabledTools,
-  toolbarState,
-  onImageUpload,
-  onImageClick,
-}: SectionProps & {
-  onImageUpload?: (file: File) => Promise<string>;
-  onImageClick?: () => void;
-}) {
-  const disabled = !toolbarState.isEditable;
-
-  return (
-    <div className="flex items-center gap-0.5">
-      {enabledTools.has("link") && (
-        <LinkButton
-          editor={editor}
-          existingHref={toolbarState.existingHref}
-          isActive={toolbarState.isLink}
-          hasSelection={toolbarState.hasSelection}
-          disabled={disabled}
-        />
-      )}
-      {enabledTools.has("image") && onImageClick && (
-        <ToolbarButton
-          onClick={onImageClick}
-          disabled={disabled}
-          label="Insert image"
-        >
-          <ImageIcon />
-        </ToolbarButton>
-      )}
-      {enabledTools.has("image") && !onImageClick && onImageUpload && (
-        <ImageButton
-          editor={editor}
-          onUpload={onImageUpload}
-          disabled={disabled}
-        />
-      )}
-    </div>
-  );
-}
-
-function EditorToolbarHistorySection({
-  editor,
-  enabledTools,
-  toolbarState,
-}: SectionProps) {
-  return (
-    <div className="flex items-center gap-0.5">
-      {enabledTools.has("undo") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().undo().run()}
-          disabled={!toolbarState.isEditable || !toolbarState.canUndo}
-          label="Undo"
-          shortcut={SHORTCUTS.undo}
-        >
-          <Undo2 />
-        </ToolbarButton>
-      )}
-      {enabledTools.has("redo") && (
-        <ToolbarButton
-          onClick={() => editor.chain().focus().redo().run()}
-          disabled={!toolbarState.isEditable || !toolbarState.canRedo}
-          label="Redo"
-          shortcut={SHORTCUTS.redo}
-        >
-          <Redo2 />
-        </ToolbarButton>
-      )}
-    </div>
-  );
-}
-
-function EditorToolbarSectionList({
-  editor,
-  enabledTools,
-  toolbarState,
-  onImageUpload,
-  onImageClick,
-}: SectionProps & {
-  onImageUpload?: (file: File) => Promise<string>;
-  onImageClick?: () => void;
-}) {
-  const sectionProps = { editor, enabledTools, toolbarState };
-
-  const sections: Record<EditorToolbarSectionId, React.ReactNode> = {
-    formatting: <EditorToolbarFormattingSection {...sectionProps} />,
-    headings: <EditorToolbarHeadingsSection {...sectionProps} />,
-    lists: <EditorToolbarListsSection {...sectionProps} />,
-    media: (
-      <EditorToolbarMediaSection
-        {...sectionProps}
-        onImageUpload={onImageUpload}
-        onImageClick={onImageClick}
-      />
-    ),
-    history: <EditorToolbarHistorySection {...sectionProps} />,
-  };
-
-  return (
-    <div className="px-3 py-2 sm:px-4">
-      <Toolbar aria-label="Text formatting">
-        <div
-          data-toolbar-row
-          className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1"
-        >
-          {editorToolbarSectionIds(enabledTools).map((sectionId, index) => (
-            <React.Fragment key={sectionId}>
-              {index > 0 && (
-                <Separator orientation="vertical" className="mx-1.5 h-4" />
-              )}
-              {sections[sectionId]}
-            </React.Fragment>
-          ))}
-        </div>
-      </Toolbar>
-    </div>
-  );
-}
-
-export function EditorToolbar({
-  editor: editorProp,
-  tools,
-  onImageUpload,
-  onImageClick,
-  actions,
-  position = "top",
-}: EditorToolbarProps) {
-  const ctx = useOptionalEditorContext();
-  const editor = editorProp ?? ctx?.editor ?? null;
-
-  const toolbarState =
-    useEditorState({
-      editor,
-      selector: ({ editor: currentEditor }) => {
-        if (!currentEditor) {
-          return DEFAULT_TOOLBAR_STATE;
-        }
-
-        return {
-          isEditable: currentEditor.isEditable,
-          isBold: currentEditor.isActive("bold"),
-          isItalic: currentEditor.isActive("italic"),
-          isUnderline: currentEditor.isActive("underline"),
-          isHeading1: currentEditor.isActive("heading", { level: 1 }),
-          isHeading2: currentEditor.isActive("heading", { level: 2 }),
-          isBlockquote: currentEditor.isActive("blockquote"),
-          isBulletList: currentEditor.isActive("bulletList"),
-          isOrderedList: currentEditor.isActive("orderedList"),
-          isLink: currentEditor.isActive("link"),
-          hasSelection: !currentEditor.state.selection.empty,
-          canUndo: currentEditor.can().undo(),
-          canRedo: currentEditor.can().redo(),
-          existingHref: currentEditor.getAttributes("link").href as
-            | string
-            | undefined,
-        };
-      },
-    }) ?? DEFAULT_TOOLBAR_STATE;
-
-  // A read-only editor shows content only: formatting controls would be noise,
-  // but the caller's actions row (word count, save state) stays.
-  const readOnly = ctx?.readOnly ?? false;
-
-  if (!editor || (readOnly && !actions)) {
-    return null;
-  }
-
-  const enabledTools = editorToolbarEnabledTools(
-    tools,
-    onImageUpload,
-    onImageClick,
-  );
-
-  return (
-    <TooltipProvider delay={0}>
-      <div
-        data-slot="editor-toolbar"
-        className={cn(
-          "z-10 border-border bg-muted/40",
-          position === "top"
-            ? "sticky top-0 border-b backdrop-blur-sm"
-            : "border-t",
-        )}
-      >
-        {readOnly ? null : (
-          <EditorToolbarSectionList
-            editor={editor}
-            enabledTools={enabledTools}
-            toolbarState={toolbarState}
-            onImageUpload={onImageUpload}
-            onImageClick={onImageClick}
-          />
-        )}
-
-        {actions && (
-          <div
-            className={cn(
-              "px-3 py-3 sm:px-4",
-              !readOnly && "border-t border-border",
-            )}
-          >
-            {actions}
-          </div>
-        )}
-      </div>
-    </TooltipProvider>
-  );
-}
-
 function ToolbarTooltipContent({
   label,
   shortcut,
@@ -550,22 +209,6 @@ type ToolbarButtonProps = {
   disabled?: boolean;
   children: React.ReactNode;
 };
-
-function ToolbarButton(props: ToolbarButtonProps) {
-  return props.shortcut ? (
-    <ShortcutToolbarButton {...props} shortcut={props.shortcut} />
-  ) : (
-    <ToolbarButtonView {...props} />
-  );
-}
-
-function ShortcutToolbarButton(
-  props: ToolbarButtonProps & { shortcut: string },
-) {
-  const { ariaKeyshortcuts } = useShortcutHint(props.shortcut);
-
-  return <ToolbarButtonView {...props} ariaKeyshortcuts={ariaKeyshortcuts} />;
-}
 
 function ToolbarButtonView({
   onClick,
@@ -608,6 +251,22 @@ function ToolbarButtonView({
       />
       <ToolbarTooltipContent label={label} shortcut={shortcut} />
     </Tooltip>
+  );
+}
+
+function ShortcutToolbarButton(
+  props: ToolbarButtonProps & { shortcut: string },
+) {
+  const { ariaKeyshortcuts } = useShortcutHint(props.shortcut);
+
+  return <ToolbarButtonView {...props} ariaKeyshortcuts={ariaKeyshortcuts} />;
+}
+
+function ToolbarButton(props: ToolbarButtonProps) {
+  return props.shortcut ? (
+    <ShortcutToolbarButton {...props} shortcut={props.shortcut} />
+  ) : (
+    <ToolbarButtonView {...props} />
   );
 }
 
@@ -656,7 +315,7 @@ function LinkButton({
     setOpen(false);
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const typed = url.trim();
 
@@ -771,6 +430,12 @@ function LinkButton({
   );
 }
 
+function reportUploadFailure(cause: unknown) {
+  toast.error(
+    cause instanceof Error ? cause.message : "The image could not upload.",
+  );
+}
+
 function ImageButton({
   editor,
   onUpload,
@@ -783,22 +448,12 @@ function ImageButton({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = React.useState(false);
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-
-    if (!file) {
-      return;
-    }
-
+  const insertUploadedImage = async (file: File) => {
     setIsUploading(true);
 
     try {
       const url = await onUpload(file);
       editor.chain().focus().setImage({ src: url }).run();
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "The image could not upload.",
-      );
     } finally {
       setIsUploading(false);
 
@@ -806,6 +461,16 @@ function ImageButton({
         fileInputRef.current.value = "";
       }
     }
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+
+    if (!file) {
+      return;
+    }
+
+    insertUploadedImage(file).catch(reportUploadFailure);
   };
 
   const label = isUploading ? "Uploading image" : "Upload image";
@@ -840,5 +505,365 @@ function ImageButton({
         <ToolbarTooltipContent label={isUploading ? "Uploading…" : label} />
       </Tooltip>
     </>
+  );
+}
+
+function EditorToolbarFormattingSection({
+  editor,
+  enabledTools,
+  toolbarState,
+}: SectionProps) {
+  const disabled = !toolbarState.isEditable;
+
+  return (
+    <div className="flex items-center gap-0.5">
+      {enabledTools.has("bold") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().toggleBold().run();
+          }}
+          active={toolbarState.isBold}
+          disabled={disabled}
+          label="Bold"
+          shortcut={SHORTCUTS.bold}
+        >
+          <Bold />
+        </ToolbarButton>
+      )}
+      {enabledTools.has("italic") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().toggleItalic().run();
+          }}
+          active={toolbarState.isItalic}
+          disabled={disabled}
+          label="Italic"
+          shortcut={SHORTCUTS.italic}
+        >
+          <Italic />
+        </ToolbarButton>
+      )}
+      {enabledTools.has("underline") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().toggleUnderline().run();
+          }}
+          active={toolbarState.isUnderline}
+          disabled={disabled}
+          label="Underline"
+          shortcut={SHORTCUTS.underline}
+        >
+          <Underline />
+        </ToolbarButton>
+      )}
+    </div>
+  );
+}
+
+function EditorToolbarHeadingsSection({
+  editor,
+  enabledTools,
+  toolbarState,
+}: SectionProps) {
+  const disabled = !toolbarState.isEditable;
+
+  return (
+    <div className="flex items-center gap-0.5">
+      {enabledTools.has("heading") && (
+        <>
+          <ToolbarButton
+            onClick={() => {
+              editor.chain().focus().toggleHeading({ level: 1 }).run();
+            }}
+            active={toolbarState.isHeading1}
+            disabled={disabled}
+            label="Heading 1"
+            shortcut={SHORTCUTS.heading1}
+          >
+            <Heading1 />
+          </ToolbarButton>
+          <ToolbarButton
+            onClick={() => {
+              editor.chain().focus().toggleHeading({ level: 2 }).run();
+            }}
+            active={toolbarState.isHeading2}
+            disabled={disabled}
+            label="Heading 2"
+            shortcut={SHORTCUTS.heading2}
+          >
+            <Heading2 />
+          </ToolbarButton>
+        </>
+      )}
+      {enabledTools.has("blockquote") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().toggleBlockquote().run();
+          }}
+          active={toolbarState.isBlockquote}
+          disabled={disabled}
+          label="Quote"
+          shortcut={SHORTCUTS.blockquote}
+        >
+          <Quote />
+        </ToolbarButton>
+      )}
+    </div>
+  );
+}
+
+function EditorToolbarListsSection({
+  editor,
+  enabledTools,
+  toolbarState,
+}: SectionProps) {
+  const disabled = !toolbarState.isEditable;
+
+  return (
+    <div className="flex items-center gap-0.5">
+      {enabledTools.has("bulletList") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().toggleBulletList().run();
+          }}
+          active={toolbarState.isBulletList}
+          disabled={disabled}
+          label="Bullet list"
+          shortcut={SHORTCUTS.bulletList}
+        >
+          <List />
+        </ToolbarButton>
+      )}
+      {enabledTools.has("orderedList") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().toggleOrderedList().run();
+          }}
+          active={toolbarState.isOrderedList}
+          disabled={disabled}
+          label="Numbered list"
+          shortcut={SHORTCUTS.orderedList}
+        >
+          <ListOrdered />
+        </ToolbarButton>
+      )}
+    </div>
+  );
+}
+
+function EditorToolbarMediaSection({
+  editor,
+  enabledTools,
+  toolbarState,
+  onImageUpload,
+  onImageClick,
+}: SectionProps & {
+  onImageUpload?: (file: File) => Promise<string>;
+  onImageClick?: () => void;
+}) {
+  const disabled = !toolbarState.isEditable;
+
+  return (
+    <div className="flex items-center gap-0.5">
+      {enabledTools.has("link") && (
+        <LinkButton
+          editor={editor}
+          existingHref={toolbarState.existingHref}
+          isActive={toolbarState.isLink}
+          hasSelection={toolbarState.hasSelection}
+          disabled={disabled}
+        />
+      )}
+      {enabledTools.has("image") && onImageClick && (
+        <ToolbarButton
+          onClick={onImageClick}
+          disabled={disabled}
+          label="Insert image"
+        >
+          <ImageIcon />
+        </ToolbarButton>
+      )}
+      {enabledTools.has("image") && !onImageClick && onImageUpload && (
+        <ImageButton
+          editor={editor}
+          onUpload={onImageUpload}
+          disabled={disabled}
+        />
+      )}
+    </div>
+  );
+}
+
+function EditorToolbarHistorySection({
+  editor,
+  enabledTools,
+  toolbarState,
+}: SectionProps) {
+  return (
+    <div className="flex items-center gap-0.5">
+      {enabledTools.has("undo") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().undo().run();
+          }}
+          disabled={!toolbarState.isEditable || !toolbarState.canUndo}
+          label="Undo"
+          shortcut={SHORTCUTS.undo}
+        >
+          <Undo2 />
+        </ToolbarButton>
+      )}
+      {enabledTools.has("redo") && (
+        <ToolbarButton
+          onClick={() => {
+            editor.chain().focus().redo().run();
+          }}
+          disabled={!toolbarState.isEditable || !toolbarState.canRedo}
+          label="Redo"
+          shortcut={SHORTCUTS.redo}
+        >
+          <Redo2 />
+        </ToolbarButton>
+      )}
+    </div>
+  );
+}
+
+function EditorToolbarSectionList({
+  editor,
+  enabledTools,
+  toolbarState,
+  onImageUpload,
+  onImageClick,
+}: SectionProps & {
+  onImageUpload?: (file: File) => Promise<string>;
+  onImageClick?: () => void;
+}) {
+  const sectionProps = { editor, enabledTools, toolbarState };
+
+  const sections: Record<EditorToolbarSectionId, React.ReactNode> = {
+    formatting: <EditorToolbarFormattingSection {...sectionProps} />,
+    headings: <EditorToolbarHeadingsSection {...sectionProps} />,
+    lists: <EditorToolbarListsSection {...sectionProps} />,
+    media: (
+      <EditorToolbarMediaSection
+        {...sectionProps}
+        onImageUpload={onImageUpload}
+        onImageClick={onImageClick}
+      />
+    ),
+    history: <EditorToolbarHistorySection {...sectionProps} />,
+  };
+
+  return (
+    <div className="px-3 py-2 sm:px-4">
+      <Toolbar aria-label="Text formatting">
+        <div
+          data-toolbar-row
+          className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1"
+        >
+          {editorToolbarSectionIds(enabledTools).map((sectionId, index) => (
+            <React.Fragment key={sectionId}>
+              {index > 0 && (
+                <Separator orientation="vertical" className="mx-1.5 h-4" />
+              )}
+              {sections[sectionId]}
+            </React.Fragment>
+          ))}
+        </div>
+      </Toolbar>
+    </div>
+  );
+}
+
+export function EditorToolbar({
+  editor: editorProp,
+  tools,
+  onImageUpload,
+  onImageClick,
+  actions,
+  position = "top",
+}: EditorToolbarProps) {
+  const ctx = useOptionalEditorContext();
+  const editor = editorProp ?? ctx?.editor ?? null;
+
+  const toolbarState =
+    useEditorState({
+      editor,
+      selector: ({ editor: currentEditor }) => {
+        if (!currentEditor) {
+          return DEFAULT_TOOLBAR_STATE;
+        }
+
+        const href: unknown = currentEditor.getAttributes("link").href;
+
+        return {
+          isEditable: currentEditor.isEditable,
+          isBold: currentEditor.isActive("bold"),
+          isItalic: currentEditor.isActive("italic"),
+          isUnderline: currentEditor.isActive("underline"),
+          isHeading1: currentEditor.isActive("heading", { level: 1 }),
+          isHeading2: currentEditor.isActive("heading", { level: 2 }),
+          isBlockquote: currentEditor.isActive("blockquote"),
+          isBulletList: currentEditor.isActive("bulletList"),
+          isOrderedList: currentEditor.isActive("orderedList"),
+          isLink: currentEditor.isActive("link"),
+          hasSelection: !currentEditor.state.selection.empty,
+          canUndo: currentEditor.can().undo(),
+          canRedo: currentEditor.can().redo(),
+          existingHref: isText(href) ? href : undefined,
+        };
+      },
+    }) ?? DEFAULT_TOOLBAR_STATE;
+
+  // A read-only editor shows content only: formatting controls would be noise,
+  // but the caller's actions row (word count, save state) stays.
+  const readOnly = ctx?.readOnly ?? false;
+
+  const hasActions = Boolean(actions);
+
+  if (!editor || (readOnly && !hasActions)) {
+    return null;
+  }
+
+  const enabledTools = editorToolbarEnabledTools(
+    tools,
+    onImageUpload,
+    onImageClick,
+  );
+
+  return (
+    <TooltipProvider delay={0}>
+      <div
+        data-slot="editor-toolbar"
+        className={cn(
+          "z-10 border-border bg-muted/40",
+          position === "top"
+            ? "sticky top-0 border-b backdrop-blur-sm"
+            : "border-t",
+        )}
+      >
+        {readOnly ? null : (
+          <EditorToolbarSectionList
+            editor={editor}
+            enabledTools={enabledTools}
+            toolbarState={toolbarState}
+            onImageUpload={onImageUpload}
+            onImageClick={onImageClick}
+          />
+        )}
+
+        {hasActions && (
+          <div
+            className={cn(
+              "px-3 py-3 sm:px-4",
+              !readOnly && "border-t border-border",
+            )}
+          >
+            {actions}
+          </div>
+        )}
+      </div>
+    </TooltipProvider>
   );
 }

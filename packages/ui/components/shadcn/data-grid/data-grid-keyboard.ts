@@ -1,3 +1,5 @@
+import type * as React from "react";
+
 export function activateDataGridCellFromKeyboard(
   event: {
     key: string;
@@ -22,8 +24,6 @@ export function activateDataGridCellFromKeyboard(
   return true;
 }
 
-import type * as React from "react";
-
 type GridKeyboardEvent = Pick<
   React.KeyboardEvent,
   | "key"
@@ -38,7 +38,7 @@ interface GridKeyboardCommands {
   enableCopy: boolean;
   handleCopy: () => void;
   enablePaste: boolean;
-  handlePaste: () => Promise<void>;
+  handlePaste: () => void;
   enableUndo: boolean;
   handleRedo: () => void;
   handleUndo: () => void;

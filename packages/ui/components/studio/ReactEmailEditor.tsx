@@ -15,17 +15,18 @@ import { Placeholder } from "@tiptap/extension-placeholder";
 import { Loader2, Mail } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
-  forwardRef,
   useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from "react";
+import type { Ref } from "react";
 
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { cn } from "@asym/ui/lib/utils";
 
+import { isObjectValue, isText } from "../../lib/guards";
 import { EditorAccessibility } from "./editor-accessibility";
 import { createMergeTagNode, MergeTagExtension } from "./merge-tag-extension";
 import {
@@ -55,16 +56,17 @@ export interface ReactEmailEditorProps {
   onReady?: () => void;
   onDesignUpdate?: (design: Record<string, unknown>) => void;
   onExport?: (result: EmailStudioExportResult) => void;
+  ref?: Ref<EmailStudioEditorHandle>;
 }
 
 function normalizeInitialDesign(
   design: ReactEmailEditorProps["initialDesign"],
 ): EmailEditorProps["content"] {
-  if (!design) {
+  if (design === undefined || design === null || design === "") {
     return EMPTY_REACT_EMAIL_DESIGN as unknown as EmailEditorProps["content"];
   }
 
-  if (typeof design === "string") {
+  if (isText(design)) {
     try {
       return JSON.parse(design) as EmailEditorProps["content"];
     } catch {
@@ -72,11 +74,11 @@ function normalizeInitialDesign(
     }
   }
 
-  return design as EmailEditorProps["content"];
+  return design;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return isObjectValue(value) && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : EMPTY_REACT_EMAIL_DESIGN;
 }
@@ -89,8 +91,7 @@ function applyLoadedDesign(
   },
   design: Record<string, unknown> | string,
 ) {
-  const nextDesign =
-    typeof design === "string" ? normalizeInitialDesign(design) : design;
+  const nextDesign = isText(design) ? normalizeInitialDesign(design) : design;
 
   editor.commands.setContent(nextDesign as never, { emitUpdate: false });
   // New content starts with a caret at the top: the old selection would
@@ -98,21 +99,16 @@ function applyLoadedDesign(
   placeCaretAtStart(editor);
 }
 
-export const ReactEmailEditor = forwardRef<
-  EmailStudioEditorHandle,
-  ReactEmailEditorProps
->(function ReactEmailEditor(
-  {
-    initialDesign,
-    templateId,
-    className,
-    readOnly,
-    onReady,
-    onDesignUpdate,
-    onExport,
-  },
+export function ReactEmailEditor({
+  initialDesign,
+  templateId,
+  className,
+  readOnly,
+  onReady,
+  onDesignUpdate,
+  onExport,
   ref,
-) {
+}: ReactEmailEditorProps) {
   const editorRef = useRef<EmailEditorRef>(null);
 
   const pendingDesignRef = useRef<Record<string, unknown> | string | null>(
@@ -383,6 +379,6 @@ export const ReactEmailEditor = forwardRef<
       />
     </div>
   );
-});
+}
 
 export default ReactEmailEditor;

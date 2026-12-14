@@ -35,5 +35,9 @@ export function isPressInShortcutHelp({
   // The backdrop sits beside the popup, inside the same dialog portal.
   const portal = target.closest('[data-slot="dialog-portal"]');
 
-  return portal?.querySelector(`[${SHORTCUT_HELP_ATTRIBUTE}]`) != null;
+  if (portal === null) {
+    return false;
+  }
+
+  return portal.querySelector(`[${SHORTCUT_HELP_ATTRIBUTE}]`) !== null;
 }

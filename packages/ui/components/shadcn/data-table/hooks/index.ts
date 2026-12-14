@@ -46,7 +46,6 @@ export type {
 } from "./use-data-table-virtualization";
 
 export {
-  useDataTableState,
   useDataTableStateCore,
   useDataTableStateWithUrl,
   getDefaultDataTableRowId,

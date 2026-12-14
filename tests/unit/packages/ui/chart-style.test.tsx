@@ -30,6 +30,14 @@ describe("ChartStyle", () => {
     expect(markup).not.toContain("--color-labelOnly");
   });
 
+  it("treats an empty colour as no colour", () => {
+    const markup = renderToStaticMarkup(
+      <ChartStyle id="chart-blank" config={{ blank: { color: "" } }} />,
+    );
+
+    expect(markup).toBe("");
+  });
+
   it("omits the style tag when no color variables are configured", () => {
     const markup = renderToStaticMarkup(
       <ChartStyle

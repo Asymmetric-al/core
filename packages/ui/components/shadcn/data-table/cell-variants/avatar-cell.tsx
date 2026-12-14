@@ -33,7 +33,7 @@ function getInitials(name: string | undefined): string {
   }
 
   const first = parts[0]?.[0] ?? "";
-  const last = parts[parts.length - 1]?.[0] ?? "";
+  const last = parts.at(-1)?.[0] ?? "";
 
   return (first + last).toUpperCase() || "?";
 }

@@ -13,13 +13,13 @@ export interface PublicBlockSurface {
    * Returns null when the value does not resolve to an image, and the block
    * then leaves the slot out.
    */
-  renderMedia(input: {
+  renderMedia: (input: {
     media: unknown;
     releaseImage: ReleaseImage | null;
     slot: PublicBlockMediaSlot;
-  }): ReactNode;
+  }) => ReactNode;
   /** Draws a call to action. Only called when it has a label and a destination. */
-  renderAction(input: PublicBlockAction): ReactNode;
+  renderAction: (input: PublicBlockAction) => ReactNode;
 }
 
 /** `banner`: a full-width image above text. `feature`: an image beside text. */

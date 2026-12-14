@@ -19,6 +19,8 @@ import {
 } from "./combobox";
 import { InputGroup, InputGroupAddon } from "./input-group";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isText } from "../../lib/guards";
+import { isEmptyNode } from "../../lib/react-node";
 
 export type SearchableSelectOption = {
   value: string;
@@ -80,15 +82,15 @@ function SearchableSelect({
     [items],
   );
 
-  const controlName = typeof label === "string" ? label : ariaLabel;
+  const controlName = isText(label) ? label : ariaLabel;
 
   return (
     <Combobox items={collection} {...props}>
-      {label ? (
+      {isEmptyNode(label) ? null : (
         <ComboboxPrimitive.Label className={labelClassName}>
           {label}
         </ComboboxPrimitive.Label>
-      ) : null}
+      )}
       <ComboboxTrigger
         id={id}
         {...(ariaLabel ? { "aria-label": ariaLabel } : {})}

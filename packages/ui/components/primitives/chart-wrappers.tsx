@@ -5,6 +5,9 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import type { CssVariableStyle } from "../../lib/css-variables";
+import { isNumeric } from "../../lib/guards";
+import { isEmptyNode } from "../../lib/react-node";
 import { Badge } from "../shadcn/badge";
 import { Button } from "../shadcn/button";
 import {
@@ -72,17 +75,93 @@ export function ChartCard({
   const titleId = React.useId();
   const summaryId = React.useId();
   const noteId = React.useId();
+  const hasActions = !isEmptyNode(actions);
 
   const describedBy =
-    [summary ? summaryId : null, note ? noteId : null]
+    [isEmptyNode(summary) ? null : summaryId, isEmptyNode(note) ? null : noteId]
       .filter(Boolean)
       .join(" ") || undefined;
+
+  let content: React.ReactNode;
+
+  if (isLoading) {
+    content = (
+      <div className="space-y-2" role="status" aria-atomic="true">
+        <span className="sr-only">Loading {title}</span>
+        <Skeleton className="h-50 w-full rounded-lg" />
+        <div className="flex justify-between">
+          <Skeleton className="h-4 w-12" />
+          <Skeleton className="h-4 w-12" />
+          <Skeleton className="h-4 w-12" />
+        </div>
+      </div>
+    );
+  } else if (isError) {
+    content = (
+      <div
+        role="alert"
+        className="flex flex-col items-center justify-center py-10 text-center animate-in fade-in zoom-in-95 duration-300"
+      >
+        <div className="bg-destructive/10 p-3 rounded-full mb-3">
+          <AlertCircle className="size-6 text-destructive" />
+        </div>
+        <h3 className="text-sm font-semibold text-foreground mb-1">
+          {errorTitle}
+        </h3>
+        <p className="text-xs text-muted-foreground max-w-50">{errorMessage}</p>
+        {onRetry && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={onRetry}
+          >
+            Try again
+          </Button>
+        )}
+      </div>
+    );
+  } else if (isEmpty) {
+    content = (
+      <div
+        role="status"
+        aria-atomic="true"
+        className="flex flex-col items-center justify-center py-10 text-center animate-in fade-in zoom-in-95 duration-300"
+      >
+        <div className="bg-muted p-3 rounded-full mb-3">
+          <Inbox className="size-6 text-muted-foreground" />
+        </div>
+        <p className="text-xs text-muted-foreground mb-4">{emptyMessage}</p>
+        {emptyCTA}
+      </div>
+    );
+  } else {
+    content = (
+      <figure
+        aria-labelledby={titleId}
+        aria-describedby={describedBy}
+        className="flex size-full flex-col gap-3 animate-in fade-in duration-300"
+      >
+        {children}
+        {isEmptyNode(summary) ? null : (
+          <figcaption id={summaryId} className="sr-only">
+            {summary}
+          </figcaption>
+        )}
+        {isEmptyNode(note) ? null : (
+          <p id={noteId} className="text-xs text-muted-foreground">
+            {note}
+          </p>
+        )}
+      </figure>
+    );
+  }
 
   return (
     <Card className={cn("overflow-hidden", className)} {...props}>
       <CardHeader
         className={
-          actions
+          hasActions
             ? "has-data-[slot=card-action]:grid-cols-[1fr_auto]"
             : undefined
         }
@@ -97,77 +176,12 @@ export function ChartCard({
           </CardTitle>
           {description && <CardDescription>{description}</CardDescription>}
         </div>
-        {actions && <CardAction>{actions}</CardAction>}
+        {hasActions ? <CardAction>{actions}</CardAction> : null}
       </CardHeader>
       <CardContent className="min-h-50 flex flex-col justify-center">
-        {isLoading ? (
-          <div className="space-y-2" role="status" aria-atomic="true">
-            <span className="sr-only">Loading {title}</span>
-            <Skeleton className="h-50 w-full rounded-lg" />
-            <div className="flex justify-between">
-              <Skeleton className="h-4 w-12" />
-              <Skeleton className="h-4 w-12" />
-              <Skeleton className="h-4 w-12" />
-            </div>
-          </div>
-        ) : isError ? (
-          <div
-            role="alert"
-            className="flex flex-col items-center justify-center py-10 text-center animate-in fade-in zoom-in-95 duration-300"
-          >
-            <div className="bg-destructive/10 p-3 rounded-full mb-3">
-              <AlertCircle className="size-6 text-destructive" />
-            </div>
-            <h3 className="text-sm font-semibold text-foreground mb-1">
-              {errorTitle}
-            </h3>
-            <p className="text-xs text-muted-foreground max-w-50">
-              {errorMessage}
-            </p>
-            {onRetry && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-4"
-                onClick={onRetry}
-              >
-                Try again
-              </Button>
-            )}
-          </div>
-        ) : isEmpty ? (
-          <div
-            role="status"
-            aria-atomic="true"
-            className="flex flex-col items-center justify-center py-10 text-center animate-in fade-in zoom-in-95 duration-300"
-          >
-            <div className="bg-muted p-3 rounded-full mb-3">
-              <Inbox className="size-6 text-muted-foreground" />
-            </div>
-            <p className="text-xs text-muted-foreground mb-4">{emptyMessage}</p>
-            {emptyCTA}
-          </div>
-        ) : (
-          <figure
-            aria-labelledby={titleId}
-            aria-describedby={describedBy}
-            className="flex size-full flex-col gap-3 animate-in fade-in duration-300"
-          >
-            {children}
-            {summary && (
-              <figcaption id={summaryId} className="sr-only">
-                {summary}
-              </figcaption>
-            )}
-            {note && (
-              <p id={noteId} className="text-xs text-muted-foreground">
-                {note}
-              </p>
-            )}
-          </figure>
-        )}
+        {content}
       </CardContent>
-      {footer && (
+      {isEmptyNode(footer) ? null : (
         <CardFooter className="border-t bg-muted/5 py-3">{footer}</CardFooter>
       )}
     </Card>
@@ -207,25 +221,29 @@ export function ChartLegend({ items, className }: ChartLegendProps) {
     <div
       className={cn("flex flex-wrap items-center gap-x-6 gap-y-2", className)}
     >
-      {items.map((item) => (
-        <div
-          key={`${item.label}-${item.color}-${item.value ?? "novalue"}`}
-          className="flex items-center gap-2 group"
-        >
+      {items.map((item) => {
+        const swatchStyle: CssVariableStyle = { "--legend-color": item.color };
+
+        return (
           <div
-            className="size-2 rounded-full shrink-0 bg-(--legend-color)"
-            style={{ "--legend-color": item.color } as React.CSSProperties}
-          />
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
-              {item.label}
-            </span>
-            {item.value !== undefined && (
-              <span className="text-xs font-semibold">{item.value}</span>
-            )}
+            key={`${item.label}-${item.color}-${item.value ?? "novalue"}`}
+            className="flex items-center gap-2 group"
+          >
+            <div
+              className="size-2 rounded-full shrink-0 bg-(--legend-color)"
+              style={swatchStyle}
+            />
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
+                {item.label}
+              </span>
+              {item.value !== undefined && (
+                <span className="text-xs font-semibold">{item.value}</span>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -242,7 +260,7 @@ export function ChartTooltip({
   label,
   formatValue = formatDollars,
 }: ChartTooltipProps) {
-  if (!active || !payload?.length) {
+  if (!active || payload === undefined || payload.length === 0) {
     return null;
   }
 
@@ -252,31 +270,31 @@ export function ChartTooltip({
         {label}
       </p>
       <div className="space-y-1.5">
-        {payload.map((item) => (
-          <div
-            key={`${item.name ?? "item"}-${item.color ?? item.fill ?? "nofill"}`}
-            className="flex items-center justify-between gap-4"
-          >
-            <div className="flex items-center gap-1.5">
-              <div
-                className="size-1.5 rounded-full bg-(--legend-color)"
-                style={
-                  {
-                    "--legend-color": item.color || item.fill,
-                  } as React.CSSProperties
-                }
-              />
-              <span className="text-muted-foreground text-xs font-semibold uppercase tracking-tight">
-                {item.name}
+        {payload.map((item) => {
+          const swatchStyle: CssVariableStyle = {
+            "--legend-color": item.color || item.fill,
+          };
+
+          return (
+            <div
+              key={`${item.name ?? "item"}-${item.color ?? item.fill ?? "nofill"}`}
+              className="flex items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-1.5">
+                <div
+                  className="size-1.5 rounded-full bg-(--legend-color)"
+                  style={swatchStyle}
+                />
+                <span className="text-muted-foreground text-xs font-semibold uppercase tracking-tight">
+                  {item.name}
+                </span>
+              </div>
+              <span className="text-foreground tabular-nums text-xs font-semibold">
+                {isNumeric(item.value) ? formatValue(item.value) : item.value}
               </span>
             </div>
-            <span className="text-foreground tabular-nums text-xs font-semibold">
-              {typeof item.value === "number"
-                ? formatValue(item.value)
-                : item.value}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -400,7 +418,7 @@ export function KpiTile({
               </p>
             )}
           </div>
-          {Icon && (
+          {Icon === undefined ? null : (
             <div className="bg-muted border-border/60 rounded-xl border p-2 transition-colors group-hover:bg-accent">
               <Icon className="text-muted-foreground size-5" />
             </div>

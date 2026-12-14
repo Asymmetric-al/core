@@ -147,3 +147,161 @@ describe("shared chart content contracts", () => {
     expect(markup).not.toContain("min-w-[8rem]");
   });
 });
+
+describe("shared chart config lookups", () => {
+  const monthConfig = {
+    jan: { label: "January" },
+    feb: { label: "February" },
+    total: { label: "Total" },
+    value: { label: "Fallback" },
+  };
+
+  function renderWithMonths(children: ReactNode) {
+    return renderToStaticMarkup(
+      <ChartContainer config={monthConfig}>{children}</ChartContainer>,
+    );
+  }
+
+  it("names a series from the row field that nameKey points to", () => {
+    const markup = renderWithMonths(
+      <ChartTooltipContent
+        active
+        hideLabel
+        nameKey="month"
+        payload={[
+          {
+            dataKey: "total",
+            name: "total",
+            value: 5,
+            payload: { month: "jan", total: 5 },
+          },
+        ]}
+      />,
+    );
+
+    expect(markup).toContain("January");
+    expect(markup).not.toContain("Total");
+  });
+
+  it("prefers a text field on the series item over the same field on its row", () => {
+    const item = {
+      dataKey: "total",
+      name: "total",
+      value: 5,
+      month: "feb",
+      payload: { month: "jan", total: 5 },
+    };
+
+    const markup = renderWithMonths(
+      <ChartTooltipContent active hideLabel nameKey="month" payload={[item]} />,
+    );
+
+    expect(markup).toContain("February");
+    expect(markup).not.toContain("January");
+  });
+
+  it("reads the tooltip label through labelKey instead of the label text", () => {
+    const markup = renderWithMonths(
+      <ChartTooltipContent
+        active
+        label="ignored"
+        labelKey="month"
+        payload={[
+          {
+            dataKey: "total",
+            name: "total",
+            value: 5,
+            payload: { month: "jan", total: 5 },
+          },
+        ]}
+      />,
+    );
+
+    expect(markup).toContain("January");
+    expect(markup).not.toContain("ignored");
+  });
+
+  it("shows an unconfigured label as written", () => {
+    const markup = renderWithMonths(
+      <ChartTooltipContent
+        active
+        label="Q3"
+        payload={[{ dataKey: "total", name: "total", value: 5, payload: {} }]}
+      />,
+    );
+
+    expect(markup).toContain("Q3");
+  });
+
+  it("does not fall back to the value config for a function dataKey without a name", () => {
+    const item = {
+      dataKey: (row: { total: number }) => row.total,
+      name: "",
+      value: 5,
+      payload: { total: 5 },
+    };
+
+    const markup = renderWithMonths(
+      <ChartTooltipContent active hideLabel payload={[item]} />,
+    );
+
+    expect(markup).toContain("5");
+    expect(markup).not.toContain("Fallback");
+  });
+
+  it("colours the indicator from the row fill unless a colour is passed", () => {
+    const item = {
+      dataKey: "total",
+      name: "total",
+      value: 5,
+      color: "#000000",
+      payload: { fill: "#123456", total: 5 },
+    };
+
+    const fromRow = renderWithMonths(
+      <ChartTooltipContent active hideLabel payload={[item]} />,
+    );
+
+    const fromProp = renderWithMonths(
+      <ChartTooltipContent active hideLabel color="#abcdef" payload={[item]} />,
+    );
+
+    expect(fromRow).toContain("--color-bg:#123456");
+    expect(fromRow).toContain("--color-border:#123456");
+    expect(fromProp).toContain("--color-bg:#abcdef");
+    expect(fromProp).not.toContain("#123456");
+  });
+
+  it("skips the formatter for an unnamed series", () => {
+    const formatter = vi.fn(() => <span>Custom amount</span>);
+
+    const markup = renderWithMonths(
+      <ChartTooltipContent
+        active
+        hideLabel
+        formatter={formatter}
+        payload={[{ dataKey: "total", name: "", value: 5, payload: {} }]}
+      />,
+    );
+
+    expect(formatter).not.toHaveBeenCalled();
+    expect(markup).toContain("5");
+  });
+
+  it("names legend entries through nameKey and colours their swatches", () => {
+    const entry = {
+      dataKey: "total",
+      value: "total",
+      color: "#abcdef",
+      payload: { month: "feb" },
+    };
+
+    const markup = renderWithMonths(
+      <ChartLegendContent nameKey="month" payload={[entry]} />,
+    );
+
+    expect(markup).toContain("February");
+    expect(markup).toContain("--legend-color:#abcdef");
+    expect(markup).toContain("pt-3");
+  });
+});

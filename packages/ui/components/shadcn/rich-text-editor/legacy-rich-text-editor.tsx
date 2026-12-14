@@ -7,6 +7,9 @@ import { toast } from "sonner";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { hasErrorText } from "../../../lib/api-body";
+import { isObjectValue } from "../../../lib/guards";
+
 import { EditorContent, EditorRoot } from "./rich-text-editor";
 import { EditorToolbar } from "./toolbar";
 import { uploadUpdateImage } from "./update-image-upload";
@@ -53,7 +56,9 @@ export function LegacyRichTextEditor({
   imagePurpose,
   proseInvert = true,
 }: LegacyRichTextEditorProps) {
-  const onImageUpload = React.useMemo(() => {
+  const onImageUpload = React.useMemo(():
+    | ((file: File) => Promise<string>)
+    | undefined => {
     if (onImageClick || !imagePurpose) {
       return undefined;
     }
@@ -72,18 +77,15 @@ export function LegacyRichTextEditor({
         body,
       });
 
-      const data = (await response.json().catch(() => ({}))) as {
-        url?: unknown;
-        error?: unknown;
-      };
+      const data: unknown = await response.json().catch(() => ({}));
 
-      const path = custodyImagePath(data.url);
+      const path = custodyImagePath(
+        isObjectValue(data) && "url" in data ? data.url : undefined,
+      );
 
       if (!response.ok || !path) {
         throw new Error(
-          typeof data.error === "string"
-            ? data.error
-            : "Failed to upload image",
+          hasErrorText(data) ? data.error : "Failed to upload image",
         );
       }
 

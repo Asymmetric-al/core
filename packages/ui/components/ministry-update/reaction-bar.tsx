@@ -82,7 +82,7 @@ export interface ReactionBarProps {
    * Forwarded to {@link useEngagement}: replaces the default error toast
    * after a failed (and rolled-back) toggle.
    */
-  onError?: (error: unknown, context: EngagementErrorContext) => void;
+  onError?: (error: Error, context: EngagementErrorContext) => void;
   /**
    * Id (or space-separated ids) of the element that identifies the update,
    * such as its title. Every button is described by it, so a screen reader
@@ -463,7 +463,7 @@ function InteractiveReactionBar({
       return;
     }
 
-    if (typeof comments === "object") {
+    if (comments !== "dialog" && comments !== "read") {
       comments.onOpen(snapshot.updateId);
 
       return;
@@ -477,6 +477,8 @@ function InteractiveReactionBar({
 
   const ReactionButton =
     appearance === "chip" ? ChipReactionButton : QuietReactionButton;
+
+  const nothingToRead = comments === "read" && snapshot.commentCount === 0;
 
   return (
     <LazyMotion features={domAnimation}>
@@ -498,7 +500,7 @@ function InteractiveReactionBar({
             describedBy={describedBy}
           />
         ))}
-        {comments === "read" && snapshot.commentCount === 0 ? (
+        {nothingToRead ? (
           // Nothing to read and no way to write: a count, not a button.
           <span className="flex items-center gap-2 px-3 py-2 text-muted-foreground">
             <MessageCircle aria-hidden className="size-5" strokeWidth={1.5} />
@@ -507,7 +509,8 @@ function InteractiveReactionBar({
               0
             </span>
           </span>
-        ) : comments === "hidden" ? null : (
+        ) : null}
+        {nothingToRead || comments === "hidden" ? null : (
           <CommentsButton
             appearance={appearance}
             count={snapshot.commentCount}

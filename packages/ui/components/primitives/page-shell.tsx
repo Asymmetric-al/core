@@ -5,6 +5,8 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isEmptyNode } from "../../lib/react-node";
+
 interface PageShellProps {
   title: string;
   description?: string;
@@ -62,7 +64,7 @@ export function PageShell({
             density === "compact" ? "space-y-2" : "space-y-3",
           )}
         >
-          {breadcrumbs && (
+          {isEmptyNode(breadcrumbs) ? null : (
             <div className={density === "compact" ? "mb-2" : "mb-4"}>
               {breadcrumbs}
             </div>
@@ -91,7 +93,7 @@ export function PageShell({
           )}
         </div>
 
-        {actions && (
+        {isEmptyNode(actions) ? null : (
           <div
             className={cn(
               density === "compact"

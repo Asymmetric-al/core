@@ -48,7 +48,7 @@ export function PublicCmsImage({
       width={image.width}
       height={image.height}
       sizes={sizes}
-      priority={priority}
+      preload={priority}
       className={cn("h-auto w-full object-cover", className)}
     />
   );
@@ -92,7 +92,7 @@ export function PublicCmsMediaFigure({
         width={image.width}
         height={image.height}
         sizes={sizes}
-        priority={priority}
+        preload={priority}
         className="h-auto w-full rounded-xl object-cover"
       />
       {figcaption ? (

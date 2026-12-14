@@ -14,6 +14,7 @@
 import { ownApiFetch } from "@asym/database/own-api";
 
 import type { ReactionKind, ReactionState } from "./normalize";
+import { isObjectValue, isText } from "../../lib/guards";
 
 /** Machine-readable failure categories for engagement persistence. */
 export type EngagementErrorCode =
@@ -96,26 +97,26 @@ export interface EngagementTransport {
    * Resolves `{ applied: false }` when the server was already in the desired
    * state — callers keep their optimistic value in that case.
    */
-  setReaction(
+  setReaction: (
     updateId: string,
     kind: ReactionKind,
     active: boolean,
     signal?: AbortSignal,
-  ): Promise<{ applied: boolean }>;
+  ) => Promise<{ applied: boolean }>;
   /** List the comments for an update, oldest first. */
-  listComments(
+  listComments: (
     updateId: string,
     signal?: AbortSignal,
-  ): Promise<UpdateComment[]>;
+  ) => Promise<UpdateComment[]>;
   /**
    * Add a comment. Resolves `{ persisted: false }` when the server accepted
    * the request without storing it (read-only demo no-op) — callers keep the
    * optimistic comment client-side in that case.
    */
-  addComment(
+  addComment: (
     updateId: string,
     content: string,
-  ): Promise<{ persisted: boolean }>;
+  ) => Promise<{ persisted: boolean }>;
 }
 
 /** The wire uses "like"; the product language uses "love". */
@@ -125,12 +126,46 @@ const REACTION_ENDPOINT: Record<ReactionKind, string> = {
   fire: "fire",
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+interface CommentRow {
+  id?: unknown;
+  parent_id?: unknown;
+  content?: unknown;
+  created_at?: unknown;
+  user?: unknown;
 }
 
-function isAbortError(error: unknown): boolean {
+interface CommentAuthorRow {
+  first_name?: unknown;
+  last_name?: unknown;
+  avatar_url?: unknown;
+}
+
+function isCommentRow(value: unknown): value is CommentRow {
+  return isObjectValue(value);
+}
+
+function isCommentAuthorRow(value: unknown): value is CommentAuthorRow {
+  return isObjectValue(value);
+}
+
+function hasCommentList(body: unknown): body is { comments: unknown[] } {
+  return (
+    isObjectValue(body) && "comments" in body && Array.isArray(body.comments)
+  );
+}
+
+function isAbortError(error: unknown): error is Error {
   return error instanceof Error && error.name === "AbortError";
+}
+
+export function toEngagementFailure(cause: unknown): Error {
+  return cause instanceof Error
+    ? cause
+    : new EngagementError(
+        "unavailable",
+        "Engagement is temporarily unavailable.",
+        { cause },
+      );
 }
 
 function errorFromStatus(status: number): EngagementError {
@@ -160,7 +195,7 @@ function errorFromStatus(status: number): EngagementError {
 }
 
 /** Same-origin fetch that maps failures onto {@link EngagementError}. */
-async function requestJson(path: string, init: RequestInit): Promise<unknown> {
+async function request(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
 
   try {
@@ -180,29 +215,23 @@ async function requestJson(path: string, init: RequestInit): Promise<unknown> {
     throw errorFromStatus(response.status);
   }
 
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
+  return response;
 }
 
 /** Keep only the member comment fields returned by the route. */
-function toUpdateComment(row: unknown, index: number): UpdateComment {
-  const record = isRecord(row) ? row : {};
-  const user = isRecord(record.user) ? record.user : {};
+function toUpdateComment(record: CommentRow, index: number): UpdateComment {
+  const user = isCommentAuthorRow(record.user) ? record.user : {};
 
   return {
-    id: typeof record.id === "string" ? record.id : `comment-${index}`,
-    parent_id: typeof record.parent_id === "string" ? record.parent_id : null,
-    content: typeof record.content === "string" ? record.content : "",
-    created_at:
-      typeof record.created_at === "string" ? record.created_at : null,
+    id: isText(record.id) ? record.id : `comment-${index}`,
+    parent_id: isText(record.parent_id) ? record.parent_id : null,
+    content: isText(record.content) ? record.content : "",
+    created_at: isText(record.created_at) ? record.created_at : null,
     user: {
       id: null,
-      first_name: typeof user.first_name === "string" ? user.first_name : "",
-      last_name: typeof user.last_name === "string" ? user.last_name : "",
-      avatar_url: typeof user.avatar_url === "string" ? user.avatar_url : null,
+      first_name: isText(user.first_name) ? user.first_name : "",
+      last_name: isText(user.last_name) ? user.last_name : "",
+      avatar_url: isText(user.avatar_url) ? user.avatar_url : null,
     },
   };
 }
@@ -227,37 +256,47 @@ function commentsPath(updateId: string): string {
  */
 export const httpEngagementTransport: EngagementTransport = {
   async setReaction(updateId, kind, active, signal) {
-    const body = await requestJson(reactionPath(updateId, kind), {
+    const response = await request(reactionPath(updateId, kind), {
       method: active ? "POST" : "DELETE",
       signal,
     });
 
-    const applied = isRecord(body) && body.applied === true;
+    const body: unknown = await response.json().catch(() => null);
+
+    const applied =
+      isObjectValue(body) && "applied" in body && body.applied === true;
 
     return { applied };
   },
 
   async listComments(updateId, signal) {
-    const body = await requestJson(commentsPath(updateId), {
+    const response = await request(commentsPath(updateId), {
       method: "GET",
       signal,
     });
 
-    const rows =
-      isRecord(body) && Array.isArray(body.comments) ? body.comments : [];
+    const body: unknown = await response.json().catch(() => null);
+    const rows = hasCommentList(body) ? body.comments : [];
 
-    return rows.map(toUpdateComment);
+    return rows.map((row, index) =>
+      toUpdateComment(isCommentRow(row) ? row : {}, index),
+    );
   },
 
   async addComment(updateId, content) {
-    const body = await requestJson(commentsPath(updateId), {
+    const response = await request(commentsPath(updateId), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content }),
     });
 
+    const body: unknown = await response.json().catch(() => null);
+
     const persisted =
-      isRecord(body) && body.success === true && body.readOnlyDemo !== true;
+      isObjectValue(body) &&
+      "success" in body &&
+      body.success === true &&
+      !("readOnlyDemo" in body && body.readOnlyDemo === true);
 
     return { persisted };
   },
@@ -297,7 +336,7 @@ export interface MemoryEngagementTransport extends EngagementTransport {
    * `failNext` fails exactly one future transport call, FIFO. Defaults to a
    * retryable `"unavailable"` {@link EngagementError} when no error is given.
    */
-  failNext(error?: unknown): void;
+  failNext: (error?: Error) => void;
 }
 
 interface MemoryRoom {
@@ -325,7 +364,7 @@ export function createMemoryEngagementTransport(
   seed?: MemoryEngagementSeed,
 ): MemoryEngagementTransport {
   const rooms = new Map<string, MemoryRoom>();
-  const failures: unknown[] = [];
+  const failures: Error[] = [];
   let commentSequence = 0;
 
   function room(updateId: string): MemoryRoom {
@@ -353,8 +392,10 @@ export function createMemoryEngagementTransport(
   ): void {
     transport.calls.push({ method, args });
 
-    if (failures.length > 0) {
-      throw failures.shift();
+    const failure = failures.shift();
+
+    if (failure !== undefined) {
+      throw failure;
     }
   }
 
