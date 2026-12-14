@@ -17950,6 +17950,32 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      missionary_posted_lines_page: {
+        Args: {
+          p_after_date?: string;
+          p_after_gift_id?: string;
+          p_after_line?: number;
+          p_from?: string;
+          p_take?: number;
+        };
+        Returns: {
+          currency: string;
+          designation: string;
+          donor_id: string;
+          effective_amount_cents: number;
+          fund_id: string;
+          gift_date: string;
+          is_anonymous: boolean;
+          is_void: boolean;
+          legal_entity_id: string;
+          line_number: number;
+          missionary_id: string;
+          posted_gift_id: string;
+          posted_gift_line_id: string;
+          recorded_outside_asym: boolean;
+          tenant_id: string;
+        }[];
+      };
       missionary_task_write: {
         Args: {
           p_assignment_id: string;
@@ -19668,6 +19694,17 @@ export type Database = {
           id: string;
           is_anonymous_to_recipient: boolean;
         }[];
+      };
+      staff_giving_report: {
+        Args: {
+          p_after_key?: string;
+          p_filters?: Json;
+          p_from: string;
+          p_slice: string;
+          p_take?: number;
+          p_to_exclusive: string;
+        };
+        Returns: Json;
       };
       staff_post_authors: {
         Args: { p_post_ids: string[] };
