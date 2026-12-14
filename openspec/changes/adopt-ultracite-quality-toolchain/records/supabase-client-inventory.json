@@ -326,54 +326,6 @@
     ]
   },
   {
-    "file": "packages/api/src/admin/contribution-operations/store.ts",
-    "scope": "production",
-    "line": 333,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as | ContributionRefundAttemptRow | undefined",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/store.ts:319 rpc(advance_contribution_refund_attempt)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/store.ts",
-    "scope": "production",
-    "line": 371,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as | FinalizeRefundAttemptLockedRow | null | undefined",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/store.ts:353 rpc(finalize_contribution_refund_attempt_locked)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/store.ts",
-    "scope": "production",
-    "line": 333,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as | ContributionRefundAttemptRow | undefined",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/store.ts:319 rpc(advance_contribution_refund_attempt)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/store.ts",
-    "scope": "production",
-    "line": 371,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as | FinalizeRefundAttemptLockedRow | null | undefined",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/store.ts:353 rpc(finalize_contribution_refund_attempt_locked)"
-    ]
-  },
-  {
     "file": "packages/api/src/admin/contributions/index.ts",
     "scope": "production",
     "line": 192,
