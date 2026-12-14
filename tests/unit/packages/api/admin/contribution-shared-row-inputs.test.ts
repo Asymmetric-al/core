@@ -741,6 +741,78 @@ describe("a held gift's fee-cover line read on the staff session, which cannot r
   });
 });
 
+describe("a posted gift's fee-cover line read on the staff session, which cannot read system_purpose funds", () => {
+  it("reads the posted fee-cover line as Fee cover with its own fund id and raises no designation issue, by the same shared rule as a held gift's line", () => {
+    const postedLine = (
+      lineNumber: number,
+      fundId: string,
+      fundName: string,
+      amount: number,
+      isFeeCover: boolean,
+    ) => ({
+      donation_id: "donation-1",
+      line_number: lineNumber,
+      fund_id: fundId,
+      fund_name: fundName,
+      missionary_id: null,
+      worker_public_name: null,
+      is_fee_cover: isFeeCover,
+      amount,
+    });
+
+    const postedRowsByDonationId = new Map([
+      [
+        "donation-1",
+        {
+          donationId: "donation-1",
+          correctionState: "none" as const,
+          lineCount: 2,
+          lines: [
+            postedLine(1, "fund-1", "Clean Water Initiative", 24_000, false),
+            postedLine(2, "fund-fee-cover", "Fee cover", 1000, true),
+          ],
+        },
+      ],
+    ]);
+
+    const donations = [
+      {
+        ...donation,
+        fund_id: null,
+        missionary_id: null,
+        intake_format: "line_based",
+      },
+    ];
+
+    const { effectiveByDonationId } = assembleSharedContributionEffectiveState({
+      donations,
+      corrections: [],
+      correctionRequests: [],
+      adjustments: [],
+      postedRowsByDonationId,
+    });
+
+    const set = buildSharedContributionDesignationSets({
+      donations,
+      stagedGifts: [],
+      allocationsByStagedGiftId: new Map(),
+      effectiveByDonationId,
+      funds,
+      missionaries: new Map(),
+      postedRowsByDonationId,
+    }).get("donation-1")!;
+
+    expect(set.lines[1]).toMatchObject({
+      fundId: "fund-fee-cover",
+      fundName: "Fee cover",
+      fundType: "general",
+      amountCents: 1000,
+    });
+    expect(set.issues).toEqual([]);
+    expect(set.reconcilesToGiftAmount).toBe(true);
+  });
+});
+
 describe("CRM and Hub display parity through the shared assembly path (#256)", () => {
   it("derives identical shared fields for a corrected split gift on both surfaces", () => {
     const stagedGift = {

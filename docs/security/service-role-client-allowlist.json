@@ -18,10 +18,9 @@
     {
       "file": "packages/api/src/admin/contribution-operations/route.ts",
       "kind": "operation_admin_context",
-      "count": 2,
+      "count": 1,
       "lines": [
-        155,
-        400
+        218
       ],
       "path_ref": "U staff",
       "reason": "withPlatformOperation handler uses the supabaseAdmin client it is handed. Frozen by Q4; follow-up #2263.",

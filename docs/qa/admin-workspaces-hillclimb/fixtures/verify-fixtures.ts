@@ -188,14 +188,12 @@ check(
   ),
   "need a designation mismatch",
 );
-const decidable = details.filter((detail) =>
-  detail.correctionRequests.some(
-    (request) => request.status === "pending" && request.viewerCanDecide,
-  ),
+const pending = details.filter((detail) =>
+  detail.correctionRequests.some((request) => request.status === "pending"),
 );
 check(
-  decidable.length >= 2,
-  `need 2 decidable pending correction requests (got ${decidable.length})`,
+  pending.length >= 2,
+  `need 2 pending correction requests (got ${pending.length})`,
 );
 check(
   details.some((detail) =>

@@ -19785,6 +19785,16 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      staff_staged_gift_holds: {
+        Args: { p_staged_gift_id: string };
+        Returns: {
+          created_at: string;
+          id: string;
+          reason: string;
+          resolution_reason: string;
+          resolved_at: string;
+        }[];
+      };
       start_account_claim: { Args: { p_tenant_id: string }; Returns: Json };
       start_backfill_donor_avatar: {
         Args: {
