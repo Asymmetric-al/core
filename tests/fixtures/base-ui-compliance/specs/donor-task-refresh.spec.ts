@@ -5,11 +5,13 @@ import { expect, test } from "./test";
 import type { Page } from "@playwright/test";
 
 async function control(page: Page, detail: object) {
-  await page.evaluate((payload) => {
-    document.dispatchEvent(
-      new CustomEvent("fixture-task-delete-control", { detail: payload }),
-    );
-  }, detail);
+  await page.evaluate(
+    (payload) =>
+      document.dispatchEvent(
+        new CustomEvent("fixture-task-delete-control", { detail: payload }),
+      ),
+    detail,
+  );
 }
 
 for (const width of [320, 1440]) {

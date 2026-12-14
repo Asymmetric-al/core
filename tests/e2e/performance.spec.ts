@@ -76,7 +76,7 @@ test.describe("@perf Performance Budgets", () => {
     page.on("response", (response) => {
       const url = response.url();
 
-      if (url.includes("/_next/static/") || url.match(/\.(js|css|woff2?)$/)) {
+      if (url.includes("/_next/static/") || /\.(js|css|woff2?)$/.test(url)) {
         staticAssetRequests.push({
           url,
           cacheControl: response.headers()["cache-control"] ?? null,
@@ -140,8 +140,9 @@ test.describe("@perf SSR Integrity", () => {
 
   test("Login page renders without hydration errors", async ({ page }) => {
     const consoleErrors: string[] = [];
+    const messageType = (msg: { type: () => string }) => msg.type();
     page.on("console", (msg) => {
-      if (msg.type() === "error") {
+      if (messageType(msg) === "error") {
         consoleErrors.push(msg.text());
       }
     });

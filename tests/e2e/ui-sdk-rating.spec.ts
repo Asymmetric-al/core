@@ -1,35 +1,42 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { ConsoleMessage, Page } from "@playwright/test";
+
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
 // Reference proof for Core's UI SDK integration: the shared Maia-styled Rating
 // (packages/ui/components/primitives/rating.tsx) renders on the server,
 // hydrates that exact HTML in a real browser, and keeps UI SDK's radio-group
 // keyboard, focus and form behavior.
 
+declare global {
+  interface Window {
+    __serverGroup?: Element | null;
+  }
+}
+
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
-
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-);
-
 const fixture = "tests/e2e/fixtures/ui-sdk-rating.tsx";
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
-let serverHtml: string;
+
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+  serverHtml: "",
+};
+
+const consoleType = (message: ConsoleMessage) => message.type();
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "core-ui-sdk-"));
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  bundleState.temporaryDirectory = await mkdtemp(
+    path.join(os.tmpdir(), "core-ui-sdk-"),
+  );
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   // Development React reports hydration mismatches; production stays silent.
   execFileSync(
     "bun",
@@ -46,8 +53,8 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 60_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
-  serverHtml = execFileSync(
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.serverHtml = execFileSync(
     "bun",
     [
       "--no-env-file",
@@ -60,68 +67,79 @@ test.beforeAll(async () => {
     { cwd: root, encoding: "utf-8", timeout: 60_000 },
   ).trim();
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
 async function loadServerHtml(page: Page, theme: "light" | "dark") {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (consoleType(message) === "error") {
       errors.push(message.text());
     }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(
-    `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><title>UI SDK rating</title></head><body><div id="root">${serverHtml}</div></body></html>`,
+    `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><title>UI SDK rating</title></head><body><div id="root">${bundleState.serverHtml}</div></body></html>`,
   );
-  await page.addStyleTag({ content: css });
+  await page.addStyleTag({ content: bundleState.css });
 
   return errors;
 }
 
 function contrastOf(page: Page, foregroundSelector: string) {
   return page.evaluate((selector) => {
-    const context = document.createElement("canvas").getContext("2d")!;
+    const context = document.createElement("canvas").getContext("2d");
+
+    if (!context) {
+      throw new Error("Expected 2d canvas context.");
+    }
 
     const channels = (color: string) => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
 
-      return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
     };
 
-    const luminance = (rgb: number[]) =>
-      rgb.reduce((sum, value, index) => {
-        const channel = value / 255;
+    const luminance = (rgb: number[]) => {
+      const weights = [0.2126, 0.7152, 0.0722];
+      let total = 0;
+
+      for (let index = 0; index < rgb.length; index += 1) {
+        const channel = (rgb[index] ?? 0) / 255;
 
         const linear =
           channel <= 0.04045
             ? channel / 12.92
             : ((channel + 0.055) / 1.055) ** 2.4;
 
-        return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
-      }, 0);
+        total += linear * (weights[index] ?? 0);
+      }
 
-    const foreground = luminance(
-      channels(getComputedStyle(document.querySelector(selector)!).color),
-    );
+      return total;
+    };
+
+    const targetEl = document.querySelector(selector);
+    const mainEl = document.querySelector("main");
+
+    if (!targetEl || !mainEl) {
+      throw new Error(`Expected ${selector} and main element.`);
+    }
+
+    const foreground = luminance(channels(getComputedStyle(targetEl).color));
 
     const background = luminance(
-      channels(
-        getComputedStyle(document.querySelector("main")!).backgroundColor,
-      ),
+      channels(getComputedStyle(mainEl).backgroundColor),
     );
 
     return (
@@ -154,11 +172,10 @@ for (const theme of ["light", "dark"] as const) {
         1,
       );
       await page.evaluate(() => {
-        (window as unknown as { __serverGroup: Element }).__serverGroup =
-          document.querySelector('[data-slot="rating"]')!;
+        window.__serverGroup = document.querySelector('[data-slot="rating"]');
       });
 
-      await page.addScriptTag({ content: javascript });
+      await page.addScriptTag({ content: bundleState.javascript });
       await expect(page.locator("html")).toHaveAttribute(
         "data-hydrated",
         "true",
@@ -166,7 +183,7 @@ for (const theme of ["light", "dark"] as const) {
       expect(
         await page.evaluate(
           () =>
-            (window as unknown as { __serverGroup: Element }).__serverGroup ===
+            window.__serverGroup ===
             document.querySelector('[data-slot="rating"]'),
         ),
       ).toBe(true);
@@ -179,9 +196,15 @@ for (const theme of ["light", "dark"] as const) {
       await page.keyboard.press("Tab");
       await expect(star("3 stars")).toBeFocused();
 
-      const focusRing = await star("3 stars").evaluate(
-        (radio) => getComputedStyle(radio.parentElement!).boxShadow,
-      );
+      const focusRing = await star("3 stars").evaluate((radio) => {
+        const parent = radio.parentElement;
+
+        if (!parent) {
+          throw new Error("Expected radio parent element.");
+        }
+
+        return getComputedStyle(parent).boxShadow;
+      });
 
       expect(focusRing).not.toBe("none");
 
@@ -235,8 +258,9 @@ for (const theme of ["light", "dark"] as const) {
         await page.evaluate(() =>
           [...document.styleSheets]
             .flatMap((sheet) => [...sheet.cssRules])
-            .filter((rule) => rule instanceof CSSLayerStatementRule)
-            .flatMap((rule) => [...(rule as CSSLayerStatementRule).nameList])
+            .flatMap((rule) =>
+              rule instanceof CSSLayerStatementRule ? [...rule.nameList] : [],
+            )
             .slice(0, 3),
         ),
       ).toEqual(["properties", "ui-sdk", "theme"]);
@@ -265,7 +289,7 @@ test("UI SDK rating keeps each touch target inside its star on coarse pointers",
 
   try {
     await loadServerHtml(page, "light");
-    await page.addScriptTag({ content: javascript });
+    await page.addScriptTag({ content: bundleState.javascript });
     await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
     expect(
       await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
@@ -277,10 +301,13 @@ test("UI SDK rating keeps each touch target inside its star on coarse pointers",
       [...document.querySelectorAll('[data-slot="rating-item"]')].map(
         (item) => {
           const star = item.getBoundingClientRect();
+          const radioElement = item.querySelector('[data-slot="rating-radio"]');
 
-          const radio = item
-            .querySelector('[data-slot="rating-radio"]')!
-            .getBoundingClientRect();
+          if (!radioElement) {
+            throw new Error("Expected rating radio element.");
+          }
+
+          const radio = radioElement.getBoundingClientRect();
 
           return {
             star: [star.top, star.bottom, star.left, star.right, star.height],

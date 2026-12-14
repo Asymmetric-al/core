@@ -5,7 +5,13 @@ import YearOverYearChart from "../../../apps/missionary/app/analytics/analytics-
 import { GivingBreakdownChart } from "../../../packages/missionary/components/giving-breakdown-chart";
 import { MetricTiles } from "../../../packages/missionary/components/metric-tiles";
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(
   <main className="p-4 bg-background text-foreground">
     {document.body.dataset.comparisonCurrency ? (
       <div className="h-72">

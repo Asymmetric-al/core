@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { ConsoleMessage, Page } from "@playwright/test";
+import { z } from "zod";
+
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 
 // Browser proof for Core's UI SDK sortable list
 // (packages/ui/components/primitives/sortable-list.tsx) and agent bridge
@@ -17,22 +19,56 @@ import type { Page } from "@playwright/test";
 // tools: that proves Core's wiring, not a browser agent.
 
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+const fixture = "tests/e2e/fixtures/ui-sdk-sortable-list.tsx";
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+  serverHtml: "",
+};
+
+type JsonPrimitive = string | number | boolean | null;
+
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+type Tool = { name: string; execute: (input: unknown) => Promise<JsonValue> };
+
+declare global {
+  interface Window {
+    __sortableTools?: Map<string, Tool>;
+  }
+}
+
+function requireValue<T>(value: T | undefined | null, label: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
+const consoleType = (message: ConsoleMessage) => message.type();
+
+const listedEntriesSchema = z.array(
+  z.object({
+    label: z.string().optional(),
+    items: z
+      .array(z.object({ value: z.string(), label: z.string() }))
+      .optional(),
+  }),
 );
 
-const fixture = "tests/e2e/fixtures/ui-sdk-sortable-list.tsx";
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
-let serverHtml: string;
+const actRefusalSchema = z.object({
+  ok: z.boolean(),
+  error: z.object({ message: z.string() }).optional(),
+});
 
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "core-sortable-"));
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  bundleState.temporaryDirectory = await mkdtemp(
+    path.join(os.tmpdir(), "core-sortable-"),
+  );
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -48,8 +84,8 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 120_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
-  serverHtml = execFileSync(
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.serverHtml = execFileSync(
     "bun",
     [
       "--no-env-file",
@@ -62,34 +98,30 @@ test.beforeAll(async () => {
     { cwd: root, encoding: "utf-8", timeout: 60_000 },
   ).trim();
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
-
-type Tool = { name: string; execute: (input: unknown) => Promise<unknown> };
 
 /** Records what UI SDK registers, before any page script runs. */
 const webMcpStandIn = () => {
   const tools = new Map<string, Tool>();
-  (window as unknown as { __tools: Map<string, Tool> }).__tools = tools;
+  window.__sortableTools = tools;
   Object.defineProperty(document, "modelContext", {
     configurable: true,
     value: {
       registerTool(tool: Tool, options?: { signal?: AbortSignal }) {
         tools.set(tool.name, tool);
-        options?.signal?.addEventListener("abort", () =>
-          tools.delete(tool.name),
-        );
+        options?.signal?.addEventListener("abort", () => {
+          tools.delete(tool.name);
+        });
 
         return Promise.resolve();
       },
@@ -100,21 +132,21 @@ const webMcpStandIn = () => {
 async function mount(page: Page, { webMcp = false } = {}) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (consoleType(message) === "error") {
       errors.push(message.text());
     }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>UI SDK sortable list</title></head><body><div id="root">${serverHtml}</div></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>UI SDK sortable list</title></head><body><div id="root">${bundleState.serverHtml}</div></body></html>`,
   );
-  await page.addStyleTag({ content: css });
+  await page.addStyleTag({ content: bundleState.css });
 
   if (webMcp) {
     await page.evaluate(webMcpStandIn);
   }
 
-  await page.addScriptTag({ content: javascript });
+  await page.addScriptTag({ content: bundleState.javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
 
   return errors;
@@ -227,16 +259,19 @@ test("reorders by dragging a row's handle with the pointer", async ({
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const errors = await mount(page);
-  const from = await handle(page, "Assign to agent").boundingBox();
-  const to = await list(page).getByRole("listitem").nth(2).boundingBox();
-  expect(from && to).toBeTruthy();
-  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  const fromRaw = await handle(page, "Assign to agent").boundingBox();
+  const toRaw = await list(page).getByRole("listitem").nth(2).boundingBox();
+  expect(fromRaw && toRaw).toBeTruthy();
+  const from = requireValue(fromRaw, "drag source bounding box");
+  const to = requireValue(toRaw, "drag target bounding box");
+
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
 
   for (let step = 1; step <= 12; step += 1) {
     await page.mouse.move(
-      from!.x + from!.width / 2,
-      from!.y + ((to!.y + to!.height * 0.75 - from!.y) * step) / 12,
+      from.x + from.width / 2,
+      from.y + ((to.y + to.height * 0.75 - from.y) * step) / 12,
     );
   }
 
@@ -290,22 +325,21 @@ async function mountWithTools(page: Page) {
   const errors = await mount(page, { webMcp: true });
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        [
-          ...(
-            window as unknown as { __tools: Map<string, Tool> }
-          ).__tools.keys(),
-        ].sort(),
-      ),
+      page.evaluate(() => [...(window.__sortableTools?.keys() ?? [])].sort()),
     )
     .toEqual(["act", "query", "snapshot"]);
 
   const call = (name: string, input: unknown) =>
     page.evaluate(
-      ([toolName, toolInput]) =>
-        (window as unknown as { __tools: Map<string, Tool> }).__tools
-          .get(toolName as string)!
-          .execute(toolInput),
+      ([toolName, toolInput]) => {
+        const tool = window.__sortableTools?.get(toolName);
+
+        if (!tool) {
+          throw new Error(`Missing registered tool: ${toolName}`);
+        }
+
+        return tool.execute(toolInput);
+      },
       [name, input] as const,
     );
 
@@ -362,10 +396,10 @@ test("names each row for an agent by its label, not by the text it shows run tog
     { value: "status", label: "Action 4: Change status Open" },
   ];
 
-  type Listed = { label?: string; items?: { value: string; label: string }[] };
-
   const macroList = (entries: unknown) =>
-    (entries as Listed[]).find((entry) => entry.label === "Macro actions");
+    listedEntriesSchema
+      .parse(entries)
+      .find((entry) => entry.label === "Macro actions");
 
   // Each row shows its type, detail and Up button as separate text.
   await expect(list(page).getByRole("listitem").nth(1)).toContainText(
@@ -381,13 +415,18 @@ test("names each row for an agent by its label, not by the text it shows run tog
   ).toEqual(labels);
 
   // A name read from the snapshot is one `move` takes.
+  const fourthLabel = requireValue(
+    snapshot?.items?.[3]?.label,
+    "fourth macro action label in snapshot",
+  );
+
   const moved = JSON.stringify(
     await call("act", {
       steps: [
         {
           ref: "Macro actions",
           action: "move",
-          args: [snapshot!.items![3].label, 0],
+          args: [fourthLabel, 0],
         },
       ],
     }),
@@ -397,11 +436,13 @@ test("names each row for an agent by its label, not by the text it shows run tog
   await expect(saved(page)).toHaveText("status,assign,label,note");
 
   // The rows' text run together names no row, and the refusal lists the names.
-  const refused = (await call("act", {
-    steps: [
-      { ref: "Macro actions", action: "move", args: ["Add labelUrgent", 0] },
-    ],
-  })) as { ok: boolean; error?: { message: string } };
+  const refused = actRefusalSchema.parse(
+    await call("act", {
+      steps: [
+        { ref: "Macro actions", action: "move", args: ["Add labelUrgent", 0] },
+      ],
+    }),
+  );
 
   expect(refused.ok).toBe(false);
   expect(refused.error?.message).toBe(

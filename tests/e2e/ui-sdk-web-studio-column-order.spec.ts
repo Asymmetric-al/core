@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { ConsoleMessage, Page } from "@playwright/test";
+import { z } from "zod";
 
+import { compileTailwindCss } from "./helpers/compile-tailwind-css";
 import { waitForOverlayOpen } from "./helpers/overlay";
 
 // Browser proof for Web Studio's column order: the real View menu
@@ -21,22 +22,53 @@ import { waitForOverlayOpen } from "./helpers/overlay";
 // after `onReorder` (tests/unit/apps/admin/web-studio-collection-grid.test.tsx).
 
 const root = process.cwd();
-const rootRequire = createRequire(path.join(root, "package.json"));
-const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+const fixture = "tests/e2e/fixtures/ui-sdk-web-studio-column-order.tsx";
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
+const bundleState = {
+  temporaryDirectory: "",
+  javascript: "",
+  css: "",
+  serverHtml: "",
+};
+
+type JsonPrimitive = string | number | boolean | null;
+
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+type Tool = { name: string; execute: (input: unknown) => Promise<JsonValue> };
+
+declare global {
+  interface Window {
+    __columnTools?: Map<string, Tool>;
+  }
+}
+
+function requireValue<T>(value: T | undefined | null, label: string): T {
+  if (value === undefined || value === null) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
+const consoleType = (message: ConsoleMessage) => message.type();
+
+const listedEntriesSchema = z.array(
+  z.object({
+    ref: z.string(),
+    label: z.string().optional(),
+    actions: z.array(z.string()),
+    items: z
+      .array(z.object({ value: z.string(), label: z.string() }))
+      .optional(),
+  }),
 );
 
-const fixture = "tests/e2e/fixtures/ui-sdk-web-studio-column-order.tsx";
-let temporaryDirectory: string;
-let javascript: string;
-let css: string;
-let serverHtml: string;
-
 test.beforeAll(async () => {
-  temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "core-columns-"));
-  const bundle = path.join(temporaryDirectory, "fixture.js");
+  bundleState.temporaryDirectory = await mkdtemp(
+    path.join(os.tmpdir(), "core-columns-"),
+  );
+  const bundle = path.join(bundleState.temporaryDirectory, "fixture.js");
   execFileSync(
     "bun",
     [
@@ -52,8 +84,8 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 120_000 },
   );
-  javascript = await readFile(bundle, "utf-8");
-  serverHtml = execFileSync(
+  bundleState.javascript = await readFile(bundle, "utf-8");
+  bundleState.serverHtml = execFileSync(
     "bun",
     [
       "--no-env-file",
@@ -66,33 +98,29 @@ test.beforeAll(async () => {
     { cwd: root, encoding: "utf-8", timeout: 60_000 },
   ).trim();
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
-  css = (
-    await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf-8"),
-      { from: stylesheet },
-    )
-  ).css;
+  bundleState.css = await compileTailwindCss(stylesheet, {
+    base: root,
+    optimize: false,
+  });
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory) {
-    await rm(temporaryDirectory, { recursive: true, force: true });
+  if (bundleState.temporaryDirectory) {
+    await rm(bundleState.temporaryDirectory, { recursive: true, force: true });
   }
 });
 
-type Tool = { name: string; execute: (input: unknown) => Promise<unknown> };
-
 const webMcpStandIn = () => {
   const tools = new Map<string, Tool>();
-  (window as unknown as { __tools: Map<string, Tool> }).__tools = tools;
+  window.__columnTools = tools;
   Object.defineProperty(document, "modelContext", {
     configurable: true,
     value: {
       registerTool(tool: Tool, options?: { signal?: AbortSignal }) {
         tools.set(tool.name, tool);
-        options?.signal?.addEventListener("abort", () =>
-          tools.delete(tool.name),
-        );
+        options?.signal?.addEventListener("abort", () => {
+          tools.delete(tool.name);
+        });
 
         return Promise.resolve();
       },
@@ -105,21 +133,21 @@ async function mount(page: Page, { webMcp = false } = {}) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (consoleType(message) === "error") {
       errors.push(message.text());
     }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Web Studio column order</title></head><body><div id="root">${serverHtml}</div></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Web Studio column order</title></head><body><div id="root">${bundleState.serverHtml}</div></body></html>`,
   );
-  await page.addStyleTag({ content: css });
+  await page.addStyleTag({ content: bundleState.css });
 
   if (webMcp) {
     await page.evaluate(webMcpStandIn);
   }
 
-  await page.addScriptTag({ content: javascript });
+  await page.addScriptTag({ content: bundleState.javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
 
   return errors;
@@ -221,16 +249,24 @@ test("saves a keyboard move and keeps focus on the handle", async ({
 test("saves a pointer drag inside the popover", async ({ page }) => {
   const errors = await mount(page);
   await openView(page);
-  const from = await handle(page, "Slug").boundingBox();
-  const to = await columnList(page).getByRole("listitem").nth(1).boundingBox();
-  expect(from && to).toBeTruthy();
-  await page.mouse.move(from!.x + from!.width / 2, from!.y + from!.height / 2);
+  const fromRaw = await handle(page, "Slug").boundingBox();
+
+  const toRaw = await columnList(page)
+    .getByRole("listitem")
+    .nth(1)
+    .boundingBox();
+
+  expect(fromRaw && toRaw).toBeTruthy();
+  const from = requireValue(fromRaw, "drag source bounding box");
+  const to = requireValue(toRaw, "drag target bounding box");
+
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
 
   for (let step = 1; step <= 12; step += 1) {
     await page.mouse.move(
-      from!.x + from!.width / 2,
-      from!.y + ((to!.y + to!.height * 0.75 - from!.y) * step) / 12,
+      from.x + from.width / 2,
+      from.y + ((to.y + to.height * 0.75 - from.y) * step) / 12,
     );
   }
 
@@ -246,36 +282,28 @@ test("lets an agent move a column through WebMCP (stand-in) under Web Studio's g
   const errors = await mount(page, { webMcp: true });
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        [
-          ...(
-            window as unknown as { __tools: Map<string, Tool> }
-          ).__tools.keys(),
-        ].sort(),
-      ),
+      page.evaluate(() => [...(window.__columnTools?.keys() ?? [])].sort()),
     )
     .toEqual(["act", "query", "snapshot"]);
 
   const call = (name: string, input: unknown) =>
     page.evaluate(
-      ([toolName, toolInput]) =>
-        (window as unknown as { __tools: Map<string, Tool> }).__tools
-          .get(toolName as string)!
-          .execute(toolInput),
+      ([toolName, toolInput]) => {
+        const tool = window.__columnTools?.get(toolName);
+
+        if (!tool) {
+          throw new Error(`Missing registered tool: ${toolName}`);
+        }
+
+        return tool.execute(toolInput);
+      },
       [name, input] as const,
     );
 
   // The list exists only while the View popover is open.
   await openView(page);
 
-  type Listed = {
-    ref: string;
-    label?: string;
-    actions: string[];
-    items?: { value: string; label: string }[];
-  };
-
-  const entries = (await call("snapshot", {})) as Listed[];
+  const entries = listedEntriesSchema.parse(await call("snapshot", {}));
   const snapshot = entries.find((entry) => entry.label === "Column order");
   expect(snapshot?.items?.map((item) => item.label)).toEqual([
     "Slug",
