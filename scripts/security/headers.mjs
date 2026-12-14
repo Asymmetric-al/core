@@ -2,7 +2,6 @@ import {
   POLICY_PAGE_PATHS,
   POLICY_REPORT_PATH,
 } from "../../packages/auth/policy-pages.mjs";
-import { APP_BASE_PATHS } from "../release/serve-under-paths.mjs";
 
 export { POLICY_REPORT_PATH } from "../../packages/auth/policy-pages.mjs";
 
@@ -51,7 +50,7 @@ const PAGE_HOSTS = Object.freeze({
   "/checkout": STRIPE_AND_TURNSTILE,
 });
 
-/** @param {keyof typeof POLICY_PAGE_PATHS} app */
+/** @param {keyof typeof POLICY_PAGE_PATHS} app The app whose policy pages are listed. */
 function policyPagesOf(app) {
   return Object.freeze(
     POLICY_PAGE_PATHS[app].map((path) => {
@@ -87,7 +86,7 @@ const PAGE_PERMISSIONS = Object.freeze({
   "/mobilize/locations": Object.freeze({ geolocation: "(self)" }),
 });
 
-/** @param {string} [page] */
+/** @param {string} [page] The policy page whose own permissions are added, if any. */
 function permissionsPolicy(page) {
   const features = { ...PERMISSIONS, ...(page && PAGE_PERMISSIONS[page]) };
 
@@ -102,7 +101,7 @@ const STORAGE_USE = Object.freeze({
   missionary: ["images", "uploads"],
 });
 
-/** @param {string | undefined} value */
+/** @param {string | undefined} value A configured address, such as the Supabase URL. */
 function originOf(value) {
   if (!value) {
     return null;
@@ -130,8 +129,8 @@ function originOf(value) {
 }
 
 /**
- * @param {keyof typeof APP_BASE_PATHS} app
- * @param {{ basePath?: string, env?: Record<string, string | undefined> }} [options]
+ * @param {keyof typeof import("../release/serve-under-paths.mjs").APP_BASE_PATHS} app The app the policy is for.
+ * @param {{ basePath?: string, env?: Record<string, string | undefined> }} [options] The base path the report address sits under, and the environment the Supabase URL is read from.
  */
 function basePolicy(app, { basePath = "", env = process.env } = {}) {
   const storage = originOf(env.NEXT_PUBLIC_SUPABASE_URL);
@@ -170,8 +169,8 @@ function basePolicy(app, { basePath = "", env = process.env } = {}) {
 }
 
 /**
- * @param {Record<string, string[]>} policy
- * @param {Readonly<Record<string, readonly string[]>>} adds
+ * @param {Record<string, string[]>} policy The policy to extend.
+ * @param {Readonly<Record<string, readonly string[]>>} adds The sources each directive admits on top of it, replacing a directive's 'none'.
  */
 function withAdds(policy, adds) {
   const next = { ...policy };
@@ -187,7 +186,7 @@ function withAdds(policy, adds) {
   return next;
 }
 
-/** @param {Record<string, string[]>} policy */
+/** @param {Record<string, string[]>} policy The directives and their sources. */
 function serialize(policy) {
   return Object.entries(policy)
     .map(([directive, sources]) => `${directive} ${sources.join(" ")}`)
@@ -195,8 +194,8 @@ function serialize(policy) {
 }
 
 /**
- * @param {keyof typeof APP_BASE_PATHS} app
- * @param {{ basePath?: string, env?: Record<string, string | undefined>, page?: string }} [options]
+ * @param {keyof typeof import("../release/serve-under-paths.mjs").APP_BASE_PATHS} app The app the policy is for.
+ * @param {{ basePath?: string, env?: Record<string, string | undefined>, page?: string }} [options] The base path, the environment, and the policy page the policy is for, if any.
  */
 export function contentPolicy(app, options = {}) {
   const base = basePolicy(app, options);
@@ -214,7 +213,7 @@ export function contentPolicy(app, options = {}) {
   return serialize(withAdds(base, page.adds));
 }
 
-/** @param {string} policy */
+/** @param {string} policy The serialized content policy. */
 function securityHeaders(policy) {
   return [
     { key: "Content-Security-Policy-Report-Only", value: policy },
@@ -226,7 +225,7 @@ function securityHeaders(policy) {
   ];
 }
 
-/** @param {{ path: string, tenant: boolean }} page */
+/** @param {{ path: string, tenant: boolean }} page The policy page, and whether it sits under a tenant address prefix. */
 function pageSource(page) {
   return page.tenant
     ? `/:prefix(${ADDRESS_PREFIX})?${page.path}/:rest*`
@@ -234,8 +233,8 @@ function pageSource(page) {
 }
 
 /**
- * @param {keyof typeof APP_BASE_PATHS} app
- * @param {{ basePath?: string, env?: Record<string, string | undefined> }} [options]
+ * @param {keyof typeof import("../release/serve-under-paths.mjs").APP_BASE_PATHS} app The app whose header rules are built.
+ * @param {{ basePath?: string, env?: Record<string, string | undefined> }} [options] The base path the report address sits under, and the environment.
  */
 export function securityHeaderRules(app, options = {}) {
   if (!Object.hasOwn(STORAGE_USE, app)) {

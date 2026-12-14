@@ -1,9 +1,5 @@
 async function bestEffort(operation) {
-  try {
-    await operation();
-  } catch {
-    return;
-  }
+  await Promise.try(operation).catch(() => undefined);
 }
 
 module.exports = class OptionalFailureSummary {

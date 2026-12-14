@@ -28,7 +28,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   COMMAND_PREAMBLES,
@@ -239,7 +238,7 @@ const UNSAFE_TABLE_PRIVILEGES = [
 ];
 
 /** Policy commands that only write; a signed-in one needs the grant for it. */
-const WRITE_COMMANDS = ["INSERT", "UPDATE", "DELETE"];
+const WRITE_COMMANDS = new Set(["INSERT", "UPDATE", "DELETE"]);
 
 /**
  * Tables in `public` with no tenant column whose rows reach their tenant
@@ -1194,7 +1193,13 @@ export function stripComments(
 
       do {
         const mark = body.slice(i, i + 2);
-        depth += mark === "/*" ? 1 : mark === "*/" ? -1 : 0;
+
+        if (mark === "/*") {
+          depth += 1;
+        } else if (mark === "*/") {
+          depth -= 1;
+        }
+
         i += mark === "/*" || mark === "*/" ? 2 : 1;
       } while (depth > 0 && i < body.length);
 
@@ -1338,7 +1343,9 @@ export function laneCheckProblem({ schema, language, body }) {
   // the outer EXCEPTION section nor fake the start of the body.
   const text = stripComments(String(body ?? ""), {
     blankStrings: true,
-  }).replaceAll(/"(?:[^"]|"")*"/g, (quoted) => "_".repeat(quoted.length));
+  }).replaceAll(/"(?:[^"]|"")*"/g, (identifier) =>
+    "_".repeat(identifier.length),
+  );
 
   const begin = text.search(/\bBEGIN\b/i);
 
@@ -1546,6 +1553,19 @@ function walkExpression(text, visit) {
   }
 }
 
+function firstParenClosesAtEnd(s) {
+  let closesAtEnd = true;
+  walkExpression(s, (i, depth) => {
+    if (s[i] === ")" && depth === 1 && i < s.length - 1) {
+      closesAtEnd = false;
+
+      return false;
+    }
+  });
+
+  return closesAtEnd;
+}
+
 /** The text without the parentheses that enclose all of it. */
 export function stripParens(text) {
   let s = text.trim();
@@ -1555,16 +1575,7 @@ export function stripParens(text) {
       return s;
     }
 
-    let closesAtEnd = true;
-    walkExpression(s, (i, depth) => {
-      if (s[i] === ")" && depth === 1 && i < s.length - 1) {
-        closesAtEnd = false;
-
-        return false;
-      }
-    });
-
-    if (!closesAtEnd) {
+    if (!firstParenClosesAtEnd(s)) {
       return s;
     }
 
@@ -2402,6 +2413,52 @@ export function evaluateSameTenantKeys(snapshot, list) {
   return failures;
 }
 
+function staleListingCode(t) {
+  if (!t) {
+    return "STALE_MISSING_TABLE";
+  }
+
+  if (!t.tenant) {
+    return "STALE_NOT_TENANT";
+  }
+
+  return Number(t.policies) > 0 ? "STALE_HAS_POLICY" : null;
+}
+
+function tenantGuardEntryProblem(c, preMembership) {
+  if (!c.definer) {
+    return "is not SECURITY DEFINER";
+  }
+
+  if (c.owner !== COMMAND_OWNER) {
+    return `is owned by ${c.owner}, not ${COMMAND_OWNER}`;
+  }
+
+  return preMembership.allowed.has(c.function) ? null : laneCheckProblem(c);
+}
+
+function grantFailure(g) {
+  if (g.grantee === "PUBLIC") {
+    return ["GRANT_TO_PUBLIC", "PUBLIC holds no table privilege in public"];
+  }
+
+  if (UNSAFE_TABLE_PRIVILEGES.includes(g.privilege)) {
+    return ["GRANT_UNSAFE_PRIVILEGE", "no Data API role holds it"];
+  }
+
+  if (g.kind && !["r", "p"].includes(g.kind)) {
+    return [
+      "GRANT_ON_VIEW",
+      "row security does not bind a view, materialized view or foreign table; reach it through a reviewed function",
+    ];
+  }
+
+  return [
+    "GRANT_WITHOUT_POLICY",
+    "no row-security policy admits that role for that command",
+  ];
+}
+
 export const callsApprovedCallerHelper = (body) =>
   callsApprovedCallerHelperWithStrip(body, stripComments);
 
@@ -2430,17 +2487,30 @@ export const evaluateStoragePolicies = (everyPolicy) =>
 export function evaluateTenantRlsCatalog(
   snapshot,
   exceptions,
-  anonAllowlist = { entries: [] },
-  policyExceptionList = { entries: [] },
-  preMembershipList = undefined,
-  serviceRoleExceptions = SERVICE_ROLE_EXCEPTIONS,
-  keptReadList = KEPT_READS,
-  ownMinistryList = undefined,
-  sessionClaimReview = undefined,
-  authenticatedDefiners = undefined,
-  appliedThrough = undefined,
-  definerCallerExceptions = undefined,
+  anonAllowlist,
+  policyExceptionList,
+  preMembershipList,
+  serviceRoleExceptions,
+  keptReadList,
+  ownMinistryList,
+  sessionClaimReview,
+  authenticatedDefiners,
+  appliedThrough,
+  definerCallerExceptions,
 ) {
+  const anonList =
+    anonAllowlist === undefined ? { entries: [] } : anonAllowlist;
+
+  const policyExceptionEntries =
+    policyExceptionList === undefined ? { entries: [] } : policyExceptionList;
+
+  const serviceRoleList =
+    serviceRoleExceptions === undefined
+      ? SERVICE_ROLE_EXCEPTIONS
+      : serviceRoleExceptions;
+
+  const keptReads = keptReadList === undefined ? KEPT_READS : keptReadList;
+
   const emptyDefinerPath = catalogRuleHolds(
     "DEFINER_SEARCH_PATH_EMPTY",
     appliedThrough,
@@ -2578,13 +2648,7 @@ export function evaluateTenantRlsCatalog(
   for (const table of listed) {
     const t = tables.get(table);
 
-    const code = t
-      ? t.tenant
-        ? Number(t.policies) > 0
-          ? "STALE_HAS_POLICY"
-          : null
-        : "STALE_NOT_TENANT"
-      : "STALE_MISSING_TABLE";
+    const code = staleListingCode(t);
 
     if (!code) {
       continue;
@@ -2598,7 +2662,7 @@ export function evaluateTenantRlsCatalog(
     );
   }
 
-  const anon = readAnonAllowlist(anonAllowlist);
+  const anon = readAnonAllowlist(anonList);
   failures.push(...anon.failures);
   const definers = new Map(snapshot.definers.map((d) => [d.function, d]));
 
@@ -2709,8 +2773,8 @@ export function evaluateTenantRlsCatalog(
       : (ownMinistryList.helpers ?? {}),
   );
 
-  failures.push(...ownMinistry.failures);
   failures.push(
+    ...ownMinistry.failures,
     ...eveOperatorOpeningExceptions(commands, undefined, stripComments)
       .failures,
   );
@@ -2760,13 +2824,7 @@ export function evaluateTenantRlsCatalog(
     }
 
     if (c.schema === "tenant_guard") {
-      const problem = c.definer
-        ? c.owner === COMMAND_OWNER
-          ? preMembership.allowed.has(c.function)
-            ? null
-            : laneCheckProblem(c)
-          : `is owned by ${c.owner}, not ${COMMAND_OWNER}`
-        : "is not SECURITY DEFINER";
+      const problem = tenantGuardEntryProblem(c, preMembership);
 
       if (problem) {
         failFn(
@@ -2962,26 +3020,13 @@ export function evaluateTenantRlsCatalog(
   }
 
   for (const g of snapshot.grants ?? []) {
-    const [code, why] =
-      g.grantee === "PUBLIC"
-        ? ["GRANT_TO_PUBLIC", "PUBLIC holds no table privilege in public"]
-        : UNSAFE_TABLE_PRIVILEGES.includes(g.privilege)
-          ? ["GRANT_UNSAFE_PRIVILEGE", "no Data API role holds it"]
-          : g.kind && !["r", "p"].includes(g.kind)
-            ? [
-                "GRANT_ON_VIEW",
-                "row security does not bind a view, materialized view or foreign table; reach it through a reviewed function",
-              ]
-            : [
-                "GRANT_WITHOUT_POLICY",
-                "no row-security policy admits that role for that command",
-              ];
+    const [code, why] = grantFailure(g);
 
     const on = g.column ? ` on column ${g.column}` : "";
     fail(code, g.relation, `${g.grantee} holds ${g.privilege}${on}: ${why}`);
   }
 
-  const serviceRole = readServiceRoleExceptions(serviceRoleExceptions);
+  const serviceRole = readServiceRoleExceptions(serviceRoleList);
   failures.push(...serviceRole.failures);
   const excepted = new Set();
   const REVIEW = `revoke it, or name it with its reason and reviewer in SERVICE_ROLE_EXCEPTIONS (${CATALOG_GATE_PATH})`;
@@ -3031,7 +3076,7 @@ export function evaluateTenantRlsCatalog(
   // on every signed-in policy of a tenant table, each lookup once for a
   // statement, no policy and no tenant helper that reads the token claim, and
   // no tenant table in the Realtime publication (plan 5.2).
-  const policyExceptions = readPolicyExceptions(policyExceptionList);
+  const policyExceptions = readPolicyExceptions(policyExceptionEntries);
   failures.push(...policyExceptions.failures);
 
   const isParentScoped = (name) =>
@@ -3434,7 +3479,7 @@ export function evaluateTenantRlsCatalog(
         STAFF_READ_CALL.test(cleanBodies.get(fn) ?? ""),
     );
 
-  const keptReadSet = new Set(keptReadList ?? []);
+  const keptReadSet = new Set(keptReads);
   const seenKeptReads = new Set();
   const seen = new Set();
   let tenantPolicies = 0;
@@ -3460,7 +3505,7 @@ export function evaluateTenantRlsCatalog(
     // it names the day a grant came back, unreviewed. It holds on every
     // table in public, a tenant table or not, listed or not. A FOR ALL policy
     // also governs reads and is held to the rules below instead.
-    if (WRITE_COMMANDS.includes(p.cmd) && p.granted === false) {
+    if (WRITE_COMMANDS.has(p.cmd) && p.granted === false) {
       fail(
         "WRITE_POLICY_WITHOUT_GRANT",
         p.table,
@@ -3587,7 +3632,7 @@ export function evaluateTenantRlsCatalog(
     }
   }
 
-  for (const key of keptReadList ?? []) {
+  for (const key of keptReads ?? []) {
     if (!seenKeptReads.has(key)) {
       const [table, policy] = key.split("|");
       fail(
@@ -3612,18 +3657,21 @@ export function evaluateTenantRlsCatalog(
 
   for (const e of everyList) {
     const where = e.schema === "public" ? e.table : `${e.schema}.${e.table}`;
-    const text = [e.using, e.check].filter((x) => x != null).join("\n");
 
-    if (coveredTable(e) && guardOrIsolation(e)) {
-      if (
-        effectivePredicates(e).some((expr) => constantBoolean(expr) === true)
-      ) {
-        fail(
-          "GUARD_POLICY_CONSTANT_TRUE",
-          where,
-          `policy "${e.policy}" (${e.cmd}) has a constant-true effective guard predicate: bind it to tenant_guard.current_tenant_id()`,
-        );
-      }
+    const text = [e.using, e.check]
+      .filter((x) => x !== null && x !== undefined)
+      .join("\n");
+
+    if (
+      coveredTable(e) &&
+      guardOrIsolation(e) &&
+      effectivePredicates(e).some((expr) => constantBoolean(expr) === true)
+    ) {
+      fail(
+        "GUARD_POLICY_CONSTANT_TRUE",
+        where,
+        `policy "${e.policy}" (${e.cmd}) has a constant-true effective guard predicate: bind it to tenant_guard.current_tenant_id()`,
+      );
     }
 
     const { reached, unresolved } = reachDetailsFrom(e.functions);
@@ -3706,14 +3754,19 @@ export function evaluateTenantRlsCatalog(
 
     for (const h of snapshot.tenant_helpers) {
       const body = stripComments(h.body);
+      let readsClaim;
 
-      if (
-        h === sessionReader
-          ? readsTokenClaim(body.replaceAll(SESSION_ID_FROM_CLAIMS, " "))
-          : h.root === false
-            ? readsClaimBeyondSubject(body)
-            : readsTokenClaim(body)
-      ) {
+      if (h === sessionReader) {
+        readsClaim = readsTokenClaim(
+          body.replaceAll(SESSION_ID_FROM_CLAIMS, " "),
+        );
+      } else if (h.root === false) {
+        readsClaim = readsClaimBeyondSubject(body);
+      } else {
+        readsClaim = readsTokenClaim(body);
+      }
+
+      if (readsClaim) {
         failFn(
           "TENANT_HELPER_READS_CLAIM",
           h.function,
@@ -3840,25 +3893,33 @@ export function evaluateTenantRlsCatalog(
       ? tr.has_when
       : /\bWHEN\s*\(/i.test(String(tr.definition ?? ""));
 
-  const triggerTiming = (tr) =>
-    typeof tr.timing === "string"
-      ? tr.timing.toUpperCase()
-      : /\bBEFORE\b/i.test(String(tr.definition ?? ""))
-        ? "BEFORE"
-        : /\bINSTEAD\s+OF\b/i.test(String(tr.definition ?? ""))
-          ? "INSTEAD OF"
-          : "AFTER";
+  const triggerTiming = (tr) => {
+    if (typeof tr.timing === "string") {
+      return tr.timing.toUpperCase();
+    }
 
-  const triggerLevel = (tr) =>
-    typeof tr.level === "string"
-      ? tr.level.toUpperCase()
-      : /\bFOR\s+EACH\s+ROW\b/i.test(String(tr.definition ?? ""))
-        ? "ROW"
-        : "STATEMENT";
+    if (/\bBEFORE\b/i.test(String(tr.definition ?? ""))) {
+      return "BEFORE";
+    }
+
+    return /\bINSTEAD\s+OF\b/i.test(String(tr.definition ?? ""))
+      ? "INSTEAD OF"
+      : "AFTER";
+  };
+
+  const triggerLevel = (tr) => {
+    if (typeof tr.level === "string") {
+      return tr.level.toUpperCase();
+    }
+
+    return /\bFOR\s+EACH\s+ROW\b/i.test(String(tr.definition ?? ""))
+      ? "ROW"
+      : "STATEMENT";
+  };
 
   const triggerDeferrable = (tr) => Boolean(tr.deferrable);
 
-  const exactMutateShape = (tr) => {
+  const isPinnedMutateTrigger = (tr) => {
     const ev = normalizedEvents(tr);
 
     return (
@@ -3875,7 +3936,7 @@ export function evaluateTenantRlsCatalog(
     );
   };
 
-  const exactTruncateShape = (tr) => {
+  const isPinnedTruncateTrigger = (tr) => {
     const ev = normalizedEvents(tr);
 
     return (
@@ -3921,7 +3982,10 @@ export function evaluateTenantRlsCatalog(
     }
 
     const list = postedTriggers.filter((t) =>
-      canonicalEntry.oid != null && t.table_oid != null
+      canonicalEntry.oid !== null &&
+      canonicalEntry.oid !== undefined &&
+      t.table_oid !== null &&
+      t.table_oid !== undefined
         ? t.table_oid === canonicalEntry.oid
         : t.table === name && (t.table_schema ?? "public") === "public",
     );
@@ -3950,7 +4014,7 @@ export function evaluateTenantRlsCatalog(
       continue;
     }
 
-    if (!exactMutateShape(mutate) || !exactTruncateShape(trunc)) {
+    if (!isPinnedMutateTrigger(mutate) || !isPinnedTruncateTrigger(trunc)) {
       fail(
         "POSTED_IMMUTABILITY_TRIGGER_NARROWED",
         name,
@@ -4066,7 +4130,7 @@ const isBool = (value) => typeof value === "boolean";
 const isText = (value) => typeof value === "string";
 
 /** Throws unless every row carries the fields the evaluator reads. */
-function assertSnapshotShape(snapshot) {
+function assertSnapshotFields(snapshot) {
   const lists = [
     "tenant_keys",
     "tenant_references",
@@ -4379,13 +4443,17 @@ function decodeUnicodeEscapeBody(raw, escapeChar) {
         raw[i + 1] === "+" &&
         /^[0-9a-fA-F]{6}$/.test(raw.slice(i + 2, i + 8))
       ) {
-        out += String.fromCodePoint(parseInt(raw.slice(i + 2, i + 8), 16));
+        out += String.fromCodePoint(
+          Number.parseInt(raw.slice(i + 2, i + 8), 16),
+        );
         i += 8;
         continue;
       }
 
       if (/^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5))) {
-        out += String.fromCharCode(parseInt(raw.slice(i + 1, i + 5), 16));
+        out += String.fromCodePoint(
+          Number.parseInt(raw.slice(i + 1, i + 5), 16),
+        );
         i += 5;
         continue;
       }
@@ -4851,8 +4919,8 @@ export function runTenantRlsCatalogGate({
   databaseUrl,
   psqlBin = "psql",
   root = repoRoot,
-  authenticatedDefiners = undefined,
-  appliedThrough = undefined,
+  authenticatedDefiners,
+  appliedThrough,
 }) {
   catalogRuleHolds("DEFINER_SEARCH_PATH_EMPTY", appliedThrough);
   const migrationsDir = path.join(root, "supabase", "migrations");
@@ -4899,7 +4967,7 @@ export function runTenantRlsCatalogGate({
     );
   }
 
-  assertSnapshotShape(snapshot);
+  assertSnapshotFields(snapshot);
 
   const result = evaluateTenantRlsCatalog(
     snapshot,

@@ -7,7 +7,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const DEFAULT_REPORT_DIR = "test-results/unit-feedback";
 const MAX_BUFFER_BYTES = 50 * 1024 * 1024;
@@ -346,9 +345,9 @@ export function readCoverageCaveat(rootDir, { notBefore = 0 } = {}) {
 }
 
 function uniqueFailureFiles(failures) {
-  return Array.from(
-    new Set(failures.map((failure) => failure.testFile)),
-  ).filter(Boolean);
+  return [...new Set(failures.map((failure) => failure.testFile))].filter(
+    Boolean,
+  );
 }
 
 function runCommand(command, args, options = {}) {
@@ -648,8 +647,10 @@ async function main() {
 const currentFile = import.meta.filename;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === currentFile) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(`==> FAIL test:unit:feedback (${error.message})`);
     process.exit(1);
-  });
+  }
 }

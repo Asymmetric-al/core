@@ -19,7 +19,6 @@
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { LOOPBACK_HOSTS, isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 

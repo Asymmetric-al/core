@@ -13,7 +13,6 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const __filename = import.meta.filename;
 const __dirname = import.meta.dirname;
@@ -415,12 +414,21 @@ async function main() {
   console.log("Skill mirrors match canonical sources.");
 }
 
-main().catch((error) => {
-  if (error instanceof Error && error.message.startsWith("Unknown argument")) {
-    console.error(error.message);
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("Unknown argument")
+    ) {
+      console.error(error.message);
+      process.exit(1);
+    }
+
+    console.error(error);
     process.exit(1);
   }
+}
 
-  console.error(error);
-  process.exit(1);
-});
+runCli();

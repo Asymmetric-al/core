@@ -8,7 +8,6 @@
 //   bun run verify:runtime-connection-strings
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { EXPECTED_PROJECTS } from "./vercel-build-controls.mjs";
 import {
@@ -22,6 +21,7 @@ const MAX_SHARED_ENV_PAGES = 100;
 class VercelCliError extends Error {
   constructor({ status, signal, code }) {
     super("Vercel CLI command failed.");
+    this.name = "VercelCliError";
     this.status = status;
     this.signal = signal;
     this.code = code;
@@ -56,23 +56,38 @@ function defaultRunVercel(command, args) {
   return result.stdout ?? "";
 }
 
+function vercelFailureStatus(error) {
+  if (typeof error?.status === "number") {
+    return `exit code ${error.status}`;
+  }
+
+  if (error?.signal) {
+    return `signal ${error.signal}`;
+  }
+
+  return error?.code ? `error ${error.code}` : "unknown exit status";
+}
+
 function invokeVercelApi({ run, args, targetLabel }) {
+  let status;
+
   try {
     return run("vercel", args);
   } catch (error) {
-    const status =
-      typeof error?.status === "number"
-        ? `exit code ${error.status}`
-        : error?.signal
-          ? `signal ${error.signal}`
-          : error?.code
-            ? `error ${error.code}`
-            : "unknown exit status";
-
-    throw new Error(
-      `Vercel CLI failed while reading ${targetLabel} (${status}); command output withheld.`,
-    );
+    status = vercelFailureStatus(error);
   }
+
+  throw new Error(
+    `Vercel CLI failed while reading ${targetLabel} (${status}); command output withheld.`,
+  );
+}
+
+function rawProjectIds(env) {
+  if (Array.isArray(env?.projectId)) {
+    return env.projectId;
+  }
+
+  return typeof env?.projectId === "string" ? [env.projectId] : [];
 }
 
 export function projectEnvMetadata(env) {
@@ -87,11 +102,7 @@ export function projectEnvMetadata(env) {
       ? env.customEnvironmentIds.filter((id) => typeof id === "string" && id)
       : [],
     applyToAllCustomEnvironments: env?.applyToAllCustomEnvironments === true,
-    projectId: Array.isArray(env?.projectId)
-      ? env.projectId.filter((id) => typeof id === "string" && id)
-      : typeof env?.projectId === "string" && env.projectId
-        ? [env.projectId]
-        : [],
+    projectId: rawProjectIds(env).filter((id) => typeof id === "string" && id),
   };
 }
 
@@ -125,11 +136,9 @@ function environmentsOf(env) {
 }
 
 function sharedEnvironmentsOf(env) {
-  const names = [
-    ...(Array.isArray(env?.target)
-      ? env.target.filter((target) => typeof target === "string" && target)
-      : []),
-  ];
+  const names = Array.isArray(env?.target)
+    ? env.target.filter((target) => typeof target === "string" && target)
+    : [];
 
   if (
     env?.applyToAllCustomEnvironments === true ||
@@ -143,13 +152,7 @@ function sharedEnvironmentsOf(env) {
 }
 
 function linkedProjectsOf(env, projects) {
-  const ids = new Set(
-    Array.isArray(env?.projectId)
-      ? env.projectId
-      : typeof env?.projectId === "string"
-        ? [env.projectId]
-        : [],
-  );
+  const ids = new Set(rawProjectIds(env));
 
   return projects
     .filter((project) => ids.has(project.projectId))
@@ -172,16 +175,20 @@ export function findRuntimeConnectionStrings({ project, listing }) {
   );
 }
 
+function sharedListingEnvs(listing) {
+  if (Array.isArray(listing)) {
+    return listing;
+  }
+
+  return Array.isArray(listing?.data) ? listing.data : [];
+}
+
 export function findSharedRuntimeConnectionStrings({
   listing,
   scope = DEFAULT_SCOPE,
   projects = EXPECTED_PROJECTS,
 }) {
-  const envs = Array.isArray(listing)
-    ? listing
-    : Array.isArray(listing?.data)
-      ? listing.data
-      : [];
+  const envs = sharedListingEnvs(listing);
 
   return envs
     .filter((env) => FORBIDDEN_RUNTIME_ENV_NAMES.includes(env?.key))

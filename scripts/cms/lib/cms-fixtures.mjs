@@ -30,16 +30,21 @@ async function ensurePage(payload, { site, tenantId, slug, data, publish }) {
     return { doc: existing, status: "kept" };
   }
 
+  const page = {
+    tenant: tenantId,
+    site,
+    slug,
+    family: "standard",
+    ...data,
+  };
+
+  if (publish) {
+    page._status = "published";
+  }
+
   const doc = await serviceCreate(payload, {
     collection: "pages",
-    data: {
-      tenant: tenantId,
-      site,
-      slug,
-      family: "standard",
-      ...data,
-      ...(publish ? { _status: "published" } : {}),
-    },
+    data: page,
     draft: !publish,
   });
 

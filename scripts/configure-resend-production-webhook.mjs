@@ -2,7 +2,6 @@
 
 import { appendFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const RESEND_API_BASE_URL = "https://api.resend.com";
 
@@ -88,18 +87,20 @@ export function normalizeWebhook(rawWebhook) {
   };
 }
 
-export function webhooksFromListPayload(payload) {
-  const rows = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.data)
-      ? payload.data
-      : [];
+function listPayloadRows(payload) {
+  if (Array.isArray(payload)) {
+    return payload;
+  }
 
-  return rows.map(normalizeWebhook).filter(Boolean);
+  return Array.isArray(payload?.data) ? payload.data : [];
+}
+
+export function webhooksFromListPayload(payload) {
+  return listPayloadRows(payload).map(normalizeWebhook).filter(Boolean);
 }
 
 export function missingWebhookEvents(existingEvents, requiredEvents) {
-  const existing = new Set(existingEvents ?? []);
+  const existing = new Set(existingEvents);
 
   return requiredEvents.filter((event) => !existing.has(event));
 }
@@ -286,7 +287,7 @@ export async function configureResendWebhook({
   }
 
   if (typeof fetchImpl !== "function") {
-    throw new Error("A fetch implementation is required.");
+    throw new TypeError("A fetch implementation is required.");
   }
 
   const normalizedEndpoint = normalizeEndpoint(endpoint);

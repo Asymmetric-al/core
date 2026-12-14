@@ -11,7 +11,7 @@ import {
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -175,6 +175,14 @@ function apiEntries(root) {
   });
 }
 
+function compareText(left, right) {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
+}
+
 function routeFiles(root, relative) {
   return readdirSync(path.join(root, relative), { withFileTypes: true })
     .flatMap((entry) => {
@@ -188,7 +196,7 @@ function routeFiles(root, relative) {
         ? [[child, child]]
         : [];
     })
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+    .sort(([left], [right]) => compareText(left, right));
 }
 
 export function serverEntries(root = ROOT, { apps = ROUTE_APPS } = {}) {
@@ -335,6 +343,66 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
   return new Set([...FRAMEWORK, ...JSON.parse(listed), ...added]);
 }
 
+const LOADER_SYSTEM = {
+  win32: [
+    "PATH",
+    "PATHEXT",
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+  ],
+  posix: ["PATH", "HOME"],
+};
+
+export function loaderEnvironment(
+  list,
+  env = process.env,
+  platform = process.platform,
+  result = "",
+  progress = "",
+) {
+  const windows = platform === "win32";
+
+  const read = (name) => {
+    const key = windows
+      ? Object.keys(env).find(
+          (each) => each.toUpperCase() === name.toUpperCase(),
+        )
+      : name;
+
+    return key === undefined ? undefined : env[key];
+  };
+
+  const system = (windows ? LOADER_SYSTEM.win32 : LOADER_SYSTEM.posix).flatMap(
+    (name) => {
+      const value = read(name);
+
+      return value === undefined ? [] : [[name, value]];
+    },
+  );
+
+  return {
+    ...Object.fromEntries(system),
+    SERVER_ENTRIES: list,
+    SERVER_RESULT: result,
+    SERVER_PROGRESS: progress,
+    NODE_ENV: "production",
+    SKIP_ENV_VALIDATION: "1",
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
+    ...Object.fromEntries(
+      LOAD_PLACEHOLDERS.map(([name]) => [
+        name,
+        randomBytes(32).toString("hex"),
+      ]),
+    ),
+  };
+}
+
 export function nodeBuiltins(node = "node") {
   const run = spawnSync(
     node,
@@ -454,7 +522,7 @@ export const hostingLayout = (
       }
 
       if (!RUNTIME_BUILTINS.has(args.path) || !args.resolveDir) {
-        return undefined;
+        return;
       }
 
       const installed = installedFile(args.path, args.resolveDir);
@@ -483,66 +551,6 @@ export const hostingLayout = (
     });
   },
 });
-
-const LOADER_SYSTEM = {
-  win32: [
-    "PATH",
-    "PATHEXT",
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "ComSpec",
-    "TEMP",
-    "TMP",
-    "USERPROFILE",
-  ],
-  posix: ["PATH", "HOME"],
-};
-
-export function loaderEnvironment(
-  list,
-  env = process.env,
-  platform = process.platform,
-  result = "",
-  progress = "",
-) {
-  const windows = platform === "win32";
-
-  const read = (name) => {
-    const key = windows
-      ? Object.keys(env).find(
-          (each) => each.toUpperCase() === name.toUpperCase(),
-        )
-      : name;
-
-    return key === undefined ? undefined : env[key];
-  };
-
-  const system = (windows ? LOADER_SYSTEM.win32 : LOADER_SYSTEM.posix).flatMap(
-    (name) => {
-      const value = read(name);
-
-      return value === undefined ? [] : [[name, value]];
-    },
-  );
-
-  return {
-    ...Object.fromEntries(system),
-    SERVER_ENTRIES: list,
-    SERVER_RESULT: result,
-    SERVER_PROGRESS: progress,
-    NODE_ENV: "production",
-    SKIP_ENV_VALIDATION: "1",
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-    ...Object.fromEntries(
-      LOAD_PLACEHOLDERS.map(([name]) => [
-        name,
-        randomBytes(32).toString("hex"),
-      ]),
-    ),
-  };
-}
 
 export const LOAD_LIMIT_MS = 180_000;
 
@@ -609,10 +617,10 @@ function runLoader(node, args, options, limit) {
       "data",
       (chunk) => (stderr = (stderr + chunk).slice(-8192)),
     );
-    let timedOut = false;
+    let limitReached = false;
 
     const timer = setTimeout(() => {
-      timedOut = true;
+      limitReached = true;
 
       try {
         if (group) {
@@ -627,11 +635,16 @@ function runLoader(node, args, options, limit) {
 
     child.on("exit", (status) => {
       clearTimeout(timer);
-      resolve({ status, stdout, stderr, timedOut });
+      resolve({ status, stdout, stderr, timedOut: limitReached });
     });
     child.on("error", (error) => {
       clearTimeout(timer);
-      resolve({ status: null, stdout, stderr: String(error), timedOut });
+      resolve({
+        status: null,
+        stdout,
+        stderr: String(error),
+        timedOut: limitReached,
+      });
     });
   });
 }

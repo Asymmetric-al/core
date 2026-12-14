@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const reactDoctorRunner = "bunx";
 
@@ -21,31 +20,6 @@ export const REACT_DOCTOR_TARGETS = Object.freeze([
   "packages/missionary",
   "packages/ui",
 ]);
-
-export function createReactDoctorCommand(target, extraArgs = []) {
-  if (
-    extraArgs.some((arg) =>
-      /^(?:--score|--supply-chain|--share)(?:=|$)/.test(arg),
-    )
-  ) {
-    throw new Error(
-      "Core's React Doctor audit is offline; remote modes are unavailable.",
-    );
-  }
-
-  const normalizedArgs = normalizeReactDoctorArgs(extraArgs);
-
-  return {
-    command: reactDoctorRunner,
-    args: [
-      ...baseArgs,
-      target,
-      "--verbose",
-      ...normalizedArgs,
-      ...offlineArgs.filter((arg) => !normalizedArgs.includes(arg)),
-    ],
-  };
-}
 
 function normalizeReactDoctorArgs(args) {
   const normalizedArgs = [];
@@ -83,6 +57,31 @@ function normalizeReactDoctorArgs(args) {
   }
 
   return normalizedArgs;
+}
+
+export function createReactDoctorCommand(target, extraArgs = []) {
+  if (
+    extraArgs.some((arg) =>
+      /^(?:--score|--supply-chain|--share)(?:=|$)/.test(arg),
+    )
+  ) {
+    throw new Error(
+      "Core's React Doctor audit is offline; remote modes are unavailable.",
+    );
+  }
+
+  const normalizedArgs = normalizeReactDoctorArgs(extraArgs);
+
+  return {
+    command: reactDoctorRunner,
+    args: [
+      ...baseArgs,
+      target,
+      "--verbose",
+      ...normalizedArgs,
+      ...offlineArgs.filter((arg) => !normalizedArgs.includes(arg)),
+    ],
+  };
 }
 
 export function createSpawnCommand(

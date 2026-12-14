@@ -468,6 +468,16 @@ export function countJudgedStoragePolicies(everyPolicy) {
   };
 }
 
+function missingStorageScope(missingBucket, missingTenant) {
+  if (missingBucket && missingTenant) {
+    return "a named bucket_id literal and a path-segment binding to authz.caller_tenant_ids()";
+  }
+
+  return missingBucket
+    ? "a named bucket_id literal"
+    : "a path-segment binding to authz.caller_tenant_ids()";
+}
+
 export function evaluateStoragePolicies(
   everyPolicy,
   { effectivePredicates, stripParens, splitTopLevel },
@@ -486,12 +496,7 @@ export function evaluateStoragePolicies(
     const missingBucket = evaluations.some((e) => !e.hasBucket);
     const missingTenant = evaluations.some((e) => !e.hasTenantSegment);
 
-    const missingText =
-      missingBucket && missingTenant
-        ? "a named bucket_id literal and a path-segment binding to authz.caller_tenant_ids()"
-        : missingBucket
-          ? "a named bucket_id literal"
-          : "a path-segment binding to authz.caller_tenant_ids()";
+    const missingText = missingStorageScope(missingBucket, missingTenant);
 
     failures.push({
       code: "STORAGE_POLICY_UNSCOPED",

@@ -19,7 +19,6 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { globSync } from "glob";
 
@@ -212,7 +211,7 @@ function collectWorkspaceFieldViolations({
 /**
  * Compares already-loaded inputs so tests can drive fixtures without touching disk.
  *
- * @param {object} input
+ * @param {object} input The lockfile workspace map and the workspace manifests to compare.
  * @param {Record<string, unknown>} input.lockWorkspaces `bun.lock`'s `workspaces` map.
  * @param {Map<string, {manifestPath: string, manifest: object}>} input.manifests
  *   Workspace manifests keyed the way Bun keys them (`""` for the repo root).
@@ -336,9 +335,11 @@ if (
   process.argv[1] !== undefined &&
   path.resolve(process.argv[1]) === __filename
 ) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error("bun.lock drift verification failed");
     console.error(error);
     process.exit(1);
-  });
+  }
 }

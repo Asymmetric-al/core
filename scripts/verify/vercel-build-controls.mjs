@@ -2,7 +2,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 
@@ -384,7 +383,7 @@ export function validateVercelProjectSettings({ project, settings }) {
   );
   requireCheck(
     checks,
-    settings?.bunVersion == null,
+    (settings?.bunVersion ?? null) === null,
     `${project.key} Vercel Bun runtime is not configured`,
     settings?.bunVersion ?? "<unset>",
   );

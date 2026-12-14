@@ -25,7 +25,7 @@ import {
   HOSTED_DEFAULT_PRIVILEGES,
   RELEASE_ENVIRONMENTS,
   ROLE_LOGIN_VERIFICATION,
-  ReleaseStop,
+  ReleaseStopError,
   SWEEP_RERUN,
   classifyLoginRefusal,
   gates,
@@ -738,7 +738,7 @@ describe("release database steps", () => {
 
       expect(fake.run).not.toHaveBeenCalled();
       expect(deploy).not.toHaveBeenCalled();
-      expect(stopped).toBeInstanceOf(ReleaseStop);
+      expect(stopped).toBeInstanceOf(ReleaseStopError);
       expect((stopped as Error).message).toMatch(
         /the expected heads were not recorded and nothing was deployed/,
       );
@@ -1872,7 +1872,7 @@ describe("release database steps", () => {
 
     expect(runCommand).toHaveBeenCalledOnce();
     expect(fake.run).not.toHaveBeenCalled();
-    expect(stopped).toBeInstanceOf(ReleaseStop);
+    expect(stopped).toBeInstanceOf(ReleaseStopError);
     const message = (stopped as Error).message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds 2 of the 5 Supabase migrations this release carries, and its head is ${batch[1]}: the first of them it does not hold is ${batch[2]}, and it does not hold 2 more after it. The 2 it holds stay applied: db push does not roll back a migration the ledger records.`,
@@ -1934,7 +1934,7 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStop);
+    expect(stopped).toBeInstanceOf(ReleaseStopError);
     const message = (stopped as Error).message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds 1 of the 4 Supabase migrations this release carries, and its head is ${batch[0]}: the first of them it does not hold is ${batch[1]}, and it does not hold 2 more after it.`,
@@ -1972,7 +1972,7 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStop);
+    expect(stopped).toBeInstanceOf(ReleaseStopError);
     const message = (stopped as Error).message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger holds none of the 3 Supabase migrations this release carries, and its head is ${source.supabase.at(-4)}: the first of them it does not hold is ${batch[0]}.`,
@@ -2042,7 +2042,7 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStop);
+    expect(stopped).toBeInstanceOf(ReleaseStopError);
     const message = (stopped as Error).message;
     expect(message).toContain(
       `Supabase migrations failed (exit 1). The Supabase ledger already held every Supabase migration of this release before the push, and its head is ${source.supabase.at(-1)}.`,
@@ -2093,7 +2093,7 @@ describe("release database steps", () => {
       stopped = error;
     }
 
-    expect(stopped).toBeInstanceOf(ReleaseStop);
+    expect(stopped).toBeInstanceOf(ReleaseStopError);
     const message = (stopped as Error).message;
     expect(message).toContain(
       "Supabase migrations failed (exit 1). The Supabase ledger could not be read after the push (Could not read the Supabase ledger. The connection failed.), so this run cannot say which migration of this release it does not hold: read supabase_migrations.schema_migrations first.",
@@ -2196,14 +2196,14 @@ describe("release database steps", () => {
           "read the name re-screen tally: psql exited 2. ERROR: permission denied",
       });
 
-      expect(failed.stopped).toBeInstanceOf(ReleaseStop);
+      expect(failed.stopped).toBeInstanceOf(ReleaseStopError);
       expect(failed.stopped?.message).toMatch(/permission denied/);
       expect(failed.lines).toEqual([]);
 
       for (const rescreenWithdrawn of [null, -1, 1.5, "3"]) {
         const odd = migrateWith({ rescreenWithdrawn });
         expect(odd.stopped, String(rescreenWithdrawn)).toBeInstanceOf(
-          ReleaseStop,
+          ReleaseStopError,
         );
         expect(odd.lines).toEqual([]);
       }
@@ -2360,7 +2360,7 @@ describe("release database steps", () => {
         run: fake.run,
         log: silent,
       }),
-    ).toThrow(ReleaseStop);
+    ).toThrow(ReleaseStopError);
     setEnvironmentMarker({
       settings: settings(),
       marker: "production",
@@ -2531,7 +2531,7 @@ describe("CMS role passwords through a hosted pooler", () => {
     try {
       call(h);
     } catch (error) {
-      expect(error).toBeInstanceOf(ReleaseStop);
+      expect(error).toBeInstanceOf(ReleaseStopError);
       message = (error as Error).message;
     }
 
@@ -2558,7 +2558,7 @@ describe("CMS role passwords through a hosted pooler", () => {
     "sets nothing and stops at once when the login is refused for %s",
     (_case, refusal) => {
       const h = hosted({ cms_owner: [refusal], cms_runtime: ["ok"] });
-      expect(() => call(h)).toThrow(ReleaseStop);
+      expect(() => call(h)).toThrow(ReleaseStopError);
       expect(h.run).not.toHaveBeenCalled();
       expect(h.sleeps).toEqual([]);
     },
@@ -3111,7 +3111,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
       refusal = error;
     }
 
-    expect(refusal).toBeInstanceOf(ReleaseStop);
+    expect(refusal).toBeInstanceOf(ReleaseStopError);
     const message = (refusal as Error).message;
     expect(message).toContain(LOOSE);
     expect(message).toMatch(new RegExp(`${S2}[^;]*${T1}[^;]*${T2}`));
@@ -3304,7 +3304,7 @@ describe("AL-2679 WP6 rest: the release gives every Site its presentation", () =
           runCommand,
           log: silent,
         }),
-      ).toThrow(ReleaseStop);
+      ).toThrow(ReleaseStopError);
       expect(query).not.toHaveBeenCalled();
       expect(runCommand).not.toHaveBeenCalled();
     }
@@ -3709,7 +3709,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     result: ReturnType<typeof migrateHosts>,
     pattern: RegExp,
   ) {
-    expect(result.stopped).toBeInstanceOf(ReleaseStop);
+    expect(result.stopped).toBeInstanceOf(ReleaseStopError);
     expect(result.stopped?.message).toMatch(pattern);
     expect(result.stopped?.message).toMatch(
       /scripts\/release\/core-surface-hosts\.json/,
@@ -3899,7 +3899,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       state: { coreSurfaceHostsTable: false },
     });
 
-    expect(result.stopped).toBeInstanceOf(ReleaseStop);
+    expect(result.stopped).toBeInstanceOf(ReleaseStopError);
     expect(result.stopped?.message).toMatch(
       /private\.core_surface_hosts does not exist after the migrations/,
     );
@@ -3949,7 +3949,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
     "stops before the CMS role passwords and Payload when the read-back differs from the file: %s",
     (_label, state, pattern) => {
       const result = migrateHosts({ surfaceHosts: HOSTS, state });
-      expect(result.stopped).toBeInstanceOf(ReleaseStop);
+      expect(result.stopped).toBeInstanceOf(ReleaseStopError);
       expect(result.stopped?.message).toMatch(
         /private\.core_surface_hosts did not read back as written/,
       );
@@ -4089,7 +4089,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       },
     });
 
-    expect(failed.stopped).toBeInstanceOf(ReleaseStop);
+    expect(failed.stopped).toBeInstanceOf(ReleaseStopError);
     const message = failed.stopped?.message ?? "";
     expect(message).toMatch(/^Could not write the Core surface hosts: /);
     expect(message).toMatch(/lock timeout/);
@@ -4119,7 +4119,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
       },
     });
 
-    expect(unread.stopped).toBeInstanceOf(ReleaseStop);
+    expect(unread.stopped).toBeInstanceOf(ReleaseStopError);
     const message = unread.stopped?.message ?? "";
     expect(message).not.toMatch(/Could not write/);
     expect(message).toMatch(/read-back failed/);

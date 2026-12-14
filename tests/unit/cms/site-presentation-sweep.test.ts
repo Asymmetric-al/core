@@ -381,17 +381,17 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
     expect(graph.has("scripts/release/schema-fingerprint.mjs")).toBe(false);
   });
 
-  it("shares identical ReleaseStop, RELEASE_ENVIRONMENTS and readDatabaseCa exports between the small module and release-database.mjs", async () => {
+  it("shares identical ReleaseStopError, RELEASE_ENVIRONMENTS and readDatabaseCa exports between the small module and release-database.mjs", async () => {
     const small =
       await import("../../../scripts/release/lib/release-environment.mjs");
 
     const release =
       await import("../../../scripts/release/release-database.mjs");
 
-    expect(small.ReleaseStop).toBe(release.ReleaseStop);
+    expect(small.ReleaseStopError).toBe(release.ReleaseStopError);
     expect(small.RELEASE_ENVIRONMENTS).toBe(release.RELEASE_ENVIRONMENTS);
     expect(small.readDatabaseCa).toBe(release.readDatabaseCa);
     expect(small.readDatabaseCa(CA)).toContain("-----BEGIN CERTIFICATE-----");
-    expect(() => small.readDatabaseCa("")).toThrow(small.ReleaseStop);
+    expect(() => small.readDatabaseCa("")).toThrow(small.ReleaseStopError);
   });
 });

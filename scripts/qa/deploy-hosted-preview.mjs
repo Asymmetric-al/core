@@ -22,7 +22,10 @@ export async function deployHostedPreview({
   app,
   env = process.env,
   request = fetch,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep = (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   now = Date.now,
 }) {
   const project = EXPECTED_PROJECTS.find((item) => item.key === app);
@@ -64,11 +67,11 @@ export async function deployHostedPreview({
     );
   }
 
-  async function call(path, method = "GET", body) {
+  async function call(path, method, body) {
     let response;
 
     try {
-      response = await request(`https://api.vercel.com${path}`, {
+      const init = {
         method,
         redirect: "error",
         signal: AbortSignal.timeout(30_000),
@@ -76,8 +79,13 @@ export async function deployHostedPreview({
           Authorization: `Bearer ${env.VERCEL_TOKEN}`,
           "Content-Type": "application/json",
         },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
+      };
+
+      if (body) {
+        init.body = JSON.stringify(body);
+      }
+
+      response = await request(`https://api.vercel.com${path}`, init);
     } catch {
       throw new Error(
         "Hosted preview API transport failed; provider details withheld",
@@ -129,25 +137,32 @@ export async function deployHostedPreview({
     }
   }
 
+  const deploymentRequest = {
+    name: app,
+    project: project.projectId,
+    gitSource: { type: "github", repoId: REPOSITORY_ID, ref: branch, sha },
+    // Nonsecret deployment-only build input for the SHA-bound Preview override.
+    build: { env: { CORE_QA_FORCE_BUILD_SHA: sha } },
+    gitMetadata: {
+      commitRef: branch,
+      commitSha: sha,
+      remoteUrl: "https://github.com/Asymmetric-al/core",
+    },
+    // Omitted target means Preview. Confirm null target in the provider readback.
+    // Inherit each Vercel project's configured build machine (admin uses fixed Enhanced).
+  };
+
+  if (customEnvironment) {
+    deploymentRequest.customEnvironmentSlugOrId = customEnvironment;
+  }
+
   // Fresh QA builds must not reuse an earlier CANCELED ignored deployment.
   const created = await json(
-    await call(`/v13/deployments?teamId=${TEAM}&forceNew=1`, "POST", {
-      name: app,
-      project: project.projectId,
-      gitSource: { type: "github", repoId: REPOSITORY_ID, ref: branch, sha },
-      // Nonsecret deployment-only build input for the SHA-bound Preview override.
-      build: { env: { CORE_QA_FORCE_BUILD_SHA: sha } },
-      gitMetadata: {
-        commitRef: branch,
-        commitSha: sha,
-        remoteUrl: "https://github.com/Asymmetric-al/core",
-      },
-      // Omitted target means Preview. Confirm null target in the provider readback.
-      // Inherit each Vercel project's configured build machine (admin uses fixed Enhanced).
-      ...(customEnvironment
-        ? { customEnvironmentSlugOrId: customEnvironment }
-        : {}),
-    }),
+    await call(
+      `/v13/deployments?teamId=${TEAM}&forceNew=1`,
+      "POST",
+      deploymentRequest,
+    ),
   );
 
   const id = created?.id;
@@ -163,7 +178,7 @@ export async function deployHostedPreview({
   let owned = false;
   let state;
 
-  try {
+  async function waitForReady() {
     if (created.gitSource) {
       assertIdentity(created, id);
       owned = true;
@@ -171,7 +186,7 @@ export async function deployHostedPreview({
     }
 
     while (true) {
-      const deployment = await json(await call(readPath));
+      const deployment = await json(await call(readPath, "GET"));
       assertIdentity(deployment, id);
       owned = true;
       state = deployment.readyState;
@@ -203,10 +218,12 @@ export async function deployHostedPreview({
 
       await sleep(5000);
     }
-  } finally {
+  }
+
+  async function confirmCleanup() {
     if (!owned) {
       try {
-        const recovered = await json(await call(readPath));
+        const recovered = await json(await call(readPath, "GET"));
         assertIdentity(recovered, id);
         owned = true;
         state = recovered.readyState;
@@ -222,7 +239,7 @@ export async function deployHostedPreview({
         await call(`/v12/deployments/${id}/cancel?teamId=${TEAM}`, "PATCH");
       } catch {
         // Cancellation may race completion. Only exact owned terminal readback confirms cleanup.
-        const last = await json(await call(readPath));
+        const last = await json(await call(readPath, "GET"));
         assertIdentity(last, id);
 
         if (!TERMINAL.has(last.readyState)) {
@@ -231,6 +248,23 @@ export async function deployHostedPreview({
       }
     }
   }
+
+  let url;
+  let failure = null;
+
+  try {
+    url = await waitForReady();
+  } catch (error) {
+    failure = { error };
+  }
+
+  await confirmCleanup();
+
+  if (failure) {
+    throw failure.error;
+  }
+
+  return url;
 }
 
 if (

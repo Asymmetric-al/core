@@ -2,7 +2,6 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 export const DEFAULT_SCOPE = "asymmetric-al";
 export const TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";

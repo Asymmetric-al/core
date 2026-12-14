@@ -91,14 +91,23 @@ const collectFailures = (suite, parents = []) => {
       }
 
       const { tracePath, videoPath } = collectAttachments(result);
-      failures.push({
+
+      const failure = {
         test: testTitleBase,
         message: getErrorMessage(result),
         file: spec.file,
         line: spec.line || 0,
-        ...(tracePath ? { tracePath } : {}),
-        ...(videoPath ? { videoPath } : {}),
-      });
+      };
+
+      if (tracePath) {
+        failure.tracePath = tracePath;
+      }
+
+      if (videoPath) {
+        failure.videoPath = videoPath;
+      }
+
+      failures.push(failure);
     }
   }
 
@@ -144,14 +153,20 @@ const main = async () => {
   const traces = failures.map((failure) => failure.tracePath).filter(Boolean);
   const videos = failures.map((failure) => failure.videoPath).filter(Boolean);
 
+  const artifacts = { reportPath };
+
+  if (traces.length) {
+    artifacts.traces = traces;
+  }
+
+  if (videos.length) {
+    artifacts.videos = videos;
+  }
+
   const summary = {
     ok: failures.length === 0,
     failed: failures,
-    artifacts: {
-      reportPath,
-      ...(traces.length ? { traces } : {}),
-      ...(videos.length ? { videos } : {}),
-    },
+    artifacts,
   };
 
   process.stdout.write(`${JSON.stringify(summary)}\n`);

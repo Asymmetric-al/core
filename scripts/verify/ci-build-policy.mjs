@@ -52,23 +52,65 @@ const SHARED_INPUTS = new Set([
 
 const SHARED_TYPESCRIPT_CONFIG = /^tooling\/typescript-config\/.*\.jsonc?$/;
 
-export function resolveCompilation({
-  event,
-  branch,
-  baseBranch,
-  changedFiles,
-  full = false,
-}) {
-  return [
-    ...resolveProductCompilation({
-      event,
-      branch,
-      baseBranch,
-      changedFiles,
-      full,
+function compilationAppOf(file) {
+  const app = /^apps\/([^/]+)\//.exec(file)?.[1];
+
+  return COMPILATION_APPS.includes(app) ? app : undefined;
+}
+
+/**
+ * Workspace directories an app compiles against: the transitive closure of
+ * its `workspace:` runtime dependencies (`dependencies`, `peerDependencies`,
+ * `optionalDependencies`), read from the manifests. Development-only
+ * workspaces (lint and TypeScript configuration) do not change `next build`
+ * output; shared TypeScript configuration is a separate shared input.
+ */
+export function readWorkspaceDependencyDirs(appDirectory, rootDir = REPO_ROOT) {
+  const readManifest = (directory) =>
+    JSON.parse(
+      readFileSync(path.join(rootDir, directory, "package.json"), "utf-8"),
+    );
+
+  const workspaceDirectories = new Map(
+    globSync(
+      readManifest(".").workspaces.map((pattern) => `${pattern}/package.json`),
+      { cwd: rootDir },
+    ).map((manifest) => {
+      const directory = path.dirname(manifest).replaceAll("\\", "/");
+
+      return [readManifest(directory).name, directory];
     }),
-    ...resolveOperatorCompilation({ event, baseBranch, changedFiles }),
-  ];
+  );
+
+  const found = new Set();
+  const pending = [appDirectory];
+
+  while (pending.length > 0) {
+    const manifest = readManifest(pending.pop());
+
+    for (const field of [
+      "dependencies",
+      "peerDependencies",
+      "optionalDependencies",
+    ]) {
+      for (const [name, specifier] of Object.entries(manifest[field] ?? {})) {
+        const directory = workspaceDirectories.get(name);
+
+        if (
+          !String(specifier).startsWith("workspace:") ||
+          !directory ||
+          found.has(directory)
+        ) {
+          continue;
+        }
+
+        found.add(directory);
+        pending.push(directory);
+      }
+    }
+  }
+
+  return [...found].sort();
 }
 
 function resolveProductCompilation({
@@ -160,65 +202,23 @@ function resolveOperatorCompilation({ event, baseBranch, changedFiles }) {
   });
 }
 
-function compilationAppOf(file) {
-  const app = /^apps\/([^/]+)\//.exec(file)?.[1];
-
-  return COMPILATION_APPS.includes(app) ? app : undefined;
-}
-
-/**
- * Workspace directories an app compiles against: the transitive closure of
- * its `workspace:` runtime dependencies (`dependencies`, `peerDependencies`,
- * `optionalDependencies`), read from the manifests. Development-only
- * workspaces (lint and TypeScript configuration) do not change `next build`
- * output; shared TypeScript configuration is a separate shared input.
- */
-export function readWorkspaceDependencyDirs(appDirectory, rootDir = REPO_ROOT) {
-  const readManifest = (directory) =>
-    JSON.parse(
-      readFileSync(path.join(rootDir, directory, "package.json"), "utf-8"),
-    );
-
-  const workspaceDirectories = new Map(
-    globSync(
-      readManifest(".").workspaces.map((pattern) => `${pattern}/package.json`),
-      { cwd: rootDir },
-    ).map((manifest) => {
-      const directory = path.dirname(manifest).replaceAll("\\", "/");
-
-      return [readManifest(directory).name, directory];
+export function resolveCompilation({
+  event,
+  branch,
+  baseBranch,
+  changedFiles,
+  full = false,
+}) {
+  return [
+    ...resolveProductCompilation({
+      event,
+      branch,
+      baseBranch,
+      changedFiles,
+      full,
     }),
-  );
-
-  const found = new Set();
-  const pending = [appDirectory];
-
-  while (pending.length > 0) {
-    const manifest = readManifest(pending.pop());
-
-    for (const field of [
-      "dependencies",
-      "peerDependencies",
-      "optionalDependencies",
-    ]) {
-      for (const [name, specifier] of Object.entries(manifest[field] ?? {})) {
-        const directory = workspaceDirectories.get(name);
-
-        if (
-          !String(specifier).startsWith("workspace:") ||
-          !directory ||
-          found.has(directory)
-        ) {
-          continue;
-        }
-
-        found.add(directory);
-        pending.push(directory);
-      }
-    }
-  }
-
-  return [...found].sort();
+    ...resolveOperatorCompilation({ event, baseBranch, changedFiles }),
+  ];
 }
 
 export function readCompilationChanges({
@@ -306,6 +306,14 @@ export function parseBuildSelection(text = "[]") {
   return apps;
 }
 
+function requestedFlag(requested) {
+  if (requested === "true") {
+    return true;
+  }
+
+  return requested === "false" ? false : undefined;
+}
+
 function main() {
   if (process.argv.includes("--build")) {
     const apps = parseBuildSelection(process.env.CI_BUILD_APPS ?? "[]");
@@ -328,8 +336,7 @@ function main() {
     const results = JSON.parse(process.env.CI_RESULTS ?? "{}");
     const requested = process.env.CI_BUILD_REQUESTED;
 
-    const buildRequested =
-      requested === "true" ? true : requested === "false" ? false : undefined;
+    const buildRequested = requestedFlag(requested);
 
     console.log(
       `CI results: ${JSON.stringify(results)}; compilation requested: ${buildRequested}`,
