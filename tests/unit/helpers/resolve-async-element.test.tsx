@@ -15,7 +15,7 @@ async function Nested({ children }: { children: ReactNode }) {
 
   return (
     <Suspense fallback={<p>Loading</p>}>
-      <>{children}</>
+      <Fragment key="children">{children}</Fragment>
     </Suspense>
   );
 }
@@ -58,11 +58,11 @@ describe("resolveAsyncElement", () => {
 
     const wrapped = await resolveAsyncElement(
       <Suspense fallback={null}>
-        <>
+        <Fragment key="nested">
           <Nested>
             <Greeting name="Mina" />
           </Nested>
-        </>
+        </Fragment>
       </Suspense>,
     );
 

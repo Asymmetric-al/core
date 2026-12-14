@@ -23,15 +23,15 @@ const verificationModel = mockModel({
 function isStepStartedEvent(
   event: unknown,
 ): event is { data: { stepIndex: number; turnId: string } } {
-  if (!event || typeof event !== "object" || !("data" in event)) {
+  if (typeof event !== "object" || event === null || !("data" in event)) {
     return false;
   }
 
   const data = event.data;
 
   return (
-    !!data &&
     typeof data === "object" &&
+    data !== null &&
     "stepIndex" in data &&
     typeof data.stepIndex === "number" &&
     "turnId" in data &&

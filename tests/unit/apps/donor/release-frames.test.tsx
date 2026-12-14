@@ -112,7 +112,7 @@ async function show(node: Promise<ReactNode>) {
     return null;
   }
 
-  return render(<>{rendered}</>, { wrapper: DonorPolicyBoundary });
+  return render(rendered, { wrapper: DonorPolicyBoundary });
 }
 
 describe("AL-2680 WP7 4e: the worker frame", () => {

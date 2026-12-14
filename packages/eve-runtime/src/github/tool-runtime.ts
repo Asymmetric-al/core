@@ -140,7 +140,19 @@ function toOperationRequest(
         productDirection,
       };
     }
+
+    default: {
+      throw new Error("Unsupported GitHub operator operation.");
+    }
   }
+}
+
+function changedFileStatus(code: string): EveGithubChangedFile["status"] {
+  if (code.includes("D")) {
+    return "deleted";
+  }
+
+  return code === "??" || code.includes("A") ? "added" : "modified";
 }
 
 function parseStatus(
@@ -156,14 +168,7 @@ function parseStatus(
       throw new Error("Safe fixes do not support renamed or copied files.");
     }
 
-    status.set(
-      path,
-      code.includes("D")
-        ? "deleted"
-        : code === "??" || code.includes("A")
-          ? "added"
-          : "modified",
-    );
+    status.set(path, changedFileStatus(code));
   }
 
   return status;
@@ -210,7 +215,13 @@ async function loadChangedFiles(
 
   return await Promise.all(
     expected.map(async (path) => {
-      const fileStatus = status.get(path)!;
+      const fileStatus = status.get(path);
+
+      if (fileStatus === undefined) {
+        throw new Error(
+          "The declared safe-fix paths do not match the sandbox change set.",
+        );
+      }
 
       const content =
         fileStatus === "deleted"

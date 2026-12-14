@@ -64,10 +64,12 @@ const COLUMNS: GridViewColumn[] = [
   },
 ];
 
+const ignoreToggle = () => {};
+
 // Payload saves the new order and hands the columns back in it.
 function StatefulMenu({
   onReorder,
-  onToggle = () => {},
+  onToggle = ignoreToggle,
 }: {
   onReorder: (order: string[]) => void;
   onToggle?: (id: string, visible: boolean) => void;

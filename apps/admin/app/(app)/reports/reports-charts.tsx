@@ -17,6 +17,8 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { FUND_GROUP_LABELS } from "./report-model";
+
 export interface GivingByFundPoint {
   label: string;
   amount: number;
@@ -205,7 +207,7 @@ export function ReportsCharts({
   currency = null,
   currencyNotice = null,
   onRetry,
-  group = { singular: "fund", plural: "funds", title: "Funds" },
+  group = FUND_GROUP_LABELS,
 }: ReportsChartsProps) {
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();

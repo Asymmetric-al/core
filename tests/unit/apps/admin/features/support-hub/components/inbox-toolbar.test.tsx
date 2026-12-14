@@ -20,8 +20,10 @@ afterEach(() => {
   cleanup();
 });
 
+const skipRetry = () => undefined;
+
 function ReportHarness({
-  retry = () => undefined,
+  retry = skipRetry,
 }: {
   retry?: () => void | Promise<void>;
 }) {

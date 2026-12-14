@@ -1,10 +1,13 @@
 import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import { executeEveGithubOperation } from "@asym/api/eve/github-operator";
 import { publishEveGithubMonitorComment } from "@asym/api/eve/github-review";
+import { z } from "zod";
 
 import { eveGithubRequest } from "../github/client";
 import { performEveGithubOperation } from "../github/operator";
+import { isString } from "../value-guards";
 
+import type { EveMonitorGithubReader } from "./collect";
 import type { EvePolicyConsultResult } from "@asym/api/eve/approval-budget";
 import type { EveAuditStore } from "@asym/api/eve/audit";
 import type {
@@ -15,15 +18,47 @@ import type { EveGovernanceStore } from "@asym/api/eve/governance";
 
 const severityRank = { low: 0, medium: 1, high: 2, critical: 3 } as const;
 
-export function createEveMonitorGithubReader(installationId: number) {
-  return async <T>(path: string): Promise<T> =>
-    (await eveGithubRequest<T>({ installationId, method: "GET", path })).body;
+const githubJson = z.json();
+
+const pullRequestHeadResponse = z.object({
+  head: z.object({ sha: z.string().optional() }).optional(),
+});
+
+const issueCommentsResponse = z.array(
+  z.object({
+    body: z.string().nullish(),
+    html_url: z.string().optional(),
+    id: z.number().optional(),
+  }),
+);
+
+const createdCommentResponse = z.object({
+  html_url: z.string().optional(),
+  id: z.number(),
+});
+
+export function createEveMonitorGithubReader(
+  installationId: number,
+): EveMonitorGithubReader {
+  return async (path) =>
+    (
+      await eveGithubRequest(
+        { installationId, method: "GET", path },
+        githubJson,
+      )
+    ).body;
 }
 
 function stableRunId(dedupeKey: string): string {
   const hex = dedupeKey.slice(0, 32);
 
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function evidenceUrl(finding: EveEngineeringFinding): string {
+  const safeUrl = finding.safeEvidence.safeUrl;
+
+  return isString(safeUrl) ? safeUrl : "https://github.com/Asymmetric-al/core";
 }
 
 function pullRequestNumber(finding: EveEngineeringFinding): number | null {
@@ -41,11 +76,14 @@ async function postDeduplicatedComment(input: {
 }) {
   const root = `/repos/Asymmetric-al/core`;
 
-  const pull = await eveGithubRequest<{ head?: { sha?: string } }>({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root}/pulls/${input.pullRequestNumber}`,
-  });
+  const pull = await eveGithubRequest(
+    {
+      installationId: input.installationId,
+      method: "GET",
+      path: `${root}/pulls/${input.pullRequestNumber}`,
+    },
+    pullRequestHeadResponse,
+  );
 
   if (pull.body.head?.sha !== input.headSha) {
     throw new Error("Engineering monitor comment target revision is stale.");
@@ -53,28 +91,32 @@ async function postDeduplicatedComment(input: {
 
   const marker = `<!-- eve:engineering-monitor:${input.dedupeKey} -->`;
 
-  const comments = await eveGithubRequest<
-    { body?: string; html_url?: string; id?: number }[]
-  >({
-    installationId: input.installationId,
-    method: "GET",
-    path: `${root}/issues/${input.pullRequestNumber}/comments?per_page=100`,
-  });
+  const comments = await eveGithubRequest(
+    {
+      installationId: input.installationId,
+      method: "GET",
+      path: `${root}/issues/${input.pullRequestNumber}/comments?per_page=100`,
+    },
+    issueCommentsResponse,
+  );
 
   const existing = comments.body.find((comment) =>
     comment.body?.includes(marker),
   );
 
-  if (existing?.id) {
+  if (existing?.id !== undefined && existing.id > 0) {
     return { resourceId: String(existing.id), resourceUrl: existing.html_url };
   }
 
-  const created = await eveGithubRequest<{ html_url?: string; id: number }>({
-    body: { body: input.body },
-    installationId: input.installationId,
-    method: "POST",
-    path: `${root}/issues/${input.pullRequestNumber}/comments`,
-  });
+  const created = await eveGithubRequest(
+    {
+      body: { body: input.body },
+      installationId: input.installationId,
+      method: "POST",
+      path: `${root}/issues/${input.pullRequestNumber}/comments`,
+    },
+    createdCommentResponse,
+  );
 
   return {
     resourceId: String(created.body.id),
@@ -122,7 +164,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
   if (destination.kind === "comment") {
     const number = pullRequestNumber(input.finding);
 
-    if (!number) {
+    if (number === null || number <= 0) {
       return { executed: false, reason: "comment_target_is_not_pr" } as const;
     }
 
@@ -166,7 +208,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
       request: {
         operation: "create_issue",
         title: `[Eve monitor] ${input.finding.signalType}: ${input.finding.targetId}`,
-        body: `${input.finding.decisionSummary}\n\nSeverity: ${input.finding.severity}\nEvidence: ${String(input.finding.safeEvidence.safeUrl ?? "https://github.com/Asymmetric-al/core")}`,
+        body: `${input.finding.decisionSummary}\n\nSeverity: ${input.finding.severity}\nEvidence: ${evidenceUrl(input.finding)}`,
       },
       runId,
     },

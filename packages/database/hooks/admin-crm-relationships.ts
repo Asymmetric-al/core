@@ -176,21 +176,18 @@ export function useAdminCrmRelationshipsGrid() {
   // Toggling appends/removes domains, so the raw array's order depends on the
   // toggle sequence. Normalize the key to a sorted serialization so equivalent
   // selections (e.g. people+churches vs churches+people) share one cache entry.
-  const domainsKey = React.useMemo(
-    () => [...domains].sort().join(","),
-    [domains],
-  );
+  const selectedDomains = React.useMemo(() => [...domains].sort(), [domains]);
 
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 relationships ("Load more"); the report covers all rows on every page.
   const relationshipsQuery = useInfiniteQuery({
     queryKey: [
       ...CRM_RELATIONSHIPS_QUERY_KEY,
-      { domains: domainsKey, search: debouncedSearch, sorting },
+      { domains: selectedDomains, search: debouncedSearch, sorting },
     ],
     queryFn: ({ signal, pageParam }) =>
       fetchCrmRelationships({
-        domains,
+        domains: selectedDomains,
         after: pageParam,
         search: debouncedSearch,
         signal,

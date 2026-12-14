@@ -158,4 +158,17 @@ describe("Eve GitHub review preflight", () => {
       }),
     ).resolves.toBe(false);
   });
+
+  it("fails closed when a changed-file page is not a list of file objects", async () => {
+    for (const body of [{ message: "Not Found" }, [null], ["README.md"]]) {
+      await expect(
+        preflightEveGithubReview({
+          github: { request: vi.fn(async () => ({ body })) },
+          owner: "Asymmetric-al",
+          pullRequestNumber: 864,
+          repo: "core",
+        }),
+      ).resolves.toBe(false);
+    }
+  });
 });

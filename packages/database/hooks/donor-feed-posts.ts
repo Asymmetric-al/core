@@ -102,16 +102,14 @@ export function fetchDonorFeedPosts(
   return fetchDonorFeedPostsResponse(options);
 }
 
-export function useDonorFeedPosts(options: DonorFeedPostsOptions = {}) {
-  const { enabled = true, ...fetchOptions } = options;
+export function useDonorFeedPosts(
+  options: Omit<DonorFeedPostsOptions, "offset"> = {},
+) {
+  const { enabled = true, status = "published", limit } = options;
 
   const query = useQuery({
-    queryKey: [
-      DONOR_FEED_POSTS_QUERY_KEY,
-      fetchOptions.status ?? "published",
-      fetchOptions.limit ?? null,
-    ],
-    queryFn: () => fetchDonorFeedPostsResponse(fetchOptions),
+    queryKey: [DONOR_FEED_POSTS_QUERY_KEY, status, limit ?? null],
+    queryFn: () => fetchDonorFeedPostsResponse({ status, limit }),
     enabled,
     staleTime: 30_000,
   });
@@ -163,18 +161,18 @@ function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
 export function useDonorFeedPostPages(
   options: Omit<DonorFeedPostsOptions, "limit"> = {},
 ) {
-  const { enabled = true, ...fetchOptions } = options;
+  const { enabled = true, status = "published" } = options;
 
   const query = useInfiniteQuery({
     queryKey: [
       DONOR_FEED_POSTS_QUERY_KEY,
       "pages",
-      fetchOptions.status ?? "published",
+      status,
       DONOR_FEED_PAGE_SIZE,
     ],
     queryFn: ({ pageParam }) =>
       fetchDonorFeedPostsResponse({
-        ...fetchOptions,
+        status,
         limit: DONOR_FEED_PAGE_SIZE,
         offset: pageParam,
       }),

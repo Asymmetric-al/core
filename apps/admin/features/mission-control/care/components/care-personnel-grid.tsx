@@ -88,6 +88,10 @@ function PersonStatus({ person }: { person: DirectoryPerson }) {
 
 type StatusFilter = CarePriority | "all";
 
+const NO_ACTIVITIES: ActivityLogEntry[] = [];
+
+const NO_REQUIREMENTS: CareRequirement[] = [];
+
 const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   all: "All statuses",
   ...CARE_STATUS_LABELS,
@@ -242,8 +246,8 @@ function PersonnelMobileRow({ person }: { person: DirectoryPerson }) {
 
 export function CarePersonnelGrid({
   personnel,
-  activities = [],
-  requirements = [],
+  activities = NO_ACTIVITIES,
+  requirements = NO_REQUIREMENTS,
   lastContacts,
   isLoading = false,
   error,

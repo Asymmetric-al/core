@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { createGithubBotEveAuditIdentity } from "@asym/api/eve/audit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../packages/eve-runtime/src/github/credentials", () => ({
@@ -22,6 +23,12 @@ const toolPath = path.resolve(
 );
 
 const HEAD_SHA = "a".repeat(40);
+
+const githubIdentity = createGithubBotEveAuditIdentity({
+  botId: "eve[bot]",
+  initiatorId: "github:42",
+  initiatorType: "github_sender",
+});
 
 const evidence: EveStrictAutoMergeEvidence = {
   activeRulesetCount: 0,
@@ -144,6 +151,125 @@ describe("Eve runtime strict auto-merge", () => {
     });
   });
 
+  it("keeps nullable GitHub fields as fail-closed inspection evidence", async () => {
+    const fetchMock = vi.fn(async (request: string | URL | Request) => {
+      const url = request instanceof Request ? request.url : request.toString();
+
+      if (url.endsWith("/pulls/900")) {
+        return Response.json({
+          base: { ref: "develop" },
+          body: null,
+          head: { ref: "eve/issue-432-strict-auto-merge", sha: HEAD_SHA },
+          mergeable: null,
+          mergeable_state: "unknown",
+          state: "open",
+        });
+      }
+
+      if (url.includes("/pulls/900/files?")) {
+        return Response.json([{ filename: "README.md" }, { filename: 7 }]);
+      }
+
+      if (url.endsWith("/issues/432")) {
+        return Response.json({ number: 432 });
+      }
+
+      if (url.endsWith("/branches/develop/protection")) {
+        return Response.json({
+          required_pull_request_reviews: null,
+          required_status_checks: {
+            checks: [
+              { app_id: null, context: "ci" },
+              { app_id: 15_368, context: "lint" },
+              { app_id: 1, context: 5 },
+            ],
+            contexts: ["ci", "lint"],
+            strict: true,
+          },
+        });
+      }
+
+      if (url.endsWith("/rules/branches/develop")) {
+        return Response.json({ message: "Not Found" }, { status: 404 });
+      }
+
+      if (url.includes(`/commits/${HEAD_SHA}/check-runs?`)) {
+        return Response.json({
+          check_runs: [
+            { app: null, conclusion: null, name: "queued", status: "queued" },
+            { app: { id: 15_368 }, conclusion: "success", name: 9 },
+          ],
+        });
+      }
+
+      if (url.includes(`/commits/${HEAD_SHA}/status?`)) {
+        return Response.json({
+          statuses: [{ context: "legacy", state: "success" }, { state: "x" }],
+        });
+      }
+
+      if (url.includes("/pulls/900/reviews?")) {
+        return Response.json([
+          {
+            commit_id: HEAD_SHA,
+            state: "APPROVED",
+            submitted_at: null,
+            user: { login: "maintainer", type: "User" },
+          },
+          { commit_id: null, state: "APPROVED", user: null },
+        ]);
+      }
+
+      throw new Error(`Unexpected GitHub request: ${url}`);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const inspected = await inspectEveStrictAutoMerge({
+      accountableLogin: "maintainer",
+      accountableTrigger: "github:42:delivery:one",
+      actorProfileId: "11111111-1111-4111-8111-111111111111",
+      expectedHeadSha: HEAD_SHA,
+      identity: githubIdentity,
+      installationId: 42,
+      owner: "Asymmetric-al",
+      pullRequestNumber: 900,
+      repo: "core",
+      runId: "33333333-3333-4333-8333-333333333333",
+    });
+
+    expect(inspected).toMatchObject({
+      activeRulesetCount: 1,
+      issueBranchVerified: true,
+      issueLinkVerified: false,
+      mergeable: null,
+      mergeableState: "unknown",
+    });
+    expect(inspected.protection?.requiredChecks).toEqual([
+      { appId: null, context: "ci" },
+      { appId: 15_368, context: "lint" },
+    ]);
+    expect(inspected.protection?.requiredApprovingReviewCount).toBe(0);
+    expect(inspected.observedChecks).toEqual([
+      {
+        appId: undefined,
+        conclusion: null,
+        context: "queued",
+        status: "queued",
+      },
+      { context: "legacy", state: "success" },
+    ]);
+    expect(inspected.observedReviews).toEqual([
+      {
+        commitId: HEAD_SHA,
+        login: "maintainer",
+        state: "APPROVED",
+        submittedAt: null,
+        userType: "User",
+      },
+    ]);
+  });
+
   it("sends one expected-SHA merge request without a bypass parameter", async () => {
     const fetchMock = vi.fn(
       async () =>
@@ -182,6 +308,44 @@ describe("Eve runtime strict auto-merge", () => {
       merge_method: "merge",
       sha: HEAD_SHA,
     });
+  });
+
+  it("reports a protected-branch merge refusal and rethrows other GitHub failures", async () => {
+    const request = {
+      accountableLogin: "maintainer",
+      accountableTrigger: "github:42:delivery:one",
+      actorProfileId: "11111111-1111-4111-8111-111111111111",
+      expectedHeadSha: HEAD_SHA,
+      identity: githubIdentity,
+      installationId: 42,
+      owner: "Asymmetric-al",
+      pullRequestNumber: 900,
+      repo: "core",
+      runId: "33333333-3333-4333-8333-333333333333",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ message: "Conflict" }, { status: 409 }),
+      ),
+    );
+    await expect(
+      mergeEveStrictAutoMerge({ evidence, request }),
+    ).resolves.toEqual({
+      merged: false,
+      message: "GitHub rejected the protected-branch merge.",
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ message: "Server Error" }, { status: 500 }),
+      ),
+    );
+    await expect(
+      mergeEveStrictAutoMerge({ evidence, request }),
+    ).rejects.toThrow("GitHub PUT");
   });
 
   it("makes the human escalation comment idempotent for one head SHA", async () => {

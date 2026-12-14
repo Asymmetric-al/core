@@ -133,6 +133,12 @@ function parsePayload(raw: unknown): DocumentReleaseHeadPayload | null {
   };
 }
 
+function releaseTargetKey(
+  ...parts: readonly (string | null | undefined)[]
+): string {
+  return parts.join("|");
+}
+
 export function useDocumentReleaseHead(
   studioConfig: WebStudioCollectionConfig,
 ) {
@@ -182,7 +188,7 @@ export function useDocumentReleaseHead(
   );
 
   const targetKey = enabled
-    ? [api, docKind, documentId, siteId, tenantId, locale].join("|")
+    ? releaseTargetKey(api, docKind, documentId, siteId, tenantId, locale)
     : null;
 
   const [confirmed, setConfirmed] = useState<{
@@ -259,9 +265,17 @@ export function useDocumentReleaseHead(
           throw new Error();
         }
 
-        if (targetKey) {
-          setConfirmed({ key: targetKey, data: parsed });
-        }
+        setConfirmed({
+          key: releaseTargetKey(
+            api,
+            docKind,
+            documentId,
+            siteId,
+            tenantId,
+            locale,
+          ),
+          data: parsed,
+        });
 
         return parsed;
       } catch {

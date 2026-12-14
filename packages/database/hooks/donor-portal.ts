@@ -375,11 +375,9 @@ export function knownDonorRecipient(missionaryId: string | null) {
 }
 
 export function useDonorPortalSnapshot() {
-  const queryClient = useQueryClient();
-
   return useQuery({
     queryKey: DONOR_PORTAL_QUERY_KEY,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client: queryClient, signal }) => {
       const generationAtStart = getDonorPortalMutationGeneration(queryClient);
       const snapshot = await fetchDonorPortalSnapshot(signal);
 

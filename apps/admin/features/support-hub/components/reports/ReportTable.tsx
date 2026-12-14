@@ -48,6 +48,41 @@ function defaultFormatValue(bucket: SupportReportBucket) {
  * screen reader users can navigate the same values without interacting
  * with Recharts SVG internals; the caption names the grid.
  */
+function reportColumns(
+  labelTitle: string,
+  valueTitle: string,
+  formatValue: (bucket: SupportReportBucket) => string,
+): DataGridColumnDef<SupportReportBucket>[] {
+  return [
+    {
+      accessorKey: "label",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title={labelTitle} />
+      ),
+      cell: ({ row }) => <span className="text-sm">{row.original.label}</span>,
+      size: 260,
+      meta: { headerTitle: labelTitle },
+    },
+    {
+      accessorKey: "value",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title={valueTitle} />
+      ),
+      cell: ({ row }) => (
+        <span className="block text-right text-sm tabular-nums">
+          {formatValue(row.original)}
+        </span>
+      ),
+      size: 160,
+      // Numbers right-aligned, as in the Contributions grid.
+      meta: {
+        headerTitle: valueTitle,
+        headerClassName: "text-right [&>div]:justify-end [&>div]:-me-2",
+      },
+    },
+  ];
+}
+
 export function ReportTable({
   series,
   caption,
@@ -84,37 +119,8 @@ export function ReportTable({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [labelTitle, valueTitle] = columns;
 
-  const columnDefs = useMemo<DataGridColumnDef<SupportReportBucket>[]>(
-    () => [
-      {
-        accessorKey: "label",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title={labelTitle} />
-        ),
-        cell: ({ row }) => (
-          <span className="text-sm">{row.original.label}</span>
-        ),
-        size: 260,
-        meta: { headerTitle: labelTitle },
-      },
-      {
-        accessorKey: "value",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title={valueTitle} />
-        ),
-        cell: ({ row }) => (
-          <span className="block text-right text-sm tabular-nums">
-            {formatValue(row.original)}
-          </span>
-        ),
-        size: 160,
-        // Numbers right-aligned, as in the Contributions grid.
-        meta: {
-          headerTitle: valueTitle,
-          headerClassName: "text-right [&>div]:justify-end [&>div]:-me-2",
-        },
-      },
-    ],
+  const columnDefs = useMemo(
+    () => reportColumns(labelTitle, valueTitle, formatValue),
     [labelTitle, valueTitle, formatValue],
   );
 
