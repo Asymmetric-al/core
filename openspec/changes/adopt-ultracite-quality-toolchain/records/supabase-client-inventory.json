@@ -9132,7 +9132,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 228,
+    "line": 238,
     "column": 20,
     "kind": "call",
     "name": "fakeClient",
@@ -9141,7 +9141,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 241,
+    "line": 251,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9150,7 +9150,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 254,
+    "line": 264,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9159,7 +9159,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 303,
+    "line": 313,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9168,7 +9168,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 325,
+    "line": 335,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9177,7 +9177,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 345,
+    "line": 355,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9186,7 +9186,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 369,
+    "line": 382,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9195,7 +9195,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 409,
+    "line": 422,
     "column": 20,
     "kind": "call",
     "name": "fakeClient",
@@ -9204,7 +9204,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 430,
+    "line": 443,
     "column": 19,
     "kind": "call",
     "name": "fakeClient",
@@ -9213,7 +9213,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 445,
+    "line": 458,
     "column": 21,
     "kind": "call",
     "name": "fakeClient",
@@ -9222,7 +9222,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 484,
+    "line": 499,
     "column": 20,
     "kind": "call",
     "name": "fakeClient",
@@ -9231,16 +9231,7 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 518,
-    "column": 18,
-    "kind": "call",
-    "name": "fakeClient",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
-    "scope": "test",
-    "line": 547,
+    "line": 545,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",
@@ -9258,7 +9249,52 @@
   {
     "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
     "scope": "test",
-    "line": 725,
+    "line": 600,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
+    "scope": "test",
+    "line": 633,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
+    "scope": "test",
+    "line": 656,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
+    "scope": "test",
+    "line": 695,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
+    "scope": "test",
+    "line": 726,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeClient",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/receipt-files/render-job.test.ts",
+    "scope": "test",
+    "line": 877,
     "column": 18,
     "kind": "call",
     "name": "fakeClient",

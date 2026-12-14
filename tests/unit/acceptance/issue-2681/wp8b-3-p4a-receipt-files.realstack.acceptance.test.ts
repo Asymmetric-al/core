@@ -312,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function claim(limit: number, tenant: string): Promise<Claimed[]> {
       const answer = await asService(
-        "SELECT public.gift_receipt_file_claim($1) AS r",
+        "SELECT public.gift_receipt_file_claim($1, 2) AS r",
         [limit],
       );
 
@@ -800,7 +800,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class", () =>
+    it("current version only, names from the frozen facts: worker lines by the frozen public name, organization lines by name and class; after a later version only its file is claimed, and its older line shapes read the worker's projection (never the fund's free text) and the fund's class (D-18 AL-2681: claimed through the two-argument claim with template 2, because a later version's file is a template-2 row the one-argument claim of the previous release never hands out)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
 
@@ -937,7 +937,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(claimed)).not.toContain(FREE_TEXT);
       }));
 
-    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are", () =>
+    it("a do-not-publish worker with an alias prints Project in the stored file, on an older worker-fund line and on a worker line; the frozen facts stay as they are (D-18 AL-2681: claimed through the two-argument claim with template 2, because the restriction's version-2 file is a template-2 row)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own, general } = await world();
 
@@ -1005,7 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual(c!.lines.map((line) => line.name ?? "Project"));
       }));
 
-    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before", () =>
+    it("a worker whose name froze while publishable and who is restricted before the first file prints the alias, or Project when also do-not-publish, never the frozen name; a publishable worker reads as before (D-18 AL-2681: claimed through the two-argument claim with template 2, because a restricted version-2 file is a template-2 row)", () =>
       inTx(db, async () => {
         const { fx, financeA } = await world();
         const quiet = await frozenWorker(fx.A, "Frozen Quiet");
@@ -1183,7 +1183,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("(c) no function takes a storage key or an organization: the four are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows", () =>
+    it("(c) no function takes a storage key or an organization: the five are exactly these signatures, the key is a column generated from the row's ids, and B's staff cannot reach A's rows (D-18 AL-2681: the claim gains a template-bound overload; still no key or organization argument)", () =>
       inTx(db, async () => {
         await role(db, null);
         expect(
@@ -1194,13 +1194,19 @@ describe.skipIf(!ADMIN_URL)(
                  FROM pg_proc AS p
                  JOIN pg_namespace AS n ON n.oid = p.pronamespace
                 WHERE n.nspname = 'public' AND p.proname LIKE 'gift\\_receipt\\_file\\_%'
-                ORDER BY p.proname`,
+                ORDER BY p.proname, p.pronargs`,
             )
           ).rows,
         ).toEqual([
           {
             name: "gift_receipt_file_claim",
             args: "p_limit integer",
+            definer: true,
+            config: ['search_path=""'],
+          },
+          {
+            name: "gift_receipt_file_claim",
+            args: "p_limit integer, p_max_template integer",
             definer: true,
             config: ['search_path=""'],
           },
@@ -1266,13 +1272,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(call).toMatchObject({ ok: false, code: "42501" });
       }));
 
-    it("grants: only the service role runs the four functions and reads the table; nobody runs the trigger functions; anon, authenticated and tenant_guard hold nothing; row security is on and forced with no policy", () =>
+    it("grants: only the service role runs the five functions and reads the table; nobody runs the trigger functions; anon, authenticated and tenant_guard hold nothing; row security is on and forced with no policy (D-18 AL-2681: the claim overload has exactly the same single grantee)", () =>
       inTx(db, async () => {
         await role(db, null);
         const roles = ["anon", "authenticated", "service_role", "tenant_guard"];
 
         const fns = [
           "public.gift_receipt_file_claim(integer)",
+          "public.gift_receipt_file_claim(integer,integer)",
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint)",
           "public.gift_receipt_file_fail(uuid,uuid,text)",
           "public.gift_receipt_file_hold()",
@@ -1293,6 +1300,7 @@ describe.skipIf(!ADMIN_URL)(
           exec.filter((e) => e.can).map((e) => `${e.fn} ${e.role}`),
         ).toEqual([
           "public.gift_receipt_file_claim(integer) service_role",
+          "public.gift_receipt_file_claim(integer,integer) service_role",
           "public.gift_receipt_file_fail(uuid,uuid,text) service_role",
           "public.gift_receipt_file_finish(uuid,uuid,text,bigint) service_role",
           "public.gift_receipt_file_hold() service_role",
@@ -1627,7 +1635,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1 RETURNING facts_id",
+              "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1 RETURNING facts_id",
               [safe!.id, HASH_A],
             )
           ).rows,
@@ -1709,7 +1717,7 @@ describe.skipIf(!ADMIN_URL)(
         const [, safe] = await factsOf(reissueGift);
         expect(safe).toBeDefined();
         await db.query(
-          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1",
           [safe!.id, HASH_A],
         );
 
@@ -1762,7 +1770,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const safe of [failedSafe!, sentSafe!]) {
           await db.query(
-            "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+            "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1",
             [safe.id, HASH_A],
           );
         }
@@ -1877,7 +1885,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].id as string;
 
         await db.query(
-          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp() WHERE facts_id=$1",
+          "UPDATE public.gift_receipt_files SET status='ready',pending_reason=null,sha256=$2,byte_size=42,rendered_at=clock_timestamp(),prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE facts_id=$1",
           [freshSafeId, HASH_A],
         );
         await db.query(

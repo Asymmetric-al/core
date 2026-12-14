@@ -7310,6 +7310,8 @@ export type Database = {
           id: string;
           next_attempt_at: string | null;
           pending_reason: string | null;
+          prior_delivery_checked_at: string | null;
+          prior_delivery_event_id: string | null;
           rendered_at: string | null;
           sha256: string | null;
           status: string;
@@ -7333,6 +7335,8 @@ export type Database = {
           id?: string;
           next_attempt_at?: string | null;
           pending_reason?: string | null;
+          prior_delivery_checked_at?: string | null;
+          prior_delivery_event_id?: string | null;
           rendered_at?: string | null;
           sha256?: string | null;
           status?: string;
@@ -7351,6 +7355,8 @@ export type Database = {
           id?: string;
           next_attempt_at?: string | null;
           pending_reason?: string | null;
+          prior_delivery_checked_at?: string | null;
+          prior_delivery_event_id?: string | null;
           rendered_at?: string | null;
           sha256?: string | null;
           status?: string;
@@ -17066,7 +17072,9 @@ export type Database = {
           user_prayed: boolean;
         }[];
       };
-      gift_receipt_file_claim: { Args: { p_limit: number }; Returns: Json };
+      gift_receipt_file_claim:
+        | { Args: { p_limit: number }; Returns: Json }
+        | { Args: { p_limit: number; p_max_template: number }; Returns: Json };
       gift_receipt_file_fail: {
         Args: { p_claim_token: string; p_file_id: string; p_reason: string };
         Returns: Json;
