@@ -306,7 +306,10 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       expectedRevision: "rev-page-1",
       expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
     });
-    expect(invalidateSpy).toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      { queryKey: ["admin", "contributions"] },
+      { throwOnError: false },
+    );
   });
 
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {

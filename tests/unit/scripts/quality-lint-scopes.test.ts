@@ -1392,4 +1392,92 @@ describe("lint scopes through the real root config", () => {
     },
     timeout,
   );
+
+  it(
+    "enforces the 10 vitest rules cleared from pending.json and the narrowed vitest/prefer-called-with scope in RS-vitest Wave 3 Batch 2 (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "vitest/no-disabled-tests",
+          file: "tests/unit/rs-vitest-batch1-no-disabled-tests.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest.skip("skips check", () => {\n  expect(1).toBe(1);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("runs check", () => {\n  expect(1).toBe(1);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-expect-type-of",
+          file: "tests/unit/rs-vitest-batch1-prefer-expect-type-of.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("checks string type", () => {\n  const value = "ok";\n\n  expect(typeof value).toBe("string");\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("checks string type", () => {\n  const value = "ok";\n\n  expect(value).toBeTypeOf("string");\n});\n',
+        },
+        {
+          rule: "vitest/no-conditional-tests",
+          file: "tests/unit/rs-vitest-batch1-no-conditional-tests.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\nconst enabled = true;\n\nif (enabled) {\n  test("runs when enabled", () => {\n    expect(enabled).toBe(true);\n  });\n}\n',
+          clean:
+            'import { expect, test } from "vitest";\n\nconst enabled = true;\n\ntest.runIf(enabled)("runs when enabled", () => {\n  expect(enabled).toBe(true);\n});\n',
+        },
+        {
+          rule: "vitest/no-duplicate-hooks",
+          file: "tests/unit/rs-vitest-batch1-no-duplicate-hooks.test.ts",
+          fail: 'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let count = 0;\n\n  beforeEach(() => {\n    count = 1;\n  });\n\n  beforeEach(() => {\n    count += 1;\n  });\n\n  it("tracks count", () => {\n    expect(count).toBe(2);\n  });\n});\n',
+          clean:
+            'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let count = 0;\n\n  beforeEach(() => {\n    count = 2;\n  });\n\n  it("tracks count", () => {\n    expect(count).toBe(2);\n  });\n});\n',
+        },
+        {
+          rule: "vitest/prefer-equality-matcher",
+          file: "tests/unit/rs-vitest-batch1-prefer-equality-matcher.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("compares values", () => {\n  const value = 2;\n\n  expect(value === 2).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("compares values", () => {\n  const value = 2;\n\n  expect(value).toBe(2);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-hooks-on-top",
+          file: "tests/unit/rs-vitest-batch1-prefer-hooks-on-top.test.ts",
+          fail: 'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let value = 0;\n\n  it("reads value", () => {\n    expect(value).toBe(1);\n  });\n\n  beforeEach(() => {\n    value = 1;\n  });\n});\n',
+          clean:
+            'import { beforeEach, describe, expect, it } from "vitest";\n\ndescribe("suite", () => {\n  let value = 0;\n\n  beforeEach(() => {\n    value = 1;\n  });\n\n  it("reads value", () => {\n    expect(value).toBe(1);\n  });\n});\n',
+        },
+        {
+          rule: "vitest/prefer-mock-return-shorthand",
+          file: "tests/unit/rs-vitest-batch1-prefer-mock-return-shorthand.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("stubs return value", () => {\n  const fn = vi.fn().mockImplementation(() => 42);\n\n  expect(fn()).toBe(42);\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("stubs return value", () => {\n  const fn = vi.fn().mockReturnValue(42);\n\n  expect(fn()).toBe(42);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-called-exactly-once-with",
+          file: "tests/unit/rs-vitest-batch1-prefer-called-exactly-once-with.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("checks single call args", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledOnce();\n  expect(fn).toHaveBeenCalledWith("ok");\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("checks single call args", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledExactlyOnceWith("ok");\n});\n',
+        },
+        {
+          rule: "vitest/prefer-spy-on",
+          file: "tests/unit/rs-vitest-batch1-prefer-spy-on.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("spies on method", () => {\n  const box = { read: () => 1 };\n\n  box.read = vi.fn().mockReturnValue(2);\n  expect(box.read()).toBe(2);\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("spies on method", () => {\n  const box = { read: () => 1 };\n\n  vi.spyOn(box, "read").mockReturnValue(2);\n  expect(box.read()).toBe(2);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-expect-resolves",
+          file: "tests/unit/rs-vitest-batch1-prefer-expect-resolves.test.ts",
+          fail: 'import { expect, test } from "vitest";\n\ntest("awaits promise matcher", async () => {\n  expect(await Promise.resolve(3)).toBe(3);\n});\n',
+          clean:
+            'import { expect, test } from "vitest";\n\ntest("awaits promise matcher", async () => {\n  await expect(Promise.resolve(3)).resolves.toBe(3);\n});\n',
+        },
+        {
+          rule: "vitest/prefer-called-with",
+          file: "packages/api/tests/unit/rs-vitest-batch1-prefer-called-with.test.ts",
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("checks call args outside tests workspace", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalled();\n});\n',
+          clean:
+            'import { expect, test, vi } from "vitest";\n\ntest("checks call args outside tests workspace", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledWith("ok");\n});\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
 });

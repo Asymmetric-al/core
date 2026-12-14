@@ -249,12 +249,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(db, event.id);
-      expect(
-        await rpc("select public.defer_payment_event($1,$2) r", [
+      await expect(
+        rpc("select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claim = await rpc(`select public.claim_deferred_${kind}($1) r`, [
         event.id,
@@ -394,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("preserves exact catalog marks on both posting functions and retires both duplicate stage AFTER triggers", () =>
       inTx(db, async () => {
-        expect(await functionMeta(AUTO_POST_SIG)).toEqual({
+        await expect(functionMeta(AUTO_POST_SIG)).resolves.toEqual({
           owner: "tenant_guard",
           prosecdef: true,
           provolatile: "v",
@@ -403,7 +403,7 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["service_role", "tenant_guard"],
         });
 
-        expect(await functionMeta(APPROVE_POST_SIG)).toEqual({
+        await expect(functionMeta(APPROVE_POST_SIG)).resolves.toEqual({
           owner: "tenant_guard",
           prosecdef: true,
           provolatile: "v",
@@ -412,10 +412,10 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["authenticated", "tenant_guard"],
         });
 
-        expect(
-          await stageTriggers(RETIRED_TRIGGERS),
+        await expect(
+          stageTriggers(RETIRED_TRIGGERS),
           "both duplicate stage AFTER triggers must be retired atomically with posting cutover",
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         for (const fn of LEGACY_TRIGGER_FNS) {
           expect(
@@ -535,7 +535,7 @@ describe.skipIf(!ADMIN_URL)(
             [3, true, 100],
           ]);
 
-          expect(await entriesOf(A.tenant, postedGiftId)).toEqual([
+          await expect(entriesOf(A.tenant, postedGiftId)).resolves.toEqual([
             {
               line_number: 1,
               posted_gift_line_id: lineRows[0].id,
@@ -608,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const controlFacts = await factsOf(B.tenant, controlGift);
           expect(returnedNumber).toBe(controlFacts[0].receipt_number);
-          expect(await nextReceiptNumber(A.tenant, A.entity)).toBe(2);
+          await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBe(2);
 
           expect(
             (
@@ -632,7 +632,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ fact_id: returnedFactId, num: returnedNumber }]);
 
-          expect(await source(A.tenant, postedGiftId)).toEqual([
+          await expect(source(A.tenant, postedGiftId)).resolves.toEqual([
             { decision: "current", facts_id: returnedFactId, facts_version: 1 },
           ]);
 
@@ -663,7 +663,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ cents: 0 }]);
-          expect(await entriesOf(A.tenant, postedGiftId)).toEqual(
+          await expect(entriesOf(A.tenant, postedGiftId)).resolves.toEqual(
             expect.arrayContaining([
               {
                 line_number: 1,
@@ -688,7 +688,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             ]),
           );
-          expect(await source(A.tenant, postedGiftId)).toEqual([
+          await expect(source(A.tenant, postedGiftId)).resolves.toEqual([
             {
               decision: "current",
               facts_id: afterRestore[1].id,
@@ -731,10 +731,12 @@ describe.skipIf(!ADMIN_URL)(
             [1, "initial", 7000, 7000],
             [2, "void", 0, 0],
           ]);
-          expect(await source(A.tenant, s2Gift)).toEqual(withheld("withdrawn"));
+          await expect(source(A.tenant, s2Gift)).resolves.toEqual(
+            withheld("withdrawn"),
+          );
 
-          expect(await entriesOf(B.tenant, controlGift)).toEqual([]);
-          expect(await factsOf(B.tenant, controlGift)).toHaveLength(1);
+          await expect(entriesOf(B.tenant, controlGift)).resolves.toEqual([]);
+          await expect(factsOf(B.tenant, controlGift)).resolves.toHaveLength(1);
         }),
     );
 
@@ -756,11 +758,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect((await giftOf(db, sFull.donation))?.status).toBe("refunded");
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sFull.stageId,
-          ]),
-        ).toMatchObject({
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sFull.stageId]),
+        ).resolves.toMatchObject({
           outcome: "refused",
           refusal: "staged_gift_refunded_or_closed",
         });
@@ -771,7 +771,7 @@ describe.skipIf(!ADMIN_URL)(
           code: "23514",
           message: "staged_gift_refunded_or_closed",
         });
-        expect(await nextReceiptNumber(A.tenant, A.entity)).toBeNull();
+        await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBeNull();
 
         await change(sFull, "refund", 10_000, "failed", fullRef.id, "applied");
         expect((await giftOf(db, sFull.donation))?.status).toBe("needs_review");
@@ -821,7 +821,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n,
         ).toBe(0);
-        expect(await nextReceiptNumber(A.tenant, A.entity)).toBeNull();
+        await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBeNull();
         expect(
           (
             await db.query(
@@ -884,11 +884,9 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sZeroAuto.stageId,
-          ]),
-        ).toMatchObject({
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sZeroAuto.stageId]),
+        ).resolves.toMatchObject({
           outcome: "refused",
           refusal: "staged_gift_refunded_or_closed",
         });
@@ -908,7 +906,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n,
         ).toBe(0);
-        expect(await nextReceiptNumber(B.tenant, B.entity)).toBeNull();
+        await expect(nextReceiptNumber(B.tenant, B.entity)).resolves.toBeNull();
 
         const sMismatch = await stage(A, "Mismatch", await split(A), {
           autoPost: false,
@@ -1033,7 +1031,7 @@ describe.skipIf(!ADMIN_URL)(
           [2, 0, false],
           [3, 1, true],
         ]);
-        expect(await source(A.tenant, tieGift)).toEqual([
+        await expect(source(A.tenant, tieGift)).resolves.toEqual([
           { decision: "current", facts_id: tieFacts[0].id, facts_version: 1 },
         ]);
         expect(
@@ -1097,7 +1095,7 @@ describe.skipIf(!ADMIN_URL)(
           amount_cents: 2730,
           label: "Field partner",
         });
-        expect(await source(A.tenant, restrictedGift)).toEqual([
+        await expect(source(A.tenant, restrictedGift)).resolves.toEqual([
           {
             decision: "current",
             facts_id: restrictedFacts[0].id,
@@ -1114,11 +1112,12 @@ describe.skipIf(!ADMIN_URL)(
           "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,$3,$4) a",
           [B.tenant, sGate.donation, 1000, randomUUID()],
         );
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sGate.stageId,
-          ]),
-        ).toMatchObject({ outcome: "waiting", waiting_on: "refund_reserved" });
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sGate.stageId]),
+        ).resolves.toMatchObject({
+          outcome: "waiting",
+          waiting_on: "refund_reserved",
+        });
         expect((await approvePost(sGate)).result).toMatchObject({
           ok: false,
           code: "23514",
@@ -1128,11 +1127,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("savepoint gate_pending_refund");
         await change(sGate, "refund", 1000, "pending", undefined, "applied");
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sGate.stageId,
-          ]),
-        ).toMatchObject({ outcome: "waiting", waiting_on: "deferred_event" });
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sGate.stageId]),
+        ).resolves.toMatchObject({
+          outcome: "waiting",
+          waiting_on: "deferred_event",
+        });
         expect((await approvePost(sGate)).result).toMatchObject({
           ok: false,
           code: "23514",
@@ -1147,11 +1147,12 @@ describe.skipIf(!ADMIN_URL)(
               and t.tenant_id=l.tenant_id and t.id=l.task_id`,
           [B.tenant, sGate.donation],
         );
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sGate.stageId,
-          ]),
-        ).toMatchObject({ outcome: "waiting", waiting_on: "refund_reserved" });
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sGate.stageId]),
+        ).resolves.toMatchObject({
+          outcome: "waiting",
+          waiting_on: "refund_reserved",
+        });
         expect(
           (
             await db.query(
@@ -1176,11 +1177,9 @@ describe.skipIf(!ADMIN_URL)(
           undefined,
           "applied",
         );
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sGate.stageId,
-          ]),
-        ).toMatchObject({
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sGate.stageId]),
+        ).resolves.toMatchObject({
           outcome: "waiting",
           waiting_on: "dispute_reserved",
         });
@@ -1199,11 +1198,9 @@ describe.skipIf(!ADMIN_URL)(
             [B.tenant, sGate.stageId, sGate.donation, B.entity],
           );
         });
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            sGate.stageId,
-          ]),
-        ).toMatchObject({ outcome: "held" });
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [sGate.stageId]),
+        ).resolves.toMatchObject({ outcome: "held" });
         expect((await approvePost(sGate)).result).toMatchObject({
           ok: false,
           code: "23514",
@@ -1288,8 +1285,10 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ posted: true }]);
-          expect(await nextReceiptNumber(A.tenant, A.entity)).toBeNull();
-          expect(await factsOf(A.tenant, gift)).toEqual([]);
+          await expect(
+            nextReceiptNumber(A.tenant, A.entity),
+          ).resolves.toBeNull();
+          await expect(factsOf(A.tenant, gift)).resolves.toEqual([]);
           expect(
             (
               await db.query(
@@ -1298,7 +1297,9 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].n,
           ).toBe(0);
-          expect(await source(A.tenant, gift)).toEqual(withheld(reason));
+          await expect(source(A.tenant, gift)).resolves.toEqual(
+            withheld(reason),
+          );
 
           if (reason === "issuer_tax_id_missing") {
             const sAuto = await stage(A, "IneligAutoTax", await split(A), {
@@ -1355,8 +1356,10 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows,
             ).toEqual([{ posted: true }]);
-            expect(await nextReceiptNumber(A.tenant, A.entity)).toBeNull();
-            expect(await factsOf(A.tenant, autoGift)).toEqual([]);
+            await expect(
+              nextReceiptNumber(A.tenant, A.entity),
+            ).resolves.toBeNull();
+            await expect(factsOf(A.tenant, autoGift)).resolves.toEqual([]);
             expect(
               (
                 await db.query(
@@ -1392,7 +1395,7 @@ describe.skipIf(!ADMIN_URL)(
         const gift = firstBody.posted_gift_id as string;
         const v1FactId = firstBody.receipt_fact_id as string;
         const receiptNumber = Number(firstBody.receipt_number);
-        expect(await nextReceiptNumber(A.tenant, A.entity)).toBe(2);
+        await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBe(2);
 
         await change(s, "refund", 1000, "succeeded", undefined, "applied");
         const afterSecondRefund = await factsOf(A.tenant, gift);
@@ -1419,7 +1422,7 @@ describe.skipIf(!ADMIN_URL)(
           receipt_number: receiptNumber,
           duplicate: true,
         });
-        expect(await nextReceiptNumber(A.tenant, A.entity)).toBe(2);
+        await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBe(2);
         expect(
           (
             await db.query(
@@ -1445,10 +1448,10 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant, "Check auto_post replay on already posted gift"],
           ),
         );
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [s.stageId]),
-        ).toMatchObject({ outcome: "already_posted" });
-        expect(await nextReceiptNumber(A.tenant, A.entity)).toBe(2);
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [s.stageId]),
+        ).resolves.toMatchObject({ outcome: "already_posted" });
+        await expect(nextReceiptNumber(A.tenant, A.entity)).resolves.toBe(2);
 
         const sOrdinary = await stage(B, "OrdinaryPost", await split(B), {
           autoPost: true,
@@ -1517,8 +1520,8 @@ describe.skipIf(!ADMIN_URL)(
           return rows[0].id as string;
         });
 
-        expect(
-          await asGuard(B.tenant, () =>
+        await expect(
+          asGuard(B.tenant, () =>
             attempt(
               db,
               "select private.book_gift_effect($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -1534,7 +1537,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           ok: false,
           code: "55000",
           message: "Missing initial receipt",
@@ -1562,7 +1565,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("savepoint verify_down");
         await db.query(downSql);
 
-        expect(await functionMeta(AUTO_POST_SIG)).toEqual({
+        await expect(functionMeta(AUTO_POST_SIG)).resolves.toEqual({
           owner: "tenant_guard",
           prosecdef: true,
           provolatile: "v",
@@ -1571,7 +1574,7 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["service_role", "tenant_guard"],
         });
 
-        expect(await functionMeta(APPROVE_POST_SIG)).toEqual({
+        await expect(functionMeta(APPROVE_POST_SIG)).resolves.toEqual({
           owner: "tenant_guard",
           prosecdef: true,
           provolatile: "v",

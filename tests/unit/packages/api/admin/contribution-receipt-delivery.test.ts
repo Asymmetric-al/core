@@ -32,11 +32,9 @@ describe("admin/contribution-operations/receipt-delivery", () => {
     expect(computeReceiptAffectedFields({ amountCents: 20_000 })).toEqual([
       "amount",
     ]);
-    expect(
-      computeReceiptAffectedFields({ fundId: "fund-2" }).includes(
-        "designation",
-      ),
-    ).toBe(true);
+    expect(computeReceiptAffectedFields({ fundId: "fund-2" })).toContain(
+      "designation",
+    );
     expect(
       computeReceiptAffectedFields({
         designationLines: [

@@ -152,7 +152,7 @@ describe("contribution action dependency factory", () => {
       "listLegacyRefundsForReview",
       "adoptLegacyRefundForReview",
     ] as const) {
-      expect(typeof contributionOperationsStore[helper]).toBe("function");
+      expect(contributionOperationsStore[helper]).toBeTypeOf("function");
     }
   });
 });

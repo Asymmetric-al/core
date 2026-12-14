@@ -350,11 +350,12 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     awaitsConfirmation: true,
   });
 
-  for (const [outcome, refuse, down] of [
+  it.each([
     [422, [WEAK], []],
     [503, [], [WEAK]],
-  ] as const) {
-    it(`keeps the retry in the same landing when the session stash fails on a database error and the password then answers ${outcome} (item 31)`, async () => {
+  ] as const)(
+    "keeps the retry in the same landing when the session stash fails on a database error and the password then answers %s (item 31)",
+    async (outcome, refuse, down) => {
       let failures = 2;
       let written: Buffer | null = null;
       h.stash.mockImplementation(
@@ -394,8 +395,8 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
       const retry = await producer().act(context(landing), form(STRONG));
       expect(retry.status).toBe(303);
       expect(h.redeem).toHaveBeenCalledOnce();
-    });
-  }
+    },
+  );
 
   it("answers 503 and keeps the landing while, after the save, the landing can be neither confirmed nor used and the login's earlier links cannot be ended; it finishes once the advance is acknowledged (item 38)", async () => {
     provider();

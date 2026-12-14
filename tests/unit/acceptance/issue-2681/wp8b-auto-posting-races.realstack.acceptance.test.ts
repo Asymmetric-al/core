@@ -221,8 +221,9 @@ describe.skipIf(!ADMIN_URL)(
       return { waited, followed };
     }
 
-    for (const order of ["worker_first", "approval_first"] as const) {
-      it(`worker vs. a person's approval (${order}): one post, the other answers already posted or is refused 23514`, () =>
+    it.each(["worker_first", "approval_first"] as const)(
+      "worker vs. a person's approval (%s): one post, the other answers already posted or is refused 23514",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           const financeA = await staff(db, fx.A, "finance");
@@ -289,11 +290,12 @@ describe.skipIf(!ADMIN_URL)(
               expect.objectContaining({ posted_by_mode: "human" }),
             ]);
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["worker_first", "relink_first"] as const) {
-      it(`worker vs. relink (${order}): one post; a relink committed first is what the worker posts, a relink after the post is refused 23514`, () =>
+    it.each(["worker_first", "relink_first"] as const)(
+      "worker vs. relink (%s): one post; a relink committed first is what the worker posts, a relink after the post is refused 23514",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           const financeA = await staff(db, fx.A, "finance");
@@ -366,11 +368,11 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ]);
           }
-        }));
-    }
+        }),
+    );
 
-    for (const form of ["direct_line", "fund_line"] as const) {
-      for (const first of ["restriction", "split"] as const) {
+    describe.each(["direct_line", "fund_line"] as const)("%s", (form) => {
+      describe.each(["restriction", "split"] as const)("%s", (first) => {
         it(`a ${form} re-split racing restriction records one current hold when ${first} commits first`, () =>
           withTwoSessions(async (a, b, fx) => {
             const admin = await staff(db, fx.A, "admin");
@@ -439,11 +441,11 @@ describe.skipIf(!ADMIN_URL)(
             ]);
             await expect(postedOf(gift.id)).resolves.toEqual([]);
           }));
-      }
-    }
+      });
+    });
 
-    for (const form of ["direct", "fund"] as const) {
-      for (const first of ["approve", "restrict"] as const) {
+    describe.each(["direct", "fund"] as const)("%s", (form) => {
+      describe.each(["approve", "restrict"] as const)("%s", (first) => {
         it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
           withTwoSessions(async (a, b, fx) => {
             const admin = await staff(db, fx.A, "admin");
@@ -523,11 +525,12 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe(1);
             }
           }));
-      }
-    }
+      });
+    });
 
-    for (const order of ["worker_first", "review_first"] as const) {
-      it(`worker vs. review and re-split (${order}): one post; a review committed first is what the worker posts, a review after the post is refused 23514`, () =>
+    it.each(["worker_first", "review_first"] as const)(
+      "worker vs. review and re-split (%s): one post; a review committed first is what the worker posts, a review after the post is refused 23514",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           const financeA = await staff(db, fx.A, "finance");
@@ -615,8 +618,8 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           await expect(postedOf(gift.id)).resolves.toHaveLength(1);
-        }));
-    }
+        }),
+    );
 
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
@@ -630,12 +633,12 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].id as string;
     }
 
-    for (const [form, order] of [
+    describe.each([
       ["worker_line", "worker_first"],
       ["worker_line", "restriction_first"],
       ["fund_line", "worker_first"],
       ["fund_line", "restriction_first"],
-    ] as const) {
+    ] as const)("%s", (form, order) => {
       it(`worker vs. restrict_worker_publication, a gift to the worker ${form === "fund_line" ? "through their own fund" : "by name"} (${order}): a restriction committed first keeps the gift with a person (hold recorded, no post); a post committed first stands and the restriction then commits`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
@@ -722,10 +725,11 @@ describe.skipIf(!ADMIN_URL)(
             await expect(holdReasons(gift.id)).resolves.toEqual([]);
           }
         }));
-    }
+    });
 
-    for (const order of ["worker_first", "defer_first"] as const) {
-      it(`worker vs. a deferred refund (${order}): first commit wins; a deferral first leaves the gift waiting with no hold, a post first stands and the deferral then commits`, () =>
+    it.each(["worker_first", "defer_first"] as const)(
+      "worker vs. a deferred refund (%s): first commit wins; a deferral first leaves the gift waiting with no hold, a post first stands and the deferral then commits",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           await settingOn(adminA);
@@ -820,8 +824,8 @@ describe.skipIf(!ADMIN_URL)(
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
           }
-        }));
-    }
+        }),
+    );
 
     async function postedWorkerReceipt(side: Side) {
       const admin = await staff(db, side, "admin");
@@ -862,8 +866,9 @@ describe.skipIf(!ADMIN_URL)(
       return { ...receipt, restrict };
     }
 
-    for (const restrictionFirst of [true, false]) {
-      it(`serializes restriction and render completion, restriction first ${restrictionFirst}`, () =>
+    it.each([true, false])(
+      "serializes restriction and render completion, restriction first %s",
+      (restrictionFirst) =>
         withTwoSessions(async (s1, s2, fx) => {
           const receipt = await postedWorkerReceipt(fx.A);
           await db.query(
@@ -933,11 +938,12 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ n: 1 }]);
-        }));
-    }
+        }),
+    );
 
-    for (const financialFirst of [true, false]) {
-      it(`financial succession and the file worker keep the latest money and permitted name, financial first ${financialFirst}`, () =>
+    it.each([true, false])(
+      "financial succession and the file worker keep the latest money and permitted name, financial first %s",
+      (financialFirst) =>
         withTwoSessions(async (s1, s2, fx) => {
           const receipt = await postedWorkerReceipt(fx.A);
           expect((await receipt.restrict(s1)).ok).toBe(true);
@@ -1030,11 +1036,12 @@ describe.skipIf(!ADMIN_URL)(
             });
             expect(proof.rows.every((f) => !f.foreign_allowed)).toBe(true);
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["worker_first", "off_first"] as const) {
-      it(`worker vs. the setting turned off (${order}): turned off first means no post; a post first stands under the version it read, and the setting then goes off`, () =>
+    it.each(["worker_first", "off_first"] as const)(
+      "worker vs. the setting turned off (%s): turned off first means no post; a post first stands under the version it read, and the setting then goes off",
+      (order) =>
         withTwoSessions(async (s1, s2, fx) => {
           const adminA = await staff(db, fx.A, "admin");
           const on = await settingOn(adminA);
@@ -1103,7 +1110,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ]);
           }
-        }));
-    }
+        }),
+    );
   },
 );

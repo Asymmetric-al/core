@@ -627,9 +627,9 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const literal of withheldLiterals(key)) {
           expect(
-            serialized.includes(literal),
+            serialized,
             `${key}: "${literal}" must not reach the donor`,
-          ).toBe(false);
+          ).not.toContain(literal);
         }
       }
     });
@@ -691,9 +691,9 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const literal of withheldLiterals(key)) {
           expect(
-            text.includes(literal),
+            text,
             `${key}: "${literal}" must not reach the donor`,
-          ).toBe(false);
+          ).not.toContain(literal);
         }
       }
     });
@@ -730,9 +730,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
 
       for (const literal of withheldLiterals("restricted")) {
-        expect(JSON.stringify(sameTenant).includes(literal), literal).toBe(
-          false,
-        );
+        expect(JSON.stringify(sameTenant), literal).not.toContain(literal);
       }
 
       const otherOrganization = await giftListAsDonor("tenantB");
@@ -756,7 +754,7 @@ describe.skipIf(!ADMIN_URL)(
         w.missionField,
         w.login,
       ]) {
-        expect(self.includes(literal), literal).toBe(false);
+        expect(self, literal).not.toContain(literal);
       }
     });
 

@@ -109,7 +109,7 @@ function startRetry() {
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
-  expect(fixture.invalidate).toHaveBeenCalled();
+  expect(fixture.invalidate).toHaveBeenCalledWith(client, "donors");
   fixture.error = null;
   fixture.isLoading = true;
   view.rerender(page());
@@ -195,7 +195,7 @@ it("frees Try again and announces again when a refetch over loaded partners fail
 
   fixture.invalidate.mockClear();
   fireEvent.click(button);
-  expect(fixture.invalidate).toHaveBeenCalled();
+  expect(fixture.invalidate).toHaveBeenCalledWith(client, "donors");
 });
 
 it("still lands on the list heading when the loaded partners render after the refresh settles", async () => {

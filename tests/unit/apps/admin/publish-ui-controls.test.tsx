@@ -187,13 +187,14 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       within(publishDialog).getByRole("button", { name: "Publish now" }),
     );
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/web-studio/api/web-studio/publish",
       expect.objectContaining({
         method: "POST",
         credentials: "same-origin",
       }),
     );
+    fetchMock.mockClear();
 
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
@@ -204,7 +205,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     fireEvent.click(
       within(withdrawDialog).getByRole("button", { name: "Withdraw now" }),
     );
-    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.change(within(withdrawDialog).getByLabelText("Reason"), {
       target: { value: "Campaign ended" },

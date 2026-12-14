@@ -280,7 +280,7 @@ describe("remaining single-Select callback contracts", () => {
     fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
     fireEvent.click(option);
     expect(onChange).toHaveBeenCalledExactlyOnceWith("premium");
-    expect(onEndEdit).toHaveBeenCalled();
+    expect(onEndEdit).toHaveBeenCalledWith();
   });
 
   it("preserves required inbox status", async () => {

@@ -34,9 +34,12 @@ function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
     "filter",
   ];
 
-  for (const name of methods) {
-    queryBuilder[name] = vi.fn().mockReturnValue(queryBuilder);
-  }
+  Object.assign(
+    queryBuilder,
+    Object.fromEntries(
+      methods.map((name) => [name, vi.fn().mockReturnValue(queryBuilder)]),
+    ),
+  );
 
   (queryBuilder as Record<string, unknown>).then = (
     resolve: (v: unknown) => void,

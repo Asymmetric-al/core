@@ -687,7 +687,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await summaries(A.tenant);
         expect(before.length).toBeGreaterThan(0);
-        expect(await summaries(A.tenant)).toEqual(before);
+        await expect(summaries(A.tenant)).resolves.toEqual(before);
       }));
 
     it("writes exact all-gift and named parts, counts and winning last gifts per currency, with explicit zero rows", () =>
@@ -695,7 +695,7 @@ describe.skipIf(!ADMIN_URL)(
         const f = await ledger();
         await rebuildAll(f.A.tenant);
 
-        expect(await summary(f.A.tenant, f.giver, "usd")).toEqual({
+        await expect(summary(f.A.tenant, f.giver, "usd")).resolves.toEqual({
           donor_id: f.giver,
           currency: "usd",
           designated_cents: "28000",
@@ -715,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
           ready: true,
         });
 
-        expect(await summary(f.A.tenant, f.giver, "cad")).toEqual({
+        await expect(summary(f.A.tenant, f.giver, "cad")).resolves.toEqual({
           donor_id: f.giver,
           currency: "cad",
           designated_cents: "7500",
@@ -735,14 +735,14 @@ describe.skipIf(!ADMIN_URL)(
           ready: true,
         });
 
-        expect(await summary(f.A.tenant, f.empty, "usd")).toEqual(
+        await expect(summary(f.A.tenant, f.empty, "usd")).resolves.toEqual(
           zero(f.empty, "usd"),
         );
-        expect(await summary(f.A.tenant, f.empty, "cad")).toEqual(
+        await expect(summary(f.A.tenant, f.empty, "cad")).resolves.toEqual(
           zero(f.empty, "cad"),
         );
-        expect(await summaries(f.A.tenant)).toHaveLength(4);
-        expect(await summaries(f.B.tenant)).toEqual([]);
+        await expect(summaries(f.A.tenant)).resolves.toHaveLength(4);
+        await expect(summaries(f.B.tenant)).resolves.toEqual([]);
       }));
 
     it("matches an independent recompute from the refundable balances in both organizations, and a rebuild of one never touches the other", () =>
@@ -751,13 +751,13 @@ describe.skipIf(!ADMIN_URL)(
         const tenants = [f.A.tenant, f.B.tenant];
 
         await rebuildAll(f.A.tenant);
-        expect(await summaries(f.B.tenant)).toEqual([]);
+        await expect(summaries(f.B.tenant)).resolves.toEqual([]);
 
         const first = await summaries(f.A.tenant);
         await db.query("SELECT pg_sleep(0.01)");
         await rebuildAll(f.B.tenant);
 
-        expect(await summaries(f.A.tenant)).toEqual(first);
+        await expect(summaries(f.A.tenant)).resolves.toEqual(first);
 
         const stamps = await db.query(
           "SELECT count(DISTINCT updated_at)::int AS n FROM private.donor_giving WHERE tenant_id = $1",
@@ -766,24 +766,26 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(stamps.rows[0].n).toBeGreaterThan(0);
 
-        expect(await summary(f.B.tenant, f.otherGiver, "usd")).toEqual({
-          ...zero(f.otherGiver, "usd"),
-          designated_cents: "4000",
-          fee_cover_cents: "150",
-          gift_count: "1",
-          named_designated_cents: "4000",
-          named_fee_cover_cents: "150",
-          named_gift_count: "1",
-          last_gift_date: "2026-05-20",
-          last_gift_id: f.gifts.otherGift.id,
-          last_designated_cents: "4000",
-          last_fee_cover_cents: "150",
-          named_last_gift_date: "2026-05-20",
-          named_last_gift_id: f.gifts.otherGift.id,
-          named_last_designated_cents: "4000",
-          named_last_fee_cover_cents: "150",
-        });
-        expect(await summary(f.B.tenant, f.otherEmpty, "usd")).toEqual(
+        await expect(summary(f.B.tenant, f.otherGiver, "usd")).resolves.toEqual(
+          {
+            ...zero(f.otherGiver, "usd"),
+            designated_cents: "4000",
+            fee_cover_cents: "150",
+            gift_count: "1",
+            named_designated_cents: "4000",
+            named_fee_cover_cents: "150",
+            named_gift_count: "1",
+            last_gift_date: "2026-05-20",
+            last_gift_id: f.gifts.otherGift.id,
+            last_designated_cents: "4000",
+            last_fee_cover_cents: "150",
+            named_last_gift_date: "2026-05-20",
+            named_last_gift_id: f.gifts.otherGift.id,
+            named_last_designated_cents: "4000",
+            named_last_fee_cover_cents: "150",
+          },
+        );
+        await expect(summary(f.B.tenant, f.otherEmpty, "usd")).resolves.toEqual(
           zero(f.otherEmpty, "usd"),
         );
 
@@ -867,7 +869,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await rebuildAll(f.A.tenant);
 
-        expect(await summary(f.A.tenant, f.giver, "usd")).toEqual({
+        await expect(summary(f.A.tenant, f.giver, "usd")).resolves.toEqual({
           donor_id: f.giver,
           currency: "usd",
           designated_cents: "25500",
@@ -887,7 +889,9 @@ describe.skipIf(!ADMIN_URL)(
           ready: true,
         });
 
-        expect(await summary(f.A.tenant, f.giver, "cad")).toMatchObject({
+        await expect(
+          summary(f.A.tenant, f.giver, "cad"),
+        ).resolves.toMatchObject({
           designated_cents: "7500",
           named_designated_cents: "7000",
           ready: true,
@@ -914,26 +918,30 @@ describe.skipIf(!ADMIN_URL)(
 
         const outsider = await donor(B);
 
-        expect(await rebuild(A.tenant, null, 2)).toBe(keys[1]);
+        await expect(rebuild(A.tenant, null, 2)).resolves.toBe(keys[1]);
         expect((await summaries(A.tenant)).map((r) => r.donor_id)).toEqual(
           keys.slice(0, 2),
         );
 
-        expect(await rebuild(A.tenant, keys[1]!, 2)).toBe(keys[3]);
-        expect(await rebuild(A.tenant, keys[3]!, 2)).toBe(keys[4]);
-        expect(await rebuild(A.tenant, keys[4]!, 2)).toBeNull();
-        expect(await rebuild(A.tenant, keys[4]!, 1000)).toBeNull();
+        await expect(rebuild(A.tenant, keys[1]!, 2)).resolves.toBe(keys[3]);
+        await expect(rebuild(A.tenant, keys[3]!, 2)).resolves.toBe(keys[4]);
+        await expect(rebuild(A.tenant, keys[4]!, 2)).resolves.toBeNull();
+        await expect(rebuild(A.tenant, keys[4]!, 1000)).resolves.toBeNull();
 
         const once = await summaries(A.tenant);
         expect(once).toEqual(keys.map((key) => zero(key, "usd")));
 
-        expect(await rebuildAll(A.tenant, 1)).toEqual([...keys, null]);
-        expect(await summaries(A.tenant)).toEqual(once);
-        expect(await rebuildAll(A.tenant, 3)).toEqual([keys[2], keys[4], null]);
-        expect(await summaries(A.tenant)).toEqual(once);
+        await expect(rebuildAll(A.tenant, 1)).resolves.toEqual([...keys, null]);
+        await expect(summaries(A.tenant)).resolves.toEqual(once);
+        await expect(rebuildAll(A.tenant, 3)).resolves.toEqual([
+          keys[2],
+          keys[4],
+          null,
+        ]);
+        await expect(summaries(A.tenant)).resolves.toEqual(once);
 
-        expect(await summaries(B.tenant)).toEqual([]);
-        expect(await rebuildAll(B.tenant)).toEqual([outsider, null]);
+        await expect(summaries(B.tenant)).resolves.toEqual([]);
+        await expect(rebuildAll(B.tenant)).resolves.toEqual([outsider, null]);
       }));
 
     it("refuses a missing or unknown organization and a batch size outside 1 to 1000", () =>
@@ -963,8 +971,8 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await rebuild(A.tenant, null, 1)).toBeNull();
-        expect(await rebuild(A.tenant, null, 1000)).toBeNull();
+        await expect(rebuild(A.tenant, null, 1)).resolves.toBeNull();
+        await expect(rebuild(A.tenant, null, 1000)).resolves.toBeNull();
       }));
 
     it("refuses negative parts, named parts above the whole, a last gift without gifts, an infinite date and a donor of another organization", () =>
@@ -1223,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await usd(fx.A);
         const key = await donor(fx.A);
-        expect(await rebuild(fx.A.tenant)).toBe(key);
+        await expect(rebuild(fx.A.tenant)).resolves.toBe(key);
 
         await other.query("BEGIN");
         await other.query(
@@ -1278,7 +1286,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(waiting).toBe(true);
           await other.query("COMMIT");
           expect((await pending).rows[0].last).toBe(key);
-          expect(await summary(fx.A.tenant, key, "usd")).toEqual(
+          await expect(summary(fx.A.tenant, key, "usd")).resolves.toEqual(
             zero(key, "usd"),
           );
         } finally {
@@ -1343,7 +1351,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(down).toBeTruthy();
         await db.query(down!);
 
-        expect(await catalog()).toEqual(
+        await expect(catalog()).resolves.toEqual(
           live.filter((x) => !/donor_giving/.test(x)),
         );
 
@@ -1355,7 +1363,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(gone.rows).toEqual([{ t: null, s: null, r: null }]);
 
         await db.query(upBody());
-        expect(await catalog()).toEqual(live);
+        await expect(catalog()).resolves.toEqual(live);
       }));
   },
 );

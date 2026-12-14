@@ -13,6 +13,73 @@ import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
+const fixture = vi.hoisted(() => ({
+  snapshotError: null as Error | null,
+  pending: false,
+  desktop: false,
+  mutateAsync: vi.fn(),
+  givingPreferences: {
+    causes: ["water"],
+    defaultAnonymousToRecipient: false,
+  } as Record<string, unknown>,
+}));
+
+vi.mock("@asym/database/hooks", () => ({
+  useDonorPortalSnapshot: () => ({
+    isLoading: false,
+    error: fixture.snapshotError,
+    data: {
+      profile: {
+        displayName: "Fixture Donor",
+        email: "fixture@example.test",
+        phone: null,
+        avatarUrl: null,
+      },
+      donor: {
+        doNotEmail: false,
+        givingPreferences: fixture.givingPreferences,
+        address: {
+          street: "12 Elm St",
+          street2: "",
+          city: "Portland",
+          state: "OR",
+          zip: "97201",
+          country: "",
+        },
+      },
+    },
+  }),
+  useUpdateDonorPortal: () => ({
+    isPending: fixture.pending,
+    mutateAsync: fixture.mutateAsync,
+  }),
+}));
+
+vi.mock("@asym/lib/view-transitions", () => ({
+  useWithinViewTransitionRouteLayer: () => false,
+}));
+
+vi.mock("@asym/lib/hooks/use-mobile", () => ({
+  useMediaQuery: () => false,
+  useIsDesktop: () => fixture.desktop,
+}));
+
+vi.mock("@asym/ui/components/primitives/image-upload", () => ({
+  ImageUpload: () => null,
+}));
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  fixture.snapshotError = null;
+  fixture.pending = false;
+  fixture.desktop = false;
+  fixture.givingPreferences = {
+    causes: ["water"],
+    defaultAnonymousToRecipient: false,
+  };
+});
+
 it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
@@ -87,73 +154,6 @@ it("keeps profile edits made while an earlier revision saves", async () => {
     "value",
     "Newer name",
   );
-});
-
-const fixture = vi.hoisted(() => ({
-  snapshotError: null as Error | null,
-  pending: false,
-  desktop: false,
-  mutateAsync: vi.fn(),
-  givingPreferences: {
-    causes: ["water"],
-    defaultAnonymousToRecipient: false,
-  } as Record<string, unknown>,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: fixture.snapshotError,
-    data: {
-      profile: {
-        displayName: "Fixture Donor",
-        email: "fixture@example.test",
-        phone: null,
-        avatarUrl: null,
-      },
-      donor: {
-        doNotEmail: false,
-        givingPreferences: fixture.givingPreferences,
-        address: {
-          street: "12 Elm St",
-          street2: "",
-          city: "Portland",
-          state: "OR",
-          zip: "97201",
-          country: "",
-        },
-      },
-    },
-  }),
-  useUpdateDonorPortal: () => ({
-    isPending: fixture.pending,
-    mutateAsync: fixture.mutateAsync,
-  }),
-}));
-
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => fixture.desktop,
-}));
-
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
-}));
-
-afterEach(() => {
-  cleanup();
-  vi.resetAllMocks();
-  fixture.snapshotError = null;
-  fixture.pending = false;
-  fixture.desktop = false;
-  fixture.givingPreferences = {
-    causes: ["water"],
-    defaultAnonymousToRecipient: false,
-  };
 });
 
 it("announces profile saving and completion while keeping the save action disabled pending", async () => {
@@ -361,9 +361,13 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
 
 it("ignores an older switch failure while the latest choice is saving", async () => {
   const reject: ((error: Error) => void)[] = [];
-  fixture.mutateAsync.mockImplementation(
-    () => new Promise<void>((_resolve, fail) => reject.push(fail)),
-  );
+
+  const rejectLater = () =>
+    new Promise<void>((_resolve, fail) => {
+      reject.push(fail);
+    });
+
+  fixture.mutateAsync.mockImplementation(rejectLater);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 
@@ -387,9 +391,13 @@ it("ignores an older switch failure while the latest choice is saving", async ()
 
 it("preserves privacy save order when the donor leaves and reopens the tab", async () => {
   const finish: (() => void)[] = [];
-  fixture.mutateAsync.mockImplementation(
-    () => new Promise<void>((resolve) => finish.push(resolve)),
-  );
+
+  const finishLater = () =>
+    new Promise<void>((resolve) => {
+      finish.push(resolve);
+    });
+
+  fixture.mutateAsync.mockImplementation(finishLater);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 

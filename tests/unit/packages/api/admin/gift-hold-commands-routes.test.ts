@@ -174,8 +174,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(200);
-      expect(rpc).toHaveBeenCalledOnce();
-      expect(rpc).toHaveBeenCalledWith("resolve_gift_hold", {
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("resolve_gift_hold", {
         p_tenant_id: TENANT,
         p_hold_id: HOLD,
         p_reason: "Confirmed the large gift with the donor",

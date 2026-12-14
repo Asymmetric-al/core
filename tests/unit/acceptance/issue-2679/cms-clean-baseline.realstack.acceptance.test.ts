@@ -22,11 +22,6 @@ vi.mock(
   () => import("../../../../apps/admin/payload.config"),
 );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
-  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
-  () => expect(ADMIN_URL).not.toBe(""),
-);
-
 const SIXTH = "20261125_120829_clean_baseline";
 
 const TARGET_TABLES = [
@@ -201,6 +196,11 @@ afterAll(() => {
     }
   }
 });
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2679 WP6 part 2b: the forward migration to the clean baseline (real stack)",

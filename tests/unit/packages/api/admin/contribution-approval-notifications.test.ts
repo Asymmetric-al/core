@@ -1490,7 +1490,12 @@ describe("approval notification email delivery (#262)", () => {
 
     expect(result.notificationsCreated).toBeGreaterThan(0);
     expect(state.approvalNotifications.length).toBeGreaterThan(0);
-    expect(sendEmail).toHaveBeenCalled();
+    expect(sendEmail).toHaveBeenCalledWith(
+      "resend-key",
+      expect.objectContaining({
+        to: { email: "approver-one@example.test", name: "Approver One" },
+      }),
+    );
   });
 
   function outcomeRequest() {

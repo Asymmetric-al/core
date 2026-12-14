@@ -37,43 +37,42 @@ const caller = (on: string) =>
   workflow(on, "    uses: ./.github/workflows/runner-probe.yml", "call");
 
 describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () => {
-  for (const trigger of Object.keys(BANNED)) {
-    describe(trigger, () => {
-      for (const file of ["ci.yml", "ci-integration.yml"]) {
-        it(`added to ${file} with reintroduced local reach`, async () => {
-          const g = await guard();
-          const tree = mutated(file, "\non:", `\non:${block(trigger)}`);
-          tree[file] = tree[file]!.replace(
-            "\njobs:\n",
-            `\njobs:\n  probe:\n${runsOnJob(PROXMOX)}\n`,
-          );
-          const problems = g.selfHostedRunnerProblems(tree);
-          expectProblem(problems, file, 2, "on", trigger);
-        });
-      }
-
-      it("added to a new reachable workflow (not tied to file names)", async () => {
+  describe.each(Object.keys(BANNED))("%s", (trigger) => {
+    it.each(["ci.yml", "ci-integration.yml"])(
+      "added to %s with reintroduced local reach",
+      async (file) => {
         const g = await guard();
-        const on = `\n  pull_request:${block(trigger)}`;
-        const tree = treeWith("runner-probe.yml", reachable(on));
+        const tree = mutated(file, "\non:", `\non:${block(trigger)}`);
+        tree[file] = tree[file]!.replace(
+          "\njobs:\n",
+          `\njobs:\n  probe:\n${runsOnJob(PROXMOX)}\n`,
+        );
         const problems = g.selfHostedRunnerProblems(tree);
-        expectProblem(problems, "runner-probe.yml", 2, "on", trigger);
-      });
+        expectProblem(problems, file, 2, "on", trigger);
+      },
+    );
 
-      it("added to a hosted caller of a locally reachable fixture", async () => {
-        const g = await guard();
-        const on = `\n  pull_request:${block(trigger)}`;
-
-        const tree = {
-          ...treeWith("caller.yml", caller(on)),
-          "runner-probe.yml": reachable("push"),
-        };
-
-        const problems = g.selfHostedRunnerProblems(tree);
-        expectProblem(problems, "caller.yml", 2, "on", trigger);
-      });
+    it("added to a new reachable workflow (not tied to file names)", async () => {
+      const g = await guard();
+      const on = `\n  pull_request:${block(trigger)}`;
+      const tree = treeWith("runner-probe.yml", reachable(on));
+      const problems = g.selfHostedRunnerProblems(tree);
+      expectProblem(problems, "runner-probe.yml", 2, "on", trigger);
     });
-  }
+
+    it("added to a hosted caller of a locally reachable fixture", async () => {
+      const g = await guard();
+      const on = `\n  pull_request:${block(trigger)}`;
+
+      const tree = {
+        ...treeWith("caller.yml", caller(on)),
+        "runner-probe.yml": reachable("push"),
+      };
+
+      const problems = g.selfHostedRunnerProblems(tree);
+      expectProblem(problems, "caller.yml", 2, "on", trigger);
+    });
+  });
 
   it("string form `on: pull_request_target` on a reachable workflow", async () => {
     const g = await guard();

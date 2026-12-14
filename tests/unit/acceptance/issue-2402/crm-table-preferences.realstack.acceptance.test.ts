@@ -162,7 +162,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   const CRM_ROLE_MSG =
     "Forbidden: CRM table preferences require a CRM role in this tenant.";
 
-  for (let i = 0; i < 5; i++) {
+  describe.each([0, 1, 2, 3, 4] as const)("function %i", (i) => {
     it.each([
       ["anon", null, "A", undefined],
       ["anon", "staff", "A", undefined],
@@ -192,7 +192,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
       (role, actor, tenant, expectedMessage) =>
         tx(() => denied(role, actor, i, s.ids[tenant]!, expectedMessage)),
     );
-  }
+  });
 
   it.each(["staff", "admin", "member"])(
     "8/9 OQ2: %s writes in the tenant where it holds its one live staff row",

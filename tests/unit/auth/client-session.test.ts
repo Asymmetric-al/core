@@ -377,7 +377,7 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       }
 
       late.resolve(Response.json({ user: { id: "user-a" } }));
-      await vi.waitFor(() => expect(first).toHaveBeenCalled());
+      await vi.waitFor(() => expect(first).toHaveBeenCalledWith(liveState));
 
       expect(window.localStorage.getItem(giftKey)).toBe(gift);
       expect(window.sessionStorage.getItem(paymentKey)).toBe(payment);

@@ -247,8 +247,7 @@ describe("Eve audit tracer", () => {
       },
     });
 
-    expect(append).toHaveBeenCalledOnce();
-    expect(append).toHaveBeenCalledWith(record);
+    expect(append).toHaveBeenCalledExactlyOnceWith(record);
     expect(record).toMatchObject({
       actorId: "verified-user-1",
       action: "governance.inspect",

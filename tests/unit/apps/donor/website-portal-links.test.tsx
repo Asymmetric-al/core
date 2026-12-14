@@ -59,14 +59,14 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
     vi.unstubAllEnvs();
   });
 
-  for (const [name, component, label] of [
+  describe.each([
     ["the footer's Donor Portal", FooterPortalSection, "Donor Portal"],
     [
       "the not-found page's portal link",
       NotFoundPortalLink,
       "Go to the donor portal",
     ],
-  ] as const) {
+  ] as const)("%s", (name, component, label) => {
     it(`${name}, on an organization's name, is the hand-off for the name's entry Site`, async () => {
       const html = await markup(component);
       expect(html).toContain(`href="${handOff}"`);
@@ -102,5 +102,5 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
       expect(html).toContain('href="/donor-dashboard"');
       expect(request.lookups).toEqual([]);
     });
-  }
+  });
 });

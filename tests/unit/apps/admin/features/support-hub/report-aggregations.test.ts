@@ -13,6 +13,22 @@ import type {
 
 const NOW = "2026-04-15T12:00:00.000Z";
 
+// Report days are the viewer's local days; these fixtures are written for a
+// viewer on UTC (report-range-local.test.ts covers other zones).
+const ORIGINAL_TZ = process.env.TZ;
+
+beforeAll(() => {
+  process.env.TZ = "UTC";
+});
+
+afterAll(() => {
+  if (ORIGINAL_TZ === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = ORIGINAL_TZ;
+  }
+});
+
 it("includes the first-response sample count", () => {
   const series = buildReportSeries(buildRequest({ slice: "first-response" }), {
     conversations: [
@@ -45,22 +61,6 @@ it("counts everyone waiting now, not only conversations started in the range", (
     series.buckets.find((bucket) => bucket.key === "conversations-waiting")
       ?.value,
   ).toBe(1);
-});
-
-// Report days are the viewer's local days; these fixtures are written for a
-// viewer on UTC (report-range-local.test.ts covers other zones).
-const ORIGINAL_TZ = process.env.TZ;
-
-beforeAll(() => {
-  process.env.TZ = "UTC";
-});
-
-afterAll(() => {
-  if (ORIGINAL_TZ === undefined) {
-    delete process.env.TZ;
-  } else {
-    process.env.TZ = ORIGINAL_TZ;
-  }
 });
 
 function buildConversation(

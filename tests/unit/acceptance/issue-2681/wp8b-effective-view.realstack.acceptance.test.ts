@@ -1805,7 +1805,7 @@ describe.skipIf(!ADMIN_URL)(
       } as unknown as RequestSessionClient;
     }
 
-    for (const order of ["s1_first", "s2_first"] as const) {
+    describe.each(["s1_first", "s2_first"] as const)("%s", (order) => {
       it(`relink vs relink (${order}): stale page revision refuses 409 in plain words and preserves winner`, () =>
         withTwoSessions(async (s1, s2, fx) => {
           const financeA = await staff(db, fx.A, "finance");
@@ -2087,7 +2087,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(postedCount).toBe(1);
         }));
-    }
+    });
   },
 );
 
@@ -2195,7 +2195,7 @@ describe.skipIf(!ADMIN_URL)(
       return res.rows[0] as ClaimRow;
     }
 
-    for (const order of ["s1_first", "s2_first"] as const) {
+    describe.each(["s1_first", "s2_first"] as const)("%s", (order) => {
       it(`ordered adjustments (${order}): older adjustment is superseded and only newer adjustment proceeds`, () =>
         withTwoSessions(async (s1, s2, fx, donationId) => {
           const adjOlder = randomUUID();
@@ -2440,7 +2440,7 @@ describe.skipIf(!ADMIN_URL)(
             snapshot_id: snapId,
           });
         }));
-    }
+    });
 
     it("A7: S1 claims A1, then S2 commits A2, claims and sends -> send-time check rejects A1 as superseded and keeps A2 current", () =>
       withTwoSessions(async (s1, s2, fx, donationId) => {
@@ -3169,8 +3169,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       ));
 
-    for (const winner of ["approve_first", "reject_first"] as const) {
-      it(`A3 (${winner}): approve and reject serialize on contribution_correction_requests FOR UPDATE and the loser writes nothing`, () =>
+    it.each(["approve_first", "reject_first"] as const)(
+      "A3 (%s): approve and reject serialize on contribution_correction_requests FOR UPDATE and the loser writes nothing",
+      (winner) =>
         withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
           await role(db, null);
           const legacyDonationId = randomUUID();
@@ -3314,8 +3315,8 @@ describe.skipIf(!ADMIN_URL)(
             expect(reqRow.applied_adjustment_id).toBeNull();
             expect(adjCount).toBe(0);
           }
-        }));
-    }
+        }),
+    );
 
     it("K8: withTwoSessionsLineGift leaves no broad tenant_guard INSERT grants behind on success or failure", async () => {
       const readLeak = async () => {
@@ -3356,8 +3357,9 @@ describe.skipIf(!ADMIN_URL)(
       await expect(readLeak()).resolves.toEqual(clean);
     });
 
-    for (const order of ["pending_first", "reclaim_first"] as const) {
-      it(`K1 (${order}): concurrent same-key finalize never overwrites pending or a superseded claim with failed and keeps gift unpostable`, () =>
+    it.each(["pending_first", "reclaim_first"] as const)(
+      "K1 (%s): concurrent same-key finalize never overwrites pending or a superseded claim with failed and keeps gift unpostable",
+      (order) =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -3456,8 +3458,8 @@ describe.skipIf(!ADMIN_URL)(
               message: "staged_gift_refund_reserved",
             });
           },
-        ));
-    }
+        ),
+    );
 
     it("F2: competing decisions for one gift serialize before a second key is admitted", () =>
       withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
@@ -3748,8 +3750,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       ));
 
-    for (const recoverFirst of [true, false]) {
-      it(`T2: dispatch permission and aged recovery serialize (recovery first = ${recoverFirst})`, () =>
+    it.each([true, false])(
+      "T2: dispatch permission and aged recovery serialize (recovery first = %s)",
+      (recoverFirst) =>
         withTwoSessionsLineGift(async ({ s1, s2, fx, donationId }) => {
           const requestId = randomUUID();
           const key = `correction-request-apply/${fx.A.tenant}/${requestId}`;
@@ -3822,11 +3825,12 @@ describe.skipIf(!ADMIN_URL)(
             expect(release.rows[0]!.released).toBe(true);
             expect((await claim()).rows[0]!.id).not.toBe(id);
           }
-        }));
-    }
+        }),
+    );
 
-    for (const order of ["release_first", "approve_first"] as const) {
-      it(`K2 (${order}): releasing an unasked claim unlocks posting and reverts the correction request to pending, and the approval retry receives no live token`, () =>
+    it.each(["release_first", "approve_first"] as const)(
+      "K2 (%s): releasing an unasked claim unlocks posting and reverts the correction request to pending, and the approval retry receives no live token",
+      (order) =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -3994,11 +3998,12 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(attemptCount).toBe(0);
           },
-        ));
-    }
+        ),
+    );
 
-    for (const order of ["converge_first", "approve_first"] as const) {
-      it(`K3 (${order}): requires_action blocks posting as reserved and cancelling it via converge_contribution_refund_attempt_locked releases the gift`, () =>
+    it.each(["converge_first", "approve_first"] as const)(
+      "K3 (%s): requires_action blocks posting as reserved and cancelling it via converge_contribution_refund_attempt_locked releases the gift",
+      (order) =>
         withTwoSessionsLineGift(
           async ({
             s1,
@@ -4137,11 +4142,12 @@ describe.skipIf(!ADMIN_URL)(
               expect(afterCancel.ok).toBe(true);
             }
           },
-        ));
-    }
+        ),
+    );
 
-    for (const order of ["s1_first", "s2_first"] as const) {
-      it(`K7 (${order}): concurrent replays reuse the accepted receipt's provider key`, () =>
+    it.each(["s1_first", "s2_first"] as const)(
+      "K7 (%s): concurrent replays reuse the accepted receipt's provider key",
+      (order) =>
         withTwoSessionsLineGift(async ({ s1, s2, fx }) => {
           await role(db, null);
           const legacyDonationId = randomUUID();
@@ -4309,8 +4315,8 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.contribution_receipt_snapshots WHERE tenant_id = $1",
             [fx.A.tenant],
           );
-        }));
-    }
+        }),
+    );
   },
 );
 

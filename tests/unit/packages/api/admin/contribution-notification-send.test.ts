@@ -572,8 +572,7 @@ describe("sendContributionCorrectionNotification", () => {
       purpose: "correction_notice",
       recipient_id: "donor_1",
     });
-    expect(suppressionAuditMock).toHaveBeenCalledOnce();
-    expect(suppressionAuditMock).toHaveBeenCalledWith(
+    expect(suppressionAuditMock).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         p_email_send_log_id: "mail-1",
         p_details: expect.objectContaining({
@@ -626,7 +625,13 @@ describe("sendContributionCorrectionNotification", () => {
       donorId: "donor_1",
     });
     expect(result.decision).toBe("sent");
-    expect(sendEmail).toHaveBeenCalled();
+    expect(sendEmail).toHaveBeenCalledWith(
+      "re_test",
+      expect.objectContaining({
+        to: { email: "donor@example.com", name: "Donor One" },
+        subject: "Your refund for $100.00",
+      }),
+    );
     expect(suppressionAuditMock).not.toHaveBeenCalled();
   });
 

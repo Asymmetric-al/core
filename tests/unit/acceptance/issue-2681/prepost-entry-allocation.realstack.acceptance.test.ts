@@ -214,12 +214,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(db, event.id);
-      expect(
-        await rpc("select public.defer_payment_event($1,$2) r", [
+      await expect(
+        rpc("select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claim = await rpc(`select public.claim_deferred_${kind}($1) r`, [
         event.id,
@@ -467,7 +467,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("enforces owner, volatility, search_path, and least-privilege grants on all four helpers", () =>
       inTx(db, async () => {
-        expect(await functionMeta(ENTRIES_SIG)).toEqual({
+        await expect(functionMeta(ENTRIES_SIG)).resolves.toEqual({
           owner: "postgres",
           prosecdef: false,
           provolatile: "v",
@@ -476,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["postgres", "tenant_guard"],
         });
 
-        expect(await functionMeta(EFFECT_SIG)).toEqual({
+        await expect(functionMeta(EFFECT_SIG)).resolves.toEqual({
           owner: "postgres",
           prosecdef: false,
           provolatile: "v",
@@ -485,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["postgres", "tenant_guard"],
         });
 
-        expect(await functionMeta(FINALIZER_SIG)).toEqual({
+        await expect(functionMeta(FINALIZER_SIG)).resolves.toEqual({
           owner: "postgres",
           prosecdef: false,
           provolatile: "v",
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["postgres", "tenant_guard"],
         });
 
-        expect(await functionMeta(SOURCE_SIG)).toEqual({
+        await expect(functionMeta(SOURCE_SIG)).resolves.toEqual({
           owner: "postgres",
           prosecdef: false,
           provolatile: "s",
@@ -511,15 +511,15 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const who of ["anon", "authenticated", "service_role"]) {
           await role(db, who);
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [A.tenant, postedA.gift],
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
-          expect(
-            await attempt(
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(
+            attempt(
               db,
               "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
               [
@@ -533,27 +533,27 @@ describe.skipIf(!ADMIN_URL)(
                 false,
               ],
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
           await role(db, null);
         }
 
         await asGuard(A.tenant, async () => {
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [B.tenant, postedB.gift],
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
-          expect(
-            await attempt(
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(
+            attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [A.tenant, postedB.gift],
             ),
-          ).toMatchObject({ ok: false, code: "P0002" });
-          expect(
-            await attempt(
+          ).resolves.toMatchObject({ ok: false, code: "P0002" });
+          await expect(
+            attempt(
               db,
               "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
               [
@@ -567,7 +567,7 @@ describe.skipIf(!ADMIN_URL)(
                 false,
               ],
             ),
-          ).toMatchObject({ ok: false, code: "42501" });
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
         });
       }));
 
@@ -628,11 +628,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(v1.netTotal).toBe(6500);
         const controlFacts = await factsOf(B.tenant, control.gift);
         expect(v1.receiptNumber).toBe(controlFacts[0].receipt_number);
-        expect(await source(A.tenant, gift)).toEqual([
+        await expect(source(A.tenant, gift)).resolves.toEqual([
           { decision: "current", facts_id: v1.factId, facts_version: 1 },
         ]);
 
-        expect(await entriesOf(A.tenant, gift)).toEqual([
+        await expect(entriesOf(A.tenant, gift)).resolves.toEqual([
           {
             line_number: 1,
             posted_gift_line_id: lineIds[0],
@@ -677,11 +677,11 @@ describe.skipIf(!ADMIN_URL)(
             (l: { amount_cents: number }) => l.amount_cents,
           ),
         ).toEqual([6000, 3900, 100]);
-        expect(await source(A.tenant, gift)).toEqual([
+        await expect(source(A.tenant, gift)).resolves.toEqual([
           { decision: "current", facts_id: facts[1].id, facts_version: 2 },
         ]);
 
-        expect(await entriesOf(A.tenant, gift)).toEqual(
+        await expect(entriesOf(A.tenant, gift)).resolves.toEqual(
           expect.arrayContaining([
             {
               line_number: 1,
@@ -707,8 +707,8 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
 
-        expect(await entriesOf(B.tenant, control.gift)).toEqual([]);
-        expect(await factsOf(B.tenant, control.gift)).toHaveLength(1);
+        await expect(entriesOf(B.tenant, control.gift)).resolves.toEqual([]);
+        await expect(factsOf(B.tenant, control.gift)).resolves.toHaveLength(1);
       }));
 
     it("08 refuses zero-net pre-post exhaustion and keeps post-posting full loss and booked win intact", () =>
@@ -773,7 +773,7 @@ describe.skipIf(!ADMIN_URL)(
           await change(posted, "dispute", 10_000, "lost", undefined, "applied")
         ).id;
 
-        expect(await source(B.tenant, posted.gift)).toEqual(
+        await expect(source(B.tenant, posted.gift)).resolves.toEqual(
           withheld("withdrawn"),
         );
         await change(posted, "dispute", 10_000, "won", disputeId, "applied");
@@ -785,7 +785,7 @@ describe.skipIf(!ADMIN_URL)(
           [2, "void", 0],
           [3, "dispute", 10_000],
         ]);
-        expect(await source(B.tenant, posted.gift)).toEqual([
+        await expect(source(B.tenant, posted.gift)).resolves.toEqual([
           { decision: "current", facts_id: facts[2].id, facts_version: 3 },
         ]);
       }));
@@ -886,7 +886,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ cents: 0 }]);
-        expect(await entriesOf(A.tenant, gift)).toEqual(
+        await expect(entriesOf(A.tenant, gift)).resolves.toEqual(
           expect.arrayContaining([
             {
               line_number: 1,
@@ -911,10 +911,10 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]),
         );
-        expect(await source(A.tenant, gift)).toEqual([
+        await expect(source(A.tenant, gift)).resolves.toEqual([
           { decision: "current", facts_id: facts[1].id, facts_version: 2 },
         ]);
-        expect(await factsOf(B.tenant, control.gift)).toHaveLength(1);
+        await expect(factsOf(B.tenant, control.gift)).resolves.toHaveLength(1);
       }));
 
     it("10 rejects unproved earlier void transitions even when the head itself is void or withdrawn", () =>
@@ -929,7 +929,9 @@ describe.skipIf(!ADMIN_URL)(
           await change(f, "dispute", 10_000, "lost", undefined, "applied")
         ).id;
 
-        expect(await source(A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
+          withheld("withdrawn"),
+        );
 
         await db.query("savepoint consecutive_void");
         await replica(
@@ -940,7 +942,7 @@ describe.skipIf(!ADMIN_URL)(
             where v.tenant_id=$1 and v.posted_gift_id=$3 and v.facts_version=2`,
           [A.tenant, randomUUID(), f.gift],
         );
-        expect(await source(A.tenant, f.gift)).toEqual(
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
         await db.query("rollback to savepoint consecutive_void");
@@ -962,21 +964,23 @@ describe.skipIf(!ADMIN_URL)(
             where v.tenant_id=$1 and v.posted_gift_id=$3 and v.facts_version=2`,
           [A.tenant, randomUUID(), f.gift],
         );
-        expect(await source(A.tenant, f.gift)).toEqual(
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
         await db.query("rollback to savepoint unproved_bridge_then_void");
 
         await change(f, "dispute", 10_000, "won", disputeId, "applied");
         await change(f, "refund", 10_000, "succeeded", undefined, "applied");
-        expect(await source(A.tenant, f.gift)).toEqual(withheld("withdrawn"));
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
+          withheld("withdrawn"),
+        );
 
         await replica(
           db,
           "update public.gift_disputes set reinstatement_fact_id=gen_random_uuid() where tenant_id=$1 and dispute_id=$2",
           [A.tenant, disputeId],
         );
-        expect(await source(A.tenant, f.gift)).toEqual(
+        await expect(source(A.tenant, f.gift)).resolves.toEqual(
           withheld("inconsistent"),
         );
       }));
@@ -1111,7 +1115,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(v1.netTotal).toBe(1);
         expect(v1.netLines.map((l) => l.amount_cents)).toEqual([0, 0, 1]);
-        expect(await source(A.tenant, tieGift)).toEqual([
+        await expect(source(A.tenant, tieGift)).resolves.toEqual([
           { decision: "current", facts_id: v1.factId, facts_version: 1 },
         ]);
 
@@ -1202,7 +1206,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(namedV1.netLines.map((l) => l.amount_cents)).toEqual([
           0, 3900, 100,
         ]);
-        expect(await source(A.tenant, namedGift)).toEqual([
+        await expect(source(A.tenant, namedGift)).resolves.toEqual([
           { decision: "current", facts_id: namedV1.factId, facts_version: 1 },
         ]);
       }));
@@ -1257,26 +1261,26 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ cents: 2500 }]);
-        expect(await factsOf(A.tenant, ineligGift)).toEqual([]);
-        expect(await source(A.tenant, ineligGift)).toEqual(
+        await expect(factsOf(A.tenant, ineligGift)).resolves.toEqual([]);
+        await expect(source(A.tenant, ineligGift)).resolves.toEqual(
           withheld("issuer_tax_id_missing"),
         );
 
-        expect(
-          await asGuard(A.tenant, () =>
+        await expect(
+          asGuard(A.tenant, () =>
             attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [A.tenant, ineligGift],
             ),
           ),
-        ).toMatchObject({ ok: false, code: "55000" });
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
 
         const sGated = await stage(B, "Gated", await split(B));
         const { gift: gatedGift } = await insertPostedHeaderAndLines(sGated);
 
-        expect(
-          await asGuard(B.tenant, () =>
+        await expect(
+          asGuard(B.tenant, () =>
             attempt(
               db,
               "select private.book_gift_effect($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -1292,7 +1296,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           ok: false,
           code: "55000",
           message: "Missing initial receipt",
@@ -1307,28 +1311,28 @@ describe.skipIf(!ADMIN_URL)(
           undefined,
           "applied",
         );
-        expect(
-          await asGuard(B.tenant, () =>
+        await expect(
+          asGuard(B.tenant, () =>
             attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [B.tenant, gatedGift],
             ),
           ),
-        ).toMatchObject({ ok: false, code: "23514" });
+        ).resolves.toMatchObject({ ok: false, code: "23514" });
         await db.query("rollback to savepoint open_dispute");
 
         await db.query("savepoint pending_refund");
         await change(sGated, "refund", 1000, "pending", undefined, "applied");
-        expect(
-          await asGuard(B.tenant, () =>
+        await expect(
+          asGuard(B.tenant, () =>
             attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [B.tenant, gatedGift],
             ),
           ),
-        ).toMatchObject({ ok: false, code: "23514" });
+        ).resolves.toMatchObject({ ok: false, code: "23514" });
         await db.query("rollback to savepoint pending_refund");
 
         await db.query("savepoint unresolved_hold");
@@ -1338,13 +1342,13 @@ describe.skipIf(!ADMIN_URL)(
              values($1,$2,$3,$4,'large_gift','{}'::jsonb)`,
             [B.tenant, sGated.stageId, sGated.donation, B.entity],
           );
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [B.tenant, gatedGift],
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             code: "23514",
             message: "staged_gift_held",
@@ -1359,15 +1363,15 @@ describe.skipIf(!ADMIN_URL)(
           [B.tenant, sRes.donation, 1000, randomUUID()],
         );
         const { gift: resGift } = await insertPostedHeaderAndLines(sRes);
-        expect(
-          await asGuard(B.tenant, () =>
+        await expect(
+          asGuard(B.tenant, () =>
             attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [B.tenant, resGift],
             ),
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: "staged_gift_refund_reserved",
@@ -1379,21 +1383,21 @@ describe.skipIf(!ADMIN_URL)(
           "update public.donations set refund_amount=1500 where tenant_id=$1 and id=$2",
           [B.tenant, sGated.donation],
         );
-        expect(
-          await asGuard(B.tenant, () =>
+        await expect(
+          asGuard(B.tenant, () =>
             attempt(
               db,
               "select * from private.finalize_preposted_gift_effects($1,$2)",
               [B.tenant, gatedGift],
             ),
           ),
-        ).toMatchObject({ ok: false, code: "23514" });
+        ).resolves.toMatchObject({ ok: false, code: "23514" });
         await db.query("rollback to savepoint unmatched_refund_total");
 
         await db.query("savepoint entries_validation");
         await asGuard(B.tenant, async () => {
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
               [
@@ -1407,9 +1411,9 @@ describe.skipIf(!ADMIN_URL)(
                 false,
               ],
             ),
-          ).toMatchObject({ ok: false, code: "22023" });
-          expect(
-            await attempt(
+          ).resolves.toMatchObject({ ok: false, code: "22023" });
+          await expect(
+            attempt(
               db,
               "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
               [
@@ -1423,7 +1427,7 @@ describe.skipIf(!ADMIN_URL)(
                 true,
               ],
             ),
-          ).toMatchObject({ ok: false, code: "55000" });
+          ).resolves.toMatchObject({ ok: false, code: "55000" });
 
           const booked = await attempt(
             db,
@@ -1441,8 +1445,8 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(booked.ok, booked.message).toBe(true);
-          expect(
-            await attempt(
+          await expect(
+            attempt(
               db,
               "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
               [
@@ -1456,9 +1460,9 @@ describe.skipIf(!ADMIN_URL)(
                 false,
               ],
             ),
-          ).toMatchObject({ ok: false, code: "23505" });
-          expect(
-            await attempt(
+          ).resolves.toMatchObject({ ok: false, code: "23505" });
+          await expect(
+            attempt(
               db,
               "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
               [
@@ -1472,7 +1476,7 @@ describe.skipIf(!ADMIN_URL)(
                 true,
               ],
             ),
-          ).toMatchObject({ ok: false, code: "23514" });
+          ).resolves.toMatchObject({ ok: false, code: "23514" });
         });
         await db.query("rollback to savepoint entries_validation");
 
@@ -1541,7 +1545,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0],
         ).toEqual({ e: null, f: null });
 
-        expect(await functionMeta(EFFECT_SIG)).toEqual({
+        await expect(functionMeta(EFFECT_SIG)).resolves.toEqual({
           owner: "postgres",
           prosecdef: false,
           provolatile: "v",
@@ -1550,7 +1554,7 @@ describe.skipIf(!ADMIN_URL)(
           grantees: ["postgres", "tenant_guard"],
         });
 
-        expect(await functionMeta(SOURCE_SIG)).toEqual({
+        await expect(functionMeta(SOURCE_SIG)).resolves.toEqual({
           owner: "postgres",
           prosecdef: false,
           provolatile: "s",

@@ -150,7 +150,8 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
     vi.clearAllMocks();
     requestCarriesSessionMock.mockReturnValue(true);
     getAuthContextMock.mockResolvedValue(adminAuth);
-    sessionFromMock.mockImplementation(() => chain({ data: [], error: null }));
+    const emptyChain = () => chain({ data: [], error: null });
+    sessionFromMock.mockImplementation(emptyChain);
     sessionRpcMock.mockImplementation((fn: string) => {
       if (fn === "support_create_ticket") {
         return Promise.resolve({
@@ -319,9 +320,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
 
     expect(ticketCreateRes.status).toBe(201);
 
-    sessionFromMock.mockImplementationOnce(() =>
-      chain({ data: null, error: null }),
-    );
+    sessionFromMock.mockReturnValueOnce(chain({ data: null, error: null }));
 
     const ticketDetailRes = await getSupportTicket(
       new NextRequest("http://localhost/api/admin/support/tickets/SUP-1"),

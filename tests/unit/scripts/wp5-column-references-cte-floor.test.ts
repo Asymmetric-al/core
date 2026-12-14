@@ -648,104 +648,57 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
     }
   });
 
-  for (const { column, table, retired } of [...RETIRED, ...KEPT]) {
-    const expected = retired ? [table.name] : [];
+  describe.each([...RETIRED, ...KEPT])(
+    "$table.name.$column",
+    ({ column, table, retired }) => {
+      const expected = retired ? [table.name] : [];
 
-    const check = (statement: string, w: Wrapper, columns: object | null) => {
-      const sql = w
-        .wrap(statement)
-        .replace("SET search_path TO ''", "SET search_path TO public, authz");
+      const check = (statement: string, w: Wrapper, columns: object | null) => {
+        const sql = w
+          .wrap(statement)
+          .replace("SET search_path TO ''", "SET search_path TO public, authz");
 
-      const found = scanText(w.file, sql, { columns }).map(
-        (finding: Finding) =>
-          `${finding.kind}@${finding.line} ${finding.table}`,
-      );
+        const found = scanText(w.file, sql, { columns }).map(
+          (finding: Finding) =>
+            `${finding.kind}@${finding.line} ${finding.table}`,
+        );
 
-      expect(found, `${w.label}: ${statement}`).toEqual(
-        expected.map(
-          (owner) =>
-            `sql-column@${w.line + statement.split("\n").length - 1} ${owner}`,
-        ),
-      );
-    };
+        expect(found, `${w.label}: ${statement}`).toEqual(
+          expected.map(
+            (owner) =>
+              `sql-column@${w.line + statement.split("\n").length - 1} ${owner}`,
+          ),
+        );
+      };
 
-    it(`binds the physical write target independently of a CTE named ${table.name} for ${column}`, () => {
-      for (const w of WRAPPERS) {
-        for (const columns of [CATALOG, null]) {
-          const prefix = `WITH ${table.name} AS (SELECT id FROM ${table.qualified})`;
+      it(`binds the physical write target independently of a CTE named ${table.name} for ${column}`, () => {
+        for (const w of WRAPPERS) {
+          for (const columns of [CATALOG, null]) {
+            const prefix = `WITH ${table.name} AS (SELECT id FROM ${table.qualified})`;
 
-          for (const source of [
-            `FROM ${table.name} src WHERE d.id = src.id`,
-            `WHERE d.id IN (SELECT id FROM ${table.name})`,
-          ]) {
-            const update = `UPDATE ${table.name} d SET id = d.id ${source}`;
+            for (const source of [
+              `FROM ${table.name} src WHERE d.id = src.id`,
+              `WHERE d.id IN (SELECT id FROM ${table.name})`,
+            ]) {
+              const update = `UPDATE ${table.name} d SET id = d.id ${source}`;
 
-            for (const reader of READERS) {
-              check(
-                `${prefix}, m AS (${update} RETURNING d.*) ${reader.text(table, column, w)}`,
-                w,
-                columns,
-              );
-            }
-          }
-
-          for (const target of [
-            `UPDATE ${table.name} d SET id = d.id`,
-            `DELETE FROM ${table.name} d`,
-            `INSERT INTO ${table.name} AS d (id) VALUES (${w.p})`,
-          ]) {
-            for (const value of [column, `d.${column}`]) {
-              check(
-                `${prefix} ${target} RETURNING ${value}${w.into};`,
-                w,
-                columns,
-              );
-            }
-          }
-        }
-      }
-    });
-
-    it(`treats SQL comments as whitespace without moving the ${table.name}.${column} reader`, () => {
-      for (const w of WRAPPERS) {
-        for (const columns of [CATALOG, null]) {
-          for (const gap of [
-            "-- source\n",
-            "/* source /* nested */ ; */",
-            "/* where */",
-          ]) {
-            const body = `UPDATE public.parties pa SET display_name = pa.display_name FROM ${gap} ${table.qualified} src WHERE pa.id = src.id RETURNING src.*`;
-
-            for (const reader of READERS) {
-              check(
-                `WITH m AS (${body}) ${reader.text(table, column, w)}`,
-                w,
-                columns,
-              );
-            }
-          }
-        }
-      }
-    });
-
-    it(`resolves correlated ${table.name}.${column} separately in both set operands`, () => {
-      for (const w of WRAPPERS) {
-        for (const columns of [CATALOG, null]) {
-          for (const operator of [
-            "UNION ALL",
-            "INTERSECT",
-            "EXCEPT DISTINCT",
-          ]) {
-            for (const value of [column, `d.${column}`]) {
-              const local = `SELECT ${value} FROM (SELECT NULL AS ${column}) d`;
-              const outer = `SELECT ${value}`;
-
-              for (const query of [
-                `${local} ${operator} ${outer}`,
-                `${outer} ${operator} ${local}`,
-              ]) {
+              for (const reader of READERS) {
                 check(
-                  `SELECT 1${w.into} FROM ${table.qualified} d WHERE EXISTS (${query});`,
+                  `${prefix}, m AS (${update} RETURNING d.*) ${reader.text(table, column, w)}`,
+                  w,
+                  columns,
+                );
+              }
+            }
+
+            for (const target of [
+              `UPDATE ${table.name} d SET id = d.id`,
+              `DELETE FROM ${table.name} d`,
+              `INSERT INTO ${table.name} AS d (id) VALUES (${w.p})`,
+            ]) {
+              for (const value of [column, `d.${column}`]) {
+                check(
+                  `${prefix} ${target} RETURNING ${value}${w.into};`,
                   w,
                   columns,
                 );
@@ -753,9 +706,59 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             }
           }
         }
-      }
-    });
-  }
+      });
+
+      it(`treats SQL comments as whitespace without moving the ${table.name}.${column} reader`, () => {
+        for (const w of WRAPPERS) {
+          for (const columns of [CATALOG, null]) {
+            for (const gap of [
+              "-- source\n",
+              "/* source /* nested */ ; */",
+              "/* where */",
+            ]) {
+              const body = `UPDATE public.parties pa SET display_name = pa.display_name FROM ${gap} ${table.qualified} src WHERE pa.id = src.id RETURNING src.*`;
+
+              for (const reader of READERS) {
+                check(
+                  `WITH m AS (${body}) ${reader.text(table, column, w)}`,
+                  w,
+                  columns,
+                );
+              }
+            }
+          }
+        }
+      });
+
+      it(`resolves correlated ${table.name}.${column} separately in both set operands`, () => {
+        for (const w of WRAPPERS) {
+          for (const columns of [CATALOG, null]) {
+            for (const operator of [
+              "UNION ALL",
+              "INTERSECT",
+              "EXCEPT DISTINCT",
+            ]) {
+              for (const value of [column, `d.${column}`]) {
+                const local = `SELECT ${value} FROM (SELECT NULL AS ${column}) d`;
+                const outer = `SELECT ${value}`;
+
+                for (const query of [
+                  `${local} ${operator} ${outer}`,
+                  `${outer} ${operator} ${local}`,
+                ]) {
+                  check(
+                    `SELECT 1${w.into} FROM ${table.qualified} d WHERE EXISTS (${query});`,
+                    w,
+                    columns,
+                  );
+                }
+              }
+            }
+          }
+        }
+      });
+    },
+  );
 });
 
 const BODY_CASES = BUILT_BODIES.map((body) => ({
@@ -822,11 +825,22 @@ describe(`WP5 scanner, the CTE floor (${CASE_COUNT} cases, ${NEGATIVE_COUNT} neg
     expect(Object.keys(KEPT_WITH_COLUMN).sort()).toEqual(names);
   });
 
-  for (const { body, cases } of BODY_CASES) {
-    it(`body ${body.label}: the tables its rows come from are ${body.target === "read" ? "read, so a kept one stays silent" : "not certain, so it answers every retired table that carries the column"} (${cases.length} cases)`, () => {
+  it.each(
+    BODY_CASES.map(({ body, cases }) => ({
+      label: body.label,
+      description:
+        body.target === "read"
+          ? "read, so a kept one stays silent"
+          : "not certain, so it answers every retired table that carries the column",
+      count: cases.length,
+      cases,
+    })),
+  )(
+    "body $label: the tables its rows come from are $description ($count cases)",
+    ({ cases }) => {
       expect(verdicts(cases)).toEqual([]);
-    });
-  }
+    },
+  );
 
   it(`a bare or qualified read inside a data-modifying body resolves against that body's own tables (${INNER_CASES.length} cases)`, () => {
     expect(verdicts(INNER_CASES)).toEqual([]);

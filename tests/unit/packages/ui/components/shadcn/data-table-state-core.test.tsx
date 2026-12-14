@@ -90,8 +90,9 @@ describe("useDataTableStateCore updaters", () => {
     });
 
     expect(result.current.sorting).toEqual([{ id: "name", desc: false }]);
-    expect(onSortingChange).toHaveBeenCalledOnce();
-    expect(onSortingChange).toHaveBeenCalledWith([{ id: "name", desc: false }]);
+    expect(onSortingChange).toHaveBeenCalledExactlyOnceWith([
+      { id: "name", desc: false },
+    ]);
   });
 
   it("setSorting functional updater receives the current sorting and can toggle direction", () => {

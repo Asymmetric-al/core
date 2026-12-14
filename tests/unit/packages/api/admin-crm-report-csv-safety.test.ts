@@ -108,7 +108,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
     const body = csv.slice(1); // drop the BOM
     const lines = body.split("\r\n");
     expect(lines).toHaveLength(3);
-    expect(body.includes("\r\n")).toBe(true);
+    expect(body).toContain("\r\n");
     // No bare LF is used as a record separator.
     expect(lines.every((line) => !line.includes("\n"))).toBe(true);
   });

@@ -131,7 +131,7 @@ describe("admin support server loaders", () => {
   it("loads the Support Hub read model through tenant-scoped package services", async () => {
     await expect(loadSupportHubReadModel()).resolves.toBe(summary);
 
-    expect(getAuthContextMock).toHaveBeenCalled();
+    expect(getAuthContextMock).toHaveBeenCalledWith();
     expect(getSupportSummaryMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant-1",

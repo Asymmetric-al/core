@@ -253,14 +253,18 @@ it("reveals keyboard-focused detail tabs within their horizontal rail without mo
   vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(
     new DOMRect(17, 220, 356, 68),
   );
+
+  const rectAt = (left: number, width: number) => () =>
+    new DOMRect(left - rail.scrollLeft, 238, width, 36);
+
   vi.spyOn(giving, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(327.56 - rail.scrollLeft, 238, 59.8, 36),
+    rectAt(327.56, 59.8),
   );
   vi.spyOn(recurring, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(250 - rail.scrollLeft, 238, 77.56, 36),
+    rectAt(250, 77.56),
   );
   vi.spyOn(overview, "getBoundingClientRect").mockImplementation(
-    () => new DOMRect(45 - rail.scrollLeft, 238, 79, 36),
+    rectAt(45, 79),
   );
   rail.scrollTop = 63;
   const verticalReveal = vi.fn();

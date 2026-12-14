@@ -409,13 +409,6 @@ describe("bannedComments", () => {
 });
 
 describe("the rule in the shared configuration", () => {
-  it("names the baseline it reads", () => {
-    expect(commentBaselineFile).toBe(
-      "tooling/eslint-config/comment-baseline.json",
-    );
-    expect(Object.keys(noCommentsPlugin.rules)).toEqual(["no-comments"]);
-  });
-
   let directory: string;
   let findings: ReturnType<typeof lintSamples>;
 
@@ -446,6 +439,13 @@ describe("the rule in the shared configuration", () => {
   }, timeout);
 
   afterAll(() => removeFixture(tmpdir(), directory));
+
+  it("names the baseline it reads", () => {
+    expect(commentBaselineFile).toBe(
+      "tooling/eslint-config/comment-baseline.json",
+    );
+    expect(Object.keys(noCommentsPlugin.rules)).toEqual(["no-comments"]);
+  });
 
   it.each([
     ["a library workspace", "packages/auth/probe-comment.ts"],

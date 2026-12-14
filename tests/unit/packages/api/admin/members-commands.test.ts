@@ -694,10 +694,9 @@ describe.each([
       const first = await invite();
       expect(first.headers.get("cache-control")).toContain("no-store");
       const copy = await first.json();
-      expect(
-        copy.handoffUrl ===
-          `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
-      ).toBe(true);
+      expect(copy.handoffUrl).toBe(
+        `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
+      );
       await expect((await invite()).json()).resolves.toEqual({
         invitation: summary,
         delivery: "already_issued",
@@ -834,10 +833,12 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(200);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
-      p_tenant_id: TENANT,
-    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "tenant_membership_invitations_list",
+      {
+        p_tenant_id: TENANT,
+      },
+    );
     await expect(res.json()).resolves.toEqual({
       invitations: [
         expect.objectContaining({
@@ -921,10 +922,12 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(403);
-    expect(rpc).toHaveBeenCalledOnce();
-    expect(rpc).toHaveBeenCalledWith("tenant_membership_invitations_list", {
-      p_tenant_id: TENANT,
-    });
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "tenant_membership_invitations_list",
+      {
+        p_tenant_id: TENANT,
+      },
+    );
   });
 });
 

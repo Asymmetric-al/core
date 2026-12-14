@@ -475,8 +475,7 @@ describe("useEngagement", () => {
 
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
     expect(result.current.snapshot.love).toEqual({ count: 2, mine: false });
-    expect(onError).toHaveBeenCalledOnce();
-    expect(onError).toHaveBeenCalledWith(
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ code: "unavailable" }),
       { updateId: id, kind: "love" },
     );
@@ -671,7 +670,11 @@ describe("useEngagement", () => {
     });
     await waitFor(() => expect(result.current.isPending("prayer")).toBe(false));
 
-    expect(onChange).toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prayer: { count: 1, mine: true },
+      }),
+    );
     const lastSnapshot = onChange.mock.calls.at(-1)?.[0];
     expect(lastSnapshot.prayer).toEqual({ count: 1, mine: true });
   });
