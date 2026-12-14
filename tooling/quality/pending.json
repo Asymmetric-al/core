@@ -364,12 +364,6 @@
     "count": 862
   },
   {
-    "rule": "eslint/accessor-pairs",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 2
-  },
-  {
     "rule": "eslint/curly",
     "workspace": "packages/auth",
     "task": "RS-packages-auth",

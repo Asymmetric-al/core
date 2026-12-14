@@ -1199,7 +1199,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-ui cleared from pending.json (VR-4)",
+    "enforces the 3 rules RS-ui cleared from pending.json (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1209,6 +1209,13 @@ describe("lint scopes through the real root config", () => {
       const launcher = path.join(directory, "tooling/quality/lint.mts");
 
       const seeds = [
+        {
+          rule: "eslint/accessor-pairs",
+          file: "packages/probe/accessor-pairs.ts",
+          fail: "export class Box {\n  #value = 0;\n\n  set value(next: number) {\n    this.#value = next;\n  }\n\n  read() {\n    return this.#value;\n  }\n}\n",
+          clean:
+            "export class Box {\n  #value = 0;\n\n  get value() {\n    return this.#value;\n  }\n\n  set value(next: number) {\n    this.#value = next;\n  }\n}\n",
+        },
         {
           rule: "eslint/eqeqeq",
           file: "packages/probe/strict-equality.ts",
@@ -1252,7 +1259,7 @@ describe("lint scopes through the real root config", () => {
         })),
       ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
       expect(failed.status).toBe(1);
-      expect(run("clean")).toEqual({ status: 0, files: 2, findings: [] });
+      expect(run("clean")).toEqual({ status: 0, files: 3, findings: [] });
     },
     timeout,
   );
