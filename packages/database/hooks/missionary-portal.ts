@@ -7,7 +7,6 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
-import { jsonObjectSchema } from "../types/json";
 import type { JsonObject } from "../types/json";
 
 export type MissionaryPortalTask = {
@@ -107,116 +106,6 @@ export type MissionaryPortalSnapshot = {
   };
 };
 
-const missionaryPortalTaskSchema: z.ZodType<MissionaryPortalTask> =
-  z.looseObject({
-    id: z.string(),
-    donor_id: z.string().nullable(),
-    title: z.string(),
-    description: z.string().nullable(),
-    task_type: z.string(),
-    status: z.string(),
-    priority: z.string(),
-    sort_key: z.number(),
-    due_date: z.string().nullable(),
-    completed_at: z.string().nullable(),
-    is_auto_generated: z.boolean(),
-    created_at: z.string(),
-    updated_at: z.string(),
-    donor: z
-      .looseObject({
-        id: z.string(),
-        name: z.string(),
-        email: z.string().nullable(),
-        avatar_url: z.string().nullable(),
-      })
-      .nullable(),
-  });
-
-const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
-  z.looseObject({
-    profile: z.looseObject({
-      id: z.string(),
-      displayName: z.string(),
-      email: z.string().nullable(),
-      phone: z.string().nullable(),
-      avatarUrl: z.string().nullable(),
-    }),
-    publicPage: z.looseObject({
-      missionaryId: z.string(),
-      tagline: z.string().nullable(),
-      bio: z.string().nullable(),
-      missionField: z.string().nullable(),
-      location: z.string().nullable(),
-      coverUrl: z.string().nullable(),
-      socialLinks: jsonObjectSchema,
-    }),
-    support: z.looseObject({
-      goalCents: z.number().nullable(),
-      goalCurrency: z.string().nullable(),
-      raisedCents: z.number().nullable(),
-      recurringMonthlyCents: z.number().nullable(),
-      recurringCurrency: z.string().nullable(),
-      monthlyPartnerCount: z.number(),
-      percentFunded: z.number().nullable(),
-      activeDonorCount: z.number(),
-      giftCount: z.number(),
-      lastGiftAt: z.string().nullable(),
-    }),
-    donorRelationships: z.array(
-      z.looseObject({
-        id: z.string(),
-        displayName: z.string(),
-        email: z.string().nullable(),
-        phone: z.string().nullable(),
-        preferredContact: z.string().nullable(),
-        avatarUrl: z.string().nullable(),
-        location: z.string().nullable(),
-        status: z.string(),
-        totalGivenCents: z.number().nullable(),
-        lastGiftAt: z.string().nullable(),
-        lastGiftAmountCents: z.number().nullable(),
-        giftCount: z.number(),
-        frequency: z.string().nullable(),
-        tags: z.array(z.string()),
-        hasActivePledge: z.boolean(),
-      }),
-    ),
-    recentGifts: z.array(
-      z.looseObject({
-        id: z.string(),
-        donorId: z.string().nullable(),
-        amountCents: z.number(),
-        currency: z.string().nullable(),
-        type: z.enum(["Recurring", "One-Time"]),
-        date: z.string(),
-      }),
-    ),
-    tasks: z.array(missionaryPortalTaskSchema),
-    ministryUpdates: z.array(
-      z.looseObject({
-        id: z.string(),
-        title: z.string(),
-        excerpt: z.string(),
-        postType: z.string(),
-        imageUrl: z.string().nullable(),
-        visibility: z.string(),
-        status: z.string(),
-        createdAt: z.string().nullable(),
-        engagementCount: z.number(),
-      }),
-    ),
-    actions: z.looseObject({
-      editProfileUrl: z.string(),
-      createUpdateUrl: z.string(),
-      tasksUrl: z.string(),
-      donorsUrl: z.string(),
-    }),
-  });
-
-const missionaryPortalResponseSchema = z.looseObject({
-  portal: missionaryPortalSnapshotSchema,
-});
-
 const pendingFollowRequestsResponseSchema = z.looseObject({
   requests: z.array(z.unknown()).optional(),
 });
@@ -232,9 +121,8 @@ export async function fetchMissionaryPortalSnapshot(): Promise<MissionaryPortalS
     method: "GET",
   });
 
-  const payload = await parseJsonResponse(
+  const payload = await parseJsonResponse<{ portal: MissionaryPortalSnapshot }>(
     response,
-    missionaryPortalResponseSchema,
   );
 
   return payload.portal;
