@@ -8,7 +8,7 @@ import {
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { answeredCode } from "../worker-record-state";
+import { readRouteRefusal } from "../worker-record-state";
 
 /**
  * Missionary "Partners" donor rows.
@@ -40,14 +40,14 @@ export type RecurringStatus = "active" | "completed" | "paused" | "cancelled";
 
 export interface MissionaryDonorActivity {
   id: string;
-  type: ActivityType | string;
+  type: string;
   date: string;
   title: string;
   description?: string;
   amount?: number | null;
   currency: string | null;
   status?: string;
-  gift_type?: GiftType | string;
+  gift_type?: string;
   note?: string;
 }
 
@@ -56,7 +56,7 @@ export interface MissionaryRecurringDonation {
   amount: number;
   currency: string | null;
   frequency: string;
-  status: RecurringStatus | string;
+  status: string;
   start_date: string;
   end_date?: string;
   next_payment_date?: string;
@@ -133,32 +133,28 @@ async function fetchMissionaryDonorRowsPage(
   });
 
   if (!response.ok) {
-    let message = `Failed to load donors (${response.status})`;
-    let code: string | undefined;
+    const refusal = await readRouteRefusal(
+      response,
+      `Failed to load donors (${response.status})`,
+    );
 
-    try {
-      const body = (await response.json()) as { error?: unknown };
-
-      if (body?.error) {
-        message = String(body.error);
-      }
-
-      code = answeredCode(body);
-    } catch {
-      // Keep the status-based message.
-    }
-
-    throw Object.assign(new Error(message), { status: response.status, code });
+    throw Object.assign(new Error(refusal.error), {
+      status: response.status,
+      code: refusal.code,
+    });
   }
 
   const body = (await response.json()) as Partial<MissionaryDonorRowsPage>;
+  const { nextOffset } = body;
 
   return {
     donors: body.donors ?? [],
     hasMore: body.hasMore ?? false,
     nextOffset:
-      typeof body.nextOffset === "number" && Number.isFinite(body.nextOffset)
-        ? body.nextOffset
+      nextOffset !== undefined &&
+      nextOffset !== null &&
+      Number.isFinite(nextOffset)
+        ? nextOffset
         : null,
   };
 }
@@ -180,7 +176,7 @@ export function useMissionaryDonorRows(
   const query = useInfiniteQuery(options);
 
   const refetchInBackground = () =>
-    client.fetchInfiniteQuery({ ...options, staleTime: 0 });
+    client.infiniteQuery({ ...options, staleTime: 0 });
 
   const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
 
@@ -203,7 +199,7 @@ export function useMissionaryDonorRows(
      * TanStack's `isLoading`, yet it has not answered.
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
-    error: (query.error as Error | null) ?? null,
+    error: query.error,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
     refetchInBackground,

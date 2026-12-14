@@ -4,12 +4,16 @@ import {
   retireDocumentScope,
   sendAfterSessionCommit,
 } from "./document-scope";
+import { readErrorBody } from "./http/parse-json-response";
+import { OwnApiPathError } from "./own-api-path-error";
 import {
   applyRequestScopeHeaders,
   retiredScopeResponse,
   SCOPE_GENERATION_HEADER,
   SCOPE_REFUSED_HEADER,
 } from "./request-scope-headers";
+
+export { OwnApiPathError } from "./own-api-path-error";
 
 export const STAFF_PROOF_EVENT = "asym-staff-proof-required";
 
@@ -44,19 +48,9 @@ export const STAFF_PROOF_EVENT = "asym-staff-proof-required";
 
 const OWN_API_PATH = /^\/api(?:[/?#]|$)/;
 
-/** A path that is not one of the app's own API routes. */
-export class OwnApiPathError extends TypeError {
-  constructor(path: string) {
-    super(
-      `ownApiFetch calls only the app's own API, a path that starts with /api/; got "${path}".`,
-    );
-    this.name = "OwnApiPathError";
-  }
-}
-
 function assertOwnApiPath(path: string): void {
-  if (typeof path !== "string" || !OWN_API_PATH.test(path)) {
-    throw new OwnApiPathError(String(path));
+  if (!OWN_API_PATH.test(path)) {
+    throw new OwnApiPathError(path);
   }
 }
 
@@ -216,15 +210,11 @@ export async function ownApiDownload(
   });
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as {
-      error?: unknown;
-    } | null;
+    const { error } = await readErrorBody(response);
 
     throw new OwnApiDownloadError(
       response.status,
-      typeof payload?.error === "string" && payload.error
-        ? payload.error
-        : null,
+      error !== undefined && error !== "" ? error : null,
     );
   }
 

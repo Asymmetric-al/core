@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
+
+import { readErrorText } from "../http/parse-json-response";
 
 import type {
   AdminCrmReportResponse,
@@ -94,14 +95,6 @@ export function crmReportExportHref(
   return `/api/admin/crm/reports/export?${params}`;
 }
 
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
-}
-
 async function fetchCrmReport({
   signal,
   slice,
@@ -135,7 +128,7 @@ async function fetchCrmReport({
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to load CRM report (${response.status})`,
       ),
@@ -162,13 +155,7 @@ export function useAdminCrmReport(
     staleTime: 30_000,
   });
 
-  const error = React.useMemo(() => {
-    if (reportQuery.error instanceof Error) {
-      return reportQuery.error;
-    }
-
-    return reportQuery.error ? new Error(String(reportQuery.error)) : null;
-  }, [reportQuery.error]);
+  const error = reportQuery.error instanceof Error ? reportQuery.error : null;
 
   return {
     error,

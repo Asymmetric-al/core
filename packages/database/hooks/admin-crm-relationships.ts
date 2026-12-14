@@ -5,10 +5,12 @@ import * as React from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorText } from "../http/parse-json-response";
+
 import type {
   AdminCrmRelationshipsListResponse,
   CrmRelationshipDomain,
-  CrmRelationshipRow,
   CrmRelationshipSortField,
 } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
@@ -41,10 +43,12 @@ function useDebouncedValue<T>(value: T, delayMs: number) {
   return debouncedValue;
 }
 
-function mapSortField(sorting: SortingState): {
+type CrmRelationshipSortOrder = {
   dir: "asc" | "desc";
   sort: CrmRelationshipSortField;
-} {
+};
+
+function mapSortField(sorting: SortingState): CrmRelationshipSortOrder {
   const primary = sorting[0];
 
   if (!primary) {
@@ -75,7 +79,6 @@ function mapSortField(sorting: SortingState): {
       };
     }
 
-    case "updatedAt":
     default: {
       return { dir: primary.desc ? "desc" : "asc", sort: "updatedAt" };
     }
@@ -116,14 +119,6 @@ function buildRelationshipsSearchParams({
   return searchParams;
 }
 
-async function parseJsonError(response: Response, fallback: string) {
-  const payload = (await response.json().catch(() => null)) as {
-    error?: string;
-  } | null;
-
-  return payload?.error ?? fallback;
-}
-
 async function fetchCrmRelationships({
   after,
   domains,
@@ -157,7 +152,7 @@ async function fetchCrmRelationships({
 
   if (!response.ok) {
     throw new Error(
-      await parseJsonError(
+      await readErrorText(
         response,
         `Failed to load CRM relationships (${response.status})`,
       ),
@@ -223,10 +218,7 @@ export function useAdminCrmRelationshipsGrid() {
   const firstPage = relationshipsQuery.data?.pages[0];
 
   const relationships = React.useMemo(
-    () =>
-      (relationshipsQuery.data?.pages ?? []).flatMap(
-        (page) => page.rows,
-      ) as CrmRelationshipRow[],
+    () => (relationshipsQuery.data?.pages ?? []).flatMap((page) => page.rows),
     [relationshipsQuery.data],
   );
 
@@ -234,7 +226,7 @@ export function useAdminCrmRelationshipsGrid() {
 
   const loadMore = React.useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) {
-      void fetchNextPage();
+      runDetached(fetchNextPage());
     }
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 

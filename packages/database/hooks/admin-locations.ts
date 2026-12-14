@@ -47,7 +47,7 @@ async function invalidateAdminLocationCaches(
   ]);
 }
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => undefined;
 
 export function useLocations() {
   // The collection is process-wide and fetches a relative route, so it starts

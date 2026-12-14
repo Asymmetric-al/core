@@ -2,8 +2,12 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
+import { z } from "zod";
+
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { runDetached } from "../detached";
+import { readErrorBody } from "../http/parse-json-response";
 import { custodyImagePath } from "../media-address";
 
 import type { PostWithAuthor } from "../types/database";
@@ -53,11 +57,11 @@ async function fetchDonorFeedPostsResponse(
   const params = new URLSearchParams();
   params.set("status", options.status ?? "published");
 
-  if (typeof options.limit === "number") {
+  if (options.limit !== undefined) {
     params.set("limit", String(options.limit));
   }
 
-  if (options.offset) {
+  if (options.offset !== undefined && options.offset !== 0) {
     params.set("offset", String(options.offset));
   }
 
@@ -66,17 +70,12 @@ async function fetchDonorFeedPostsResponse(
   });
 
   if (!response.ok) {
-    let message = `Failed to load updates (${response.status})`;
+    const { error } = await readErrorBody(response);
 
-    try {
-      const body = (await response.json()) as { error?: unknown };
-
-      if (body?.error) {
-        message = String(body.error);
-      }
-    } catch {
-      // keep the status-based message
-    }
+    const message =
+      error === undefined || error === ""
+        ? `Failed to load updates (${response.status})`
+        : error;
 
     throw Object.assign(new Error(message), { status: response.status });
   }
@@ -84,6 +83,14 @@ async function fetchDonorFeedPostsResponse(
   const body = (await response.json()) as { posts?: DonorFeedPost[] };
 
   return body.posts ?? [];
+}
+
+function accessDenied(error: Error | null): boolean {
+  return (
+    error !== null &&
+    "status" in error &&
+    (error.status === 401 || error.status === 403)
+  );
 }
 
 /**
@@ -129,14 +136,6 @@ export function useDonorFeedPosts(options: DonorFeedPostsOptions = {}) {
 
 /** Updates per page on the donor Updates feed. */
 export const DONOR_FEED_PAGE_SIZE = 20;
-
-function accessDenied(error: Error | null): boolean {
-  return (
-    error !== null &&
-    "status" in error &&
-    (error.status === 401 || error.status === 403)
-  );
-}
 
 /**
  * The loaded pages as one list, each update once. Pages are read by offset
@@ -218,14 +217,14 @@ export function useDonorFeedPostPages(
     isNextPageError: query.isFetchNextPageError,
     retry: () => {
       if (query.isFetchNextPageError) {
-        void query.fetchNextPage();
+        runDetached(query.fetchNextPage());
       } else {
-        void query.refetch();
+        runDetached(query.refetch());
       }
     },
     loadMore: () => {
       if (query.hasNextPage && !query.isFetchingNextPage) {
-        void query.fetchNextPage();
+        runDetached(query.fetchNextPage());
       }
     },
   };
@@ -297,7 +296,15 @@ export function postCategory(post: DonorFeedPost): string | undefined {
   return post.post_type?.trim() || undefined;
 }
 
-type RichTextNode = { type?: string; text?: string; content?: RichTextNode[] };
+const richTextNodeSchema = z.object({
+  type: z.string().optional(),
+  text: z.string().optional(),
+  get content() {
+    return z.array(richTextNodeSchema).optional();
+  },
+});
+
+type RichTextNode = z.output<typeof richTextNodeSchema>;
 
 function nodeText(node: RichTextNode): string {
   if (node.type === "text") {
@@ -337,10 +344,10 @@ const RICH_TEXT_BLOCKS = new Set([
 export function postPlainText(content: string): string {
   if (content.trimStart().startsWith("{")) {
     try {
-      const doc = JSON.parse(content) as RichTextNode;
+      const doc = richTextNodeSchema.safeParse(JSON.parse(content));
 
-      if (doc?.type === "doc") {
-        return nodeText(doc).replaceAll(/\s+/g, " ").trim();
+      if (doc.success && doc.data.type === "doc") {
+        return nodeText(doc.data).replaceAll(/\s+/g, " ").trim();
       }
     } catch {
       // Not JSON: read it as HTML below.
@@ -405,13 +412,21 @@ export function mapToRecentUpdate(
   const [image] = postImages(post);
   const authorAvatar = custodyImagePath(post.author?.avatar_url);
 
-  return {
+  const update: DonorRecentUpdate = {
     id: post.id,
     author: postAuthorName(post),
     title: postTitle(post),
     time: formatPostRelativeTime(post.created_at, now),
-    ...(image ? { image } : {}),
     avatar: postInitials(post),
-    ...(authorAvatar ? { authorAvatar } : {}),
   };
+
+  if (image !== undefined && image !== "") {
+    update.image = image;
+  }
+
+  if (authorAvatar !== null && authorAvatar !== "") {
+    update.authorAvatar = authorAvatar;
+  }
+
+  return update;
 }

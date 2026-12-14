@@ -136,7 +136,7 @@ export function toDonorHistoryTransaction(
 ): DonorHistoryTransaction {
   const missionary = donation.missionary;
 
-  return {
+  const transaction: DonorHistoryTransaction = {
     id: donation.id,
     date: donation.date,
     amount: donation.amount,
@@ -158,8 +158,13 @@ export function toDonorHistoryTransaction(
     type: donation.type,
     method: donation.method,
     status: donation.status,
-    ...(donation.receiptFile ? { receiptFile: donation.receiptFile } : {}),
   };
+
+  if (donation.receiptFile) {
+    transaction.receiptFile = donation.receiptFile;
+  }
+
+  return transaction;
 }
 
 export function toDonorHistoryTransactions(portal: DonorPortalHistory) {

@@ -4,9 +4,9 @@ import type { Json } from "./supabase.generated";
 
 export type JsonObject = { [key: string]: Json | undefined };
 
-const jsonValueSchema: z.ZodType<Json> = z.json();
+export const jsonValueSchema: z.ZodType<Json> = z.json();
 
-const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
+export const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
   z.string(),
   jsonValueSchema.optional(),
 );

@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { readErrorText } from "../http/parse-json-response";
+
 export interface MissionControlNeedsAttentionItem {
   id: string;
   taskId: string | null;
@@ -44,11 +46,9 @@ async function loadNeedsAttention() {
   );
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-
-    throw new Error(body?.error ?? "Could not load Needs Attention.");
+    throw new Error(
+      await readErrorText(response, "Could not load Needs Attention."),
+    );
   }
 
   return (await response.json()) as {
