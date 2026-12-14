@@ -121,7 +121,7 @@ function cloneImageUploadTrigger(
 
   const isBaseButton = element.type === Button;
 
-  return React.cloneElement(element, {
+  const nextTriggerProps: Partial<typeof element.props> = {
     ...clonedTriggerProps,
     "aria-label": isButtonLike
       ? element.props["aria-label"]
@@ -129,16 +129,17 @@ function cloneImageUploadTrigger(
     className: isBaseButton
       ? mergeBaseUIClassName(sharedClassName, element.props.className)
       : clonedTriggerProps.className,
-    ...(isBaseButton
-      ? {
-          focusableWhenDisabled:
-            element.props.focusableWhenDisabled ?? isUploading,
-        }
-      : {}),
     disabled: isButtonLike
       ? Boolean(element.props.disabled) || !isInteractive
       : undefined,
-  });
+  };
+
+  if (isBaseButton) {
+    nextTriggerProps.focusableWhenDisabled =
+      element.props.focusableWhenDisabled ?? isUploading;
+  }
+
+  return React.cloneElement(element, nextTriggerProps);
 }
 
 function ImageUploadCustomTrigger({

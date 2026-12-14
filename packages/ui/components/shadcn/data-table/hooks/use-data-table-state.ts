@@ -7,7 +7,8 @@ import {
   splitSearchColumnFilter,
 } from "../data-table-search-column-bridge";
 import { useDataTableUrlState } from "./use-data-table-url-state";
-import { isNumeric, isText } from "../../../../lib/guards";
+import { isNumeric, isObjectValue, isText } from "../../../../lib/guards";
+import type { PrimitiveValue } from "../../../../lib/guards";
 import { functionalUpdate } from "../tanstack";
 
 import type {
@@ -71,7 +72,7 @@ export interface UseDataTableStateReturn {
     onRowSelectionChange: (updater: Updater<RowSelectionState>) => void;
     onPaginationChange: (updater: Updater<PaginationState>) => void;
   };
-  getRowId: (originalRow: RowData, index: number) => string;
+  getRowId: (originalRow: RowData | PrimitiveValue, index: number) => string;
   isUrlStatePending: boolean;
 }
 
@@ -96,10 +97,10 @@ function useEffectiveSearchColumnKey(
 
 /** Shared default row id when consumers do not pass `getRowId` to the table. */
 export function getDefaultDataTableRowId(
-  originalRow: RowData,
+  originalRow: RowData | PrimitiveValue,
   index: number,
 ): string {
-  if (Array.isArray(originalRow)) {
+  if (!isObjectValue(originalRow) || Array.isArray(originalRow)) {
     return String(index);
   }
 
@@ -132,7 +133,7 @@ type TableStateSetters = {
 function buildUseDataTableStateReturn(
   slices: TableStateSlices,
   setters: TableStateSetters,
-  getRowId: (originalRow: RowData, index: number) => string,
+  getRowId: (originalRow: RowData | PrimitiveValue, index: number) => string,
   isUrlStatePending: boolean,
 ): UseDataTableStateReturn {
   const { sorting, columnFilters, columnVisibility, rowSelection, pagination } =

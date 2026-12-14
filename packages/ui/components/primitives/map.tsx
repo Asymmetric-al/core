@@ -754,11 +754,13 @@ export function MapControls({
   }, [map]);
 
   const handleGeolocate = useCallback(() => {
-    if (!("geolocation" in navigator) || !map) {
+    const geolocation: Geolocation | undefined = navigator.geolocation;
+
+    if (geolocation === undefined || !map) {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition((pos) => {
+    geolocation.getCurrentPosition((pos) => {
       map.flyTo({
         center: [pos.coords.longitude, pos.coords.latitude],
         zoom: 14,

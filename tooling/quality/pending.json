@@ -72,12 +72,6 @@
   },
   {
     "rule": "anti-slop/no-conditional-empty-object-spread",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
-  },
-  {
-    "rule": "anti-slop/no-conditional-empty-object-spread",
     "workspace": "scripts",
     "task": "RS-scripts",
     "count": 27
@@ -194,12 +188,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 54
-  },
-  {
-    "rule": "anti-slop/no-runtime-typeof",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 3
   },
   {
     "rule": "anti-slop/no-runtime-typeof",
@@ -1688,12 +1676,6 @@
     "workspace": "packages/eve-runtime",
     "task": "RS-packages-eve-runtime",
     "count": 24
-  },
-  {
-    "rule": "typescript/strict-boolean-expressions",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
   },
   {
     "rule": "typescript/strict-boolean-expressions",

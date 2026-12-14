@@ -1861,7 +1861,7 @@
     },
     {
       "path": "packages/ui/components/primitives/chart-wrappers.tsx",
-      "localSha256": "c4f14be05acafe34a54aa0248694b4f6496988d75df0cd7e0b94f002f9d3613e",
+      "localSha256": "32ef3df5b226c4be4de45dbf4324d178f2c73e05480521edb376ec61be46ada6",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/chart-wrappers.tsx",
@@ -2184,7 +2184,7 @@
     },
     {
       "path": "packages/ui/components/primitives/chart-wrappers.tsx",
-      "sha256": "c4f14be05acafe34a54aa0248694b4f6496988d75df0cd7e0b94f002f9d3613e"
+      "sha256": "32ef3df5b226c4be4de45dbf4324d178f2c73e05480521edb376ec61be46ada6"
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",

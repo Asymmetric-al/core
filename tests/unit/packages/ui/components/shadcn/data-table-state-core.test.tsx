@@ -319,5 +319,7 @@ describe("useDataTableStateCore default getRowId", () => {
     expect(getRowId({ id: "wins", uuid: "loses" }, 9)).toBe("wins");
     expect(getRowId({ name: "no identifier" }, 9)).toBe("9");
     expect(getRowId("not an object", 3)).toBe("3");
+    expect(getRowId(null, 4)).toBe("4");
+    expect(getRowId(undefined, 5)).toBe("5");
   });
 });
