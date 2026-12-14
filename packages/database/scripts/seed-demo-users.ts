@@ -1,7 +1,12 @@
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
 
 import { LOOPBACK_DATABASE_HOSTS } from "../../env/src/database-url.mjs";
+import type { Database } from "../types";
 
 type DemoRole =
   | "admin"
@@ -66,18 +71,27 @@ function toDisplayName(role: DemoRole) {
   return `Demo ${role.charAt(0).toUpperCase()}${role.slice(1)}`;
 }
 
+const platformHealthSchema = z.object({
+  environment: z.unknown(),
+});
+
+export function parsePlatformHealthEnvironment(data: unknown): unknown {
+  const parsed = platformHealthSchema.safeParse(data);
+
+  return parsed.success ? parsed.data.environment : null;
+}
+
 /**
  * Plan 7.5: seed only a database whose environment marker is `disposable`.
  * The marker is read through the release health function, which the service
  * key may call; a database without the function or the marker is refused.
  */
-async function requireDisposableEnvironment(adminClient: SupabaseClient) {
+async function requireDisposableEnvironment(
+  adminClient: SupabaseClient<Database>,
+) {
   const { data, error } = await adminClient.rpc("platform_health");
 
-  const environment =
-    data && typeof data === "object" && "environment" in data
-      ? (data as { environment: unknown }).environment
-      : null;
+  const environment = parsePlatformHealthEnvironment(data);
 
   if (error || environment !== "disposable") {
     throw new Error(
@@ -92,7 +106,9 @@ async function requireDisposableEnvironment(adminClient: SupabaseClient) {
   }
 }
 
-async function resolveTenantId(adminClient: SupabaseClient): Promise<string> {
+async function resolveTenantId(
+  adminClient: SupabaseClient<Database>,
+): Promise<string> {
   const { data, error } = await adminClient
     .from("tenants")
     .select("id")
@@ -107,7 +123,7 @@ async function resolveTenantId(adminClient: SupabaseClient): Promise<string> {
 }
 
 async function listUsersByEmail(
-  adminClient: SupabaseClient,
+  adminClient: SupabaseClient<Database>,
 ): Promise<Map<string, string>> {
   const usersByEmail = new Map<string, string>();
 
@@ -132,7 +148,7 @@ async function listUsersByEmail(
 }
 
 async function upsertProfile(
-  adminClient: SupabaseClient,
+  adminClient: SupabaseClient<Database>,
   input: {
     userId: string;
     email: string;
@@ -185,7 +201,7 @@ async function run() {
     );
   }
 
-  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+  const adminClient = createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
@@ -269,8 +285,14 @@ async function run() {
   console.table(summary);
 }
 
-void run().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : "Unknown error";
-  console.error(`[seed-demo-users] ${message}`);
-  process.exit(1);
-});
+const isMainEntry =
+  typeof process.argv[1] === "string" &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
+
+if (isMainEntry) {
+  void run().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error(`[seed-demo-users] ${message}`);
+    process.exit(1);
+  });
+}

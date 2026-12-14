@@ -4,6 +4,7 @@ import { readWebStudioReleaseHead } from "@asym/api/cms/publish/reads";
 import type { PublishReadClient } from "@asym/api/cms/publish/reads";
 import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
+import { rpcArgs, toJson } from "@asym/database/types";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -30,6 +31,53 @@ import {
 } from "./tenancy/core-session";
 
 import type { Endpoint, PayloadRequest } from "payload";
+
+const sitePublishIntentResponseSchema = z.object({
+  intent_id: z.string(),
+  resolved_reach: z.enum(["listed", "link_only"]),
+});
+
+const withdrawSiteReleaseResponseSchema = z.object({
+  head_id: z.string(),
+  withdrawn_release_id: z.string().nullable().optional(),
+  head_revision: z.coerce.number().optional(),
+});
+
+export function parseSitePublishIntentResponse(value: unknown): {
+  intentId: string;
+  resolvedReach: "listed" | "link_only";
+} | null {
+  const parsed = sitePublishIntentResponseSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    intentId: parsed.data.intent_id.toLowerCase(),
+    resolvedReach: parsed.data.resolved_reach,
+  };
+}
+
+export function parseWithdrawSiteReleaseResponse(value: unknown): {
+  headId: string;
+  withdrawnReleaseId: string | null;
+  headRevision: number;
+} | null {
+  const parsed = withdrawSiteReleaseResponseSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  return {
+    headId: parsed.data.head_id.toLowerCase(),
+    withdrawnReleaseId: parsed.data.withdrawn_release_id
+      ? parsed.data.withdrawn_release_id.toLowerCase()
+      : null,
+    headRevision: parsed.data.head_revision ?? 0,
+  };
+}
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
@@ -353,45 +401,36 @@ export const webStudioPublishEndpoint: Endpoint = {
       );
     }
 
-    const { data: intentData, error: intentError } = await (
-      session.client as unknown as {
-        rpc: (
-          name: "request_site_publish",
-          params: Record<string, unknown>,
-        ) => Promise<{
-          data: unknown;
-          error: {
-            code?: string;
-            message?: string;
-            details?: string;
-            detail?: string;
-          } | null;
-        }>;
-      }
-    ).rpc("request_site_publish", {
-      p_tenant_id: actor.tenantId,
-      p_site_id: siteId,
-      p_page_doc_id: page?.docId ?? null,
-      p_page_version_id: page?.versionId ?? null,
-      p_page_slug: serializedPage?.slug ?? null,
-      p_subject_kind: serializedPage?.subjectKind ?? null,
-      p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
-      p_fund_id: serializedPage?.fundId ?? null,
-      p_referenced_worker_ids: serializedPage?.referencedWorkerIds ?? [],
-      p_referenced_fund_ids: serializedPage?.referencedFundIds ?? [],
-      p_navigation_doc_id: navigation?.docId ?? null,
-      p_navigation_updated_at: navigation?.updatedAt ?? null,
-      p_reach: reach ?? null,
-      p_locale: locale,
-      p_navigation_referenced_worker_ids:
-        serializedNav?.referencedWorkerIds ?? [],
-      p_navigation_referenced_fund_ids: serializedNav?.referencedFundIds ?? [],
-      p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
-      p_navigation_referenced_page_paths:
-        serializedNav?.referencedPagePaths ?? [],
-      p_page_body: serializedPage?.body ?? null,
-      p_navigation_body: serializedNav?.body ?? null,
-    });
+    const { data: intentData, error: intentError } = await session.client.rpc(
+      "request_site_publish",
+      rpcArgs("request_site_publish", {
+        p_tenant_id: actor.tenantId,
+        p_site_id: siteId,
+        p_page_doc_id: page?.docId ?? null,
+        p_page_version_id: page?.versionId ?? null,
+        p_page_slug: serializedPage?.slug ?? null,
+        p_subject_kind: serializedPage?.subjectKind ?? null,
+        p_ministry_assignment_id: serializedPage?.ministryAssignmentId ?? null,
+        p_fund_id: serializedPage?.fundId ?? null,
+        p_referenced_worker_ids: serializedPage?.referencedWorkerIds ?? [],
+        p_referenced_fund_ids: serializedPage?.referencedFundIds ?? [],
+        p_navigation_doc_id: navigation?.docId ?? null,
+        p_navigation_updated_at: navigation?.updatedAt ?? null,
+        p_reach: reach ?? null,
+        p_locale: locale,
+        p_navigation_referenced_worker_ids:
+          serializedNav?.referencedWorkerIds ?? [],
+        p_navigation_referenced_fund_ids:
+          serializedNav?.referencedFundIds ?? [],
+        p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
+        p_navigation_referenced_page_paths:
+          serializedNav?.referencedPagePaths ?? [],
+        p_page_body: serializedPage?.body ? toJson(serializedPage.body) : null,
+        p_navigation_body: serializedNav?.body
+          ? toJson(serializedNav.body)
+          : null,
+      }),
+    );
 
     const initialSources = mergeReferenceSources(
       serializedPage?.referenceSources,
@@ -402,25 +441,13 @@ export const webStudioPublishEndpoint: Endpoint = {
       return mapRpcError(intentError, initialSources);
     }
 
-    const intentRecord =
-      intentData && typeof intentData === "object"
-        ? (intentData as Record<string, unknown>)
-        : null;
+    const parsedIntent = parseSitePublishIntentResponse(intentData);
 
-    const intentId =
-      typeof intentRecord?.intent_id === "string"
-        ? intentRecord.intent_id.toLowerCase()
-        : null;
-
-    const resolvedReach =
-      intentRecord?.resolved_reach === "listed" ||
-      intentRecord?.resolved_reach === "link_only"
-        ? intentRecord.resolved_reach
-        : null;
-
-    if (!intentId || !resolvedReach) {
+    if (!parsedIntent) {
       return json({ error: "Failed to open publish intent." }, 500);
     }
+
+    const { intentId, resolvedReach } = parsedIntent;
 
     const verifiedRead = await readPublishDocuments(req.payload as never, {
       tenantId: actor.tenantId,
@@ -553,17 +580,7 @@ export const webStudioWithdrawEndpoint: Endpoint = {
 
     const session = await openSession(req);
 
-    const { data, error } = await (
-      session.client as unknown as {
-        rpc: (
-          name: "withdraw_site_release",
-          params: Record<string, unknown>,
-        ) => Promise<{
-          data: unknown;
-          error: { code?: string; message?: string } | null;
-        }>;
-      }
-    ).rpc("withdraw_site_release", {
+    const { data, error } = await session.client.rpc("withdraw_site_release", {
       p_tenant_id: actor.tenantId,
       p_site_id: body.value.siteId,
       p_doc_kind: body.value.docKind,
@@ -577,22 +594,14 @@ export const webStudioWithdrawEndpoint: Endpoint = {
       return mapRpcError(error);
     }
 
-    const record =
-      data && typeof data === "object"
-        ? (data as Record<string, unknown>)
-        : null;
+    const parsedWithdraw = parseWithdrawSiteReleaseResponse(data);
 
-    if (!record || typeof record.head_id !== "string") {
+    if (!parsedWithdraw) {
       return json({ error: "Failed to withdraw release." }, 500);
     }
 
     return json({
-      headId: record.head_id.toLowerCase(),
-      withdrawnReleaseId:
-        typeof record.withdrawn_release_id === "string"
-          ? record.withdrawn_release_id.toLowerCase()
-          : null,
-      headRevision: Number(record.head_revision ?? 0),
+      ...parsedWithdraw,
       status: "withdrawn",
     });
   },

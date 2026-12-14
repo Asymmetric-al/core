@@ -2,6 +2,27 @@ import { queryOnce as supabaseQueryOnce } from "@supabase-labs/tanstack-db";
 import { Query } from "@tanstack/db";
 
 import type { createClient } from "../supabase/server";
+import type { Database } from "../types";
+
+type ServerSupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
+const COLLECTION_TABLES = [
+  "post_comments",
+  "donor_feed_preferences",
+  "follower_requests",
+  "missionary_tasks",
+  "pdf_templates",
+  "posts",
+  "tenants",
+] as const satisfies readonly (keyof Database["public"]["Tables"])[];
+
+type CollectionTableName = (typeof COLLECTION_TABLES)[number];
+
+export function isSupportedCollectionTable(
+  value: string,
+): value is CollectionTableName {
+  return (COLLECTION_TABLES as readonly string[]).includes(value);
+}
 
 type QueryOnceCallback = Parameters<typeof supabaseQueryOnce>[0];
 
@@ -75,7 +96,7 @@ interface SupabaseReadResult {
 }
 
 interface SupabaseReadQuery extends PromiseLike<SupabaseReadResult> {
-  eq(column: string, value: unknown): SupabaseReadQuery;
+  eq(column: string, value: NonNullable<unknown>): SupabaseReadQuery;
   neq(column: string, value: unknown): SupabaseReadQuery;
   gt(column: string, value: unknown): SupabaseReadQuery;
   gte(column: string, value: unknown): SupabaseReadQuery;
@@ -276,6 +297,14 @@ function applyWhere(
 
   switch (expression.name) {
     case "eq": {
+      if (value === null) {
+        return query.is(columnName, null);
+      }
+
+      if (value === undefined) {
+        throw new Error("queryOnce eq filter requires a defined value.");
+      }
+
       return query.eq(columnName, value);
     }
 
@@ -339,6 +368,7 @@ function isSimpleSupabaseRead(query: QueryIr): boolean {
 
   return Boolean(
     isNonAggregateCollectionReadShape(query) &&
+    isSupportedCollectionTable(getSourceTableName(query)) &&
     orderBy.every((order) =>
       isSupportedColumnRefExpression(order.expression),
     ) &&
@@ -363,13 +393,11 @@ function hasUnsupportedOrderBy(query: QueryIr): boolean {
   );
 }
 
-async function executeSimpleSupabaseRead<TCallback extends QueryOnceCallback>(
+async function runSimpleCollectionQuery(
+  initialQuery: SupabaseReadQuery,
   query: QueryIr,
-  supabase: QueryOnceSupabaseClient,
-): Promise<Awaited<ReturnType<typeof supabaseQueryOnce<TCallback>>>> {
-  let supabaseQuery = supabase
-    .from(getSourceTableName(query))
-    .select("*") as unknown as SupabaseReadQuery;
+): Promise<SupabaseReadResult> {
+  let supabaseQuery = initialQuery;
 
   for (const whereExpression of query.where ?? []) {
     supabaseQuery = applyWhere(supabaseQuery, whereExpression);
@@ -393,7 +421,81 @@ async function executeSimpleSupabaseRead<TCallback extends QueryOnceCallback>(
     supabaseQuery = supabaseQuery.range(query.offset, end);
   }
 
-  const { data, error } = await supabaseQuery;
+  return await supabaseQuery;
+}
+
+function selectCollectionRows(
+  supabase: ServerSupabaseClient,
+  tableName: CollectionTableName,
+  query: QueryIr,
+): Promise<SupabaseReadResult> {
+  switch (tableName) {
+    case "post_comments": {
+      return runSimpleCollectionQuery(
+        supabase.from("post_comments").select("*"),
+        query,
+      );
+    }
+
+    case "donor_feed_preferences": {
+      return runSimpleCollectionQuery(
+        supabase.from("donor_feed_preferences").select("*"),
+        query,
+      );
+    }
+
+    case "follower_requests": {
+      return runSimpleCollectionQuery(
+        supabase.from("follower_requests").select("*"),
+        query,
+      );
+    }
+
+    case "missionary_tasks": {
+      return runSimpleCollectionQuery(
+        supabase.from("missionary_tasks").select("*"),
+        query,
+      );
+    }
+
+    case "pdf_templates": {
+      return runSimpleCollectionQuery(
+        supabase.from("pdf_templates").select("*"),
+        query,
+      );
+    }
+
+    case "posts": {
+      return runSimpleCollectionQuery(
+        supabase.from("posts").select("*"),
+        query,
+      );
+    }
+
+    case "tenants": {
+      return runSimpleCollectionQuery(
+        supabase.from("tenants").select("*"),
+        query,
+      );
+    }
+  }
+}
+
+async function executeSimpleSupabaseRead<TCallback extends QueryOnceCallback>(
+  query: QueryIr,
+  supabase: ServerSupabaseClient,
+): Promise<Awaited<ReturnType<typeof supabaseQueryOnce<TCallback>>>> {
+  const tableName = getSourceTableName(query);
+
+  if (!isSupportedCollectionTable(tableName)) {
+    throw new Error(`queryOnce does not support table "${tableName}".`);
+  }
+
+  const { data, error } = await selectCollectionRows(
+    supabase,
+    tableName,
+    query,
+  );
 
   if (error) {
     throw error;
@@ -443,8 +545,5 @@ export async function querySupabaseCollectionOnce<
     ) as Promise<Awaited<ReturnType<typeof supabaseQueryOnce<TCallback>>>>);
   }
 
-  return await executeSimpleSupabaseRead<TCallback>(
-    query,
-    client as QueryOnceSupabaseClient,
-  );
+  return await executeSimpleSupabaseRead<TCallback>(query, client);
 }
