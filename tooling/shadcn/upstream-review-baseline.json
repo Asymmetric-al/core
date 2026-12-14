@@ -1906,7 +1906,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "localSha256": "9fc047d5d53b2c70a667d3ad366895da741ad43f0f0db76d2dc573a072ad8ae6",
+      "localSha256": "529696243c1af600f4641428a7ca162ad066553a16a61330e2b20924e30f3ffa",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload.tsx",
@@ -1915,7 +1915,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "3700d7c91ed288c5750860939fa8f9c26bac25c4c87adfa9bcce5eeb5d4bad25",
+      "localSha256": "89e806f62f1a2c6fc4e3d033b9b4f85b07aa8943844205ae990f9d3000c24b57",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -2204,11 +2204,11 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "sha256": "9fc047d5d53b2c70a667d3ad366895da741ad43f0f0db76d2dc573a072ad8ae6"
+      "sha256": "529696243c1af600f4641428a7ca162ad066553a16a61330e2b20924e30f3ffa"
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "3700d7c91ed288c5750860939fa8f9c26bac25c4c87adfa9bcce5eeb5d4bad25"
+      "sha256": "89e806f62f1a2c6fc4e3d033b9b4f85b07aa8943844205ae990f9d3000c24b57"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2628,7 +2628,7 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",
-      "sha256": "e116e3b7681029730e4228097d9812f7c458ff0e5d58f81d4c370f9d9ecf7d4e"
+      "sha256": "eb9e2a7a692d74d3dfdc48398fea787a65c0fdc5aede8297efc0e417d1862075"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/kbd-contrast.test.tsx",
