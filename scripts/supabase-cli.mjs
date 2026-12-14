@@ -20,7 +20,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { parseStatusDatabaseUrl } from "./db/require-disposable-database.mjs";
 import {
@@ -194,7 +193,7 @@ export function parseQueryRows(output) {
   }
 
   if (!Array.isArray(rows)) {
-    throw new Error(
+    throw new TypeError(
       `the CLI printed no rows: ${output.trim().split("\n").pop()?.slice(0, 200) ?? ""}`,
     );
   }

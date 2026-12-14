@@ -170,10 +170,16 @@ export function describeDonationPaymentStatus({
             isFinal: false,
           };
     }
+
+    default: {
+      const unreachableState: never = state;
+
+      throw new Error(`Unsupported payment state: ${String(unreachableState)}`);
+    }
   }
 }
 
-export type PledgeDisplayStatus = "active" | "paused" | "cancelled" | string;
+export type PledgeDisplayStatus = string;
 
 export interface DescribePledgeStatusInput {
   status: PledgeDisplayStatus;

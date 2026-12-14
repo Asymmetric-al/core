@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { harness } from "./fixtures/harness";
+import { fixtureDocument } from "./fixtures/state-fixture";
+import { documentList, editDocument, storedDocument } from "./state-documents";
 import {
   DESTRUCTIVE,
   REFUSAL_MESSAGES,
@@ -17,15 +19,29 @@ import { deriveLanes, deriveSteps, plannedSteps } from "../src/lib/round";
 import { controlArgs } from "../src/server/control";
 
 import type { FixtureState } from "./fixtures/factory-fixture";
+import type { FixtureDocument } from "./fixtures/state-fixture";
+import type { Run } from "../src/lib/contracts";
 
 function edit(
   state: FixtureState,
   issue: number,
-  change: (value: Record<string, unknown>) => Record<string, unknown>,
+  change: (value: FixtureDocument) => FixtureDocument,
 ) {
-  const name = `core/issues/${issue}`;
-  state.set(name, change(state.value(name) ?? {}));
+  editDocument(state, `core/issues/${issue}`, change);
 }
+
+const RUNNING: Run = {
+  id: RUN.repair,
+  workflow_name: "core-deliver",
+  codebase_id: null,
+  status: "running",
+  started_at: "2026-11-11T00:00:00.000Z",
+  completed_at: null,
+  last_activity_at: null,
+  user_message: "",
+  parent_run_id: null,
+  needs_attention: false,
+};
 
 async function available(factory: ReturnType<typeof harness>["factory"]) {
   const snapshot = await factory.snapshot();
@@ -77,7 +93,7 @@ describe("review-only route (I1)", () => {
     }
 
     const steps = deriveSteps("review", {
-      run: {} as never,
+      run: RUNNING,
       nodes: [
         { node_id: "claim", state: "completed" },
         { node_id: "scope", state: "skipped" },
@@ -136,7 +152,7 @@ describe("repair shape (I2)", () => {
     edit(state, 101, (value) => ({
       ...value,
       brief: {
-        ...(value.brief as Record<string, unknown>),
+        ...fixtureDocument.parse(value.brief),
         repair: {
           acceptance: ["[L1] the oracle misses the empty state"],
           implementation: ["[M1] widget label is not announced"],
@@ -166,14 +182,14 @@ describe("repair shape (I2)", () => {
     edit(state, 101, (value) => ({
       ...value,
       brief: {
-        ...(value.brief as Record<string, unknown>),
+        ...fixtureDocument.parse(value.brief),
         repair: { kind: "acceptance", items: ["[L2] wrong expected value"] },
       },
     }));
     edit(state, 102, (value) => ({
       ...value,
       brief: {
-        ...(value.brief as Record<string, unknown>),
+        ...fixtureDocument.parse(value.brief),
         repair: {
           acceptance: [],
           implementation: [],
@@ -197,7 +213,7 @@ describe("repair shape (I2)", () => {
     edit(state, 101, (value) => ({
       ...value,
       brief: {
-        ...(value.brief as Record<string, unknown>),
+        ...fixtureDocument.parse(value.brief),
         repair: { kind: "integrate-base", items: ["Merging conflicts"] },
       },
     }));
@@ -231,7 +247,7 @@ describe("parked rounds (I4)", () => {
     expect(summary?.parked).toEqual({
       areas: ["supabase/migrations"],
       holders: { "supabase/migrations": 102 },
-      at: expect.any(String),
+      at: storedDocument(state, "core/issues/107").updatedAt,
     });
 
     const lane = deriveLanes(
@@ -253,7 +269,7 @@ describe("merges outside the factory (I3)", () => {
       ...value,
       status: "MERGED",
       pr: {
-        ...(value.pr as Record<string, unknown>),
+        ...fixtureDocument.parse(value.pr),
         mergedAt: value.updatedAt,
         mergeCommit: "a".repeat(40),
       },
@@ -270,10 +286,10 @@ describe("merges outside the factory (I3)", () => {
     edit(state, 105, (value) => ({
       ...value,
       assignment: {
-        ...(value.assignment as Record<string, unknown>),
+        ...fixtureDocument.parse(value.assignment),
         endState: "MERGED",
       },
-      pr: { ...(value.pr as Record<string, unknown>), mergedBy: "factory" },
+      pr: { ...fixtureDocument.parse(value.pr), mergedBy: "factory" },
     }));
     const again = await available(factory);
     expect(
@@ -286,10 +302,10 @@ describe("merges outside the factory (I3)", () => {
     edit(state, 105, (value) => ({
       ...value,
       assignment: {
-        ...(value.assignment as Record<string, unknown>),
+        ...fixtureDocument.parse(value.assignment),
         endState: "MERGED",
       },
-      pr: { ...(value.pr as Record<string, unknown>), mergedBy: null },
+      pr: { ...fixtureDocument.parse(value.pr), mergedBy: null },
     }));
     const { factory: data } = await available(factory);
     expect(
@@ -297,9 +313,9 @@ describe("merges outside the factory (I3)", () => {
     ).toBe(true);
     edit(state, 105, (value) => ({
       ...value,
-      history: (value.history as Record<string, unknown>[]).map(
-        ({ external: _, ...entry }) => entry,
-      ),
+      history: documentList
+        .parse(value.history)
+        .map(({ external: _, ...entry }) => entry),
     }));
     const unknown = await available(factory);
     expect(
@@ -312,14 +328,14 @@ describe("merges outside the factory (I3)", () => {
 describe("protected-path authorization (I11)", () => {
   it("shows which protected paths the scope lets an issue reach", async () => {
     const { factory, state } = harness();
-    state.set("core/scope", {
-      ...(state.value("core/scope") ?? {}),
+    editDocument(state, "core/scope", (value) => ({
+      ...value,
       allowProtected: {
         "101": true,
         "102": ["package.json", ".github/**"],
         "103": "everything",
       },
-    });
+    }));
     expect((await factory.issue(101)).allowProtected).toBe(true);
     expect((await factory.issue(102)).allowProtected).toEqual([
       "package.json",
@@ -336,10 +352,10 @@ describe("protected-path authorization (I11)", () => {
 describe("per-issue end states", () => {
   it("shows a queued issue's own end state from the scope", async () => {
     const { factory, state } = harness();
-    state.set("core/scope", {
-      ...(state.value("core/scope") ?? {}),
+    editDocument(state, "core/scope", (value) => ({
+      ...value,
       endStates: { "106": "MERGED" },
-    });
+    }));
     const { factory: data } = await available(factory);
     expect(data.issues.find((issue) => issue.issue === 106)?.endState).toBe(
       "MERGED",
@@ -360,7 +376,7 @@ describe("lifecycle facts", () => {
       workRounds: 3,
       feedbackRounds: 1,
       blocker: {
-        ...(value.blocker as Record<string, unknown>),
+        ...fixtureDocument.parse(value.blocker),
         code: "round-limit",
         route: "repair",
       },
@@ -431,9 +447,8 @@ describe("lifecycle facts", () => {
 
   it("reads parked, reconciled and externally merged rounds in the history", async () => {
     const { factory, state } = harness();
-    edit(state, 105, (value) => ({
-      ...value,
-      history: [
+    edit(state, 105, (value) => {
+      const history: FixtureDocument[] = [
         {
           round: 1,
           run: RUN.history101,
@@ -462,8 +477,10 @@ describe("lifecycle facts", () => {
           external: true,
           summary: "Merged outside the factory. PR #9105 merged",
         },
-      ],
-    }));
+      ];
+
+      return { ...value, history };
+    });
     const detail = await factory.issue(105);
     expect(detail.item?.history.map((entry) => entry.outcome)).toEqual([
       "parked",
@@ -486,7 +503,7 @@ describe("readiness facts", () => {
     edit(state, 107, (value) => ({
       ...value,
       pr: {
-        ...(value.pr as Record<string, unknown>),
+        ...fixtureDocument.parse(value.pr),
         pending: {
           head: "a".repeat(40),
           base: "b".repeat(40),
@@ -499,11 +516,11 @@ describe("readiness facts", () => {
     edit(state, 105, (value) => ({
       ...value,
       assignment: {
-        ...(value.assignment as Record<string, unknown>),
+        ...fixtureDocument.parse(value.assignment),
         endState: "MERGED",
       },
       pr: {
-        ...(value.pr as Record<string, unknown>),
+        ...fixtureDocument.parse(value.pr),
         mergeRequest: {
           head: "7".repeat(40),
           at: value.updatedAt,
@@ -520,7 +537,7 @@ describe("readiness facts", () => {
       base: "b".repeat(40),
       from: "9".repeat(40),
       carried: true,
-      at: expect.any(String),
+      at: storedDocument(state, "core/issues/107").updatedAt,
     });
     const merged = await factory.issue(105);
     expect(merged.item?.pr).toMatchObject({
@@ -685,14 +702,14 @@ describe("reconcile control", () => {
   });
 
   it("explains what stopped a provider-fault recovery and names the control that clears the hold", () => {
-    for (const code of [
-      "no-native-hold",
-      "effects-unreconciled",
-      "containers-unconfirmed",
-      "run-not-ended",
-    ]) {
-      expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
-    }
+    expect(
+      [
+        "no-native-hold",
+        "effects-unreconciled",
+        "containers-unconfirmed",
+        "run-not-ended",
+      ].filter((code) => !REFUSAL_MESSAGES[code]),
+    ).toEqual([]);
 
     expect(REFUSAL_MESSAGES["native-fault-held"]).toMatch(
       /Clear the provider-fault hold/,
@@ -701,36 +718,41 @@ describe("reconcile control", () => {
   });
 
   it("explains the policy refusals without promising what a control cannot do", () => {
-    for (const code of ["policy-current", "not-adoptable"]) {
-      expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
-    }
+    expect(
+      ["policy-current", "not-adoptable"].filter(
+        (code) => !REFUSAL_MESSAGES[code],
+      ),
+    ).toEqual([]);
 
     // Retry never re-binds: the transition is its own control.
     expect(REFUSAL_MESSAGES["policy-changed"]).not.toMatch(/retry re-binds/);
 
-    for (const code of ["policy-changed", "policy-transition-required"]) {
-      expect(REFUSAL_MESSAGES[code], code).toMatch(
-        /Move the issue to the installed release/,
-      );
-    }
+    expect(
+      ["policy-changed", "policy-transition-required"].filter(
+        (code) =>
+          !REFUSAL_MESSAGES[code].includes(
+            "Move the issue to the installed release",
+          ),
+      ),
+    ).toEqual([]);
   });
 
   it("explains every refusal the pack's reconcile and claim can record", () => {
-    for (const code of [
-      "not-active",
-      "lease-live",
-      "run-not-terminal",
-      "run-changed",
-      "run-unconfirmed",
-      "unreconciled-run",
-      "lease-held",
-      "terminal",
-      "no-route",
-      "policy-changed",
-      "assignment-mismatch",
-    ]) {
-      expect(REFUSAL_MESSAGES[code], code).toBeTruthy();
-    }
+    expect(
+      [
+        "not-active",
+        "lease-live",
+        "run-not-terminal",
+        "run-changed",
+        "run-unconfirmed",
+        "unreconciled-run",
+        "lease-held",
+        "terminal",
+        "no-route",
+        "policy-changed",
+        "assignment-mismatch",
+      ].filter((code) => !REFUSAL_MESSAGES[code]),
+    ).toEqual([]);
   });
 
   it("refuses while the round's lease is live and settles a run that ended without recording", async () => {

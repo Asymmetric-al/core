@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 /** Absent or "" → 3; otherwise digits only, ≥ 1 and exact; else null. */
 export const parseAttemptCount = (raw) => {

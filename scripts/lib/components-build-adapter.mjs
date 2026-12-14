@@ -56,9 +56,9 @@ function replaceReviewed(content, rule, relative) {
 
   const coreCount = coreSpans.length;
 
-  const outsideCore = matches.reduce((total, match) => {
-    let count = 0;
+  let outsideCore = 0;
 
+  for (const match of matches) {
     for (
       let at = content.indexOf(match.source);
       at !== -1;
@@ -66,15 +66,14 @@ function replaceReviewed(content, rule, relative) {
     ) {
       if (
         !coreSpans.some(
-          ([start, end]) => at >= start && at + match.source.length <= end,
+          ([spanStart, spanEnd]) =>
+            at >= spanStart && at + match.source.length <= spanEnd,
         )
       ) {
-        count += 1;
+        outsideCore += 1;
       }
     }
-
-    return total + count;
-  }, 0);
+  }
 
   const count = matches.reduce((total, match) => total + match.count, 0);
 

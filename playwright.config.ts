@@ -2,7 +2,9 @@ import path from "node:path";
 
 import { loadEnvConfig } from "@next/env";
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
 
+import { repositoryRoot } from "./playwright.root-dir.cjs";
 import { playwrightSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { nextDevReadyURL } from "./tests/e2e/base-urls";
 import {
@@ -23,7 +25,7 @@ export { shouldReuseExistingServer } from "./tests/e2e/playwright-shared";
 // Skipped under ASYM_USE_CI_ENV_DEFAULTS (hermetic CI simulation) and under
 // Vitest (unit tests import this module and must stay off live secrets).
 if (process.env.ASYM_USE_CI_ENV_DEFAULTS !== "1" && !process.env.VITEST) {
-  loadEnvConfig(__dirname);
+  loadEnvConfig(repositoryRoot);
 }
 
 const DEFAULT_DONOR_PORT = 3005;
@@ -109,19 +111,21 @@ export function getDefaultProjectTestIgnore(
   includeAdminOrEnv: boolean | NodeJS.ProcessEnv = process.env,
 ): string[] {
   const includeAdmin =
-    typeof includeAdminOrEnv === "boolean"
-      ? includeAdminOrEnv
-      : includeAdminOrEnv.PLAYWRIGHT_INCLUDE_ADMIN !== "0";
+    includeAdminOrEnv === true ||
+    (includeAdminOrEnv !== false &&
+      includeAdminOrEnv.PLAYWRIGHT_INCLUDE_ADMIN !== "0");
 
   return includeAdmin
     ? [...DEFAULT_PROJECT_TEST_IGNORE]
     : [...DEFAULT_PROJECT_TEST_IGNORE, ...DONOR_ONLY_ADDITIONAL_TEST_IGNORE];
 }
 
-function getLocalBaseUrlAndPort(defaultPort: number): {
+interface LocalBaseUrlAndPort {
   baseURL: string;
   port: number;
-} {
+}
+
+function getLocalBaseUrlAndPort(defaultPort: number): LocalBaseUrlAndPort {
   const envBase = resolveDonorBaseUrlEnv();
   const envPort = Number(process.env.PLAYWRIGHT_PORT || defaultPort);
 
@@ -135,12 +139,8 @@ function getLocalBaseUrlAndPort(defaultPort: number): {
   try {
     const url = new URL(envBase);
     const isLocalHost = isLocalHostname(url.hostname);
-
-    const portFromUrl = url.port
-      ? Number(url.port)
-      : url.protocol === "https:"
-        ? 443
-        : 80;
+    const defaultProtocolPort = url.protocol === "https:" ? 443 : 80;
+    const portFromUrl = url.port ? Number(url.port) : defaultProtocolPort;
 
     return {
       baseURL: isLocalHost
@@ -288,15 +288,22 @@ const localServers = [
   ...(missionaryServer ? [missionaryServer] : []),
 ];
 
-const webServer =
-  isRemoteBaseUrl || localServers.length === 0
-    ? undefined
-    : localServers.length === 1 && localServers[0] === donorServer
-      ? donorServer
-      : localServers;
+function resolveWebServer() {
+  if (isRemoteBaseUrl || localServers.length === 0) {
+    return null;
+  }
 
-const donorAuthState = path.join(__dirname, ".auth", "donor.json");
-const adminAuthState = path.join(__dirname, ".auth", "admin.json");
+  if (localServers.length === 1 && localServers[0] === donorServer) {
+    return donorServer;
+  }
+
+  return localServers;
+}
+
+const webServer = resolveWebServer();
+
+const donorAuthState = path.join(repositoryRoot, ".auth", "donor.json");
+const adminAuthState = path.join(repositoryRoot, ".auth", "admin.json");
 
 const reportDirectory =
   process.env.PLAYWRIGHT_REPORT_DIR || "playwright-report";
@@ -306,8 +313,8 @@ const runStatusFile = path.join(
   `${path.basename(reportDirectory)}-run-status.json`,
 );
 
-export default defineConfig({
-  globalSetup: path.join(__dirname, "tests", "e2e", "global-setup.ts"),
+const config: PlaywrightTestConfig = {
+  globalSetup: path.join(repositoryRoot, "tests", "e2e", "global-setup.ts"),
   testDir: "./tests/e2e",
   outputDir: process.env.PLAYWRIGHT_REPORT_DIR
     ? path.join("test-results", path.basename(reportDirectory))
@@ -321,11 +328,13 @@ export default defineConfig({
   reporter: [
     // Record finalization before HTML runs; its cleanup cannot remove this sibling.
     [
-      path.join(__dirname, "tests", "e2e", "run-progress-reporter.ts"),
+      path.join(repositoryRoot, "tests", "e2e", "run-progress-reporter.ts"),
       { outputFile: runStatusFile },
     ],
     ["list"],
-    ...playwrightSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...playwrightSummaryReporters(repositoryRoot).map((file): [string] => [
+      file,
+    ]),
     ["html", { outputFolder: reportDirectory }],
     ["json", { outputFile: path.join(reportDirectory, "results.json") }],
   ],
@@ -366,5 +375,10 @@ export default defineConfig({
       testMatch: ["**/mc-contributions-live-query.spec.ts"],
     },
   ],
-  ...(webServer ? { webServer } : {}),
-});
+};
+
+if (webServer) {
+  config.webServer = webServer;
+}
+
+export default defineConfig(config);

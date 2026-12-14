@@ -60,7 +60,7 @@ function SortableHeader({
   align?: "start" | "end";
 }) {
   const sorted = column.getIsSorted();
-  const state = sorted ? SORT_STATE[sorted] : null;
+  const state = sorted === false ? null : SORT_STATE[sorted];
   const Icon = state?.icon ?? ChevronsUpDown;
 
   return (
@@ -122,7 +122,9 @@ export function ReceiptLink({ tx }: { tx: Transaction }) {
       size="sm"
       aria-label={receiptLabel(tx)}
       {...buttonProps}
-      onClick={() => void download(receiptUrl)}
+      onClick={() => {
+        Promise.resolve(download(receiptUrl)).catch(() => undefined);
+      }}
     >
       <Download data-icon="inline-start" aria-hidden />
       Receipt
@@ -233,7 +235,8 @@ export const columns: ColumnDef<Transaction>[] = [
     accessorKey: "type",
     header: "Type",
     enableHiding: true,
-    filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    filterFn: (row, _id, value: readonly string[]) =>
+      Array.isArray(value) && value.includes(row.original.type),
     meta: { label: "Type" },
   },
   {
@@ -248,7 +251,8 @@ export const columns: ColumnDef<Transaction>[] = [
         </Badge>
       );
     },
-    filterFn: (row, id, value) => value.includes(row.getValue(id)),
+    filterFn: (row, _id, value: readonly string[]) =>
+      Array.isArray(value) && value.includes(row.original.status),
     meta: { label: "Status" },
   },
   {

@@ -2,7 +2,6 @@
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const __filename = import.meta.filename;
 const __dirname = import.meta.dirname;
@@ -151,53 +150,6 @@ async function fetchText(url) {
   return response.text();
 }
 
-async function writeSkill({ skillName, repo, ref, sourcePath, license }) {
-  const upstreamContent = await fetchText(rawUrl({ repo, ref, sourcePath }));
-  const content = applyRepoOverlay(skillName, upstreamContent);
-  const skillDir = path.join(skillsRoot, skillName);
-
-  await mkdir(skillDir, { recursive: true });
-  await writeFile(path.join(skillDir, "SKILL.md"), content, "utf-8");
-
-  console.log(
-    `refreshed ${skillName} from ${repo}/${sourcePath} (${ref}, ${license})`,
-  );
-}
-
-async function writeReference({
-  fileName,
-  repo,
-  ref,
-  sourcePath,
-  targetSkillName,
-}) {
-  let referenceText = await fetchText(rawUrl({ repo, ref, sourcePath }));
-
-  if (targetSkillName === "inngest-api" && fileName === "rest-api-v2.md") {
-    const upstreamLink = "(cli-commands.md#insights-sql-over-execution-data)";
-
-    const resolvedLink =
-      "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)";
-
-    if (referenceText.includes(upstreamLink)) {
-      referenceText = referenceText.replace(upstreamLink, resolvedLink);
-    } else if (!referenceText.includes(resolvedLink)) {
-      throw new Error(
-        "Unable to apply Inngest API companion reference overlay; upstream link changed.",
-      );
-    }
-  }
-
-  const referencesDir = path.join(skillsRoot, targetSkillName, "references");
-
-  await mkdir(referencesDir, { recursive: true });
-  await writeFile(path.join(referencesDir, fileName), referenceText, "utf-8");
-
-  console.log(
-    `refreshed ${targetSkillName}/references/${fileName} from ${repo}/${sourcePath} (${ref})`,
-  );
-}
-
 function applyRepoOverlay(skillName, content) {
   let nextContent = content;
 
@@ -282,6 +234,53 @@ right skill is unclear, start with \`docs/ai/skills/inngest/SKILL.md\`.
 - [ ] Upstream source and license attribution remain documented in
       \`docs/ai/skills/inngest/references/upstream.md\`.
 `;
+}
+
+async function writeSkill({ skillName, repo, ref, sourcePath, license }) {
+  const upstreamContent = await fetchText(rawUrl({ repo, ref, sourcePath }));
+  const content = applyRepoOverlay(skillName, upstreamContent);
+  const skillDir = path.join(skillsRoot, skillName);
+
+  await mkdir(skillDir, { recursive: true });
+  await writeFile(path.join(skillDir, "SKILL.md"), content, "utf-8");
+
+  console.log(
+    `refreshed ${skillName} from ${repo}/${sourcePath} (${ref}, ${license})`,
+  );
+}
+
+async function writeReference({
+  fileName,
+  repo,
+  ref,
+  sourcePath,
+  targetSkillName,
+}) {
+  let referenceText = await fetchText(rawUrl({ repo, ref, sourcePath }));
+
+  if (targetSkillName === "inngest-api" && fileName === "rest-api-v2.md") {
+    const upstreamLink = "(cli-commands.md#insights-sql-over-execution-data)";
+
+    const resolvedLink =
+      "(../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data)";
+
+    if (referenceText.includes(upstreamLink)) {
+      referenceText = referenceText.replace(upstreamLink, resolvedLink);
+    } else if (!referenceText.includes(resolvedLink)) {
+      throw new Error(
+        "Unable to apply Inngest API companion reference overlay; upstream link changed.",
+      );
+    }
+  }
+
+  const referencesDir = path.join(skillsRoot, targetSkillName, "references");
+
+  await mkdir(referencesDir, { recursive: true });
+  await writeFile(path.join(referencesDir, fileName), referenceText, "utf-8");
+
+  console.log(
+    `refreshed ${targetSkillName}/references/${fileName} from ${repo}/${sourcePath} (${ref})`,
+  );
 }
 
 function routerSkill() {
@@ -491,8 +490,14 @@ async function main() {
   await writeRouterAndReferences();
 }
 
-main().catch((error) => {
-  console.error("Inngest skill refresh failed");
-  console.error(error);
-  process.exit(1);
-});
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    console.error("Inngest skill refresh failed");
+    console.error(error);
+    process.exit(1);
+  }
+}
+
+runCli();

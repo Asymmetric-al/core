@@ -3,9 +3,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { isRetryable } from "../src/lib/factory";
 import {
+  controlResultSchema,
   interpret,
   processControlRunner,
   requestIds,
@@ -17,8 +19,10 @@ import {
   readFactoryPolicy,
 } from "../src/server/factory-config";
 import { argvText, runProcess } from "../src/server/process";
+import type { FixtureDocument } from "./fixtures/state-fixture";
+import type { ControlRun } from "../src/server/control";
 import type { ProcessRunner } from "../src/server/process";
-import { StateUnavailable, cliStateReader } from "../src/server/state";
+import { StateUnavailableError, cliStateReader } from "../src/server/state";
 
 function recorder(stdout: string, code: number | null = 0) {
   const calls: {
@@ -117,14 +121,11 @@ describe("factory configuration file (owners and admission limit)", () => {
     }
   });
 
-  function configFile(content: unknown) {
+  function configFile(text: string) {
     const folder = mkdtempSync(path.join(os.tmpdir(), "factory-policy-"));
     folders.push(folder);
     const file = path.join(folder, "core-factory.json");
-    writeFileSync(
-      file,
-      typeof content === "string" ? content : JSON.stringify(content),
-    );
+    writeFileSync(file, text);
 
     return file;
   }
@@ -135,11 +136,13 @@ describe("factory configuration file (owners and admission limit)", () => {
   });
 
   it("reads the owner aliases and limits.admittedIssues from the file", async () => {
-    const file = configFile({
-      version: 1,
-      owners: { ops: owner("ops-login"), conrad: owner("conrad-login") },
-      limits: { admittedIssues: 3, maxRounds: 8 },
-    });
+    const file = configFile(
+      JSON.stringify({
+        version: 1,
+        owners: { ops: owner("ops-login"), conrad: owner("conrad-login") },
+        limits: { admittedIssues: 3, maxRounds: 8 },
+      }),
+    );
 
     await expect(readFactoryPolicy(file)).resolves.toEqual({
       owners: ["ops", "conrad"],
@@ -166,7 +169,7 @@ describe("factory configuration file (owners and admission limit)", () => {
 
   it("reports each missing or invalid field as unavailable on its own", async () => {
     const noLimit = await readFactoryPolicy(
-      configFile({ owners: { conrad: owner("c") } }),
+      configFile(JSON.stringify({ owners: { conrad: owner("c") } })),
     );
 
     expect(noLimit.owners).toEqual(["conrad"]);
@@ -177,10 +180,12 @@ describe("factory configuration file (owners and admission limit)", () => {
       expect(
         (
           await readFactoryPolicy(
-            configFile({
-              owners: { conrad: owner("c") },
-              limits: { admittedIssues },
-            }),
+            configFile(
+              JSON.stringify({
+                owners: { conrad: owner("c") },
+                limits: { admittedIssues },
+              }),
+            ),
           )
         ).capacity,
       ).toBeNull();
@@ -194,7 +199,7 @@ describe("factory configuration file (owners and admission limit)", () => {
       { conrad: "c" },
     ]) {
       const policy = await readFactoryPolicy(
-        configFile({ owners, limits: { admittedIssues: 2 } }),
+        configFile(JSON.stringify({ owners, limits: { admittedIssues: 2 } })),
       );
 
       expect(policy.owners).toBeNull();
@@ -275,7 +280,9 @@ describe("Archon CLI state reader", () => {
     const run: ProcessRunner = async (argv) => {
       running += 1;
       peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
       running -= 1;
 
       return {
@@ -307,12 +314,12 @@ describe("Archon CLI state reader", () => {
   it("fails closed without leaking stderr, and refuses unexpected names", async () => {
     const failing = recorder("", 2);
 
-    const error = await cliStateReader(config, failing.run)
-      .get("core/factory")
-      .catch((error_) => error_);
+    const failed = cliStateReader(config, failing.run).get("core/factory");
 
-    expect(error).toBeInstanceOf(StateUnavailable);
-    expect(error.message).toBe("Factory state read failed (Archon CLI exit 2)");
+    await expect(failed).rejects.toBeInstanceOf(StateUnavailableError);
+    await expect(failed).rejects.toThrow(
+      /^Factory state read failed \(Archon CLI exit 2\)$/,
+    );
 
     const other = recorder(
       JSON.stringify({ name: "core/scope", revision: 1, value: {} }),
@@ -356,10 +363,12 @@ describe("control.mjs runner", () => {
   });
 
   it("interprets every documented result shape", () => {
-    const run = (
-      json: Record<string, unknown> | null,
-      exit: number | null = 0,
-    ) => ({ exit, json, timedOut: false, overflow: false });
+    const run = (json: ControlRun["json"], exit: number | null = 0) => ({
+      exit,
+      json,
+      timedOut: false,
+      overflow: false,
+    });
 
     expect(interpret("factory", run({ ok: true, revision: 3 })).outcome).toBe(
       "applied",
@@ -420,12 +429,11 @@ describe("control.mjs runner", () => {
   });
 
   it("interprets cancel-run: terminal run, executor containers and the held issue", () => {
-    const run = (json: Record<string, unknown>) => ({
-      exit: json.ok ? 0 : 2,
-      json,
-      timedOut: false,
-      overflow: false,
-    });
+    const run = (raw: FixtureDocument) => {
+      const json = controlResultSchema.parse(raw);
+
+      return { exit: json.ok ? 0 : 2, json, timedOut: false, overflow: false };
+    };
 
     const done = interpret(
       "cancel-run",
@@ -563,5 +571,42 @@ describe("process runner", () => {
     );
 
     expect(ran).toMatchObject({ code: 0, stdout: "ok", spawnFailed: false });
+  });
+
+  it("passes the process its own environment and never the Console's NODE_ENV", async () => {
+    const childEnvironment = async (env: Record<string, string>) => {
+      const result = await runProcess(
+        [
+          process.execPath,
+          "-e",
+          "process.stdout.write(JSON.stringify(process.env))",
+        ],
+        { env, cwd: process.cwd(), timeoutMs: 20_000, maxOutput: 10_000 },
+      );
+
+      return z.record(z.string(), z.string()).parse(JSON.parse(result.stdout));
+    };
+
+    const base = {
+      PATH: "",
+      SystemRoot: process.env.SystemRoot ?? "",
+      CONSOLE_PROBE: "set",
+    };
+
+    expect(process.env).toMatchObject({ NODE_ENV: "test", VITEST: "true" });
+
+    const plain = await childEnvironment(base);
+
+    expect(plain).toMatchObject(base);
+    expect(plain).not.toHaveProperty("NODE_ENV");
+    expect(plain).not.toHaveProperty("VITEST");
+
+    const production = await childEnvironment({
+      ...base,
+      NODE_ENV: "production",
+    });
+
+    expect(production).toMatchObject({ ...base, NODE_ENV: "production" });
+    expect(production).not.toHaveProperty("VITEST");
   });
 });

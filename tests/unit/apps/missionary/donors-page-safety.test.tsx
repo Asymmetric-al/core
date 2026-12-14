@@ -362,4 +362,130 @@ describe("Partner detail header", () => {
     expectExplainedDisabled("Call", "Anonymous partners can’t be called");
     expectExplainedDisabled("Email", "Anonymous partners can’t be emailed");
   });
+
+  it("preserves non-standard recurring pledge statuses and activity types verbatim", () => {
+    mocks.rows = [
+      {
+        ...donor(1),
+        has_active_pledge: true,
+        activities: [
+          {
+            id: "act-custom",
+            type: "sms_followup",
+            date: "2026-01-10T00:00:00.000Z",
+            title: "Text check-in",
+            currency: null,
+          },
+        ],
+        recurring_donations: [
+          {
+            id: "rec-past-due",
+            amount: 5000,
+            currency: "USD",
+            frequency: "Monthly",
+            status: "past_due",
+            start_date: "2026-01-01T00:00:00.000Z",
+            total_paid: 5000,
+            total_expected: 60_000,
+            payments_completed: 1,
+            payments_remaining: 11,
+          },
+          {
+            id: "rec-mixed",
+            amount: 2500,
+            currency: "USD",
+            frequency: "Monthly",
+            status: "Active",
+            start_date: "2026-01-01T00:00:00.000Z",
+            total_paid: 2500,
+            total_expected: 30_000,
+            payments_completed: 1,
+            payments_remaining: 11,
+          },
+        ],
+      },
+    ];
+
+    function RawDonorProbe() {
+      const view = useDonorsPageViewFields();
+      const first = view.donors.all[0];
+
+      return (
+        <>
+          <output data-testid="pledge-statuses">
+            {(first?.recurring_donations ?? [])
+              .map((entry) => entry.status)
+              .join(",")}
+          </output>
+          <output data-testid="activity-types">
+            {(first?.activities ?? []).map((entry) => entry.type).join(",")}
+          </output>
+        </>
+      );
+    }
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DonorsPageViewProvider>
+          <ActionsProbe />
+          <RawDonorProbe />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("pledge-statuses").textContent).toBe(
+      "past_due,Active",
+    );
+    expect(screen.getByTestId("activity-types").textContent).toBe(
+      "sms_followup",
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select first partner" }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+    expect(screen.getByText("past_due")).toBeTruthy();
+    expect(screen.getAllByText("Active").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText("cancelled")).toBeNull();
+  });
+
+  it("reports clipboard rejections via reportError instead of swallowing them", async () => {
+    const clipboardError = new Error("Clipboard denied");
+    const reportErrorSpy = vi.fn();
+    vi.stubGlobal("reportError", reportErrorSpy);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: vi.fn().mockRejectedValue(clipboardError),
+      },
+    });
+
+    function CopyProbe() {
+      const view = useDonorsPageViewFields();
+
+      return (
+        <button
+          type="button"
+          onClick={() => view.actions.copyToClipboard("a@example.org", "Email")}
+        >
+          Trigger copy
+        </button>
+      );
+    }
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DonorsPageViewProvider>
+          <CopyProbe />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Trigger copy" }));
+
+    await waitFor(() => {
+      expect(reportErrorSpy).toHaveBeenCalledWith(clipboardError);
+    });
+  });
 });

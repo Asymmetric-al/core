@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
 import { APPS, resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { assertNoReleaseBlockers } from "./release-blockers.mjs";
@@ -15,14 +14,17 @@ const RELEASE_REASON_ENV = "ASYM_RELEASE_PRODUCTION_REASON";
 const DIFF_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, {
+  const spawnOptions = {
     encoding: "utf-8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     env: options.env ?? process.env,
-    ...(options.maxBuffer === undefined
-      ? {}
-      : { maxBuffer: options.maxBuffer }),
-  });
+  };
+
+  if (options.maxBuffer !== undefined) {
+    spawnOptions.maxBuffer = options.maxBuffer;
+  }
+
+  const result = spawnSync(command, args, spawnOptions);
 
   if (result.error) {
     throw new Error(
@@ -278,8 +280,10 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.filename === process.argv[1]) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(`release:production failed: ${error.message}`);
     process.exitCode = 1;
-  });
+  }
 }

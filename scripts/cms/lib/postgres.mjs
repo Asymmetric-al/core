@@ -47,6 +47,7 @@ export function assertProjectCaFile(file) {
   } catch (error) {
     throw new Error(
       `PGSSLROOTCERT names a file that cannot be read (${error?.code ?? "error"}). Set it to a file holding the project's CA certificate, the PEM from its Database settings.`,
+      { cause: error },
     );
   }
 
@@ -125,7 +126,9 @@ function getPsqlConnection(databaseUrl) {
     try {
       assertProjectCaFile(env.PGSSLROOTCERT);
     } catch (error) {
-      throw new Error(`CMS database connection is refused: ${error.message}`);
+      throw new Error(`CMS database connection is refused: ${error.message}`, {
+        cause: error,
+      });
     }
   }
 

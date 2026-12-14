@@ -1,5 +1,3 @@
-import { POSTED_GIFT_MUTATION_UNAVAILABLE_REASON } from "./action-availability";
-import type { LineBasedRefundApprovalBlock } from "./action-availability";
 import "./operations";
 import { isFailedProviderOutcomeStatus } from "./types";
 import { ApiHttpError } from "../../shared/http-errors";
@@ -10,7 +8,6 @@ import type {
   ContributionOperationAuditEventInput,
   ContributionProviderOutcome,
   RefundRecordContext,
-  CorrectionRequestApprovalContext,
 } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
@@ -236,29 +233,6 @@ export async function loadContributionRefundAttempt(input: {
   return attempt;
 }
 
-type ClaimRefundAttemptLockedRow = ContributionRefundAttemptRow & {
-  reused?: boolean;
-  decision_recorded?: boolean;
-};
-
-type LockedRefundRpcClient = {
-  rpc(
-    fn: "claim_contribution_refund_attempt_locked",
-    args: {
-      p_tenant_id: string;
-      p_donation_id: string;
-      p_requested_amount: number;
-      p_idempotency_key: string;
-      p_correction_request_id: string | null;
-      p_decider_profile_id: string | null;
-      p_decision_reason: string | null;
-    },
-  ): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message?: string; details?: string } | null;
-  }>;
-};
-
 export function refundInProgress(context?: RefundRecoveryContext | null) {
   if (context?.needsPerson) {
     return new ApiHttpError(
@@ -271,211 +245,6 @@ export function refundInProgress(context?: RefundRecoveryContext | null) {
     409,
     "This refund is in progress. Its provider outcome will be checked automatically.",
   );
-}
-
-export async function claimContributionRefundAttempt(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  donationId: string;
-  requestedAmount: number;
-  idempotencyKey: string;
-  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-}): Promise<{
-  attempt: ContributionRefundAttempt;
-  reused: boolean;
-  decisionRecorded: boolean;
-}> {
-  const { data, error } = await (
-    input.supabaseAdmin as unknown as LockedRefundRpcClient
-  ).rpc("claim_contribution_refund_attempt_locked", {
-    p_tenant_id: input.tenantId,
-    p_donation_id: input.donationId,
-    p_requested_amount: input.requestedAmount,
-    p_idempotency_key: input.idempotencyKey,
-    p_correction_request_id: input.correctionRequestApproval?.requestId ?? null,
-    p_decider_profile_id:
-      input.correctionRequestApproval?.deciderProfileId ?? null,
-    p_decision_reason: input.correctionRequestApproval?.decisionReason ?? null,
-  });
-
-  if (error) {
-    const raw = (error.message ?? "").trim();
-
-    if (raw === "posted_gift_mutation_refused") {
-      throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
-    }
-
-    if (
-      error.code === "23514" &&
-      raw === "Refund exceeds the unreserved balance."
-    ) {
-      throw new ApiHttpError(409, raw);
-    }
-
-    if (raw === "gift_refund_needs_review") {
-      throw refundInProgress({
-        approvalId: null,
-        needsPerson: true,
-        reason: error.details,
-      });
-    }
-
-    if (raw === "gift_refund_still_unresolved") {
-      throw new ApiHttpError(
-        409,
-        "A refund of this gift is still being confirmed.",
-      );
-    }
-
-    if (raw === "refund_attempt_conflict") {
-      throw new ApiHttpError(409, REFUND_ATTEMPT_CONFLICT_MESSAGE);
-    }
-
-    if (raw === "correction_request_already_decided") {
-      throw new ApiHttpError(
-        409,
-        "This correction request was decided concurrently. Reload to see the outcome.",
-      );
-    }
-
-    if (raw === "correction_request_mismatch") {
-      throw new ApiHttpError(
-        409,
-        "Approved correction request does not match this contribution action.",
-      );
-    }
-
-    if (raw === "correction_request_not_found") {
-      throw new ApiHttpError(404, "Correction request not found.");
-    }
-
-    if (raw === "contribution_not_found") {
-      throw new ApiHttpError(404, "Contribution not found.");
-    }
-
-    throw new Error(
-      `contribution_refund_attempt_claim_failed: ${error.message ?? "rpc error"}`,
-    );
-  }
-
-  const row = (Array.isArray(data) ? data[0] : data) as
-    | ClaimRefundAttemptLockedRow
-    | null
-    | undefined;
-
-  if (!row || !isRecord(row)) {
-    throw new Error(
-      "contribution_refund_attempt_claim_failed: claimed row was not returned",
-    );
-  }
-
-  if (row.reused && row.state === "claimed") {
-    throw refundInProgress(row.recovery_context);
-  }
-
-  return {
-    attempt: mapContributionRefundAttempt(row),
-    reused: row.reused === true,
-    decisionRecorded: row.decision_recorded === true,
-  };
-}
-
-export async function loadLineBasedRefundApprovalBlock(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  donationId: string;
-  recentAuditEvents?: {
-    operation?: unknown;
-    reason?: unknown;
-    downstream_effects?: unknown;
-  }[];
-}): Promise<LineBasedRefundApprovalBlock> {
-  const { data, error } = await input.supabaseAdmin
-    .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .select("id, state, provider_outcome, recovery_context")
-    .eq("tenant_id", input.tenantId)
-    .eq("donation_id", input.donationId);
-
-  if (error) {
-    throw new Error(
-      `contribution_refund_attempt_load_failed: ${error.message}`,
-    );
-  }
-
-  let hasReservedOrPending = false;
-  const claimedIds = new Set<string>();
-  let recoveryReason: string | undefined;
-
-  const rows = Array.isArray(data) ? data : [];
-
-  for (const row of rows) {
-    const state = asString(row.state);
-
-    const outcomeStatus = isRecord(row.provider_outcome)
-      ? asString(row.provider_outcome.status)
-      : null;
-
-    const recoveryContext = isRecord(row.recovery_context)
-      ? row.recovery_context
-      : null;
-
-    const recoveryNeedsPerson = Boolean(recoveryContext?.needsPerson);
-    const recoveryReasonValue = asString(recoveryContext?.reason);
-
-    if (
-      recoveryNeedsPerson &&
-      recoveryReasonValue &&
-      (state === "claimed" ||
-        (outcomeStatus &&
-          LEGACY_REFUND_REVIEW_STATUSES.includes(outcomeStatus)))
-    ) {
-      return { recoveryReason: recoveryReasonValue };
-    }
-
-    if (
-      state === "claimed" ||
-      (state === "finalized" &&
-        (outcomeStatus === "pending" || outcomeStatus === "requires_action"))
-    ) {
-      hasReservedOrPending = true;
-
-      if (state === "claimed" && row.id) {
-        claimedIds.add(row.id);
-
-        if (recoveryReasonValue) {
-          recoveryReason = recoveryReasonValue;
-        }
-      }
-    } else if (
-      state === "finalized" &&
-      outcomeStatus !== "failed" &&
-      outcomeStatus !== "canceled"
-    ) {
-      return "refunded";
-    }
-  }
-
-  if (recoveryReason) {
-    return { recoveryReason };
-  }
-
-  for (const event of input.recentAuditEvents ?? []) {
-    if (
-      event.operation !== "refund" ||
-      typeof event.reason !== "string" ||
-      !isRecord(event.downstream_effects)
-    ) {
-      continue;
-    }
-
-    const id = event.downstream_effects.refundAttemptId;
-
-    if (typeof id === "string" && claimedIds.has(id)) {
-      return { recoveryReason: event.reason };
-    }
-  }
-
-  return hasReservedOrPending ? "reserved_or_pending" : null;
 }
 
 type FinalizeRefundAttemptLockedRow = ContributionRefundAttemptRow & {
@@ -662,52 +431,6 @@ export async function loadContributionRefundAttemptByProviderReference(input: {
   return data
     ? mapContributionRefundAttempt(data as ContributionRefundAttemptRow)
     : null;
-}
-
-export async function linkPendingContributionRefundAttemptToCorrection(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  providerReferenceId: string;
-  correctionId: string;
-}): Promise<ContributionRefundAttempt> {
-  const attempt = await loadContributionRefundAttemptByProviderReference(input);
-
-  if (attempt?.correctionId === input.correctionId) {
-    return attempt;
-  }
-
-  const outcomeStatus = attempt?.providerOutcome?.status;
-
-  if (
-    !attempt ||
-    attempt.state !== "finalized" ||
-    (outcomeStatus !== "pending" && outcomeStatus !== "requires_action")
-  ) {
-    throw new Error("pending_contribution_refund_attempt_not_found");
-  }
-
-  if (attempt.correctionId) {
-    throw new Error("contribution_refund_attempt_correction_conflict");
-  }
-
-  const timestamp = new Date().toISOString();
-
-  const { data, error } = await input.supabaseAdmin
-    .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
-    .update({ correction_id: input.correctionId, updated_at: timestamp })
-    .eq("id", attempt.id)
-    .eq("tenant_id", input.tenantId)
-    .is("correction_id", null)
-    .select("*")
-    .maybeSingle();
-
-  if (error || !data) {
-    throw new Error(
-      `contribution_refund_attempt_link_failed: ${error?.message ?? "missing row"}`,
-    );
-  }
-
-  return mapContributionRefundAttempt(data as ContributionRefundAttemptRow);
 }
 
 export async function listLegacyRefundsForReview(input: {

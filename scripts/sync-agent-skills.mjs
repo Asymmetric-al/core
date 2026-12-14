@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import {
-  access,
   cp,
   lstat,
   mkdir,
@@ -13,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   annotateSecretScannerMentions,
   SECRET_SCANNER_SKIP_SUFFIXES,
@@ -225,6 +224,12 @@ function getSkillFilePathUnderRoot(targetRoot, skillName, relativePath) {
   return targetPath;
 }
 
+function getErrorCode(error) {
+  return typeof error === "object" && error !== null && "code" in error
+    ? String(error.code)
+    : "";
+}
+
 function isVendoredSkillJunkName(name) {
   return (
     name === "Archive.zip" ||
@@ -279,12 +284,6 @@ async function overlayDirectory(sourceDir, targetDir) {
       },
     );
   }
-}
-
-function getErrorCode(error) {
-  return typeof error === "object" && error !== null && "code" in error
-    ? String(error.code)
-    : "";
 }
 
 function getTemporarySiblingPath(targetDir, label) {
@@ -361,7 +360,7 @@ async function renameWithRetry(fromPath, toPath) {
         throw error;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await delay(delayMs);
       delayMs = Math.min(delayMs * 2, 800);
     }
   }
@@ -383,7 +382,7 @@ async function rmWithRetry(targetPath) {
         throw error;
       }
 
-      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await delay(delayMs);
       delayMs = Math.min(delayMs * 2, 800);
     }
   }
@@ -446,6 +445,7 @@ async function swapStagedDirectory(stagingDir, targetDir) {
         throw new AggregateError(
           [error, restoreError],
           `Failed to restore ${targetDir}; complete backup retained at ${backupDir}`,
+          { cause: restoreError },
         );
       }
 
@@ -463,6 +463,7 @@ async function swapStagedDirectory(stagingDir, targetDir) {
         throw new AggregateError(
           [error, restoreError],
           `Failed to restore ${targetDir} from backup ${backupDir} after swap error`,
+          { cause: restoreError },
         );
       }
     }
@@ -556,7 +557,7 @@ async function readCanonicalManifest(targetRoot) {
         assertSafeCanonicalSkillDirName(skillName, "canonical file manifest");
 
         if (!Array.isArray(filePaths)) {
-          throw new Error(
+          throw new TypeError(
             `Invalid canonical file manifest for ${JSON.stringify(skillName)}`,
           );
         }
@@ -741,6 +742,7 @@ async function listCanonicalSkillsForSync() {
     if (errorCode === "ENOENT") {
       throw new Error(
         `Canonical skill source directory not found: ${path.relative(repoRoot, sourceRoot)}`,
+        { cause: error },
       );
     }
 
@@ -778,11 +780,9 @@ async function syncCanonicalSkill(skillName) {
     const targetDir = path.join(targetRoot, skillName);
     await mkdir(targetRoot, { recursive: true });
 
-    if (fullyManagedCanonicalSkills.has(skillName)) {
-      await replaceDirectory(sourceDir, targetDir);
-    } else {
-      await overlayDirectory(sourceDir, targetDir);
-    }
+    await (fullyManagedCanonicalSkills.has(skillName)
+      ? replaceDirectory(sourceDir, targetDir)
+      : overlayDirectory(sourceDir, targetDir));
 
     console.log(`synced ${skillName} -> ${path.relative(repoRoot, targetDir)}`);
   }
@@ -1024,11 +1024,11 @@ async function restoreEcosystemCoreGuidance() {
   );
 }
 
-async function mirrorDirectoryTree(sourceRoot, targetRoot, label) {
+async function mirrorDirectoryTree(mirrorSourceRoot, targetRoot, label) {
   let entries;
 
   try {
-    entries = await readdir(sourceRoot, { withFileTypes: true });
+    entries = await readdir(mirrorSourceRoot, { withFileTypes: true });
   } catch (error) {
     const errorCode =
       typeof error === "object" && error !== null && "code" in error
@@ -1037,14 +1037,14 @@ async function mirrorDirectoryTree(sourceRoot, targetRoot, label) {
 
     if (errorCode === "ENOENT") {
       console.warn(
-        `skipped ${label} mirror: source missing ${path.relative(repoRoot, sourceRoot)}`,
+        `skipped ${label} mirror: source missing ${path.relative(repoRoot, mirrorSourceRoot)}`,
       );
 
       return;
     }
 
     throw new Error(
-      `Unable to read ${label} mirror source: ${path.relative(repoRoot, sourceRoot)}`,
+      `Unable to read ${label} mirror source: ${path.relative(repoRoot, mirrorSourceRoot)}`,
       { cause: error },
     );
   }
@@ -1052,7 +1052,7 @@ async function mirrorDirectoryTree(sourceRoot, targetRoot, label) {
   // Skip self-copy when the source already resolves to the target.
   try {
     const [sourceResolved, targetResolved] = await Promise.all([
-      realpath(sourceRoot),
+      realpath(mirrorSourceRoot),
       realpath(targetRoot),
     ]);
 
@@ -1066,7 +1066,7 @@ async function mirrorDirectoryTree(sourceRoot, targetRoot, label) {
   }
 
   // Full replace so deletions in the source propagate and no stale files remain.
-  await replaceDirectory(sourceRoot, targetRoot);
+  await replaceDirectory(mirrorSourceRoot, targetRoot);
   console.log(
     `mirrored ${label} (${entries.length}) -> ${path.relative(repoRoot, targetRoot)}`,
   );
@@ -1265,8 +1265,14 @@ async function main() {
   console.log("agent skill sync complete");
 }
 
-main().catch((error) => {
-  console.error("agent skill sync failed");
-  console.error(error);
-  process.exit(1);
-});
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    console.error("agent skill sync failed");
+    console.error(error);
+    process.exit(1);
+  }
+}
+
+runCli();

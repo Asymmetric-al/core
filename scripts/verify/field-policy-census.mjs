@@ -17,7 +17,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";
 
@@ -112,6 +111,16 @@ export const HOST_PROJECTION_FLOORS = Object.freeze({
 });
 
 /** Problems found in the manifest alone, without a database. */
+function recordColumnsOf(manifest, record) {
+  if (Object.hasOwn(manifest.record_types ?? {}, record)) {
+    return manifest.record_types[record];
+  }
+
+  return Object.hasOwn(manifest.derived_record_types ?? {}, record)
+    ? manifest.derived_record_types[record]
+    : null;
+}
+
 export function manifestProblems(manifest, { root = repoRoot } = {}) {
   const problems = [];
   const fail = (code, detail) => problems.push(`${code} ${detail}`);
@@ -124,7 +133,7 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
     fail("CATEGORIES", `must be exactly ${CATEGORIES.join(", ")}`);
   }
 
-  const processors = new Set(manifest.processor_identifiers ?? []);
+  const processors = new Set(manifest.processor_identifiers);
 
   if (processors.size !== 6) {
     fail("PROCESSORS", "processor_identifiers must list the six Stripe fields");
@@ -270,11 +279,7 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
   for (const [key, reviewed] of Object.entries(HOST_PROJECTION_FLOORS)) {
     const [record, field] = key.split(".");
 
-    const columns = Object.hasOwn(manifest.record_types ?? {}, record)
-      ? manifest.record_types[record]
-      : Object.hasOwn(manifest.derived_record_types ?? {}, record)
-        ? manifest.derived_record_types[record]
-        : null;
+    const columns = recordColumnsOf(manifest, record);
 
     if (!columns) {
       continue;
@@ -322,16 +327,16 @@ export function catalogSql(manifest) {
     IDENTIFIER.test(name),
   );
 
-  const absent = Object.entries(manifest.reserved_record_types ?? {})
-    .filter(
-      ([name, entry]) => entry?.physically_absent && IDENTIFIER.test(name),
-    )
-    .map(([name]) => name)
-    .concat(
-      Object.keys(manifest.derived_record_types ?? {}).filter((name) =>
-        IDENTIFIER.test(name),
-      ),
-    );
+  const absent = [
+    ...Object.entries(manifest.reserved_record_types ?? {})
+      .filter(
+        ([name, entry]) => entry?.physically_absent && IDENTIFIER.test(name),
+      )
+      .map(([name]) => name),
+    ...Object.keys(manifest.derived_record_types ?? {}).filter((name) =>
+      IDENTIFIER.test(name),
+    ),
+  ];
 
   const list = (values) =>
     `array[${values.map((value) => `'${value}'`).join(",")}]::text[]`;
@@ -386,7 +391,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 export function catalogProblems(manifest, catalog) {
   const problems = [];
   const fail = (code, detail) => problems.push(`${code} ${detail}`);
-  const present = new Set(catalog.relations ?? []);
+  const present = new Set(catalog.relations);
 
   for (const recordType of Object.keys(manifest.record_types ?? {})) {
     if (!present.has(recordType)) {
@@ -445,15 +450,18 @@ export function catalogProblems(manifest, catalog) {
       type: entry.type,
       nullable: entry.nullable,
       generated: entry.generated ?? null,
-      ...("default" in entry ? { default: entry.default } : {}),
     };
 
     const got = {
       type: column.type,
       nullable: column.nullable,
       generated: column.generated ?? null,
-      ...("default" in entry ? { default: column.default ?? null } : {}),
     };
+
+    if ("default" in entry) {
+      want.default = entry.default;
+      got.default = column.default ?? null;
+    }
 
     if (!same(want, got)) {
       fail(

@@ -62,7 +62,7 @@ function callGh(run, args) {
   return String(result.stdout ?? "");
 }
 
-const ISSUE_STATES = ["open", "closed"];
+const ISSUE_STATES = new Set(["open", "closed"]);
 
 function parseIssue(line) {
   const issue = JSON.parse(line);
@@ -71,7 +71,7 @@ function parseIssue(line) {
     !Number.isInteger(issue?.number) ||
     typeof issue.title !== "string" ||
     typeof issue.html_url !== "string" ||
-    !ISSUE_STATES.includes(issue.state) ||
+    !ISSUE_STATES.has(issue.state) ||
     !("pull_request" in issue) ||
     (issue.pull_request !== null &&
       (typeof issue.pull_request !== "object" ||

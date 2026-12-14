@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
+import { z } from "zod";
 
 import type { TaskPartner } from "./task-partner-select";
 import type { Task, TaskPriority, TaskStatus, TaskType } from "../types";
@@ -31,21 +32,78 @@ export interface MissionaryTaskWrite {
   donor_id: string | null;
 }
 
-export class TaskRouteRefused extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string | undefined,
-  ) {
+export class TaskRouteRefusedError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+
+  constructor(message: string, status: number, code: string | undefined) {
     super(message);
-    this.name = "TaskRouteRefused";
+    this.name = "TaskRouteRefusedError";
+    this.status = status;
+    this.code = code;
   }
 }
+
+export { TaskRouteRefusedError as TaskRouteRefused };
+
+const TaskDonorSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  email: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value ?? undefined),
+  avatar_url: z.string().nullable().optional(),
+});
+
+const TaskSchema = z.looseObject({
+  id: z.string(),
+  donor_id: z.string().nullable().optional(),
+  donor: TaskDonorSchema.nullable().optional(),
+  title: z.string(),
+  description: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  task_type: z.enum([
+    "call",
+    "email",
+    "to_do",
+    "follow_up",
+    "thank_you",
+    "meeting",
+  ]),
+  status: z.enum([
+    "not_started",
+    "in_progress",
+    "waiting",
+    "completed",
+    "deferred",
+  ]),
+  priority: z.enum(["none", "low", "medium", "high"]),
+  due_date: z.string().nullable().optional(),
+  reminder_date: z.string().nullable().optional(),
+  completed_at: z.string().nullable().optional(),
+  sort_key: z.number(),
+  is_auto_generated: z.boolean(),
+  auto_generation_source: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+const TaskSaveResponseSchema = z.object({
+  task: TaskSchema.optional(),
+});
+
+const PartnersPageResponseSchema = z.object({
+  donors: z.array(TaskDonorSchema).optional(),
+  hasMore: z.boolean().optional(),
+  nextOffset: z.number().nullable().optional(),
+});
 
 async function refused(response: Response, fallback: string) {
   const { error, code } = await readRouteRefusal(response, fallback);
 
-  return new TaskRouteRefused(error, response.status, code);
+  return new TaskRouteRefusedError(error, response.status, code);
 }
 
 /** Creates a task, or changes `taskId`'s, and returns it as the route stored it. */
@@ -74,13 +132,13 @@ export async function saveMissionaryTask(
     );
   }
 
-  const payload = (await response.json()) as { task?: Task };
+  const parsed = TaskSaveResponseSchema.safeParse(await response.json());
 
-  if (!payload.task) {
+  if (!parsed.success || !parsed.data.task) {
     throw new Error("The task route returned no task");
   }
 
-  return payload.task;
+  return parsed.data.task;
 }
 
 const PARTNER_PAGE_SIZE = 100;
@@ -101,16 +159,13 @@ export async function listMissionaryTaskPartners(
       throw await refused(response, "Failed to load partners");
     }
 
-    const page = (await response.json()) as {
-      donors?: {
-        id: string;
-        name: string;
-        email?: string;
-        avatar_url?: string | null;
-      }[];
-      hasMore?: boolean;
-      nextOffset?: number | null;
-    };
+    const parsed = PartnersPageResponseSchema.safeParse(await response.json());
+
+    if (!parsed.success) {
+      throw new Error("The partners route returned an invalid partners page");
+    }
+
+    const page = parsed.data;
 
     for (const donor of page.donors ?? []) {
       partners.push({
@@ -121,7 +176,11 @@ export async function listMissionaryTaskPartners(
       });
     }
 
-    if (!page.hasMore || typeof page.nextOffset !== "number") {
+    if (
+      !page.hasMore ||
+      page.nextOffset === null ||
+      page.nextOffset === undefined
+    ) {
       return partners;
     }
 

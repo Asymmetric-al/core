@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { ENVIRONMENT, harness } from "./fixtures/harness";
@@ -18,6 +19,15 @@ function configure() {
     vi.stubEnv(key, value);
   }
 }
+
+async function json<Schema extends z.ZodType>(
+  response: Response,
+  schema: Schema,
+): Promise<z.output<Schema>> {
+  return schema.parse(await response.json());
+}
+
+const requestIdBody = z.object({ requestId: z.string() });
 
 function post(
   path: string,
@@ -63,7 +73,7 @@ describe("closed BFF boundary", () => {
     configure();
     const response = await POST(post("request-ids", {}));
     expect(response.status).toBe(200);
-    expect((await response.json()).requestId).toMatch(/^cr-/);
+    expect((await json(response, requestIdBody)).requestId).toMatch(/^cr-/);
   });
 
   it("rejects unknown operations, forged ids and oversized bodies", async () => {
@@ -80,7 +90,9 @@ describe("closed BFF boundary", () => {
     );
 
     expect(forged.status).toBe(400);
-    expect((await forged.json()).error).toContain("not issued");
+    expect(
+      (await json(forged, z.object({ error: z.string() }))).error,
+    ).toContain("not issued");
 
     const invalid = await POST(
       post("controls", {
@@ -116,13 +128,21 @@ describe("closed BFF boundary", () => {
     );
 
     expect(response.status).toBe(200);
-    const snapshot = await response.json();
+    const text = await response.text();
+
+    const snapshot = z
+      .object({
+        factory: z.object({ state: z.string(), reason: z.string() }),
+        engine: z.object({ state: z.string() }),
+      })
+      .parse(JSON.parse(text));
+
     expect(snapshot.factory).toMatchObject({
       state: "unavailable",
       reason: "The Archon CLI could not be started",
     });
     expect(snapshot.engine.state).toBe("unavailable");
-    expect(JSON.stringify(snapshot)).not.toContain("/nonexistent");
+    expect(text).not.toContain("/nonexistent");
   });
 });
 
@@ -143,7 +163,14 @@ test("passes unencoded, uncacheable JSON from the route handler to Next's HTTP s
   expect(response.headers.get("content-encoding")).toBeNull();
   expect(response.headers.get("cache-control")).toBe("no-store");
   expect(response.headers.get("content-type")).toMatch(/application\/json/);
-  expect((await response.json()).factory).toMatchObject({
+  expect(
+    (
+      await json(
+        response,
+        z.object({ factory: z.object({ state: z.string() }) }),
+      )
+    ).factory,
+  ).toMatchObject({
     state: "unavailable",
   });
 });
@@ -152,9 +179,10 @@ describe("dispatch over the factory seams", () => {
   it("mints, applies and reads back an issue control end to end", async () => {
     const { factory } = harness();
 
-    const minted = await (
-      await dispatch(post("request-ids", {}), factory)
-    ).json();
+    const minted = await json(
+      await dispatch(post("request-ids", {}), factory),
+      requestIdBody,
+    );
 
     const response = await dispatch(
       post("controls", {
@@ -175,9 +203,10 @@ describe("dispatch over the factory seams", () => {
       observed: { recorded: true },
     });
 
-    const issue = await (
-      await dispatch(new Request(`${origin}/api/console/issues/102`), factory)
-    ).json();
+    const issue = await json(
+      await dispatch(new Request(`${origin}/api/console/issues/102`), factory),
+      z.object({ item: z.object({ control: z.string() }) }),
+    );
 
     expect(issue.item.control).toBe("hold");
 
@@ -192,9 +221,10 @@ describe("dispatch over the factory seams", () => {
   it("requires confirmation for a cancel and serves run detail and chat", async () => {
     const { factory } = harness();
 
-    const minted = await (
-      await dispatch(post("request-ids", {}), factory)
-    ).json();
+    const minted = await json(
+      await dispatch(post("request-ids", {}), factory),
+      requestIdBody,
+    );
 
     const unconfirmed = await dispatch(
       post("controls", {
@@ -215,20 +245,24 @@ describe("dispatch over the factory seams", () => {
       factory,
     );
 
-    expect((await confirmed.json()).outcome).toBe("applied");
+    expect(
+      (await json(confirmed, z.object({ outcome: z.string() }))).outcome,
+    ).toBe("applied");
 
-    const detail = await (
+    const detail = await json(
       await dispatch(
         new Request(`${origin}/api/console/runs/${RUN.review}`),
         factory,
-      )
-    ).json();
+      ),
+      z.object({ run: z.object({ status: z.string() }) }),
+    );
 
     expect(detail.run.status).toBe("cancelled");
 
-    const chat = await (
-      await dispatch(new Request(`${origin}/api/console/chat`), factory)
-    ).json();
+    const chat = await json(
+      await dispatch(new Request(`${origin}/api/console/chat`), factory),
+      z.object({ conversations: z.array(z.object({ id: z.string() })) }),
+    );
 
     expect(chat.conversations).toHaveLength(1);
 
@@ -237,6 +271,15 @@ describe("dispatch over the factory seams", () => {
       factory,
     );
 
-    expect((await report.json()).result.findings[0].material).toBe(true);
+    const { result } = await json(
+      report,
+      z.object({
+        result: z.object({
+          findings: z.array(z.object({ material: z.boolean() })),
+        }),
+      }),
+    );
+
+    expect(result.findings[0].material).toBe(true);
   });
 });

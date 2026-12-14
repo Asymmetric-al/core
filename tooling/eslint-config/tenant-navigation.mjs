@@ -266,9 +266,9 @@ const noPrefixlessNavigation = {
       .split(path.sep)
       .join("/");
 
-    const allowedIdFunctions = OFF_MODE_ID_SITES.filter(
-      ([file]) => file === relativeFile,
-    ).map(([, name]) => name);
+    const allowedIdFunctions = OFF_MODE_ID_SITES.flatMap(([file, name]) =>
+      file === relativeFile ? [name] : [],
+    );
 
     function isOffModeIdSite(node) {
       if (allowedIdFunctions.length === 0) {
@@ -446,7 +446,10 @@ const noPrefixlessNavigation = {
         return true;
       }
 
-      if (url.type === "Literal" && url.value == null) {
+      if (
+        url.type === "Literal" &&
+        (url.value === null || url.value === undefined)
+      ) {
         return true;
       }
 
@@ -943,28 +946,34 @@ export function tenantNavigationConfig({
       entry.startsWith("@") ? entry : path.join(rootDir, scope, entry),
     );
 
-    return {
+    const rules = {
+      "tenant-navigation/no-prefixless-navigation": [
+        "error",
+        ...(adapterLinks.length > 0 ? [{ adapterLinks }] : []),
+      ],
+    };
+
+    // The reads in packages/api take the tenant; the apps and the shared
+    // UI cache nothing themselves. Auth and database hold no reads.
+    if (scope !== "packages/auth" && scope !== "packages/database") {
+      rules["tenant-navigation/no-tenantless-cache"] = [
+        "error",
+        { readsTakeTenant: scope === "packages/api" },
+      ];
+    }
+
+    const config = {
       name: `core/tenant-navigation/${scope}`,
       basePath: path.join(rootDir, scope),
       files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-      ...(helpers.length > 0 ? { ignores: helpers } : {}),
       plugins: { "tenant-navigation": tenantNavigationPlugin },
-      rules: {
-        "tenant-navigation/no-prefixless-navigation": [
-          "error",
-          ...(adapterLinks.length > 0 ? [{ adapterLinks }] : []),
-        ],
-        // The reads in packages/api take the tenant; the apps and the shared
-        // UI cache nothing themselves. Auth and database hold no reads.
-        ...(scope === "packages/auth" || scope === "packages/database"
-          ? {}
-          : {
-              "tenant-navigation/no-tenantless-cache": [
-                "error",
-                { readsTakeTenant: scope === "packages/api" },
-              ],
-            }),
-      },
+      rules,
     };
+
+    if (helpers.length > 0) {
+      config.ignores = helpers;
+    }
+
+    return config;
   });
 }

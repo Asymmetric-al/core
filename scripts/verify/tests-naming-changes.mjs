@@ -403,11 +403,11 @@ export function searchFor(
       );
     }
 
-    const above = path.posix.dirname(dir);
+    const parentDir = path.posix.dirname(dir);
 
-    if (above !== ".") {
+    if (parentDir !== ".") {
       locals.push({
-        dir: above,
+        dir: parentDir,
         pattern: named(folders.at(-1), "(?<=\\/)", ""),
       });
     }
@@ -645,7 +645,7 @@ function main(argv) {
     try {
       return readFileSync(path.join(root, file), "utf-8");
     } catch {
-      return undefined;
+      return null;
     }
   };
 

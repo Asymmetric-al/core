@@ -22,7 +22,6 @@ import {
   parseReceiptDeliverySelection,
   resolveTenantReceiptDeliveryPolicy,
 } from "./receipt-delivery";
-import { loadLineBasedRefundApprovalBlock } from "./store";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
 import {
@@ -710,16 +709,6 @@ async function loadContributionOperationDetail(input: {
     effectiveDesignationLines: effectivePreview.effectiveDesignationLines,
   });
 
-  const lineBasedRefundApprovalBlock =
-    isLineBasedGift && !isPostedLineBasedGift
-      ? await loadLineBasedRefundApprovalBlock({
-          recentAuditEvents: auditResult.data ?? [],
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: input.tenantId,
-          donationId: input.contributionId,
-        })
-      : null;
-
   const pledgeFundId = pledgeRow ? asString(pledgeRow.fund_id) : null;
 
   const pledgeMissionaryId = pledgeRow
@@ -971,7 +960,6 @@ async function loadContributionOperationDetail(input: {
       : null,
     isLineBasedGift,
     isPostedLineBasedGift,
-    lineBasedRefundApprovalBlock,
   });
 }
 

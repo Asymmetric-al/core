@@ -34,7 +34,7 @@ export function resolveMaplibreDistDir(fromFile) {
 }
 
 /**
- * @param {{ distDir: string, publicDir: string }} options
+ * @param {{ distDir: string, publicDir: string }} options The maplibre-gl `dist` directory to copy from and the app `public` directory to copy into.
  * @returns {string} Destination `public/maplibre` directory
  */
 export function copyMaplibreWorkerAssets({ distDir, publicDir }) {
@@ -61,7 +61,7 @@ export function copyMaplibreWorkerAssets({ distDir, publicDir }) {
  * maplibre-gl install. Call from Next config so `next build` / `next dev`
  * publish the files before collecting `public/`.
  *
- * @param {{ workspaceRoot: string, fromConfigUrl: string | URL }} options
+ * @param {{ workspaceRoot: string, fromConfigUrl: string | URL }} options The repository root and the URL of the calling Next config, whose directory is the app.
  * @returns {string} Destination directory
  */
 export function copyMaplibreWorkerAssetsForApp({

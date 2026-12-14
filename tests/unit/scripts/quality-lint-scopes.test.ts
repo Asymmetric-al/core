@@ -430,6 +430,79 @@ function writeProgram(directory: string, workspace: string) {
   );
 }
 
+type Seed = {
+  rule: string;
+  file: string;
+  fail: string;
+  clean: string;
+  typed?: boolean;
+};
+
+function seedMisses(seeds: readonly Seed[]): string[] {
+  const directory = policyFixture();
+
+  directories.push(directory);
+  writeProgram(directory, "packages/probe");
+
+  const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+  const runBatch = (
+    batch: readonly Seed[],
+    mode: "fail" | "clean",
+    typed: boolean,
+  ) => {
+    for (const item of batch) {
+      const target = path.join(directory, item.file);
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, item[mode]);
+    }
+
+    const result = invoke(
+      [
+        ...(typed ? ["--typed"] : []),
+        "--format",
+        "json",
+        ...batch.map((item) => item.file),
+      ],
+      directory,
+      launcher,
+    );
+
+    return report(result.stdout, result.status);
+  };
+
+  const misses: string[] = [];
+
+  for (const typed of [false, true]) {
+    const batch = seeds.filter((item) => (item.typed ?? false) === typed);
+
+    if (batch.length === 0) {
+      continue;
+    }
+
+    const failed = runBatch(batch, "fail", typed);
+
+    for (const item of batch) {
+      const fired = failed.findings.some(
+        (finding) => finding.file === item.file && finding.rule === item.rule,
+      );
+
+      if (!fired) {
+        misses.push(`${item.rule} stayed silent on ${item.file}`);
+      }
+    }
+
+    for (const finding of runBatch(batch, "clean", typed).findings) {
+      misses.push(
+        `${finding.rule} fired on clean ${finding.file}:${finding.line}`,
+      );
+    }
+  }
+
+  return misses;
+}
+
 // The real root config, launcher and backend in an isolated copy. No pending list is copied, so the whole policy
 // applies and a clean twin is clean under every rule, not just the one its case names.
 function lint(tree: Tree): Run {
@@ -670,21 +743,6 @@ describe("lint scopes through the real root config", () => {
   it(
     "enforces all 46 rules newly cleared from pending.json in M2 (VR-4)",
     () => {
-      const directory = policyFixture();
-
-      directories.push(directory);
-      writeProgram(directory, "packages/probe");
-
-      const launcher = path.join(directory, "tooling/quality/lint.mts");
-
-      type Seed = {
-        rule: string;
-        file: string;
-        fail: string;
-        clean: string;
-        typed?: boolean;
-      };
-
       const seeds: readonly Seed[] = [
         {
           rule: "eslint/arrow-body-style",
@@ -1001,6 +1059,99 @@ describe("lint scopes through the real root config", () => {
         },
       ];
 
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "enforces all 6 rules RS-scripts cleared from pending.json, in a script (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/default-param-last",
+          file: "scripts/probe/default-param-last.mjs",
+          fail: 'export function greet(greeting = "hi", name) {\n  return [greeting, name].join(" ");\n}\n',
+          clean:
+            'export function greet(name, greeting = "hi") {\n  return [greeting, name].join(" ");\n}\n',
+        },
+        {
+          rule: "eslint/sort-vars",
+          file: "scripts/probe/sort-vars.mjs",
+          fail: "export function rows(limit) {\n  const out = [];\n\n  for (let y = 0, k = 0; y < limit && k < 4; y += 10, k += 1) {\n    out.push(y);\n  }\n\n  return out;\n}\n",
+          clean:
+            "export function rows(limit) {\n  const out = [];\n\n  for (let k = 0, y = 0; y < limit && k < 4; y += 10, k += 1) {\n    out.push(y);\n  }\n\n  return out;\n}\n",
+        },
+        {
+          rule: "jsdoc/require-param-description",
+          file: "scripts/probe/require-param-description.mjs",
+          fail: "/**\n * @param {number} value\n * @returns {number} Twice the value.\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+          clean:
+            "/**\n * @param {number} value The number to double.\n * @returns {number} Twice the value.\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+        },
+        {
+          rule: "jsdoc/require-yields",
+          file: "scripts/probe/require-yields.mjs",
+          fail: "/**\n * @param {number} limit The bound, excluded.\n */\nexport function* below(limit) {\n  for (let index = 0; index < limit; index += 1) {\n    yield index;\n  }\n}\n",
+          clean:
+            "/**\n * @param {number} limit The bound, excluded.\n * @yields {number} Each whole number below the bound.\n */\nexport function* below(limit) {\n  for (let index = 0; index < limit; index += 1) {\n    yield index;\n  }\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-includes",
+          file: "scripts/probe/prefer-includes.mjs",
+          fail: "export function has(list, value) {\n  return list.indexOf(value) !== -1;\n}\n",
+          clean:
+            "export function has(list, value) {\n  return list.includes(value);\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-single-call",
+          file: "scripts/probe/prefer-single-call.mjs",
+          fail: "export function pair(list) {\n  list.push(1);\n  list.push(2);\n\n  return list;\n}\n",
+          clean:
+            "export function pair(list) {\n  list.push(1, 2);\n\n  return list;\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "enforces rules newly cleared from pending.json in RS-* Wave 3 Batch 1 (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+      writeProgram(directory, "packages/probe");
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      type Seed = {
+        rule: string;
+        file: string;
+        fail: string;
+        clean: string;
+        typed?: boolean;
+      };
+
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsx-a11y/media-has-caption",
+          file: "packages/probe/media-caption.tsx",
+          fail: 'export function Clip() {\n  return <video src="/clip.mp4" />;\n}\n',
+          clean:
+            'export function Clip() {\n  return (\n    <video src="/clip.mp4">\n      <track kind="captions" src="/clip.vtt" />\n    </video>\n  );\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-default-parameters",
+          file: "packages/probe/default-parameters.ts",
+          fail: 'export function greet(name?: string): string {\n  const resolved = name || "friend";\n\n  return resolved;\n}\n',
+          clean:
+            'export function greet(name = "friend"): string {\n  return name;\n}\n',
+        },
+      ];
+
       const runBatch = (
         batch: readonly Seed[],
         mode: "fail" | "clean",
@@ -1027,36 +1178,78 @@ describe("lint scopes through the real root config", () => {
         return report(result.stdout, result.status);
       };
 
-      const untypedBatch = seeds.filter((item) => !item.typed);
-      const typedBatch = seeds.filter((item) => item.typed);
+      const untypedFail = runBatch(seeds, "fail", false);
 
-      const untypedFail = runBatch(untypedBatch, "fail", false);
-
-      for (const item of untypedBatch) {
+      for (const item of seeds) {
         const rules = untypedFail.findings
-          .filter((finding) => finding.file === item.file)
-          .map((finding) => finding.rule);
+          .filter((entry) => entry.file === item.file)
+          .map((entry) => entry.rule);
 
-        expect(rules, item.rule).toContain(item.rule);
+        expect(rules).toContain(item.rule);
       }
 
-      const untypedClean = runBatch(untypedBatch, "clean", false);
+      const untypedClean = runBatch(seeds, "clean", false);
 
       expect(untypedClean.findings).toEqual([]);
+    },
+    timeout,
+  );
 
-      const typedFail = runBatch(typedBatch, "fail", true);
+  it(
+    "enforces the 2 rules RS-factory-console cleared from pending.json (VR-4)",
+    () => {
+      const directory = policyFixture();
 
-      for (const item of typedBatch) {
-        const rules = typedFail.findings
-          .filter((finding) => finding.file === item.file)
-          .map((finding) => finding.rule);
+      directories.push(directory);
 
-        expect(rules, item.rule).toContain(item.rule);
-      }
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
 
-      const typedClean = runBatch(typedBatch, "clean", true);
+      const seeds = [
+        {
+          rule: "playwright/prefer-to-have-length",
+          file: "apps/factory-console/tests/e2e/have-length.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows.length).toBe(2);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows).toHaveLength(2);\n});\n',
+        },
+        {
+          rule: "react/memo-dependencies",
+          file: "packages/probe/memo-dependencies.tsx",
+          fail: 'import { useCallback } from "react";\n\nexport function useSave(save: () => Promise<number>, done: () => void) {\n  return useCallback(async () => {\n    try {\n      return await save();\n    } finally {\n      done();\n    }\n  }, [save, done]);\n}\n',
+          clean:
+            'import { useCallback } from "react";\n\nexport function useSave(save: () => Promise<number>, done: () => void) {\n  return useCallback(async () => {\n    const value = await save();\n\n    done();\n\n    return value;\n  }, [save, done]);\n}\n',
+        },
+      ];
 
-      expect(typedClean.findings).toEqual([]);
+      const run = (mode: "fail" | "clean") => {
+        for (const item of seeds) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          ["--format", "json", ...seeds.map((item) => item.file)],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const failed = run("fail");
+
+      expect(
+        seeds.map((item) => ({
+          file: item.file,
+          rules: failed.findings
+            .filter((diagnostic) => diagnostic.file === item.file)
+            .map((diagnostic) => diagnostic.rule),
+        })),
+      ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
+      expect(failed.status).toBe(1);
+      expect(run("clean")).toEqual({ status: 0, files: 2, findings: [] });
     },
     2 * timeout,
   );

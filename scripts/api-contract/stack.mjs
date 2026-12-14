@@ -44,7 +44,6 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { DATABASE_URL_ROUTING_KEYS } from "../../packages/env/src/database-url.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
@@ -75,14 +74,16 @@ export function assertLoopbackDatabaseUrl(value) {
 
   // Preserve the harness's case-insensitive refusal. Query passwords would
   // remain in the connection argument after the shared runner strips the URL password.
-  const rejectedKeys = [...url.searchParams.keys()]
+  const rejectedKeys = url.searchParams
+    .keys()
     .map((key) => key.toLowerCase())
     .filter(
       (key) =>
         DATABASE_URL_ROUTING_KEYS.includes(key) ||
         key === "password" ||
         key === "sslpassword",
-    );
+    )
+    .toArray();
 
   if (rejectedKeys.length > 0) {
     throw new Error(
@@ -175,8 +176,8 @@ export function containerAction({ name, existingId, recorded }) {
  * name that now belongs to another resource is left alone and reported; a
  * resource that is already gone needs nothing.
  *
- * @param {{ prefix: string, recorded: unknown[], currentId: (name: string) => string | null }} options
- * @returns {{ remove: { name: string, id: string }[], skipped: { name: string, reason: string }[] }}
+ * @param {{ prefix: string, recorded: unknown[], currentId: (name: string) => string | null }} options The configured prefix, the recorded entries, and a lookup of the id each name resolves to now.
+ * @returns {{ remove: { name: string, id: string }[], skipped: { name: string, reason: string }[] }} The resources to remove by id, and the names left alone with the reason.
  */
 export function planRemoval({ prefix, recorded, currentId }) {
   /** @type {{ remove: { name: string, id: string }[], skipped: { name: string, reason: string }[] }} */
@@ -433,18 +434,23 @@ function writeState(file, state) {
 }
 
 function run(command, args, { env, input, quiet } = {}) {
-  const result = spawnSync(command, args, {
+  const spawnOptions = {
     cwd: repoRoot,
     env: env ?? process.env,
     encoding: "utf-8",
     shell: false,
-    ...(input === undefined ? {} : { input }),
     stdio: [
       input === undefined ? "ignore" : "pipe",
       quiet ? "pipe" : "inherit",
       "pipe",
     ],
-  });
+  };
+
+  if (input !== undefined) {
+    spawnOptions.input = input;
+  }
+
+  const result = spawnSync(command, args, spawnOptions);
 
   if (result.error) {
     throw new Error(`${command} failed to start: ${result.error.message}`);
@@ -476,7 +482,7 @@ function requireLocalImage(image) {
 }
 
 /** The id of the container or network called `name`, or null when none exists. */
-function currentId(kind, name) {
+function dockerResourceId(kind, name) {
   const result = docker([kind, "inspect", "--format", "{{.Id}}", name], {
     allowFailure: true,
   });
@@ -499,7 +505,7 @@ function record(state, stateFile, key, name, id) {
  * removed entry. Call `startContainer` next.
  */
 function claimContainer(name, state, stateFile) {
-  const existingId = currentId("container", name);
+  const existingId = dockerResourceId("container", name);
 
   if (
     containerAction({ name, existingId, recorded: state.containers }) ===
@@ -526,7 +532,7 @@ function startContainer(name, args, env, state, stateFile) {
 
 /** Creates `name` unless a previous run recorded it with its id; refuses anyone else's. */
 function claimNetwork(name, state, stateFile) {
-  const existingId = currentId("network", name);
+  const existingId = dockerResourceId("network", name);
 
   if (
     containerAction({ name, existingId, recorded: state.networks }) !== "create"
@@ -543,7 +549,10 @@ function claimNetwork(name, state, stateFile) {
   record(state, stateFile, "networks", name, id);
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 async function withClient(databaseUrl, work) {
   const require = createRequire(import.meta.url);
@@ -760,7 +769,7 @@ function down() {
     const plan = planRemoval({
       prefix: opts.name,
       recorded: state[key],
-      currentId: (name) => currentId(kind, name),
+      currentId: (name) => dockerResourceId(kind, name),
     });
 
     skipped.push(...plan.skipped);
@@ -882,13 +891,16 @@ async function main(argv) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    (error) => {
-      console.error(
-        `error: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      process.exit(1);
-    },
-  );
+  let code;
+
+  try {
+    code = await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(
+      `error: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    code = 1;
+  }
+
+  process.exit(code);
 }

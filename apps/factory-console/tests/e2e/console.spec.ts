@@ -1,8 +1,19 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
+
+import { gate } from "./helpers";
 
 const FIXTURE = "http://127.0.0.1:39994";
+
+const controlLog = z.object({ calls: z.array(z.array(z.string())) });
+
+const snapshotIdentity = z.object({ identity: z.json().optional() });
+
+const controlRequest = z.object({ requestId: z.string() });
+
+const jsonDocument = z.record(z.string(), z.json());
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${FIXTURE}/fixture/reset`);
@@ -11,7 +22,7 @@ test.beforeEach(async ({ request }) => {
 async function controlCalls(page: Page) {
   const response = await page.request.get(`${FIXTURE}/fixture/calls`);
 
-  return ((await response.json()) as { calls: string[][] }).calls;
+  return controlLog.parse(await response.json()).calls;
 }
 
 async function noSeriousAxe(page: Page) {
@@ -70,15 +81,15 @@ test("snapshot decodes through the real HTTP server with gzip or identity", asyn
   expect(identity.headers()["content-encoding"]).toBeUndefined();
   expect(gzip.headers()["cache-control"]).toBe("no-store");
   expect(identity.headers()["cache-control"]).toBe("no-store");
-  expect((await gzip.json()).identity).toEqual(
-    (await identity.json()).identity,
+  expect(snapshotIdentity.parse(await gzip.json()).identity).toEqual(
+    snapshotIdentity.parse(await identity.json()).identity,
   );
 });
 
 test("connection controls and tabs stay put as the first observation arrives", async ({
   page,
 }) => {
-  const snapshot = Promise.withResolvers<void>();
+  const snapshot = gate();
   await page.route(
     "**/api/console/snapshot?**",
     async (route) => {
@@ -223,7 +234,7 @@ test("destructive controls need confirmation and can be declined", async ({
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Keep things as they are" }).click();
-  await expect(dialog).not.toBeVisible();
+  await expect(dialog).toBeHidden();
   expect(await controlCalls(page)).toHaveLength(0);
   await page
     .getByRole("button", { name: "Stop the factory", exact: true })
@@ -252,9 +263,7 @@ test("a lost response is retried with the same request id and applied once", asy
   const ids: string[] = [];
   let aborted = false;
   await page.route("**/api/console/controls", async (route) => {
-    ids.push(
-      (route.request().postDataJSON() as { requestId: string }).requestId,
-    );
+    ids.push(controlRequest.parse(route.request().postDataJSON()).requestId);
 
     if (!aborted) {
       aborted = true;
@@ -316,7 +325,7 @@ test("the live work map shows lanes from real node states and an equivalent list
 });
 
 test("issues table, issue detail and an issue control", async ({ page }) => {
-  const snapshot = Promise.withResolvers<void>();
+  const snapshot = gate();
   await page.route(
     "**/api/console/snapshot?**",
     async (route) => {
@@ -350,7 +359,7 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
     .getByRole("button", { name: "#103", exact: true })
     .first();
 
-  const issueRead = Promise.withResolvers<void>();
+  const issueRead = gate();
   await page.route(
     "**/api/console/issues/103",
     async (route) => {
@@ -380,7 +389,7 @@ test("issues table, issue detail and an issue control", async ({ page }) => {
   await expect(sheet.getByText("SECRET")).toHaveCount(0);
   await noSeriousAxe(page);
   await page.keyboard.press("Escape");
-  await expect(sheet).not.toBeVisible();
+  await expect(sheet).toBeHidden();
   await expect(trigger).toBeFocused();
   await page.getByRole("button", { name: "#102", exact: true }).first().click();
   const detail = page.getByRole("dialog");
@@ -626,7 +635,7 @@ test("a stale read is announced inside the issue sheet and the run dialog", asyn
     .click();
   await expect(sheetStatus).toHaveText(/^$/);
   await page.keyboard.press("Escape");
-  await expect(sheet).not.toBeVisible();
+  await expect(sheet).toBeHidden();
 
   await open(page, "Agents & runs");
   await page
@@ -673,11 +682,14 @@ test("a changed backend identity is refused instead of reusing cached authority"
 }) => {
   await page.route("**/api/console/snapshot*", async (route) => {
     const result = await route.fetch();
-    const packet = await result.json();
+    const packet = jsonDocument.parse(await result.json());
     await route.fulfill({
       json: {
         ...packet,
-        identity: { ...packet.identity, instance: "other-store" },
+        identity: {
+          ...jsonDocument.parse(packet.identity),
+          instance: "other-store",
+        },
       },
     });
   });
@@ -766,7 +778,7 @@ test("an unknown address shows the not-found page and leads back to the Console"
   await noHorizontalOverflow(page);
   await noSeriousAxe(page);
   // It runs no control and reads no factory state on its own.
-  expect((await controlCalls(page)).length).toBe(0);
+  expect(await controlCalls(page)).toHaveLength(0);
   await page.getByRole("link", { name: "Open the Factory Console" }).click();
   await expect(page).toHaveURL(/127\.0\.0\.1:3093\/$/);
   await expect(

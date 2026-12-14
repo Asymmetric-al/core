@@ -34,41 +34,6 @@ export const metadata: Metadata = {
 
 const DONOR_ALLOWED_ROLES = ["donor"] as const;
 
-export default function DonorDashboardLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col bg-background">
-      {/*
-       * The header and the pages render inside the portal's document scope
-       * (WP2b, AL-2675), as the workspace's chrome renders inside its
-       * `TenantDocument`: the header reads the donor's own data through the
-       * own-API wrapper, and a call made outside the scope would leave with
-       * no tenant or assignment. Both wait for the request's donor
-       * membership behind a skeleton frame, never `null`, and each route's
-       * own `loading.tsx` still streams inside the scoped document.
-       */}
-      <div className="flex min-h-dvh flex-col">
-        <Suspense fallback={<DonorPortalFrameSkeleton />}>
-          <DonorPortalDocument>
-            <DonorPortalHeader />
-            <div className="flex flex-1 flex-col">
-              <main id="main-content" className="flex-1 pt-8 pb-20">
-                <RouteMainViewTransitionBoundary className="container-responsive">
-                  {children}
-                </RouteMainViewTransitionBoundary>
-              </main>
-            </div>
-          </DonorPortalDocument>
-        </Suspense>
-      </div>
-      <DonorPortalFooter />
-    </div>
-  );
-}
-
 /** A quiet footer for signed-in donors: the legal pages and help. */
 function DonorPortalFooter() {
   const links = [
@@ -154,5 +119,40 @@ async function DonorPortalDocument({
       <StaffIdleLimitFromRequest appName={siteConfig.name} />
       {children}
     </PortalDocument>
+  );
+}
+
+export default function DonorDashboardLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col bg-background">
+      {/*
+       * The header and the pages render inside the portal's document scope
+       * (WP2b, AL-2675), as the workspace's chrome renders inside its
+       * `TenantDocument`: the header reads the donor's own data through the
+       * own-API wrapper, and a call made outside the scope would leave with
+       * no tenant or assignment. Both wait for the request's donor
+       * membership behind a skeleton frame, never `null`, and each route's
+       * own `loading.tsx` still streams inside the scoped document.
+       */}
+      <div className="flex min-h-dvh flex-col">
+        <Suspense fallback={<DonorPortalFrameSkeleton />}>
+          <DonorPortalDocument>
+            <DonorPortalHeader />
+            <div className="flex flex-1 flex-col">
+              <main id="main-content" className="flex-1 pt-8 pb-20">
+                <RouteMainViewTransitionBoundary className="container-responsive">
+                  {children}
+                </RouteMainViewTransitionBoundary>
+              </main>
+            </div>
+          </DonorPortalDocument>
+        </Suspense>
+      </div>
+      <DonorPortalFooter />
+    </div>
   );
 }

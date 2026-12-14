@@ -30,7 +30,7 @@ export function PageHeader({
           </p>
         )}
       </div>
-      {children && (
+      {Boolean(children) && (
         <div className="flex items-center gap-2 shrink-0">{children}</div>
       )}
     </div>

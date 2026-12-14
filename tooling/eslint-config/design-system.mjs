@@ -236,6 +236,22 @@ const structuralValues = {
   ],
 };
 
+function primitiveImplementationFiles(name) {
+  return [
+    "badge",
+    "button",
+    "button-group",
+    "tabs",
+    "toggle",
+    "navigation-menu",
+  ].includes(name)
+    ? [
+        `components/shadcn/${name}-component.tsx`,
+        `components/shadcn/${name}-variants.ts`,
+      ]
+    : [`components/shadcn/${name}.tsx`];
+}
+
 // Explicit leaf files, never a directory glob. New shared features/wrappers stay
 // consumers until their API is reviewed. OpenSpec: integrate-design-system-lint.
 export const primitiveFiles = [
@@ -293,22 +309,6 @@ export const primitiveFiles = [
   "tooltip",
   "visually-hidden",
 ].flatMap(primitiveImplementationFiles);
-
-function primitiveImplementationFiles(name) {
-  return [
-    "badge",
-    "button",
-    "button-group",
-    "tabs",
-    "toggle",
-    "navigation-menu",
-  ].includes(name)
-    ? [
-        `components/shadcn/${name}-component.tsx`,
-        `components/shadcn/${name}-variants.ts`,
-      ]
-    : [`components/shadcn/${name}.tsx`];
-}
 
 export function designSystemConfig({
   workspace,

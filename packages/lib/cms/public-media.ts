@@ -63,6 +63,92 @@ export type RenderablePublicCmsImage = {
   caption: string | null;
 };
 
+function isPublicCmsMediaCandidate(value: unknown): value is {
+  alt?: unknown;
+  url?: unknown;
+  width?: unknown;
+  height?: unknown;
+  caption?: unknown;
+} {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumberValue(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+function parseSafeHttpUrl(value: string | null): string | null {
+  if (value === null || !value.trim()) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(value);
+
+    return SAFE_IMAGE_PROTOCOLS.has(parsed.protocol) ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function isCmsMediaFileUrl(url: string, cmsBaseUrl: string): boolean {
+  const parsed = new URL(url);
+  const base = new URL(cmsBaseUrl);
+
+  return (
+    parsed.origin === base.origin &&
+    CMS_MEDIA_FILE_PATH_PREFIXES.some((prefix) =>
+      parsed.pathname.startsWith(prefix),
+    )
+  );
+}
+
+/**
+ * True when `url` is an https URL on a Vercel Blob public store host
+ * (`<storeId>.public.blob.vercel-storage.com`). Store id is a single DNS
+ * label (no extra dots), matching the adapter's token-derived base URL.
+ */
+export function isVercelBlobPublicMediaUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+
+    if (!hostname.endsWith(VERCEL_BLOB_PUBLIC_HOST_SUFFIX)) {
+      return false;
+    }
+
+    const storeId = hostname.slice(
+      0,
+      hostname.length - VERCEL_BLOB_PUBLIC_HOST_SUFFIX.length,
+    );
+
+    return /^[a-z0-9]+$/.test(storeId);
+  } catch {
+    return false;
+  }
+}
+
+function readPositiveDimension(
+  value: number | null | undefined,
+): number | null {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return null;
+  }
+
+  const rounded = Math.round(value);
+
+  return rounded > 0 ? rounded : null;
+}
+
 /**
  * Public-eligibility seam (Phase 3 [#496] anonymity/restricted-content —
  * reserved). Today every fully serialized public media object is eligible,
@@ -74,8 +160,8 @@ export type RenderablePublicCmsImage = {
  * When #496 lands, its predicates plug in here — the resolver already
  * consumes this check on every resolution.
  */
-export function isPublicEligibleCmsMedia(media: PublicCmsMediaLike): boolean {
-  return typeof media === "object" && media !== null;
+export function isPublicEligibleCmsMedia(_media: PublicCmsMediaLike): boolean {
+  return true;
 }
 
 /**
@@ -88,10 +174,10 @@ export function isPublicEligibleCmsMedia(media: PublicCmsMediaLike): boolean {
  * `null`.
  */
 export function resolvePublicCmsMediaUrl(
-  url: unknown,
+  url: string | null | undefined,
   cmsBaseUrl: string | null | undefined,
 ): string | null {
-  if (typeof url !== "string") {
+  if (url === null || url === undefined) {
     return null;
   }
 
@@ -162,11 +248,17 @@ export function resolveRenderablePublicCmsImage(
   value: unknown,
   cmsBaseUrl: string | null | undefined,
 ): RenderablePublicCmsImage | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!isPublicCmsMediaCandidate(value)) {
     return null;
   }
 
-  const media = value as PublicCmsMediaLike;
+  const media: PublicCmsMediaLike = {
+    alt: isStringValue(value.alt) ? value.alt : null,
+    url: isStringValue(value.url) ? value.url : null,
+    width: isNumberValue(value.width) ? value.width : null,
+    height: isNumberValue(value.height) ? value.height : null,
+    caption: isStringValue(value.caption) ? value.caption : null,
+  };
 
   if (!isPublicEligibleCmsMedia(media)) {
     return null;
@@ -187,78 +279,9 @@ export function resolveRenderablePublicCmsImage(
 
   return {
     src,
-    alt: typeof media.alt === "string" ? media.alt : "",
+    alt: media.alt ?? "",
     width,
     height,
-    caption:
-      typeof media.caption === "string" && media.caption.trim()
-        ? media.caption
-        : null,
+    caption: media.caption?.trim() ? media.caption : null,
   };
-}
-
-function parseSafeHttpUrl(value: string | null): string | null {
-  if (typeof value !== "string" || !value.trim()) {
-    return null;
-  }
-
-  try {
-    const parsed = new URL(value);
-
-    return SAFE_IMAGE_PROTOCOLS.has(parsed.protocol) ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-function isCmsMediaFileUrl(url: string, cmsBaseUrl: string): boolean {
-  const parsed = new URL(url);
-  const base = new URL(cmsBaseUrl);
-
-  return (
-    parsed.origin === base.origin &&
-    CMS_MEDIA_FILE_PATH_PREFIXES.some((prefix) =>
-      parsed.pathname.startsWith(prefix),
-    )
-  );
-}
-
-/**
- * True when `url` is an https URL on a Vercel Blob public store host
- * (`<storeId>.public.blob.vercel-storage.com`). Store id is a single DNS
- * label (no extra dots), matching the adapter's token-derived base URL.
- */
-export function isVercelBlobPublicMediaUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-
-    if (parsed.protocol !== "https:") {
-      return false;
-    }
-
-    const hostname = parsed.hostname.toLowerCase();
-
-    if (!hostname.endsWith(VERCEL_BLOB_PUBLIC_HOST_SUFFIX)) {
-      return false;
-    }
-
-    const storeId = hostname.slice(
-      0,
-      hostname.length - VERCEL_BLOB_PUBLIC_HOST_SUFFIX.length,
-    );
-
-    return /^[a-z0-9]+$/.test(storeId);
-  } catch {
-    return false;
-  }
-}
-
-function readPositiveDimension(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return null;
-  }
-
-  const rounded = Math.round(value);
-
-  return rounded > 0 ? rounded : null;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { Archon, BackendError, nodeTimings } from "../src/server/archon";
+import { Archon, nodeTimings } from "../src/server/archon";
+import { BackendError } from "../src/server/backend-error";
 import { configuration } from "../src/server/security";
 
 const config = configuration({
@@ -11,6 +12,9 @@ const config = configuration({
   ARCHON_CODEBASE_ID: "core",
   ARCHON_STORE_ID: "store",
 });
+
+const href = (input: string | URL | Request) =>
+  input instanceof Request ? input.url : input.toString();
 
 const health = {
   status: "ok",
@@ -50,7 +54,7 @@ describe("pinned Archon adapter", () => {
 
   it("authorizes detail against the configured project before exposing events", async () => {
     const engine = new Archon(config, async (input) =>
-      String(input).endsWith("/health")
+      href(input).endsWith("/health")
         ? Response.json(health)
         : Response.json({
             run: { ...run, codebase_id: "other", nodes: [] },
@@ -67,7 +71,7 @@ describe("pinned Archon adapter", () => {
     const engine = new Archon(config, async (input, init) => {
       methods.push(init?.method ?? "GET");
 
-      return String(input).endsWith("/health")
+      return href(input).endsWith("/health")
         ? Response.json(health)
         : Response.json({ run: { ...run, nodes: [] }, events: [] });
     });

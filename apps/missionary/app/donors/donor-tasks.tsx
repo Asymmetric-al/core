@@ -59,6 +59,238 @@ const fadeInUp = {
   exit: { opacity: 0, y: -10 },
 };
 
+function ActiveDonorTasks({
+  activeTasks,
+  onComplete,
+  setEditingTask,
+  setTaskDialogOpen,
+  requestDelete,
+  onRegisterCheckbox,
+  onRegisterDeleteAction,
+}: {
+  activeTasks: Task[];
+  onComplete: (task: Task) => void;
+  setEditingTask: React.Dispatch<React.SetStateAction<Task | null>>;
+  setTaskDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  requestDelete: (task: Task, trigger?: HTMLElement) => void;
+  onRegisterCheckbox: (taskId: string, element: HTMLElement | null) => void;
+  onRegisterDeleteAction: (taskId: string, element: HTMLElement | null) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        Active ({activeTasks.length})
+      </p>
+      {activeTasks.map((task, index) => {
+        const typeConfig =
+          TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
+
+        const Icon = typeConfig.icon;
+        const hasDueDate = Boolean(task.due_date);
+
+        const isOverdue =
+          hasDueDate &&
+          task.due_date !== null &&
+          task.due_date !== undefined &&
+          makeDisplayDate(task.due_date) < makeDisplayDate();
+
+        const isDueToday =
+          hasDueDate &&
+          task.due_date !== null &&
+          task.due_date !== undefined &&
+          makeDisplayDate(task.due_date).toDateString() ===
+            makeDisplayDate().toDateString();
+
+        let dueBadgeClass = "border-border bg-muted text-muted-foreground";
+
+        let dueBadgeLabel = task.due_date
+          ? format(makeDisplayDate(task.due_date), "MMM d")
+          : "";
+
+        if (isOverdue) {
+          dueBadgeClass =
+            "border-destructive/20 bg-destructive/10 text-destructive";
+          dueBadgeLabel = "Overdue";
+        } else if (isDueToday) {
+          dueBadgeClass = "border-warning/20 bg-warning/10 text-warning";
+          dueBadgeLabel = "Due Today";
+        }
+
+        return (
+          <motion.div
+            key={task.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.03 }}
+            className="group flex items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-border"
+          >
+            <motion.div whileTap={{ scale: 0.97 }} className="mt-0.5">
+              <Checkbox
+                ref={(element) => onRegisterCheckbox(task.id, element)}
+                aria-label={`Mark ${task.title} complete`}
+                checked={false}
+                onCheckedChange={() => onComplete(task)}
+              />
+            </motion.div>
+            <div
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                typeConfig.bgColor,
+                typeConfig.color,
+              )}
+            >
+              <Icon className="size-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-foreground">
+                  {task.title}
+                </p>
+                {task.priority === "high" ? (
+                  <Badge variant="destructive">High</Badge>
+                ) : null}
+              </div>
+              {task.description ? (
+                <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                  {task.description}
+                </p>
+              ) : null}
+              {task.due_date ? (
+                <div
+                  className={cn(
+                    "mt-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider",
+                    dueBadgeClass,
+                  )}
+                >
+                  <Clock className="size-3" />
+                  {dueBadgeLabel}
+                </div>
+              ) : null}
+            </div>
+            <div className="transition-opacity">
+              <PausableDropdownMenu>
+                <DropdownMenuTrigger
+                  aria-label={`Actions for ${task.title}`}
+                  ref={(element) => onRegisterDeleteAction(task.id, element)}
+                  render={
+                    <Button variant="ghost" size="icon-sm">
+                      <MoreHorizontal className="size-4" />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setEditingTask(task);
+                      setTaskDialogOpen(true);
+                    }}
+                  >
+                    <Pencil className="mr-2 size-3.5" /> Edit
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => onComplete(task)}>
+                    <CheckCircle2 className="mr-2 size-3.5" /> Complete
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => requestDelete(task)}
+                    variant="destructive"
+                  >
+                    <X className="mr-2 size-3.5" /> Delete
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </PausableDropdownMenu>
+            </div>
+          </motion.div>
+        );
+      })}
+    </div>
+  );
+}
+
+function CompletedDonorTasks({
+  completedTasks,
+  onComplete,
+  requestDelete,
+  onRegisterCheckbox,
+}: {
+  completedTasks: Task[];
+  onComplete: (task: Task) => void;
+  requestDelete: (task: Task, trigger?: HTMLElement) => void;
+  onRegisterCheckbox: (taskId: string, element: HTMLElement | null) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        Completed ({completedTasks.length})
+      </p>
+      {completedTasks.slice(0, 5).map((task, index) => {
+        const typeConfig =
+          TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
+
+        const Icon = typeConfig.icon;
+
+        return (
+          <motion.div
+            key={task.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.03 }}
+            className="group flex items-start gap-3 rounded-xl border border-transparent bg-muted/50 p-4"
+          >
+            <motion.div whileTap={{ scale: 0.97 }} className="mt-0.5">
+              {/* One name in both states: the checked state says it is done,
+                  so unchecking is what reopens the task. */}
+              <Checkbox
+                ref={(element) => onRegisterCheckbox(task.id, element)}
+                aria-label={`Mark ${task.title} complete`}
+                checked
+                onCheckedChange={() => onComplete(task)}
+              />
+            </motion.div>
+            <div
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-lg opacity-50",
+                typeConfig.bgColor,
+                typeConfig.color,
+              )}
+            >
+              <Icon className="size-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-muted-foreground line-through">
+                {task.title}
+              </p>
+              {task.completed_at ? (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Completed{" "}
+                  {formatDistanceToNow(makeDisplayDate(task.completed_at), {
+                    addSuffix: true,
+                  })}
+                </p>
+              ) : null}
+            </div>
+            <div className="transition-opacity">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete ${task.title}`}
+                onClick={(event) => requestDelete(task, event.currentTarget)}
+              >
+                <X className="size-4 text-muted-foreground" />
+              </Button>
+            </div>
+          </motion.div>
+        );
+      })}
+      {completedTasks.length > 5 ? (
+        <p className="py-2 text-center text-xs text-muted-foreground">
+          + {completedTasks.length - 5} more completed tasks
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function DonorTasks({
   donorId,
   donorName,
@@ -88,7 +320,7 @@ export function DonorTasks({
   const wasPaused = React.useRef(paused);
   React.useEffect(() => {
     if (wasPaused.current && !paused && notSetUp) {
-      void refresh();
+      Promise.resolve(refresh()).catch(() => undefined);
     }
 
     wasPaused.current = paused;
@@ -124,6 +356,10 @@ export function DonorTasks({
   // task to its checkbox in the new list, unless the user has moved on. Use
   // each request once: Activity re-runs effects when the page is shown again.
   React.useEffect(() => {
+    if (completionFocusRequest === 0) {
+      return;
+    }
+
     const pending = completionFocus.current;
 
     if (!pending) {
@@ -165,8 +401,12 @@ export function DonorTasks({
     }
   };
 
+  const triggerComplete = (task: Task) => {
+    handleComplete(task).catch(() => undefined);
+  };
+
   const handleTaskSuccess = () => {
-    refresh();
+    Promise.resolve(refresh()).catch(() => undefined);
     setEditingTask(null);
     setTaskDialogOpen(false);
   };
@@ -213,22 +453,86 @@ export function DonorTasks({
     setDeletePending(true);
     setDeleteError(null);
 
-    return deleteTask(taskToDelete.id)
-      .then((deleted) => {
+    const runDelete = async (taskId: string) => {
+      try {
+        const deleted = await deleteTask(taskId);
+
         if (deleted === true || deleted === "not_set_up") {
           setTaskToDelete(null);
         } else {
           setDeleteError("Could not delete this task. Please try again.");
         }
-      })
-      .catch(() => {
+      } catch {
         setDeleteError("Could not delete this task. Please try again.");
-      })
-      .finally(() => {
+      } finally {
         deletionInFlight.current = false;
         setDeletePending(false);
-      });
+      }
+    };
+
+    runDelete(taskToDelete.id).catch(() => undefined);
   };
+
+  let tasksBody: React.ReactNode;
+
+  if (loading) {
+    tasksBody = (
+      <div className="space-y-3">
+        {Array.from({ length: 3 }).map((_, index) => (
+          <div
+            key={index}
+            className="flex items-start gap-3 rounded-xl border bg-card p-4"
+          >
+            <Skeleton className="mt-0.5 size-5 rounded-md" />
+            <Skeleton className="size-9 rounded-lg" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-3 w-1/2" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  } else if (filteredTasks.length === 0) {
+    tasksBody = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ListTodo aria-hidden />
+          </EmptyMedia>
+          <EmptyTitle>No tasks yet</EmptyTitle>
+          <EmptyDescription>
+            Create a task to track follow-ups with {donorName}.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  } else {
+    tasksBody = (
+      <div className="space-y-4">
+        {activeTasks.length > 0 ? (
+          <ActiveDonorTasks
+            activeTasks={activeTasks}
+            onComplete={triggerComplete}
+            setEditingTask={setEditingTask}
+            setTaskDialogOpen={setTaskDialogOpen}
+            requestDelete={requestDelete}
+            onRegisterCheckbox={handleRegisterCheckbox}
+            onRegisterDeleteAction={handleRegisterDeleteAction}
+          />
+        ) : null}
+
+        {completedTasks.length > 0 ? (
+          <CompletedDonorTasks
+            completedTasks={completedTasks}
+            onComplete={triggerComplete}
+            requestDelete={requestDelete}
+            onRegisterCheckbox={handleRegisterCheckbox}
+          />
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -274,58 +578,7 @@ export function DonorTasks({
         />
       </motion.div>
 
-      {loading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <div
-              key={index}
-              className="flex items-start gap-3 rounded-xl border bg-card p-4"
-            >
-              <Skeleton className="mt-0.5 size-5 rounded-md" />
-              <Skeleton className="size-9 rounded-lg" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-4 w-3/4" />
-                <Skeleton className="h-3 w-1/2" />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : filteredTasks.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ListTodo aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>No tasks yet</EmptyTitle>
-            <EmptyDescription>
-              Create a task to track follow-ups with {donorName}.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <div className="space-y-4">
-          {activeTasks.length > 0 ? (
-            <ActiveDonorTasks
-              activeTasks={activeTasks}
-              handleComplete={handleComplete}
-              setEditingTask={setEditingTask}
-              setTaskDialogOpen={setTaskDialogOpen}
-              requestDelete={requestDelete}
-              onRegisterCheckbox={handleRegisterCheckbox}
-              onRegisterDeleteAction={handleRegisterDeleteAction}
-            />
-          ) : null}
-
-          {completedTasks.length > 0 ? (
-            <CompletedDonorTasks
-              completedTasks={completedTasks}
-              handleComplete={handleComplete}
-              requestDelete={requestDelete}
-              onRegisterCheckbox={handleRegisterCheckbox}
-            />
-          ) : null}
-        </div>
-      )}
+      {tasksBody}
       <AlertDialog
         open={taskToDelete !== null && !notSetUp && !paused}
         onOpenChange={(open, details) => {
@@ -380,240 +633,13 @@ export function DonorTasks({
               variant="destructive"
               disabled={deletePending}
               focusableWhenDisabled={deletePending}
-              onClick={() => void confirmDelete()}
+              onClick={confirmDelete}
             >
               {deletePending ? "Deleting…" : "Delete task"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  );
-}
-
-function ActiveDonorTasks({
-  activeTasks,
-  handleComplete,
-  setEditingTask,
-  setTaskDialogOpen,
-  requestDelete,
-  onRegisterCheckbox,
-  onRegisterDeleteAction,
-}: {
-  activeTasks: Task[];
-  handleComplete: (task: Task) => Promise<void>;
-  setEditingTask: React.Dispatch<React.SetStateAction<Task | null>>;
-  setTaskDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  requestDelete: (task: Task, trigger?: HTMLElement) => void;
-  onRegisterCheckbox: (taskId: string, element: HTMLElement | null) => void;
-  onRegisterDeleteAction: (taskId: string, element: HTMLElement | null) => void;
-}) {
-  return (
-    <div className="space-y-2">
-      <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-        Active ({activeTasks.length})
-      </p>
-      {activeTasks.map((task, index) => {
-        const typeConfig =
-          TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
-
-        if (!typeConfig) {
-          return null;
-        }
-
-        const Icon = typeConfig.icon;
-
-        const isOverdue =
-          task.due_date && makeDisplayDate(task.due_date) < makeDisplayDate();
-
-        const isDueToday =
-          task.due_date &&
-          makeDisplayDate(task.due_date).toDateString() ===
-            makeDisplayDate().toDateString();
-
-        return (
-          <motion.div
-            key={task.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.03 }}
-            className="group flex items-start gap-3 rounded-xl border border-border bg-card p-4 transition-colors hover:border-border"
-          >
-            <motion.div whileTap={{ scale: 0.97 }} className="mt-0.5">
-              <Checkbox
-                ref={(element) => onRegisterCheckbox(task.id, element)}
-                aria-label={`Mark ${task.title} complete`}
-                checked={false}
-                onCheckedChange={() => handleComplete(task)}
-              />
-            </motion.div>
-            <div
-              className={cn(
-                "flex size-9 shrink-0 items-center justify-center rounded-lg",
-                typeConfig.bgColor,
-                typeConfig.color,
-              )}
-            >
-              <Icon className="size-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-semibold text-foreground">
-                  {task.title}
-                </p>
-                {task.priority === "high" ? (
-                  <Badge variant="destructive">High</Badge>
-                ) : null}
-              </div>
-              {task.description ? (
-                <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                  {task.description}
-                </p>
-              ) : null}
-              {task.due_date ? (
-                <div
-                  className={cn(
-                    "mt-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider",
-                    isOverdue
-                      ? "border-destructive/20 bg-destructive/10 text-destructive"
-                      : isDueToday
-                        ? "border-warning/20 bg-warning/10 text-warning"
-                        : "border-border bg-muted text-muted-foreground",
-                  )}
-                >
-                  <Clock className="size-3" />
-                  {isOverdue
-                    ? "Overdue"
-                    : isDueToday
-                      ? "Due Today"
-                      : format(makeDisplayDate(task.due_date), "MMM d")}
-                </div>
-              ) : null}
-            </div>
-            <div className="transition-opacity">
-              <PausableDropdownMenu>
-                <DropdownMenuTrigger
-                  aria-label={`Actions for ${task.title}`}
-                  ref={(element) => onRegisterDeleteAction(task.id, element)}
-                  render={
-                    <Button variant="ghost" size="icon-sm">
-                      <MoreHorizontal className="size-4" />
-                    </Button>
-                  }
-                />
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={() => {
-                      setEditingTask(task);
-                      setTaskDialogOpen(true);
-                    }}
-                  >
-                    <Pencil className="mr-2 size-3.5" /> Edit
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleComplete(task)}>
-                    <CheckCircle2 className="mr-2 size-3.5" /> Complete
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => requestDelete(task)}
-                    variant="destructive"
-                  >
-                    <X className="mr-2 size-3.5" /> Delete
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </PausableDropdownMenu>
-            </div>
-          </motion.div>
-        );
-      })}
-    </div>
-  );
-}
-
-function CompletedDonorTasks({
-  completedTasks,
-  handleComplete,
-  requestDelete,
-  onRegisterCheckbox,
-}: {
-  completedTasks: Task[];
-  handleComplete: (task: Task) => Promise<void>;
-  requestDelete: (task: Task, trigger?: HTMLElement) => void;
-  onRegisterCheckbox: (taskId: string, element: HTMLElement | null) => void;
-}) {
-  return (
-    <div className="space-y-2">
-      <p className="px-1 text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-        Completed ({completedTasks.length})
-      </p>
-      {completedTasks.slice(0, 5).map((task, index) => {
-        const typeConfig =
-          TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
-
-        if (!typeConfig) {
-          return null;
-        }
-
-        const Icon = typeConfig.icon;
-
-        return (
-          <motion.div
-            key={task.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.03 }}
-            className="group flex items-start gap-3 rounded-xl border border-transparent bg-muted/50 p-4"
-          >
-            <motion.div whileTap={{ scale: 0.97 }} className="mt-0.5">
-              {/* One name in both states: the checked state says it is done,
-                  so unchecking is what reopens the task. */}
-              <Checkbox
-                ref={(element) => onRegisterCheckbox(task.id, element)}
-                aria-label={`Mark ${task.title} complete`}
-                checked
-                onCheckedChange={() => handleComplete(task)}
-              />
-            </motion.div>
-            <div
-              className={cn(
-                "flex size-9 shrink-0 items-center justify-center rounded-lg opacity-50",
-                typeConfig.bgColor,
-                typeConfig.color,
-              )}
-            >
-              <Icon className="size-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-muted-foreground line-through">
-                {task.title}
-              </p>
-              {task.completed_at ? (
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  Completed{" "}
-                  {formatDistanceToNow(makeDisplayDate(task.completed_at), {
-                    addSuffix: true,
-                  })}
-                </p>
-              ) : null}
-            </div>
-            <div className="transition-opacity">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Delete ${task.title}`}
-                onClick={(event) => requestDelete(task, event.currentTarget)}
-              >
-                <X className="size-4 text-muted-foreground" />
-              </Button>
-            </div>
-          </motion.div>
-        );
-      })}
-      {completedTasks.length > 5 ? (
-        <p className="py-2 text-center text-xs text-muted-foreground">
-          + {completedTasks.length - 5} more completed tasks
-        </p>
-      ) : null}
     </div>
   );
 }

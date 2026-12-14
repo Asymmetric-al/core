@@ -241,35 +241,34 @@ export function getDonorEmailUnavailableReason(
 }
 
 export function createDonorsPageSummary(donors: Donor[]): DonorsPageSummary {
-  return donors.reduce<DonorsPageSummary>(
-    (summary, donor) => {
-      if (donor.status === "Active") {
-        summary.activeCount += 1;
-      }
+  const summary: DonorsPageSummary = {
+    activeCount: 0,
+    activePledgeCount: 0,
+    atRiskCount: 0,
+    lapsedCount: 0,
+    monthlyPledgeTotal: null,
+    totalGiven: null,
+  };
 
-      if (donor.status === "At Risk") {
-        summary.atRiskCount += 1;
-      }
+  for (const donor of donors) {
+    if (donor.status === "Active") {
+      summary.activeCount += 1;
+    }
 
-      if (donor.status === "Lapsed") {
-        summary.lapsedCount += 1;
-      }
+    if (donor.status === "At Risk") {
+      summary.atRiskCount += 1;
+    }
 
-      if (donor.has_active_pledge) {
-        summary.activePledgeCount += 1;
-      }
+    if (donor.status === "Lapsed") {
+      summary.lapsedCount += 1;
+    }
 
-      return summary;
-    },
-    {
-      activeCount: 0,
-      activePledgeCount: 0,
-      atRiskCount: 0,
-      lapsedCount: 0,
-      monthlyPledgeTotal: null,
-      totalGiven: null,
-    },
-  );
+    if (donor.has_active_pledge) {
+      summary.activePledgeCount += 1;
+    }
+  }
+
+  return summary;
 }
 
 export function formatDonorAddress(address: Address): string[] {

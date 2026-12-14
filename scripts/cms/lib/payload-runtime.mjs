@@ -37,7 +37,7 @@ export async function getPayloadCliCommand(args) {
   const cli = await createCLI(
     {
       configDir: adminAppDir,
-      destroy: async () => {},
+      destroy: async () => undefined,
       getConfig: async () => ({ cli: false }),
       getPayload: async () => {
         throw new Error(
@@ -45,12 +45,12 @@ export async function getPayloadCliCommand(args) {
         );
       },
       isScheduled: false,
-      markScheduled: () => {},
+      markScheduled: () => undefined,
     },
     { isJSON: false },
   );
 
-  cli.configureOutput({ writeErr: () => {} });
+  cli.configureOutput({ writeErr: () => undefined });
   const { operands, unknown } = cli.parseOptions(args);
 
   const command =

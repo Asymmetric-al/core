@@ -48,7 +48,10 @@ export function harness({
   });
 
   const archon = new Archon(auth, (input, init) =>
-    engine.handle(init?.method ?? "GET", String(input)),
+    engine.handle(
+      init?.method ?? "GET",
+      input instanceof Request ? input.url : String(input),
+    ),
   );
 
   const ids = requestIds(auth.password);

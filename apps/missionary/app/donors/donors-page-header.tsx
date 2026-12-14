@@ -84,7 +84,9 @@ export function DonorsPageHeader() {
       </Button>
       {profile?.id ? (
         <AddPartnerDialog
-          onSuccess={refreshDonors}
+          onSuccess={() => {
+            refreshDonors().catch(() => undefined);
+          }}
           onNotSetUp={view.status.refusedNotSetUp}
           open={addOpen && !view.status.notSetUp}
           onOpenChange={setAddOpen}

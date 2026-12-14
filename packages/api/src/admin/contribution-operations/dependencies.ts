@@ -9,17 +9,14 @@ import {
   assertNotPostedLineBasedGift,
   isActionBlockedOnPostedLineBasedGift,
 } from "./operations";
-import { refundContributionThroughStripe } from "./refunds";
 import {
   appendContributionOperationAuditEvent,
   createContributionCorrectionRecord,
-  linkPendingContributionRefundAttemptToCorrection,
   loadContributionDetailFromSupabase,
 } from "./store";
 import { sendStagedGiftReceipt } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
-import { reconcileStripeRefundByProviderId } from "../../stripe/refunds";
 
 import type { ContributionActionDependencies } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -231,26 +228,6 @@ export function createContributionActionDependencies(
       : {}),
     applyCorrection: (correctionInput) =>
       applyContributionCorrection({ supabaseAdmin, ...correctionInput }),
-    refundContribution: (refundInput) =>
-      refundContributionThroughStripe({ supabaseAdmin, ...refundInput }),
-    linkAndReconcilePendingRefundAttempt: async (linkInput) => {
-      await linkPendingContributionRefundAttemptToCorrection({
-        supabaseAdmin,
-        ...linkInput,
-      });
-
-      try {
-        await reconcileStripeRefundByProviderId({
-          supabaseAdmin,
-          tenantId: linkInput.tenantId,
-          providerRefundId: linkInput.providerReferenceId,
-        });
-      } catch {
-        // The durable link is the recovery boundary: a failed read must not make a
-        // retry create a second correction; the dispatch recovery scan's aged
-        // pending refund sweep retries this same linked attempt each half hour.
-      }
-    },
     createCorrectionRequest: async (request) => {
       if (isActionBlockedOnPostedLineBasedGift(request.actionType)) {
         await assertNotPostedLineBasedGift({

@@ -105,8 +105,13 @@ export function useFeedRecovery(
 
   // A busy button says what it waits for. Offline, a press waits for the
   // connection with nothing fetching.
-  const pressLabel = (busy: boolean, idle: string, running: string) =>
-    busy ? (feedQuery.isPaused ? "Waiting for connection…" : running) : idle;
+  const pressLabel = (busy: boolean, idle: string, running: string) => {
+    if (!busy) {
+      return idle;
+    }
+
+    return feedQuery.isPaused ? "Waiting for connection…" : running;
+  };
 
   // Load more, Try again and Show all updates each remove themselves once
   // they work, so focus moves on to the updates they brought back.
@@ -152,7 +157,11 @@ export function useFeedRecovery(
       (lost ? filteredPosts.at(-1) : undefined);
 
     if (post) {
-      document.getElementById(updateAnchor(post.id))?.focus();
+      const anchorId = updateAnchor(post.id)
+        .replaceAll("\\", "\\\\")
+        .replaceAll('"', '\\"');
+
+      document.querySelector<HTMLElement>(`[id="${anchorId}"]`)?.focus();
     } else if (lost && showAllButton.current) {
       showAllButton.current.focus();
     } else {

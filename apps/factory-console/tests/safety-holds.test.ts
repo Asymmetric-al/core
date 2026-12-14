@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { harness } from "./fixtures/harness";
+import { editDocument } from "./state-documents";
 import { isRetryable, workItemSchema } from "../src/lib/factory";
 import { Factory } from "../src/server/factory";
 import { factoryConfiguration } from "../src/server/factory-config";
 
+import type { FixtureDocument } from "./fixtures/state-fixture";
 import type { ControlAction } from "../src/lib/factory";
 import type { ControlRun } from "../src/server/control";
 
@@ -58,8 +60,8 @@ describe("native safety-hold serialization", () => {
       wait: null,
     };
 
-    state.set("core/issues/101", {
-      ...(state.value("core/issues/101") ?? {}),
+    editDocument(state, "core/issues/101", (value) => ({
+      ...value,
       nativeFaults: {
         ...nativeFaults,
         profileDigest: "PRIVATE-PROFILE-DIGEST",
@@ -74,7 +76,7 @@ describe("native safety-hold serialization", () => {
           },
         ],
       },
-    });
+    }));
 
     const detail = await factory.issue(101);
 
@@ -94,16 +96,17 @@ describe("native safety-hold serialization", () => {
     async (kind) => {
       const { factory, state } = harness();
 
-      const wait = {
+      const wait: FixtureDocument = {
         owner: kind === "quota" ? "node" : "loop_group",
         nodeId: "wait-for-owner",
         kind,
         pauseId: "native-pause-1",
         waitingSince: "2026-11-12T11:00:00.000Z",
-        ...(kind === "attention"
-          ? {}
-          : { resumeAt: "2026-11-12T12:00:00.000Z" }),
       };
+
+      if (kind !== "attention") {
+        wait.resumeAt = "2026-11-12T12:00:00.000Z";
+      }
 
       const nativeFaults = {
         schema: "core-native-faults/v1",
@@ -117,8 +120,8 @@ describe("native safety-hold serialization", () => {
         wait,
       };
 
-      state.set("core/issues/101", {
-        ...(state.value("core/issues/101") ?? {}),
+      editDocument(state, "core/issues/101", (value) => ({
+        ...value,
         nativeFaults: {
           ...nativeFaults,
           wait: {
@@ -129,7 +132,7 @@ describe("native safety-hold serialization", () => {
             event: "PRIVATE-EVENT-PAYLOAD",
           },
         },
-      });
+      }));
 
       const detail = await factory.issue(101);
 
@@ -165,10 +168,10 @@ describe("native safety-hold serialization", () => {
       wait: null,
     };
 
-    state.set("core/issues/101", {
-      ...(state.value("core/issues/101") ?? {}),
+    editDocument(state, "core/issues/101", (value) => ({
+      ...value,
       nativeFaults,
-    });
+    }));
 
     const projected = workItemSchema.parse(state.value("core/issues/101"));
     const detail = await factory.issue(101);
@@ -207,10 +210,10 @@ describe("native safety-hold serialization", () => {
       wait: null,
     };
 
-    state.set("core/issues/101", {
-      ...(state.value("core/issues/101") ?? {}),
+    editDocument(state, "core/issues/101", (value) => ({
+      ...value,
       nativeFaults,
-    });
+    }));
 
     expect((await factory.issue(101)).item?.nativeFaults).toEqual(nativeFaults);
   });
@@ -219,10 +222,10 @@ describe("native safety-hold serialization", () => {
     const { factory, state } = harness();
     expect((await factory.issue(101)).item?.nativeFaults).toBeUndefined();
     const malformed = { schema: "unsupported", output: "PRIVATE-OUTPUT" };
-    state.set("core/issues/101", {
-      ...(state.value("core/issues/101") ?? {}),
+    editDocument(state, "core/issues/101", (value) => ({
+      ...value,
       nativeFaults: malformed,
-    });
+    }));
 
     const detail = await factory.issue(101);
 
@@ -264,8 +267,8 @@ describe("native safety-hold controls", () => {
         overflow: false,
       });
 
-      state.set("core/issues/104", {
-        ...(state.value("core/issues/104") ?? {}),
+      editDocument(state, "core/issues/104", (value) => ({
+        ...value,
         nativeFaults: {
           schema: "core-native-faults/v1",
           runId: RUN.blocked104,
@@ -277,7 +280,7 @@ describe("native safety-hold controls", () => {
           preserveOwnership: true,
           automaticRetry: false,
         },
-      });
+      }));
       const before = structuredClone(state.value("core/issues/104"));
       const requestId = ids.mint();
 
@@ -341,8 +344,8 @@ describe("native safety-hold controls", () => {
       overflow: false,
     });
 
-    state.set("core/issues/101", {
-      ...(state.value("core/issues/101") ?? {}),
+    editDocument(state, "core/issues/101", (value) => ({
+      ...value,
       control: "hold",
       nativeFaults: {
         schema: "core-native-faults/v1",
@@ -355,7 +358,7 @@ describe("native safety-hold controls", () => {
         preserveOwnership: true,
         automaticRetry: false,
       },
-    });
+    }));
     const before = structuredClone(state.value("core/issues/101"));
 
     const receipt = await factory.execute(

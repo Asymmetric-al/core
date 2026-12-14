@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { Plugin } from "vitest/config";
+import { z } from "zod";
 
 /**
  * Pin `@asym/*` workspace packages to this checkout.
@@ -23,11 +24,17 @@ export interface WorkspacePackage {
   hasExports: boolean;
 }
 
-function readJson(filePath: string): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<
-    string,
-    unknown
-  >;
+const WorkspaceManifestSchema = z.object({
+  name: z.string().optional(),
+  exports: z.unknown().optional(),
+});
+
+function readWorkspaceManifest(filePath: string) {
+  const parsed = WorkspaceManifestSchema.safeParse(
+    JSON.parse(fs.readFileSync(filePath, "utf-8")),
+  );
+
+  return parsed.success ? parsed.data : null;
 }
 
 export function discoverWorkspacePackages(rootDir: string): WorkspacePackage[] {
@@ -52,9 +59,9 @@ export function discoverWorkspacePackages(rootDir: string): WorkspacePackage[] {
         continue;
       }
 
-      const pkg = readJson(pkgPath);
+      const pkg = readWorkspaceManifest(pkgPath);
 
-      if (typeof pkg.name !== "string" || !pkg.name.startsWith("@asym/")) {
+      if (!pkg?.name?.startsWith("@asym/")) {
         continue;
       }
 

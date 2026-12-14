@@ -20,17 +20,21 @@ const configUrl = new URL(
 
 let configPromise;
 
-async function config() {
-  configPromise ??= readFile(configUrl, "utf-8")
-    .then(JSON.parse)
-    .catch((error) => {
-      // Small isolated sync/refresh fixtures can omit optional pack adapters.
-      if (error.code === "ENOENT") {
-        return null;
-      }
+async function loadConfig() {
+  try {
+    return JSON.parse(await readFile(configUrl, "utf-8"));
+  } catch (error) {
+    // Small isolated sync/refresh fixtures can omit optional pack adapters.
+    if (error.code === "ENOENT") {
+      return null;
+    }
 
-      throw error;
-    });
+    throw error;
+  }
+}
+
+async function config() {
+  configPromise ??= loadConfig();
 
   return configPromise;
 }
@@ -86,168 +90,6 @@ function replaceReviewed(content, rule, label) {
 
   return content.replace(rule.upstream, rule.core);
 }
-
-/** Normalize reviewed installed packs before legacy compatibility guards.
- * Formatting is explicit, including dot-prefixed staging directories; the CLI
- * directory formatter skips ignored staging trees. Only Markdown is parsed.
- */
-export async function applyManagedSkillCompatibility(skillName, targetRoot) {
-  if (skillName === "components-build") {
-    await applyComponentsBuildCompatibility(targetRoot);
-
-    return;
-  }
-
-  const guidance = await config();
-  const skill = guidance?.skills?.[skillName];
-
-  if (!skill) {
-    return;
-  }
-
-  const sourceEntry = await lstat(targetRoot);
-
-  if (!sourceEntry.isDirectory() || sourceEntry.isSymbolicLink()) {
-    throw new Error(
-      `Managed skill source must be a real directory: ${skillName}`,
-    );
-  }
-
-  if (skillName === "domain-modeling") {
-    try {
-      await lstat(path.join(targetRoot, "GLOSSARY-FORMAT.md"));
-
-      try {
-        await lstat(path.join(targetRoot, "CONTEXT-FORMAT.md"));
-        throw new Error("Both old and Core domain format files exist");
-      } catch (error) {
-        if (error.code !== "ENOENT") {
-          throw error;
-        }
-      }
-
-      await rename(
-        path.join(targetRoot, "GLOSSARY-FORMAT.md"),
-        path.join(targetRoot, "CONTEXT-FORMAT.md"),
-      );
-    } catch (error) {
-      if (error.code !== "ENOENT") {
-        throw error;
-      }
-    }
-  }
-
-  for (const relative of await filesUnder(targetRoot)) {
-    if (
-      !relative.endsWith(".md") ||
-      relative === "references/upstream.md" ||
-      relative === "references/LICENSE.md"
-    ) {
-      continue;
-    }
-
-    const file = path.join(targetRoot, relative);
-    let content = (await readFile(file, "utf-8")).replaceAll("\r\n", "\n");
-
-    if (
-      skill.source === "mattpocock/skills" &&
-      !(
-        skillName === "teach" &&
-        guidance.teachingGlossaryFiles.includes(relative)
-      )
-    ) {
-      for (const [before, after] of Object.entries(guidance.projectDocRemaps)) {
-        content = content.replaceAll(before, after);
-      }
-    }
-
-    // The upstream plan template intentionally nests fences; its established
-    // normalizer must run before a Markdown formatter sees it.
-    if (!(
-      skillName === "improve-animations" && relative === "PLAN-TEMPLATE.md"
-    )) {
-      content = await formatSource(file, content, "managed");
-    }
-
-    for (const row of (guidance.tableRows ?? []).filter(
-      (item) => item.skillName === skillName && item.relativePath === relative,
-    )) {
-      const cells = (line) =>
-        line
-          .split("|")
-          .slice(1, -1)
-          .map((cell) => cell.trim());
-
-      const currentCells = cells(row.core);
-      const lines = content.split("\n");
-
-      const index = lines.findIndex(
-        (line) =>
-          line.startsWith("|") && cells(line)[0] === row.upstreamCells[0],
-      );
-
-      if (index === -1) {
-        throw new Error(`Reviewed table row missing: ${skillName}`);
-      }
-
-      const found = JSON.stringify(cells(lines[index]));
-
-      if (
-        found !== JSON.stringify(row.upstreamCells) &&
-        found !== JSON.stringify(currentCells)
-      ) {
-        throw new Error(`Reviewed table row drifted: ${skillName}`);
-      }
-
-      lines[index] = row.core;
-      content = lines.join("\n");
-    }
-
-    for (const rule of guidance.replacements.filter(
-      (item) => item.skillName === skillName && item.relativePath === relative,
-    )) {
-      content = replaceReviewed(content, rule, `${skillName}/${relative}`);
-    }
-
-    if (relative === "SKILL.md") {
-      const header = /^---\n[\s\S]*?\n---\n/u.exec(content);
-      const name = header && /^name:\s*(\S+)\s*$/mu.exec(header[0])?.[1];
-
-      if (!header || !skill.upstreamNames.includes(name)) {
-        throw new Error(`Unexpected managed skill identity: ${skillName}`);
-      }
-
-      content = skill.frontmatter + content.slice(header[0].length);
-
-      if (skill.corePrefix) {
-        const body = content.slice(skill.frontmatter.length).trimStart();
-
-        if (!body.startsWith(skill.corePrefix.trim())) {
-          content = `${skill.frontmatter}\n${skill.corePrefix.trim()}\n\n${body}`;
-        }
-      }
-
-      if (content.includes("## Initial Response")) {
-        throw new Error(`Unreviewed blocking readiness response: ${skillName}`);
-      }
-    }
-
-    await writeFile(file, content, "utf-8");
-  }
-
-  if (skill.explicitPolicy === true) {
-    await writeNativeExplicitPolicy(targetRoot);
-  } else {
-    await ensureExplicitOnlyNativePolicy(targetRoot);
-  }
-
-  if (skillName === "design-taste-frontend") {
-    await applyTastePreviewCompatibility(targetRoot);
-    await applyTasteChartCompatibility(targetRoot);
-  }
-}
-
-const IMPLICIT_INVOCATION_KEY = /^(["']?)allow_implicit_invocation\1\s*:/u;
 
 /**
  * YAML allows a root mapping indented by any uniform amount. The readers here
@@ -436,22 +278,6 @@ function withNativeExplicitPolicy(metadata) {
 }
 
 /**
- * Set `policy.allow_implicit_invocation: false` in agents/openai.yaml, keeping
- * any other metadata upstream ships and creating the file when there is none.
- */
-async function writeNativeExplicitPolicy(targetRoot) {
-  const agentsDirectory = path.join(targetRoot, "agents");
-  const metadataPath = path.join(agentsDirectory, "openai.yaml");
-
-  const updated = withNativeExplicitPolicy(
-    (await readNativeMetadata(targetRoot)) ?? "",
-  );
-
-  await mkdir(agentsDirectory, { recursive: true });
-  await writeFile(metadataPath, updated, "utf-8");
-}
-
-/**
  * Read agents/openai.yaml, or return null when there is none.
  *
  * A refreshed tree is upstream content, and the GitHub refresh path copies
@@ -498,27 +324,67 @@ async function readNativeMetadata(targetRoot) {
 }
 
 /**
- * `cp` copies a linked SKILL.md as a link. Check a freshly staged tree before
- * any formatting, overlay or replacement step reads or writes its entrypoint,
- * so none of them can follow a link out of the tree.
+ * Set `policy.allow_implicit_invocation: false` in agents/openai.yaml, keeping
+ * any other metadata upstream ships and creating the file when there is none.
  */
-export async function assertRegularSkillEntrypoint(targetRoot) {
-  const entrypointPath = path.join(targetRoot, "SKILL.md");
-  let stat;
+async function writeNativeExplicitPolicy(targetRoot) {
+  const agentsDirectory = path.join(targetRoot, "agents");
+  const metadataPath = path.join(agentsDirectory, "openai.yaml");
 
-  try {
-    stat = await lstat(entrypointPath);
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error;
-    }
-  }
+  const updated = withNativeExplicitPolicy(
+    (await readNativeMetadata(targetRoot)) ?? "",
+  );
 
-  if (!stat?.isFile()) {
+  await mkdir(agentsDirectory, { recursive: true });
+  await writeFile(metadataPath, updated, "utf-8");
+}
+
+/**
+ * Core's pipeline writes exactly `disable-model-invocation: true`. A quoted key
+ * or a trailing comment is the same decision; a commented-out line is not a
+ * key. Any other spelling may still mean explicit-only to a YAML loader, so it
+ * stops the refresh for review instead of leaving Codex open.
+ */
+function isExplicitOnlyFrontmatter(frontmatter) {
+  const lines = frontmatter.split(/\r?\n/u);
+
+  if (hasIndentedRoot(lines)) {
     throw new Error(
-      `Skill entrypoint must be a regular file: ${entrypointPath}`,
+      "Indented root mapping in SKILL.md frontmatter; review it by hand",
     );
   }
+
+  const key = /^(["']?)disable-model-invocation\1\s*:/u;
+  const flags = lines.filter((line) => key.test(line));
+
+  if (flags.length === 0) {
+    return false;
+  }
+
+  if (flags.length > 1) {
+    throw new Error(
+      "More than one disable-model-invocation key in SKILL.md; review it by hand",
+    );
+  }
+
+  const value = flags[0]
+    .replace(key, "")
+    .replace(/\s+#.*$/u, "")
+    .trim();
+
+  if (value === "true") {
+    return true;
+  }
+
+  if (value === "false") {
+    return false;
+  }
+
+  throw new Error(
+    `Unrecognized disable-model-invocation value in SKILL.md; review it by hand: ${
+      flags[0]
+    }`,
+  );
 }
 
 /**
@@ -584,52 +450,188 @@ export async function ensureExplicitOnlyNativePolicy(targetRoot) {
   return true;
 }
 
-/**
- * Core's pipeline writes exactly `disable-model-invocation: true`. A quoted key
- * or a trailing comment is the same decision; a commented-out line is not a
- * key. Any other spelling may still mean explicit-only to a YAML loader, so it
- * stops the refresh for review instead of leaving Codex open.
+/** Normalize reviewed installed packs before legacy compatibility guards.
+ * Formatting is explicit, including dot-prefixed staging directories; the CLI
+ * directory formatter skips ignored staging trees. Only Markdown is parsed.
  */
-function isExplicitOnlyFrontmatter(frontmatter) {
-  const lines = frontmatter.split(/\r?\n/u);
+export async function applyManagedSkillCompatibility(skillName, targetRoot) {
+  if (skillName === "components-build") {
+    await applyComponentsBuildCompatibility(targetRoot);
 
-  if (hasIndentedRoot(lines)) {
+    return;
+  }
+
+  const guidance = await config();
+  const skill = guidance?.skills?.[skillName];
+
+  if (!skill) {
+    return;
+  }
+
+  const sourceEntry = await lstat(targetRoot);
+
+  if (!sourceEntry.isDirectory() || sourceEntry.isSymbolicLink()) {
     throw new Error(
-      "Indented root mapping in SKILL.md frontmatter; review it by hand",
+      `Managed skill source must be a real directory: ${skillName}`,
     );
   }
 
-  const key = /^(["']?)disable-model-invocation\1\s*:/u;
-  const flags = lines.filter((line) => key.test(line));
+  if (skillName === "domain-modeling") {
+    try {
+      await lstat(path.join(targetRoot, "GLOSSARY-FORMAT.md"));
 
-  if (flags.length === 0) {
-    return false;
+      try {
+        await lstat(path.join(targetRoot, "CONTEXT-FORMAT.md"));
+        throw new Error("Both old and Core domain format files exist");
+      } catch (error) {
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
+      }
+
+      await rename(
+        path.join(targetRoot, "GLOSSARY-FORMAT.md"),
+        path.join(targetRoot, "CONTEXT-FORMAT.md"),
+      );
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+    }
   }
 
-  if (flags.length > 1) {
+  for (const relative of await filesUnder(targetRoot)) {
+    if (
+      !relative.endsWith(".md") ||
+      relative === "references/upstream.md" ||
+      relative === "references/LICENSE.md"
+    ) {
+      continue;
+    }
+
+    const file = path.join(targetRoot, relative);
+    let content = (await readFile(file, "utf-8")).replaceAll("\r\n", "\n");
+
+    if (
+      skill.source === "mattpocock/skills" &&
+      !(
+        skillName === "teach" &&
+        guidance.teachingGlossaryFiles.includes(relative)
+      )
+    ) {
+      for (const [before, after] of Object.entries(guidance.projectDocRemaps)) {
+        content = content.replaceAll(before, after);
+      }
+    }
+
+    // The upstream plan template intentionally nests fences; its established
+    // normalizer must run before a Markdown formatter sees it.
+    if (!(
+      skillName === "improve-animations" && relative === "PLAN-TEMPLATE.md"
+    )) {
+      content = await formatSource(file, content, "managed");
+    }
+
+    for (const row of (guidance.tableRows ?? []).filter(
+      (item) => item.skillName === skillName && item.relativePath === relative,
+    )) {
+      const cells = (line) =>
+        line
+          .split("|")
+          .slice(1, -1)
+          .map((cell) => cell.trim());
+
+      const currentCells = cells(row.core);
+      const lines = content.split("\n");
+
+      const index = lines.findIndex(
+        (line) =>
+          line.startsWith("|") && cells(line)[0] === row.upstreamCells[0],
+      );
+
+      if (index === -1) {
+        throw new Error(`Reviewed table row missing: ${skillName}`);
+      }
+
+      const found = JSON.stringify(cells(lines[index]));
+
+      if (
+        found !== JSON.stringify(row.upstreamCells) &&
+        found !== JSON.stringify(currentCells)
+      ) {
+        throw new Error(`Reviewed table row drifted: ${skillName}`);
+      }
+
+      lines[index] = row.core;
+      content = lines.join("\n");
+    }
+
+    for (const rule of guidance.replacements.filter(
+      (item) => item.skillName === skillName && item.relativePath === relative,
+    )) {
+      content = replaceReviewed(content, rule, `${skillName}/${relative}`);
+    }
+
+    if (relative === "SKILL.md") {
+      const header = /^---\n[\s\S]*?\n---\n/u.exec(content);
+      const name = header && /^name:\s*(\S+)\s*$/mu.exec(header[0])?.[1];
+
+      if (!header || !skill.upstreamNames.includes(name)) {
+        throw new Error(`Unexpected managed skill identity: ${skillName}`);
+      }
+
+      content = skill.frontmatter + content.slice(header[0].length);
+
+      if (skill.corePrefix) {
+        const body = content.slice(skill.frontmatter.length).trimStart();
+
+        if (!body.startsWith(skill.corePrefix.trim())) {
+          content = `${skill.frontmatter}\n${skill.corePrefix.trim()}\n\n${body}`;
+        }
+      }
+
+      if (content.includes("## Initial Response")) {
+        throw new Error(`Unreviewed blocking readiness response: ${skillName}`);
+      }
+    }
+
+    await writeFile(file, content, "utf-8");
+  }
+
+  await (skill.explicitPolicy === true
+    ? writeNativeExplicitPolicy(targetRoot)
+    : ensureExplicitOnlyNativePolicy(targetRoot));
+
+  if (skillName === "design-taste-frontend") {
+    await applyTastePreviewCompatibility(targetRoot);
+    await applyTasteChartCompatibility(targetRoot);
+  }
+}
+
+const IMPLICIT_INVOCATION_KEY = /^(["']?)allow_implicit_invocation\1\s*:/u;
+
+/**
+ * `cp` copies a linked SKILL.md as a link. Check a freshly staged tree before
+ * any formatting, overlay or replacement step reads or writes its entrypoint,
+ * so none of them can follow a link out of the tree.
+ */
+export async function assertRegularSkillEntrypoint(targetRoot) {
+  const entrypointPath = path.join(targetRoot, "SKILL.md");
+  let stat;
+
+  try {
+    stat = await lstat(entrypointPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+
+  if (!stat?.isFile()) {
     throw new Error(
-      "More than one disable-model-invocation key in SKILL.md; review it by hand",
+      `Skill entrypoint must be a regular file: ${entrypointPath}`,
     );
   }
-
-  const value = flags[0]
-    .replace(key, "")
-    .replace(/\s+#.*$/u, "")
-    .trim();
-
-  if (value === "true") {
-    return true;
-  }
-
-  if (value === "false") {
-    return false;
-  }
-
-  throw new Error(
-    `Unrecognized disable-model-invocation value in SKILL.md; review it by hand: ${
-      flags[0]
-    }`,
-  );
 }
 
 /** Format only after existing recipe/fence and Core replacement passes. */

@@ -16,10 +16,15 @@ export const RELEASE_ENVIRONMENTS = Object.freeze({
   }),
 });
 
-export class ReleaseStop extends Error {}
+export class ReleaseStopError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ReleaseStopError";
+  }
+}
 
 function stop(message) {
-  throw new ReleaseStop(message);
+  throw new ReleaseStopError(message);
 }
 
 const PEM_CERTIFICATE =

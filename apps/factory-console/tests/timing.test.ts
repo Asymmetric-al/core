@@ -38,6 +38,16 @@ const T = (clock: string) => `2026-11-10T${clock}:00.000Z`;
 const ms = (minutes: number) => minutes * 60_000;
 const at = (clock: string) => Date.parse(T(clock));
 
+function wallMs(timing: ReturnType<typeof issueTiming>) {
+  const value = timing.wall.ms;
+
+  if (value === null) {
+    throw new Error("expected a measured wall time");
+  }
+
+  return value;
+}
+
 function event(type: string, clock: string, step: string | null = null) {
   return { event_type: type, step_name: step, created_at: T(clock) };
 }
@@ -302,7 +312,7 @@ describe("issue timing", () => {
 
     const first = issueTiming({ ...input, now: at("10:20") });
     const later = issueTiming({ ...input, now: at("11:20") });
-    expect(later.wall.ms! - first.wall.ms!).toBe(ms(60));
+    expect(wallMs(later) - wallMs(first)).toBe(ms(60));
     expect((later.attempt?.ms ?? 0) - (first.attempt?.ms ?? 0)).toBe(ms(60));
     expect(first.attempt?.ms).not.toBeNull();
     expect(first.attempt).toMatchObject({ round: 2, state: "running" });

@@ -17,6 +17,10 @@ interface FundingProgressProps {
   goalCurrency: string | null;
 }
 
+interface FundingProgressStyle extends React.CSSProperties {
+  "--funding-progress-transform": string;
+}
+
 export function FundingProgress({
   monthlySupport,
   supportCurrency,
@@ -31,6 +35,10 @@ export function FundingProgress({
   );
 
   const percentFunded = progress?.percent ?? 0;
+
+  const progressStyle: FundingProgressStyle = {
+    "--funding-progress-transform": `scaleX(${Math.max(0, Math.min(percentFunded, 100)) / 100})`,
+  };
 
   return (
     <Card>
@@ -72,11 +80,7 @@ export function FundingProgress({
             >
               <div
                 className="size-full origin-left bg-primary transform-(--funding-progress-transform) transition-transform duration-700 ease-[var(--ease-out-soft)]"
-                style={
-                  {
-                    "--funding-progress-transform": `scaleX(${Math.max(0, Math.min(percentFunded, 100)) / 100})`,
-                  } as React.CSSProperties
-                }
+                style={progressStyle}
               />
             </div>
           ) : (
