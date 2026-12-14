@@ -5,9 +5,11 @@ export async function waitForOverlayOpen(overlay: Locator) {
   await expect(overlay).toBeVisible();
   await overlay.evaluate(async (element) => {
     for (;;) {
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve()),
-      );
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          resolve();
+        });
+      });
 
       const opening = element
         .getAnimations({ subtree: true })

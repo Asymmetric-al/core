@@ -3,14 +3,16 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type {
+  ConsoleMessage,
   Locator,
   Page,
   PlaywrightWorkerArgs,
   TestInfo,
 } from "@playwright/test";
+import { z } from "zod";
 
 import { waitForOverlayOpen } from "./helpers/overlay";
 
@@ -166,13 +168,47 @@ type KeyRecord = {
   defaultPrevented: boolean;
 };
 
-type AgentTool = { name: string; execute: (input: unknown) => unknown };
+type JsonPrimitive = string | number | boolean | null;
 
-type SpecWindow = Window & {
-  __keyLog?: KeyRecord[];
-  __tools?: Map<string, AgentTool>;
-  __checkPattern?: (selector: string, pattern: string) => Promise<string[]>;
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+type AgentTool = {
+  name: string;
+  execute: (input: unknown) => Promise<JsonValue> | JsonValue;
 };
+
+declare global {
+  interface Window {
+    __realAppKeyLog?: KeyRecord[];
+    __realAppTools?: Map<string, AgentTool>;
+  }
+
+  interface Document {
+    modelContext?: {
+      registerTool?: (
+        tool: AgentTool,
+        options?: { signal?: AbortSignal },
+      ) => Promise<void>;
+    };
+  }
+}
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+  accounts: z
+    .record(
+      z.string(),
+      z.union([z.boolean(), z.object({ available: z.boolean().optional() })]),
+    )
+    .optional(),
+});
+
+const consoleType = (message: ConsoleMessage) => message.type();
 
 // ---------------------------------------------------------------------------
 // Console and hydration
@@ -186,11 +222,12 @@ function collectConsole(page: Page) {
   const collected: Collected = { hydration: [], errors: [] };
   consoleOf.set(page, collected);
   page.on("console", (message) => {
-    const text = `${message.type()}: ${message.text()}`;
+    const kind = consoleType(message);
+    const text = `${kind}: ${message.text()}`;
 
     if (HYDRATION.test(message.text())) {
       collected.hydration.push(text);
-    } else if (message.type() === "error") {
+    } else if (kind === "error") {
       collected.errors.push(text);
     }
   });
@@ -240,7 +277,10 @@ async function requireApp(
       !response.ok(),
       `The ${app.title} demo availability endpoint answered ${response.status()}.`,
     );
-    const roles = getDemoRoleMap(await response.json()) ?? {};
+
+    const roles =
+      getDemoRoleMap(demoAvailabilitySchema.parse(await response.json())) ?? {};
+
     skipUnlessRequired(
       !roles[app.role],
       `The ${app.role} demo account is not configured at ${app.baseURL}.`,
@@ -258,29 +298,33 @@ const paletteTrigger = (page: Page, app: RealApp) =>
 const nextFrames = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 
 /** Records every keydown that reaches `window`, after the app's own handlers. */
 async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
-    (window as SpecWindow).__keyLog = log;
-    window.addEventListener("keydown", (event) =>
+    window.__realAppKeyLog = log;
+    window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
         ctrlKey: event.ctrlKey,
         shiftKey: event.shiftKey,
         defaultPrevented: event.defaultPrevented,
-      }),
-    );
+      });
+    });
   });
 }
 
 const lastKey = (page: Page) =>
-  page.evaluate(() => (window as SpecWindow).__keyLog?.at(-1) ?? null);
+  page.evaluate(() => window.__realAppKeyLog?.at(-1) ?? null);
 
 // The keydown that reaches `window` when no shortcut took Ctrl+<letter>, so
 // the browser's default still applies. Playwright sends `K` for "Control+K"
@@ -345,9 +389,13 @@ const bodyHasFocus = (page: Page) =>
   page.evaluate(() => document.activeElement === document.body);
 
 async function focusBody(page: Page) {
-  await page.evaluate(() =>
-    (document.activeElement as HTMLElement | null)?.blur(),
-  );
+  await page.evaluate(() => {
+    const blurElement = (element: HTMLElement) => element.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      blurElement(document.activeElement);
+    }
+  });
   await expect.poll(() => bodyHasFocus(page)).toBe(true);
 }
 
@@ -428,16 +476,22 @@ test.afterAll(async () => {
 });
 
 async function checkPattern(page: Page, selector: string, pattern: string) {
-  const installed = await page.evaluate(
-    () => typeof (window as SpecWindow).__checkPattern === "function",
-  );
+  const installed = await page.evaluate(() => Boolean(window.__checkPattern));
 
   if (!installed) {
     await page.addScriptTag({ content: await checkPatternScript() });
   }
 
   return await page.evaluate(
-    ([root, name]) => (window as SpecWindow).__checkPattern!(root, name),
+    ([root, name]) => {
+      const runCheck = window.__checkPattern;
+
+      if (!runCheck) {
+        throw new Error("Expected window.__checkPattern to be installed.");
+      }
+
+      return runCheck(root, name);
+    },
     [selector, pattern] as const,
   );
 }
@@ -481,21 +535,21 @@ function readCascadeLayers(page: Page) {
     };
 
     const declarations = (rules: CSSRuleList, into: Set<string>) => {
-      for (const rule of Array.from(rules)) {
+      for (const rule of rules) {
         if (rule instanceof CSSStyleRule) {
           for (let index = 0; index < rule.style.length; index += 1) {
             into.add(rule.style.item(index));
           }
         }
 
-        if ("cssRules" in rule) {
-          declarations((rule as CSSGroupingRule).cssRules, into);
+        if (rule instanceof CSSGroupingRule) {
+          declarations(rule.cssRules, into);
         }
       }
     };
 
     const visit = (rules: CSSRuleList) => {
-      for (const rule of Array.from(rules)) {
+      for (const rule of rules) {
         if (rule instanceof CSSLayerStatementRule) {
           if (firstStatements.length === 0) {
             firstStatements.push([...rule.nameList]);
@@ -524,7 +578,7 @@ function readCascadeLayers(page: Page) {
       }
     };
 
-    for (const sheet of Array.from(document.styleSheets)) {
+    for (const sheet of document.styleSheets) {
       try {
         visit(sheet.cssRules);
       } catch {
@@ -545,9 +599,10 @@ function readCascadeLayers(page: Page) {
       customPropertiesBelowUiSdk: declaredBelowUiSdk.filter(({ property }) =>
         property.startsWith("--"),
       ).length,
-      standardPropertiesBelowUiSdk: declaredBelowUiSdk
-        .filter(({ property }) => !property.startsWith("--"))
-        .map(({ layer, property }) => `${layer}: ${property}`),
+      standardPropertiesBelowUiSdk: declaredBelowUiSdk.flatMap(
+        ({ layer, property }) =>
+          property.startsWith("--") ? [] : [`${layer}: ${property}`],
+      ),
       unreadable,
     };
   });
@@ -557,8 +612,10 @@ function readCascadeLayers(page: Page) {
 // Shortcut help rows
 
 async function readHelpRows(help: Locator) {
-  return await help.locator("li").evaluateAll((items) =>
-    items.map((item) => {
+  return await help.locator("li").evaluateAll((items) => {
+    const readAttr = (node: Element, attr: string) => node.getAttribute(attr);
+
+    return items.map((item) => {
       const spoken = item.querySelector(".sr-only");
       const kbd = item.querySelector("kbd");
       const spokenBox = spoken?.getBoundingClientRect();
@@ -568,14 +625,14 @@ async function readHelpRows(help: Locator) {
         spoken: spoken?.textContent ?? "",
         hint: kbd?.textContent ?? "",
         hintHiddenFromAssistiveTechnology:
-          kbd?.getAttribute("aria-hidden") === "true",
+          (kbd ? readAttr(kbd, "aria-hidden") : null) === "true",
         hintVisible: Boolean(kbd && kbd.getBoundingClientRect().width > 0),
         spokenVisuallyHidden: Boolean(
           spokenBox && spokenBox.width <= 1 && spokenBox.height <= 1,
         ),
       };
-    }),
-  );
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -584,15 +641,15 @@ async function readHelpRows(help: Locator) {
 /** A browser `document.modelContext` that keeps registered tools on `window`. */
 function installWebMcpStandIn() {
   const tools = new Map<string, AgentTool>();
-  (window as SpecWindow).__tools = tools;
+  window.__realAppTools = tools;
   Object.defineProperty(document, "modelContext", {
     configurable: true,
     value: {
       registerTool(tool: AgentTool, options?: { signal?: AbortSignal }) {
         tools.set(tool.name, tool);
-        options?.signal?.addEventListener("abort", () =>
-          tools.delete(tool.name),
-        );
+        options?.signal?.addEventListener("abort", () => {
+          tools.delete(tool.name);
+        });
 
         return Promise.resolve();
       },
@@ -601,9 +658,7 @@ function installWebMcpStandIn() {
 }
 
 const toolNames = (page: Page) =>
-  page.evaluate(() =>
-    [...((window as SpecWindow).__tools?.keys() ?? [])].sort(),
-  );
+  page.evaluate(() => [...(window.__realAppTools?.keys() ?? [])].sort());
 
 /**
  * The allowlists of every mounted `AgentBridge`, which the bridge keeps on
@@ -611,20 +666,105 @@ const toolNames = (page: Page) =>
  */
 const bridgeGrants = (page: Page) =>
   page.evaluate(() => {
-    const state = (
-      document as unknown as Record<
-        symbol,
-        { grants: Set<{ allow: unknown }> } | undefined
-      >
-    )[Symbol.for("asym.ui.agent-bridge")];
+    const descriptor: { value?: unknown } | undefined =
+      Object.getOwnPropertyDescriptor(
+        document,
+        Symbol.for("asym.ui.agent-bridge"),
+      );
 
-    return state ? [...state.grants].map((grant) => grant.allow) : null;
+    const state = descriptor?.value;
+
+    if (state === null || state === undefined) {
+      return null;
+    }
+
+    const grantsDescriptor: { value?: unknown } | undefined =
+      Object.getOwnPropertyDescriptor(state, "grants");
+
+    const grants = grantsDescriptor?.value;
+
+    if (!(grants instanceof Set)) {
+      return null;
+    }
+
+    return [...grants].map((grant: unknown) => {
+      const allowDescriptor: { value?: unknown } | undefined =
+        grant === null || grant === undefined
+          ? undefined
+          : Object.getOwnPropertyDescriptor(grant, "allow");
+
+      return allowDescriptor?.value;
+    });
   });
+
+async function verifyPaletteTriggerHint(
+  triggerHint: Locator,
+  viewport: Viewport,
+) {
+  if (viewport.phone) {
+    await expect(triggerHint).toBeHidden();
+  } else {
+    await expect(triggerHint).toBeVisible();
+    await expect(triggerHint).toHaveText(hint("Ctrl+K"));
+  }
+}
+
+async function verifySidebarUnchanged(
+  sheet: Locator,
+  sidebar: Locator,
+  viewport: Viewport,
+) {
+  await (viewport.phone
+    ? expect(sheet).toBeHidden()
+    : expect(sidebar).toHaveAttribute("data-state", "expanded"));
+}
+
+async function verifyCtrlBToggle(
+  page: Page,
+  sheet: Locator,
+  sidebar: Locator,
+  app: RealApp,
+  viewport: Viewport,
+  testInfo: TestInfo,
+) {
+  if (viewport.phone) {
+    await expect(sheet).toBeHidden();
+    await focusBody(page);
+    await page.keyboard.press("Control+B");
+    await expect(sheet).toBeVisible();
+    expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Boolean(document.activeElement?.closest('[data-mobile="true"]')),
+        ),
+      )
+      .toBe(true);
+    await snap(page, testInfo, `${app.role}-sidebar-sheet-${viewport.label}`);
+    await page.keyboard.press("Control+B");
+    await expect(sheet).toBeHidden();
+
+    return;
+  }
+
+  await expect(sidebar).toHaveAttribute("data-state", "expanded");
+  await focusBody(page);
+  await page.keyboard.press("Control+B");
+  await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+  expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
+  await snap(page, testInfo, `${app.role}-sidebar-collapsed-${viewport.label}`);
+  await page.keyboard.press("Control+B");
+  await expect(sidebar).toHaveAttribute("data-state", "expanded");
+}
+
+async function focusCtrlBTarget(page: Page, where: "page" | "text field") {
+  await (where === "page" ? focusBody(page) : addProbeField(page));
+}
 
 function callTool(page: Page, name: string, input: unknown) {
   return page.evaluate(
     async ([toolName, toolInput]) => {
-      const tool = (window as SpecWindow).__tools?.get(toolName);
+      const tool = window.__realAppTools?.get(toolName);
 
       if (!tool) {
         return { missing: toolName };
@@ -725,13 +865,7 @@ for (const app of APPS) {
         await expect(trigger).toHaveAttribute("aria-keyshortcuts", "Control+K");
         const triggerHint = trigger.locator("kbd");
 
-        if (viewport.phone) {
-          // Phones have no room for the hint, by design.
-          await expect(triggerHint).toBeHidden();
-        } else {
-          await expect(triggerHint).toBeVisible();
-          await expect(triggerHint).toHaveText(hint("Ctrl+K"));
-        }
+        await verifyPaletteTriggerHint(triggerHint, viewport);
 
         // From the page body, Ctrl+K opens it with its search box focused,
         // and Ctrl+K in that box closes it again.
@@ -804,47 +938,16 @@ for (const app of APPS) {
 
           // What "Ctrl+B did nothing" looks like at this width.
           const sidebarUnchanged = () =>
-            viewport.phone
-              ? expect(sheet).toBeHidden()
-              : expect(sidebar).toHaveAttribute("data-state", "expanded");
+            verifySidebarUnchanged(sheet, sidebar, viewport);
 
-          if (viewport.phone) {
-            await expect(sheet).toBeHidden();
-            await focusBody(page);
-            await page.keyboard.press("Control+B");
-            await expect(sheet).toBeVisible();
-            expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
-            await expect
-              .poll(() =>
-                page.evaluate(() =>
-                  Boolean(
-                    document.activeElement?.closest('[data-mobile="true"]'),
-                  ),
-                ),
-              )
-              .toBe(true);
-            await snap(
-              page,
-              testInfo,
-              `${app.role}-sidebar-sheet-${viewport.label}`,
-            );
-            // From inside the sheet the same keys close it.
-            await page.keyboard.press("Control+B");
-            await expect(sheet).toBeHidden();
-          } else {
-            await expect(sidebar).toHaveAttribute("data-state", "expanded");
-            await focusBody(page);
-            await page.keyboard.press("Control+B");
-            await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-            expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
-            await snap(
-              page,
-              testInfo,
-              `${app.role}-sidebar-collapsed-${viewport.label}`,
-            );
-            await page.keyboard.press("Control+B");
-            await expect(sidebar).toHaveAttribute("data-state", "expanded");
-          }
+          await verifyCtrlBToggle(
+            page,
+            sheet,
+            sidebar,
+            app,
+            viewport,
+            testInfo,
+          );
 
           // With the palette open, Ctrl+B leaves the sidebar behind it alone.
           // Focus is in the palette's search box here.
@@ -892,11 +995,7 @@ for (const app of APPS) {
           const url = page.url();
 
           for (const where of ["page", "text field"] as const) {
-            if (where === "page") {
-              await focusBody(page);
-            } else {
-              await addProbeField(page);
-            }
+            await focusCtrlBTarget(page, where);
 
             await page.keyboard.press("Control+B");
             await nextFrames(page);
@@ -1163,13 +1262,11 @@ for (const app of APPS) {
         expect(
           await page.evaluate(
             () =>
-              typeof (
-                document as Document & {
-                  modelContext?: { registerTool?: unknown };
-                }
-              ).modelContext?.registerTool,
+              Object.prototype.toString.call(
+                document.modelContext?.registerTool,
+              ) === "[object Function]",
           ),
-        ).toBe("function");
+        ).toBe(true);
         // The shell's effects have run: its palette answers Ctrl+K.
         const dialog = page.getByRole("dialog", { name: app.palette.dialog });
         await focusBody(page);

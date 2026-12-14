@@ -24,15 +24,21 @@ const expect = baseExpect.configure({ timeout: 90_000 });
 // round 1 on slice B, SB12).
 test.describe.configure({ timeout: 180_000 });
 
-test.beforeEach(({}, testInfo) => {
+test.beforeEach(() => {
   test.skip(
-    testInfo.project.name !== "missionary-boneyard",
+    test.info().project.name !== "missionary-boneyard",
     "Missionary workspace surface project only",
   );
 });
 
 function baseURL(): string {
-  return test.info().project.use.baseURL!;
+  const url = test.info().project.use.baseURL;
+
+  if (!url) {
+    throw new Error("Missionary request scope tests require a project baseURL");
+  }
+
+  return url;
 }
 
 test("a missionary in two organizations calls the workspace's own API in each, under that page's scope", async ({

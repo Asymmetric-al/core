@@ -33,4 +33,10 @@ function DialogDismissalFixture() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<DialogDismissalFixture />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(<DialogDismissalFixture />);

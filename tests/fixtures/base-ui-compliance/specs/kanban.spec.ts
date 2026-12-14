@@ -2,6 +2,35 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
+import type { Locator, Page } from "@playwright/test";
+
+async function scrollTargetIntoViewWhileDragging(
+  page: Page,
+  target: Locator,
+  start: { x: number; y: number; width: number; height: number },
+  viewport: { width: number; height: number },
+) {
+  if ((await target.boundingBox())!.x > viewport.width - 50) {
+    // The real board auto-scrolls while the pointer is in the outer fifth of
+    // its scroll area, faster towards the edge. Hold the pointer just inside
+    // that band so the board scrolls slowly enough to stop on the column even
+    // when the machine is loaded.
+    const area = (await target.locator("xpath=..").boundingBox())!;
+    await page.mouse.move(
+      area.x + area.width * 0.8 + 8,
+      start.y + start.height / 2,
+      { steps: 12 },
+    );
+    await expect
+      .poll(async () => (await target.boundingBox())!.x, {
+        intervals: [16],
+        timeout: 15_000,
+      })
+      .toBeLessThan(viewport.width / 2 - 30);
+    await page.mouse.move(viewport.width / 2, start.y + start.height / 2);
+  }
+}
+
 test.use({
   fixture: { path: "/kanban.html", heading: "Task board contracts" },
 });
@@ -24,26 +53,7 @@ test("a pointer move to an empty Waiting column submits exactly one move", async
     { steps: 3 },
   );
   const viewport = page.viewportSize()!;
-
-  if ((await target.boundingBox())!.x > viewport.width - 50) {
-    // The real board auto-scrolls while the pointer is in the outer fifth of
-    // its scroll area, faster towards the edge. Hold the pointer just inside
-    // that band so the board scrolls slowly enough to stop on the column even
-    // when the machine is loaded.
-    const area = (await target.locator("xpath=..").boundingBox())!;
-    await page.mouse.move(
-      area.x + area.width * 0.8 + 8,
-      start.y + start.height / 2,
-      { steps: 12 },
-    );
-    await expect
-      .poll(async () => (await target.boundingBox())!.x, {
-        intervals: [16],
-        timeout: 15_000,
-      })
-      .toBeLessThan(viewport.width / 2 - 30);
-    await page.mouse.move(viewport.width / 2, start.y + start.height / 2);
-  }
+  await scrollTargetIntoViewWhileDragging(page, target, start, viewport);
 
   const end = (await target.boundingBox())!;
 

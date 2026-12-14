@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type {
+  ConsoleMessage,
   Locator,
   Page,
   PlaywrightWorkerArgs,
   Route,
   TestInfo,
 } from "@playwright/test";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { getDemoRoleMap } from "./helpers/demo-auth";
@@ -37,6 +39,66 @@ const HYDRATION = /hydrat|did not match|server rendered html/i;
 // server per app directory, and the flag is read when the page compiles.
 const nativePdfBaseURL = process.env.PLAYWRIGHT_ADMIN_PDF_NATIVE_URL;
 
+type JsonPrimitive = string | number | boolean | null;
+
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+type JsonObject = { [key: string]: JsonValue };
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
+const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
+  z.string(),
+  jsonValueSchema,
+);
+
+const demoAvailabilitySchema = z.object({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
+
+const consoleMessageType = (message: ConsoleMessage) => message.type();
+
+function parseOptionalJsonObject(raw: unknown): JsonObject | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  return jsonObjectSchema.parse(raw);
+}
+
+function requireBox(
+  box: { x: number; y: number; width: number; height: number } | null,
+  label: string,
+) {
+  expect(box, label).toBeTruthy();
+
+  if (!box) {
+    throw new Error(`Missing bounding box for ${label}.`);
+  }
+
+  return box;
+}
+
+function requireString(value: string | undefined, label: string): string {
+  expect(value, label).toBeDefined();
+
+  if (value === undefined) {
+    throw new Error(`Missing ${label}.`);
+  }
+
+  return value;
+}
+
 type KeyRecord = {
   key: string;
   ctrlKey: boolean;
@@ -45,7 +107,10 @@ type KeyRecord = {
   defaultPrevented: boolean;
 };
 
-type AgentTool = { name: string; execute: (input: unknown) => unknown };
+type AgentTool = {
+  name: string;
+  execute: (input: unknown) => Promise<JsonValue> | JsonValue;
+};
 
 type SpecWindow = Window & {
   __keyLog?: KeyRecord[];
@@ -63,11 +128,12 @@ function collectConsole(page: Page) {
   const collected: Collected = { hydration: [], errors: [] };
   consoleOf.set(page, collected);
   page.on("console", (message) => {
-    const text = `${message.type()}: ${message.text()}`;
+    const kind = consoleMessageType(message);
+    const text = `${kind}: ${message.text()}`;
 
     if (HYDRATION.test(message.text())) {
       collected.hydration.push(text);
-    } else if (message.type() === "error") {
+    } else if (kind === "error") {
       collected.errors.push(text);
     }
   });
@@ -138,7 +204,10 @@ async function requireMissionControl(
       response.status(),
       `The Mission Control demo availability endpoint at ${availability.toString()} answered ${response.status()}: ${await response.text()}`,
     ).toBe(200);
-    const roles = getDemoRoleMap(await response.json()) ?? {};
+
+    const roles =
+      getDemoRoleMap(demoAvailabilitySchema.parse(await response.json())) ?? {};
+
     skipUnlessRequired(
       !roles.admin,
       `The admin demo account is not configured at ${adminBaseURL}.`,
@@ -153,9 +222,13 @@ async function requireMissionControl(
 const nextFrames = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 
 /** Records every keydown that reaches `window`, after the app's own handlers. */
@@ -163,15 +236,15 @@ async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
     (window as SpecWindow).__keyLog = log;
-    window.addEventListener("keydown", (event) =>
+    window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
         ctrlKey: event.ctrlKey,
         shiftKey: event.shiftKey,
         repeat: event.repeat,
         defaultPrevented: event.defaultPrevented,
-      }),
-    );
+      });
+    });
   });
 }
 
@@ -226,9 +299,13 @@ const bodyHasFocus = (page: Page) =>
   page.evaluate(() => document.activeElement === document.body);
 
 async function focusBody(page: Page) {
-  await page.evaluate(() =>
-    (document.activeElement as HTMLElement | null)?.blur(),
-  );
+  await page.evaluate(() => {
+    const blurElement = (element: HTMLElement) => element.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      blurElement(document.activeElement);
+    }
+  });
   await expect.poll(() => bodyHasFocus(page)).toBe(true);
 }
 
@@ -255,9 +332,9 @@ function installWebMcpStandIn() {
     value: {
       registerTool(tool: AgentTool, options?: { signal?: AbortSignal }) {
         tools.set(tool.name, tool);
-        options?.signal?.addEventListener("abort", () =>
-          tools.delete(tool.name),
-        );
+        options?.signal?.addEventListener("abort", () => {
+          tools.delete(tool.name);
+        });
 
         return Promise.resolve();
       },
@@ -297,9 +374,7 @@ function callTool(page: Page, name: string, input: unknown) {
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const STAMP = "2026-11-10T15:00:00.000Z";
 
-type Json = Record<string, unknown>;
-
-type SentRequest = { method: string; path: string; body: Json | null };
+type SentRequest = { method: string; path: string; body: JsonObject | null };
 
 const LABELS = [
   {
@@ -347,11 +422,27 @@ const URGENT: MacroAction = { kind: "add_label", labelId: "label-urgent" };
 const BILLING: MacroAction = { kind: "add_label", labelId: "label-billing" };
 const SNOOZE: MacroAction = { kind: "snooze", hours: 4 };
 
+const macroActionSchema: z.ZodType<MacroAction> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("add_label"), labelId: z.string() }),
+  z.object({ kind: z.literal("snooze"), hours: z.number() }),
+]);
+
+const macroPatchSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  ownerAgentId: z.string().nullable().optional(),
+  actions: z.array(macroActionSchema).optional(),
+});
+
+const statusWriteSchema = z.object({ status: z.string() });
+const snoozeWriteSchema = z.object({ snoozedUntil: z.string() });
+
 function macroFixture(actions: MacroAction[]) {
   return {
     id: "macro-triage",
     tenantId: TENANT,
-    ownerAgentId: null,
+    ownerAgentId: null as string | null,
     name: "Triage billing",
     description: "Flags a billing question and parks it for a few hours.",
     actions,
@@ -359,6 +450,8 @@ function macroFixture(actions: MacroAction[]) {
     updatedAt: STAMP,
   };
 }
+
+type MacroFixture = ReturnType<typeof macroFixture>;
 
 function conversationFixture(
   index: number,
@@ -368,6 +461,7 @@ function conversationFixture(
 ) {
   const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
   const due = new Date(Date.now() + 6 * 60 * 60_000).toISOString();
+  const [firstName = ""] = name.split(" ");
 
   return {
     id: `conversation-${index}`,
@@ -379,7 +473,7 @@ function conversationFixture(
     channel: "email",
     assignee: null,
     team: null,
-    externalContactEmail: `${name.split(" ")[0]!.toLowerCase()}@example.test`,
+    externalContactEmail: `${firstName.toLowerCase()}@example.test`,
     externalContactName: name,
     contact: null,
     labels: [],
@@ -393,7 +487,7 @@ function conversationFixture(
     firstResponseDueAt: due,
     nextResponseDueAt: null,
     resolvedAt: null,
-    snoozedUntil: null,
+    snoozedUntil: null as string | null,
     escalatedAt: null,
     boardOrder: index,
     slaPolicyId: null,
@@ -402,11 +496,13 @@ function conversationFixture(
   };
 }
 
-function messageFixture(conversation: Json) {
-  const text = `Hello, a question about “${String(conversation.subject)}”.`;
+type ConversationFixture = ReturnType<typeof conversationFixture>;
+
+function messageFixture(conversation: ConversationFixture) {
+  const text = `Hello, a question about “${conversation.subject}”.`;
 
   return {
-    id: `${String(conversation.id)}-message-1`,
+    id: `${conversation.id}-message-1`,
     tenantId: TENANT,
     conversationId: conversation.id,
     type: "email",
@@ -414,7 +510,7 @@ function messageFixture(conversation: Json) {
     isPrivate: false,
     deliveryState: "delivered",
     author: {
-      id: `${String(conversation.id)}-donor`,
+      id: `${conversation.id}-donor`,
       role: "donor",
       name: conversation.externalContactName,
       email: conversation.externalContactEmail,
@@ -432,20 +528,34 @@ function messageFixture(conversation: Json) {
   };
 }
 
+const SUBJECTS = [
+  "Receipt for my March gift",
+  "Update my card details",
+  "Change my mailing address",
+] as const;
+
+function inboxConversations(): ConversationFixture[] {
+  return [
+    conversationFixture(1, SUBJECTS[0], "Grace Park", 30),
+    conversationFixture(2, SUBJECTS[1], "Daniel Ortiz", 60),
+    conversationFixture(3, SUBJECTS[2], "Ruth Mensah", 90),
+  ];
+}
+
 /**
  * Answers every `/api/admin/support/**` call the inbox and settings pages
  * make, keeps what they change, and records every write.
  */
 class SupportApiStub {
   readonly sent: SentRequest[] = [];
-  macros: Json[];
-  conversations: Json[];
+  macros: MacroFixture[];
+  conversations: ConversationFixture[];
   private held: Promise<void> | null = null;
 
   constructor({
     macros = [],
     conversations = [],
-  }: { macros?: Json[]; conversations?: Json[] } = {}) {
+  }: { macros?: MacroFixture[]; conversations?: ConversationFixture[] } = {}) {
     this.macros = macros;
     this.conversations = conversations;
   }
@@ -460,7 +570,7 @@ class SupportApiStub {
    * it is answered, as a save that has not landed.
    */
   holdWrites() {
-    let release: () => void = () => {};
+    let release: () => void = () => undefined;
 
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -488,35 +598,39 @@ class SupportApiStub {
     const method = request.method();
 
     if (method !== "GET") {
-      const body = (request.postDataJSON() as Json | null) ?? null;
+      const body = parseOptionalJsonObject(request.postDataJSON());
       this.sent.push({ method, path, body });
 
       if (this.held) {
         await this.held;
       }
 
-      return await route.fulfill({ json: this.write(method, path, body) });
+      await route.fulfill({ json: this.write(method, path, body) });
+
+      return;
     }
 
-    return await route.fulfill({ json: this.read(path) });
+    await route.fulfill({ json: this.read(path) });
   }
 
   private conversation(id: string) {
     return this.conversations.find((row) => row.id === id);
   }
 
-  private read(path: string): Json {
+  private read(path: string) {
     const access = { agentId: "e2e-admin-user", canManageAll: true };
     const conversation = /^conversations\/([^/]+)$/.exec(path);
+    const conversationId = conversation?.[1];
 
-    if (conversation) {
-      return { conversation: this.conversation(conversation[1]!) ?? null };
+    if (conversationId !== undefined) {
+      return { conversation: this.conversation(conversationId) ?? null };
     }
 
     const messages = /^conversations\/([^/]+)\/messages$/.exec(path);
+    const messagesConversationId = messages?.[1];
 
-    if (messages) {
-      const row = this.conversation(messages[1]!);
+    if (messagesConversationId !== undefined) {
+      const row = this.conversation(messagesConversationId);
 
       return { messages: row ? [messageFixture(row)] : [] };
     }
@@ -584,11 +698,18 @@ class SupportApiStub {
     }
   }
 
-  private write(method: string, path: string, body: Json | null): Json {
+  private write(method: string, path: string, body: JsonObject | null) {
     const macro = /^macros\/([^/]+)$/.exec(path);
 
     if (macro && method === "PATCH" && body) {
-      const saved = { ...macroFixture([]), ...body, updatedAt: STAMP };
+      const parsed = macroPatchSchema.parse(body);
+
+      const saved: MacroFixture = {
+        ...macroFixture([]),
+        ...parsed,
+        updatedAt: STAMP,
+      };
+
       this.macros = this.macros.map((row) =>
         row.id === macro[1] ? saved : row,
       );
@@ -597,20 +718,25 @@ class SupportApiStub {
     }
 
     const action = /^conversations\/([^/]+)\/([a-z-]+)$/.exec(path);
+    const actionConversationId = action?.[1];
+    const actionKind = action?.[2];
 
-    if (action) {
-      const row = this.conversation(action[1]!);
+    if (actionConversationId !== undefined && actionKind !== undefined) {
+      const row = this.conversation(actionConversationId);
+      const parsedStatus = statusWriteSchema.safeParse(body);
 
-      if (row && action[2] === "status" && body?.status) {
-        row.status = body.status;
+      if (row && actionKind === "status" && parsedStatus.success) {
+        row.status = parsedStatus.data.status;
       }
 
-      if (row && action[2] === "snooze" && body?.snoozedUntil) {
+      const parsedSnooze = snoozeWriteSchema.safeParse(body);
+
+      if (row && actionKind === "snooze" && parsedSnooze.success) {
         row.status = "snoozed";
-        row.snoozedUntil = body.snoozedUntil;
+        row.snoozedUntil = parsedSnooze.data.snoozedUntil;
       }
 
-      if (action[2] === "replies" || action[2] === "notes") {
+      if (actionKind === "replies" || actionKind === "notes") {
         return { message: row ? messageFixture(row) : null };
       }
 
@@ -619,6 +745,403 @@ class SupportApiStub {
 
     return {};
   }
+}
+
+type InboxShortcutContext = {
+  page: Page;
+  testInfo: TestInfo;
+  viewport: Viewport;
+  api: SupportApiStub;
+  card: (index: number) => Locator;
+  selected: () => string | null;
+  conversationWrites: () => SentRequest[];
+  writes: number;
+  lane: (status: string) => Locator;
+  sheet: (index: number) => Locator;
+  sincePress: (
+    count: number,
+  ) => Promise<{ key: string; defaultPrevented: boolean }[]>;
+};
+
+function requireSnoozedUntilMs(write: SentRequest | undefined): number {
+  const parsed = snoozeWriteSchema.parse(write?.body);
+
+  return Date.parse(parsed.snoozedUntil);
+}
+
+async function verifyPhoneInboxShortcuts({
+  page,
+  testInfo,
+  viewport,
+  api,
+  card,
+  selected,
+  conversationWrites,
+  writes,
+  lane,
+  sheet,
+  sincePress,
+}: InboxShortcutContext) {
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(sheet(1)).toBeVisible();
+  await expect(
+    page.locator('[data-conversation-id="conversation-1"] > button'),
+  ).toHaveAttribute("aria-current", "true");
+  await expect(
+    sheet(1).getByRole("region", { name: "Messages" }),
+  ).toBeVisible();
+  await expect(sheet(1)).toBeFocused();
+  await snap(page, testInfo, `inbox-j-${viewport.label}`);
+
+  const focusInSheet = () =>
+    page.evaluate(() =>
+      Boolean(document.activeElement?.closest('[role="dialog"][data-open]')),
+    );
+
+  const inLane = (status: string, id: string) =>
+    page.locator(
+      `[aria-label^="${status} conversations"] [data-conversation-id="${id}"]`,
+    );
+
+  const firstCardIn = (status: string) =>
+    lane(status).getByRole("button", {
+      name: new RegExp(
+        `^${SUBJECTS[0]}, from .*, status ${status.toLowerCase()}`,
+      ),
+    });
+
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-2");
+  await expect(sheet(2)).toBeVisible();
+  await expect(
+    sheet(2).getByRole("region", { name: "Messages" }),
+  ).toContainText(SUBJECTS[1]);
+  await expect.poll(focusInSheet).toBe(true);
+  await page.keyboard.press("k");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(sheet(1)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-2");
+  await expect(sheet(2)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  expect(await sincePress(3)).toEqual([
+    { key: "j", defaultPrevented: true },
+    { key: "k", defaultPrevented: true },
+    { key: "j", defaultPrevented: true },
+  ]);
+  expect(conversationWrites()).toEqual([]);
+
+  const sheetHelp = page.getByRole("dialog", {
+    name: "Keyboard shortcuts",
+  });
+
+  await page.keyboard.press("Shift+?");
+  await expect(sheetHelp).toBeVisible();
+
+  const sheetRows = await sheetHelp
+    .locator("li")
+    .evaluateAll((items) =>
+      items.map((item) => item.firstElementChild?.textContent?.trim() ?? ""),
+    );
+
+  await attachJson(testInfo, "phone-sheet-shortcut-help", sheetRows);
+  expect([...sheetRows].sort()).toEqual(
+    [
+      "Next conversation",
+      "Previous conversation",
+      "Resolve conversation",
+      "Show keyboard shortcuts",
+      "Snooze",
+    ].sort(),
+  );
+  await snap(page, testInfo, `phone-sheet-shortcut-help-${viewport.label}`);
+  await page.keyboard.press("Escape");
+  await expect(sheetHelp).toBeHidden();
+  await expect(sheet(2)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(sheet(2)).toBeHidden();
+  await expect.poll(selected).toBeNull();
+  await expect(card(2)).toBeFocused();
+  await expect(card(2)).toBeInViewport();
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(sheet(1)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  expect(await sincePress(1)).toEqual([{ key: "j", defaultPrevented: true }]);
+  await page.keyboard.press("Escape");
+  await expect(sheet(1)).toBeHidden();
+  await expect(card(1)).toBeFocused();
+
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(sheet(1)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  await page.keyboard.press("s");
+  const snoozeMenu = page.getByRole("menu");
+  await expect(snoozeMenu).toHaveCount(1);
+  await expect(snoozeMenu).toBeVisible();
+  await expect(snoozeMenu).toContainText("Snooze until");
+  expect(await sincePress(2)).toEqual([
+    { key: "j", defaultPrevented: true },
+    { key: "s", defaultPrevented: true },
+  ]);
+  await snap(page, testInfo, `inbox-sheet-s-${viewport.label}`);
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
+  ).toBeFocused();
+  const beforeSnooze = Date.now();
+  await page.keyboard.press("Enter");
+  await expect(snoozeMenu).toBeHidden();
+  await expect.poll(() => conversationWrites().length).toBe(1);
+  const [snoozed] = conversationWrites();
+  expect(snoozed).toMatchObject({
+    method: "PATCH",
+    path: "conversations/conversation-1/snooze",
+    body: {
+      conversationId: "conversation-1",
+      snoozedUntil: expect.any(String),
+    },
+  });
+  const until = requireSnoozedUntilMs(snoozed);
+  expect(until).toBeGreaterThan(beforeSnooze + 50 * 60_000);
+  expect(until).toBeLessThan(beforeSnooze + 70 * 60_000);
+  await expect(
+    sheet(1).getByRole("button", { name: /^Snoozed until / }),
+  ).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  await expect(inLane("Snoozed", "conversation-1")).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(sheet(1)).toBeHidden();
+  await expect.poll(selected).toBeNull();
+  await expect(firstCardIn("Snoozed")).toBeFocused();
+  await expect(firstCardIn("Snoozed")).toBeInViewport();
+  await snap(page, testInfo, `inbox-sheet-snoozed-${viewport.label}`);
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(sheet(1)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  expect(await sincePress(1)).toEqual([{ key: "j", defaultPrevented: true }]);
+
+  const releaseResolve = api.holdWrites();
+  await page.keyboard.press("e");
+  await expect.poll(() => conversationWrites().length).toBe(2);
+  expect(conversationWrites()[1]).toEqual({
+    method: "PATCH",
+    path: "conversations/conversation-1/status",
+    body: { conversationId: "conversation-1", status: "resolved" },
+  });
+  expect(await sincePress(1)).toEqual([{ key: "e", defaultPrevented: true }]);
+  expect(selected()).toBe("conversation-1");
+  await expect.poll(focusInSheet).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(sheet(1)).toBeHidden();
+  await expect.poll(selected).toBeNull();
+  await expect(firstCardIn("Snoozed")).toBeFocused();
+  await expect(firstCardIn("Snoozed")).toBeInViewport();
+  await expect(page.getByText("Conversation resolved.")).toHaveCount(0);
+  releaseResolve();
+  await expect(page.getByText("Conversation resolved.")).toBeVisible();
+  await expect(inLane("Resolved", "conversation-1")).toHaveCount(1);
+  await expect(inLane("Snoozed", "conversation-1")).toHaveCount(0);
+  await expect(firstCardIn("Resolved")).toBeFocused();
+  await expect(firstCardIn("Resolved")).toBeInViewport();
+  await nextFrames(page);
+  await supportRequestsArrived(page);
+  expect(conversationWrites()).toHaveLength(writes);
+  await snap(page, testInfo, `inbox-sheet-resolved-${viewport.label}`);
+
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(sheet(1)).toBeVisible();
+  await expect.poll(focusInSheet).toBe(true);
+  expect(await sincePress(1)).toEqual([{ key: "j", defaultPrevented: true }]);
+  await page.keyboard.press("Escape");
+  await expect(sheet(1)).toBeHidden();
+  await expect(firstCardIn("Resolved")).toBeFocused();
+  await expect(firstCardIn("Resolved")).toBeInViewport();
+  expect(conversationWrites()).toHaveLength(writes);
+}
+
+async function verifyDesktopInboxShortcuts({
+  page,
+  testInfo,
+  viewport,
+  card,
+  selected,
+  conversationWrites,
+  writes,
+  lane,
+  sincePress,
+}: InboxShortcutContext) {
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(card(1)).toHaveAttribute("aria-current", "true");
+  await expect(card(1)).toBeFocused();
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-2");
+  await expect(card(2)).toHaveAttribute("aria-current", "true");
+  await expect(card(1)).toHaveAttribute("aria-current", "false");
+  await expect(card(2)).toBeFocused();
+  await page.keyboard.press("k");
+  await expect.poll(selected).toBe("conversation-1");
+  await expect(card(1)).toHaveAttribute("aria-current", "true");
+  await expect(card(1)).toBeFocused();
+  expect(await sincePress(3)).toEqual([
+    { key: "j", defaultPrevented: true },
+    { key: "j", defaultPrevented: true },
+    { key: "k", defaultPrevented: true },
+  ]);
+  expect(conversationWrites()).toEqual([]);
+  await snap(page, testInfo, `inbox-k-${viewport.label}`);
+
+  const pane = page.getByRole("complementary", {
+    name: "Conversation detail",
+  });
+
+  await page.keyboard.press("s");
+  const snoozeMenu = page.getByRole("menu");
+  await expect(snoozeMenu).toBeVisible();
+  await expect(snoozeMenu).toContainText("Snooze until");
+  await expect(
+    snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
+  ).toBeVisible();
+  expect(await sincePress(1)).toEqual([{ key: "s", defaultPrevented: true }]);
+  await snap(page, testInfo, `inbox-s-${viewport.label}`);
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
+  ).toBeFocused();
+  const beforeSnooze = Date.now();
+  await page.keyboard.press("Enter");
+  await expect(snoozeMenu).toBeHidden();
+  await expect.poll(() => conversationWrites().length).toBe(1);
+  const [snoozed] = conversationWrites();
+  expect(snoozed).toMatchObject({
+    method: "PATCH",
+    path: "conversations/conversation-1/snooze",
+    body: {
+      conversationId: "conversation-1",
+      snoozedUntil: expect.any(String),
+    },
+  });
+  const until = requireSnoozedUntilMs(snoozed);
+  expect(until).toBeGreaterThan(beforeSnooze + 50 * 60_000);
+  expect(until).toBeLessThan(beforeSnooze + 70 * 60_000);
+  await expect(
+    lane("Snoozed").getByRole("button", {
+      name: new RegExp(`^${SUBJECTS[0]}, from .*, status snoozed`),
+    }),
+  ).toBeVisible();
+  await expect(card(2)).toBeFocused();
+  await expect.poll(selected).toBe("conversation-2");
+  await expect(card(2)).toHaveAttribute("aria-current", "true");
+  await expect(pane.getByRole("heading", { name: SUBJECTS[1] })).toBeVisible();
+  await snap(page, testInfo, `inbox-snoozed-${viewport.label}`);
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-3");
+  await expect(card(3)).toBeFocused();
+  await expect(card(3)).toHaveAttribute("aria-current", "true");
+  expect(await sincePress(1)).toEqual([{ key: "j", defaultPrevented: true }]);
+
+  await page.keyboard.press("e");
+  await expect.poll(() => conversationWrites().length).toBe(2);
+  expect(conversationWrites()[1]).toEqual({
+    method: "PATCH",
+    path: "conversations/conversation-3/status",
+    body: { conversationId: "conversation-3", status: "resolved" },
+  });
+  await expect(page.getByText("Conversation resolved.")).toBeVisible();
+  await expect(
+    lane("Resolved").getByRole("button", {
+      name: new RegExp(`^${SUBJECTS[2]}, from .*, status resolved`),
+    }),
+  ).toBeVisible();
+  await expect(card(2)).toBeFocused();
+  await expect.poll(selected).toBe("conversation-2");
+  await snap(page, testInfo, `inbox-resolved-${viewport.label}`);
+  await page.keyboard.press("j");
+  await expect.poll(selected).toBe("conversation-3");
+  await expect(card(3)).toBeFocused();
+  await expect(card(3)).toHaveAttribute("aria-current", "true");
+  await page.keyboard.press("k");
+  await expect.poll(selected).toBe("conversation-2");
+  await expect(card(2)).toBeFocused();
+  expect(await sincePress(3)).toEqual([
+    { key: "e", defaultPrevented: true },
+    { key: "j", defaultPrevented: true },
+    { key: "k", defaultPrevented: true },
+  ]);
+  expect(conversationWrites()).toHaveLength(2);
+
+  const thread = pane.getByRole("region", { name: "Messages" });
+  await thread.click();
+  await expect(thread).toBeFocused();
+  await page.keyboard.press("e");
+  await expect.poll(() => conversationWrites().length).toBe(3);
+  expect(conversationWrites()[2]).toEqual({
+    method: "PATCH",
+    path: "conversations/conversation-2/status",
+    body: { conversationId: "conversation-2", status: "resolved" },
+  });
+  await expect(thread).toBeFocused();
+  expect(selected()).toBe("conversation-2");
+  await expect(
+    lane("Resolved").getByRole("button", {
+      name: new RegExp(`^${SUBJECTS[1]}, from .*, status resolved`),
+    }),
+  ).toBeVisible();
+  await nextFrames(page);
+  await supportRequestsArrived(page);
+  expect(conversationWrites()).toHaveLength(writes);
+}
+
+function composerDetailLocator(page: Page, viewport: Viewport): Locator {
+  return viewport.phone
+    ? page.getByRole("dialog", { name: SUBJECTS[2] })
+    : page.getByRole("complementary", { name: "Conversation detail" });
+}
+
+function inboxExpectedWrites(viewport: Viewport): number {
+  return viewport.phone ? 2 : 3;
+}
+
+const foundSnapshotSchema = z.object({
+  result: z
+    .array(
+      z.object({
+        value: z.array(z.string()).optional(),
+        items: z
+          .array(z.object({ value: z.string(), label: z.string() }))
+          .optional(),
+      }),
+    )
+    .optional(),
+});
+
+function snapshotItemsOf(found: Awaited<ReturnType<typeof callTool>>) {
+  const parsed = foundSnapshotSchema.safeParse(found);
+
+  return parsed.success ? parsed.data.result?.[0]?.items : undefined;
+}
+
+function snapshotItemLabels(found: Awaited<ReturnType<typeof callTool>>) {
+  return (snapshotItemsOf(found) ?? []).map((item) => item.label);
+}
+
+function rowItems(keys: readonly string[], labels: readonly string[]) {
+  return keys.map((value, index) => ({ value, label: labels[index] }));
+}
+
+function runInboxShortcutFlow(context: InboxShortcutContext) {
+  return context.viewport.phone
+    ? verifyPhoneInboxShortcuts(context)
+    : verifyDesktopInboxShortcuts(context);
 }
 
 // ---------------------------------------------------------------------------
@@ -703,7 +1226,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         await expect(rows).toHaveCount(4);
       };
 
-      const saveAndExpect = async (actions: MacroAction[]) => {
+      const saveAndVerify = async (actions: MacroAction[]) => {
         const before = macroWrites().length;
         await save.click();
         await expect(sheet).toBeHidden();
@@ -736,13 +1259,13 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         "initial-draft-1",
         "initial-draft-2",
         "initial-draft-3",
-      ];
+      ] as const;
 
       const LIST = {
         component: "sortable-list",
         label: "Macro actions",
         actions: ["move"],
-        value: ROW_KEYS,
+        value: [...ROW_KEYS],
       };
 
       // The editor names each row by its place, its type and what it sets,
@@ -754,41 +1277,32 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         "Action 4: Add label Urgent",
       ];
 
-      type Found = {
-        result?: {
-          value?: string[];
-          items?: { value: string; label: string }[];
-        }[];
-      };
-
-      const itemsOf = (found: unknown) => (found as Found).result?.[0]?.items;
-
-      const itemLabels = (found: unknown) =>
-        (itemsOf(found) ?? []).map((item) => item.label);
-
-      const rowItems = (keys: string[], labels: string[]) =>
-        keys.map((value, index) => ({ value, label: labels[index] }));
-
       // `snapshot` lists the one sortable list and names its rows by the
       // editor's labels, each one different.
       const snapshot = await callTool(page, "snapshot", {});
       await attachJson(testInfo, "snapshot", snapshot);
       expect(snapshot).toMatchObject({ result: [LIST] });
-      expect(itemsOf(snapshot)).toEqual(rowItems(ROW_KEYS, ROW_LABELS));
-      expect(new Set(itemLabels(snapshot)).size).toBe(ROW_LABELS.length);
+      expect(snapshotItemsOf(snapshot)).toEqual(rowItems(ROW_KEYS, ROW_LABELS));
+      expect(new Set(snapshotItemLabels(snapshot)).size).toBe(
+        ROW_LABELS.length,
+      );
 
       // `query` by text, and `query` within the list, name them the same way.
       const byText = await callTool(page, "query", { text: "Macro actions" });
       await attachJson(testInfo, "query-text", byText);
       expect(byText).toMatchObject({ result: [LIST] });
-      expect(itemsOf(byText)).toEqual(rowItems(ROW_KEYS, ROW_LABELS));
+      expect(snapshotItemsOf(byText)).toEqual(rowItems(ROW_KEYS, ROW_LABELS));
       const within = await callTool(page, "query", { within: "Macro actions" });
       await attachJson(testInfo, "query-within", within);
       expect(within).toMatchObject({ result: [LIST] });
-      expect(itemsOf(within)).toEqual(rowItems(ROW_KEYS, ROW_LABELS));
+      expect(snapshotItemsOf(within)).toEqual(rowItems(ROW_KEYS, ROW_LABELS));
 
       // A move by a name taken from the snapshot reorders the rendered rows.
-      const billingName = itemLabels(snapshot)[1]!;
+      const billingName = requireString(
+        snapshotItemLabels(snapshot)[1],
+        "second item label",
+      );
+
       expect(billingName).toBe("Action 2: Add label Billing");
 
       const moved = await callTool(page, "act", {
@@ -799,12 +1313,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
 
       await attachJson(testInfo, "act", moved);
 
-      const movedKeys = [
-        ROW_KEYS[1]!,
-        ROW_KEYS[0]!,
-        ROW_KEYS[2]!,
-        ROW_KEYS[3]!,
-      ];
+      const movedKeys = [ROW_KEYS[1], ROW_KEYS[0], ROW_KEYS[2], ROW_KEYS[3]];
 
       expect(moved).toMatchObject({
         result: {
@@ -833,7 +1342,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       expect(afterMove).toMatchObject({
         result: [{ ...LIST, value: movedKeys }],
       });
-      expect(itemsOf(afterMove)).toEqual(
+      expect(snapshotItemsOf(afterMove)).toEqual(
         rowItems(movedKeys, [
           "Action 1: Add label Billing",
           "Action 2: Add label Urgent",
@@ -841,7 +1350,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
           "Action 4: Add label Urgent",
         ]),
       );
-      await saveAndExpect([BILLING, URGENT, SNOOZE, URGENT]);
+      await saveAndVerify([BILLING, URGENT, SNOOZE, URGENT]);
 
       // 2. The keyboard, from the first row's handle: Space picks it up,
       // ArrowDown moves it and Space drops it, with focus on the handle.
@@ -889,7 +1398,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await expect(movedHandle).toBeFocused();
       expect(await shown()).toEqual(["Urgent", "Billing", "4 hours", "Urgent"]);
       await snap(page, testInfo, `macro-keyboard-${viewport.label}`);
-      await saveAndExpect([URGENT, BILLING, SNOOZE, URGENT]);
+      await saveAndVerify([URGENT, BILLING, SNOOZE, URGENT]);
 
       // 3. A pointer drags the first row's handle below the second row.
       await openEditor();
@@ -900,22 +1409,21 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       });
 
       await handle.scrollIntoViewIfNeeded();
-      const from = await handle.boundingBox();
-      const target = await rows.nth(1).boundingBox();
-      expect(from && target).toBeTruthy();
-      const startX = from!.x + from!.width / 2;
-      const startY = from!.y + from!.height / 2;
+      const from = requireBox(await handle.boundingBox(), "drag handle");
+      const target = requireBox(await rows.nth(1).boundingBox(), "target row");
+      const startX = from.x + from.width / 2;
+      const startY = from.y + from.height / 2;
       await page.mouse.move(startX, startY);
       await page.mouse.down();
       await page.mouse.move(startX, startY + 8, { steps: 4 });
-      await page.mouse.move(startX, target!.y + target!.height * 0.75, {
+      await page.mouse.move(startX, target.y + target.height * 0.75, {
         steps: 12,
       });
       await page.mouse.up();
       await expect
         .poll(shown)
         .toEqual(["Billing", "Urgent", "4 hours", "Urgent"]);
-      await saveAndExpect([BILLING, URGENT, SNOOZE, URGENT]);
+      await saveAndVerify([BILLING, URGENT, SNOOZE, URGENT]);
     });
 
     test(`Support inbox: j, k, e and s, typing, the Support palette and Shift+? at ${viewport.label}`, async ({
@@ -934,7 +1442,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const selected = () => new URL(page.url()).searchParams.get("id");
       const conversationWrites = () => api.writes(/^conversations\//);
       // Every write the flow makes, so a late duplicate PATCH is caught.
-      const WRITES = viewport.phone ? 2 : 3;
+      const WRITES = inboxExpectedWrites(viewport);
 
       // The board's lanes are regions named by status and count.
       const lane = (status: string) =>
@@ -957,375 +1465,19 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await expect(card(1)).toBeFocused();
       await expect(card(1)).toHaveAttribute("aria-current", "false");
 
-      if (viewport.phone) {
-        // On a phone, j opens the next conversation in a sheet from the
-        // board.
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(sheet(1)).toBeVisible();
-        // The modal sheet makes the board inert, so the card is found by id.
-        await expect(
-          page.locator('[data-conversation-id="conversation-1"] > button'),
-        ).toHaveAttribute("aria-current", "true");
-        await expect(
-          sheet(1).getByRole("region", { name: "Messages" }),
-        ).toBeVisible();
-        await expect(sheet(1)).toBeFocused();
-        await snap(page, testInfo, `inbox-j-${viewport.label}`);
-
-        const focusInSheet = () =>
-          page.evaluate(() =>
-            Boolean(
-              document.activeElement?.closest('[role="dialog"][data-open]'),
-            ),
-          );
-
-        // Under the sheet the board is inert, so a card is found in its
-        // lane by the lane's name and the card's id.
-        const inLane = (status: string, id: string) =>
-          page.locator(
-            `[aria-label^="${status} conversations"] [data-conversation-id="${id}"]`,
-          );
-
-        // The first conversation's card in a lane, named for its status.
-        const firstCardIn = (status: string) =>
-          lane(status).getByRole("button", {
-            name: new RegExp(
-              `^${SUBJECTS[0]}, from .*, status ${status.toLowerCase()}`,
-            ),
-          });
-
-        // In the sheet, j and k open the next and previous conversation
-        // there, focus staying in the sheet.
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(sheet(2)).toBeVisible();
-        await expect(
-          sheet(2).getByRole("region", { name: "Messages" }),
-        ).toContainText(SUBJECTS[1]!);
-        await expect.poll(focusInSheet).toBe(true);
-        await page.keyboard.press("k");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(sheet(1)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(sheet(2)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        expect(await sincePress(3)).toEqual([
-          { key: "j", defaultPrevented: true },
-          { key: "k", defaultPrevented: true },
-          { key: "j", defaultPrevented: true },
-        ]);
-        expect(conversationWrites()).toEqual([]);
-
-        // Shift+? over the sheet lists the inbox keys that work in it: not
-        // the page's sidebar key the sheet pauses, nor the Support palette's
-        // Ctrl+K, which belongs to the inbox itself. Escape closes only the
-        // list, back into the sheet.
-        const sheetHelp = page.getByRole("dialog", {
-          name: "Keyboard shortcuts",
-        });
-
-        await page.keyboard.press("Shift+?");
-        await expect(sheetHelp).toBeVisible();
-
-        const sheetRows = await sheetHelp
-          .locator("li")
-          .evaluateAll((items) =>
-            items.map(
-              (item) => item.firstElementChild?.textContent?.trim() ?? "",
-            ),
-          );
-
-        await attachJson(testInfo, "phone-sheet-shortcut-help", sheetRows);
-        expect([...sheetRows].sort()).toEqual(
-          [
-            "Next conversation",
-            "Previous conversation",
-            "Resolve conversation",
-            "Show keyboard shortcuts",
-            "Snooze",
-          ].sort(),
-        );
-        await snap(
-          page,
-          testInfo,
-          `phone-sheet-shortcut-help-${viewport.label}`,
-        );
-        await page.keyboard.press("Escape");
-        await expect(sheetHelp).toBeHidden();
-        await expect(sheet(2)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-
-        // After j in the sheet, Escape closes it onto the card of the
-        // conversation it showed last, not the card it was opened from, and
-        // j works from there: it opens the first conversation.
-        await page.keyboard.press("Escape");
-        await expect(sheet(2)).toBeHidden();
-        await expect.poll(selected).toBeNull();
-        await expect(card(2)).toBeFocused();
-        await expect(card(2)).toBeInViewport();
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(sheet(1)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        expect(await sincePress(1)).toEqual([
-          { key: "j", defaultPrevented: true },
-        ]);
-        await page.keyboard.press("Escape");
-        await expect(sheet(1)).toBeHidden();
-        await expect(card(1)).toBeFocused();
-
-        // s in a sheet opened from its conversation's own card: one snooze
-        // menu, a choice sends it once and focus goes back into the sheet.
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(sheet(1)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        await page.keyboard.press("s");
-        const snoozeMenu = page.getByRole("menu");
-        await expect(snoozeMenu).toHaveCount(1);
-        await expect(snoozeMenu).toBeVisible();
-        await expect(snoozeMenu).toContainText("Snooze until");
-        expect(await sincePress(2)).toEqual([
-          { key: "j", defaultPrevented: true },
-          { key: "s", defaultPrevented: true },
-        ]);
-        await snap(page, testInfo, `inbox-sheet-s-${viewport.label}`);
-        await page.keyboard.press("ArrowDown");
-        await expect(
-          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
-        ).toBeFocused();
-        const beforeSnooze = Date.now();
-        await page.keyboard.press("Enter");
-        await expect(snoozeMenu).toBeHidden();
-        await expect.poll(() => conversationWrites().length).toBe(1);
-        const [snoozed] = conversationWrites();
-        expect(snoozed).toMatchObject({
-          method: "PATCH",
-          path: "conversations/conversation-1/snooze",
-          body: {
-            conversationId: "conversation-1",
-            snoozedUntil: expect.any(String),
-          },
-        });
-        const until = Date.parse(String(snoozed!.body!.snoozedUntil));
-        expect(until).toBeGreaterThan(beforeSnooze + 50 * 60_000);
-        expect(until).toBeLessThan(beforeSnooze + 70 * 60_000);
-        await expect(
-          sheet(1).getByRole("button", { name: /^Snoozed until / }),
-        ).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        // The card that opened the sheet moved to the Snoozed lane.
-        await expect(inLane("Snoozed", "conversation-1")).toHaveCount(1);
-
-        // Escape closes the sheet onto that card in its new lane, brought on
-        // screen, and j works from there.
-        await page.keyboard.press("Escape");
-        await expect(sheet(1)).toBeHidden();
-        await expect.poll(selected).toBeNull();
-        await expect(firstCardIn("Snoozed")).toBeFocused();
-        await expect(firstCardIn("Snoozed")).toBeInViewport();
-        await snap(page, testInfo, `inbox-sheet-snoozed-${viewport.label}`);
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(sheet(1)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        expect(await sincePress(1)).toEqual([
-          { key: "j", defaultPrevented: true },
-        ]);
-
-        // e in that sheet, opened from the conversation's own card again,
-        // resolves it once. Escape closes the sheet before the save lands,
-        // onto the card still in the Snoozed lane; once the save lands, the
-        // card moves to the Resolved lane and focus follows it there.
-        const releaseResolve = api.holdWrites();
-        await page.keyboard.press("e");
-        await expect.poll(() => conversationWrites().length).toBe(2);
-        expect(conversationWrites()[1]).toEqual({
-          method: "PATCH",
-          path: "conversations/conversation-1/status",
-          body: { conversationId: "conversation-1", status: "resolved" },
-        });
-        expect(await sincePress(1)).toEqual([
-          { key: "e", defaultPrevented: true },
-        ]);
-        expect(selected()).toBe("conversation-1");
-        await expect.poll(focusInSheet).toBe(true);
-        await page.keyboard.press("Escape");
-        await expect(sheet(1)).toBeHidden();
-        await expect.poll(selected).toBeNull();
-        await expect(firstCardIn("Snoozed")).toBeFocused();
-        await expect(firstCardIn("Snoozed")).toBeInViewport();
-        await expect(page.getByText("Conversation resolved.")).toHaveCount(0);
-        releaseResolve();
-        await expect(page.getByText("Conversation resolved.")).toBeVisible();
-        await expect(inLane("Resolved", "conversation-1")).toHaveCount(1);
-        await expect(inLane("Snoozed", "conversation-1")).toHaveCount(0);
-        await expect(firstCardIn("Resolved")).toBeFocused();
-        await expect(firstCardIn("Resolved")).toBeInViewport();
-        // Once the move has landed, that e has written exactly once: every
-        // request sent until now has reached the stub.
-        await nextFrames(page);
-        await supportRequestsArrived(page);
-        expect(conversationWrites()).toHaveLength(WRITES);
-        await snap(page, testInfo, `inbox-sheet-resolved-${viewport.label}`);
-
-        // j works from the card in the Resolved lane, and Escape closes the
-        // sheet onto it again.
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(sheet(1)).toBeVisible();
-        await expect.poll(focusInSheet).toBe(true);
-        expect(await sincePress(1)).toEqual([
-          { key: "j", defaultPrevented: true },
-        ]);
-        await page.keyboard.press("Escape");
-        await expect(sheet(1)).toBeHidden();
-        await expect(firstCardIn("Resolved")).toBeFocused();
-        await expect(firstCardIn("Resolved")).toBeInViewport();
-        expect(conversationWrites()).toHaveLength(WRITES);
-      } else {
-        // j and k move the open conversation and focus with it.
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(card(1)).toHaveAttribute("aria-current", "true");
-        await expect(card(1)).toBeFocused();
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(card(2)).toHaveAttribute("aria-current", "true");
-        await expect(card(1)).toHaveAttribute("aria-current", "false");
-        await expect(card(2)).toBeFocused();
-        await page.keyboard.press("k");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(card(1)).toHaveAttribute("aria-current", "true");
-        await expect(card(1)).toBeFocused();
-        expect(await sincePress(3)).toEqual([
-          { key: "j", defaultPrevented: true },
-          { key: "j", defaultPrevented: true },
-          { key: "k", defaultPrevented: true },
-        ]);
-        expect(conversationWrites()).toEqual([]);
-        await snap(page, testInfo, `inbox-k-${viewport.label}`);
-
-        // s opens the open conversation's snooze menu; choosing a time
-        // sends it once.
-        const pane = page.getByRole("complementary", {
-          name: "Conversation detail",
-        });
-
-        await page.keyboard.press("s");
-        const snoozeMenu = page.getByRole("menu");
-        await expect(snoozeMenu).toBeVisible();
-        await expect(snoozeMenu).toContainText("Snooze until");
-        await expect(
-          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
-        ).toBeVisible();
-        expect(await sincePress(1)).toEqual([
-          { key: "s", defaultPrevented: true },
-        ]);
-        await snap(page, testInfo, `inbox-s-${viewport.label}`);
-        await page.keyboard.press("ArrowDown");
-        await expect(
-          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
-        ).toBeFocused();
-        const beforeSnooze = Date.now();
-        await page.keyboard.press("Enter");
-        await expect(snoozeMenu).toBeHidden();
-        await expect.poll(() => conversationWrites().length).toBe(1);
-        const [snoozed] = conversationWrites();
-        expect(snoozed).toMatchObject({
-          method: "PATCH",
-          path: "conversations/conversation-1/snooze",
-          body: {
-            conversationId: "conversation-1",
-            snoozedUntil: expect.any(String),
-          },
-        });
-        const until = Date.parse(String(snoozed!.body!.snoozedUntil));
-        expect(until).toBeGreaterThan(beforeSnooze + 50 * 60_000);
-        expect(until).toBeLessThan(beforeSnooze + 70 * 60_000);
-        // The snoozed card leaves the Open lane: focus and the selection go
-        // to the card now in its place, and the next j steps on from there.
-        await expect(
-          lane("Snoozed").getByRole("button", {
-            name: new RegExp(`^${SUBJECTS[0]}, from .*, status snoozed`),
-          }),
-        ).toBeVisible();
-        await expect(card(2)).toBeFocused();
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(card(2)).toHaveAttribute("aria-current", "true");
-        await expect(
-          pane.getByRole("heading", { name: SUBJECTS[1] }),
-        ).toBeVisible();
-        await snap(page, testInfo, `inbox-snoozed-${viewport.label}`);
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-3");
-        await expect(card(3)).toBeFocused();
-        await expect(card(3)).toHaveAttribute("aria-current", "true");
-        expect(await sincePress(1)).toEqual([
-          { key: "j", defaultPrevented: true },
-        ]);
-
-        // From a card, e resolves its conversation once; the card leaves the
-        // Open lane, focus and the selection go to the one left there, and
-        // the next j steps on from there.
-        await page.keyboard.press("e");
-        await expect.poll(() => conversationWrites().length).toBe(2);
-        expect(conversationWrites()[1]).toEqual({
-          method: "PATCH",
-          path: "conversations/conversation-3/status",
-          body: { conversationId: "conversation-3", status: "resolved" },
-        });
-        await expect(page.getByText("Conversation resolved.")).toBeVisible();
-        await expect(
-          lane("Resolved").getByRole("button", {
-            name: new RegExp(`^${SUBJECTS[2]}, from .*, status resolved`),
-          }),
-        ).toBeVisible();
-        await expect(card(2)).toBeFocused();
-        await expect.poll(selected).toBe("conversation-2");
-        await snap(page, testInfo, `inbox-resolved-${viewport.label}`);
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-3");
-        await expect(card(3)).toBeFocused();
-        await expect(card(3)).toHaveAttribute("aria-current", "true");
-        await page.keyboard.press("k");
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(card(2)).toBeFocused();
-        expect(await sincePress(3)).toEqual([
-          { key: "e", defaultPrevented: true },
-          { key: "j", defaultPrevented: true },
-          { key: "k", defaultPrevented: true },
-        ]);
-        expect(conversationWrites()).toHaveLength(2);
-
-        // From the open conversation's pane, e resolves it once and focus
-        // stays in the pane.
-        const thread = pane.getByRole("region", { name: "Messages" });
-        await thread.click();
-        await expect(thread).toBeFocused();
-        await page.keyboard.press("e");
-        await expect.poll(() => conversationWrites().length).toBe(3);
-        expect(conversationWrites()[2]).toEqual({
-          method: "PATCH",
-          path: "conversations/conversation-2/status",
-          body: { conversationId: "conversation-2", status: "resolved" },
-        });
-        await expect(thread).toBeFocused();
-        expect(selected()).toBe("conversation-2");
-        // Once the move has landed, that e has written exactly once: every
-        // request sent until now has reached the stub.
-        await expect(
-          lane("Resolved").getByRole("button", {
-            name: new RegExp(`^${SUBJECTS[1]}, from .*, status resolved`),
-          }),
-        ).toBeVisible();
-        await nextFrames(page);
-        await supportRequestsArrived(page);
-        expect(conversationWrites()).toHaveLength(WRITES);
-      }
+      await runInboxShortcutFlow({
+        page,
+        testInfo,
+        viewport,
+        api,
+        card,
+        selected,
+        conversationWrites,
+        writes: WRITES,
+        lane,
+        sheet,
+        sincePress,
+      });
 
       // Typing in the search field types: no key moves, resolves or
       // snoozes anything, and none is taken from the field.
@@ -1473,9 +1625,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
 
       await card.click();
 
-      const detail = viewport.phone
-        ? page.getByRole("dialog", { name: SUBJECTS[2] })
-        : page.getByRole("complementary", { name: "Conversation detail" });
+      const detail = composerDetailLocator(page, viewport);
 
       await expect(
         detail.getByRole("region", { name: "Messages" }),
@@ -1483,16 +1633,26 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await detail.getByRole("button", { name: "Reply", exact: true }).click();
 
       for (const mode of [
-        { tab: "Reply", editor: "Reply message", text: "Thanks for writing" },
-        { tab: "Internal note", editor: "Internal note", text: "Called back" },
+        {
+          tab: "Reply",
+          editor: "Reply message",
+          text: "Thanks for writing",
+          activate: () => Promise.resolve(),
+        },
+        {
+          tab: "Internal note",
+          editor: "Internal note",
+          text: "Called back",
+          activate: async (composer: Locator) => {
+            await composer.getByRole("tab", { name: "Internal note" }).click();
+          },
+        },
       ]) {
         const composer = detail.getByRole("group", {
           name: "Conversation composer",
         });
 
-        if (mode.tab === "Internal note") {
-          await composer.getByRole("tab", { name: "Internal note" }).click();
-        }
+        await mode.activate(composer);
 
         const editor = composer.getByRole("textbox", { name: mode.editor });
         await editor.click();
@@ -1539,7 +1699,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
           saves.push({
             method: request.method(),
             path: new URL(request.url()).pathname,
-            body: (request.postDataJSON() as Json | null) ?? null,
+            body: parseOptionalJsonObject(request.postDataJSON()),
           });
         }
 
@@ -1699,7 +1859,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
           writes.push({
             method: request.method(),
             path: new URL(request.url()).pathname,
-            body: (request.postDataJSON() as Json | null) ?? null,
+            body: parseOptionalJsonObject(request.postDataJSON()),
           });
         }
 
@@ -1855,7 +2015,9 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         await expect(place).toBeEnabled({ timeout: 120_000 });
       }
 
-      expect(consoleOf.get(page)!.hydration, "hydration errors").toEqual([]);
+      expect(consoleOf.get(page)?.hydration ?? [], "hydration errors").toEqual(
+        [],
+      );
 
       const hint = page.getByText(
         "Click the map to place a pin. Press Escape to cancel.",
@@ -1878,9 +2040,8 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         defaultPrevented: true,
       });
       // Once cancelled, a click on the map places nothing.
-      const box = await map.boundingBox();
-      expect(box).toBeTruthy();
-      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      const box = requireBox(await map.boundingBox(), "map canvas");
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await nextFrames(page);
       await expect(editor).toHaveCount(0);
 
@@ -1891,7 +2052,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await expect(hint).toBeVisible();
       // The map's click handler takes the new mode in a passive effect.
       await nextFrames(page);
-      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await expect(editor).toBeVisible();
       await expect(
         page.getByText("Pin placed. Add the location's details."),
@@ -1901,17 +2062,3 @@ test.describe("UI SDK flows in the real Mission Control", () => {
     });
   }
 });
-
-const SUBJECTS = [
-  "Receipt for my March gift",
-  "Update my card details",
-  "Change my mailing address",
-];
-
-function inboxConversations(): Json[] {
-  return [
-    conversationFixture(1, SUBJECTS[0]!, "Grace Park", 30),
-    conversationFixture(2, SUBJECTS[1]!, "Daniel Ortiz", 60),
-    conversationFixture(3, SUBJECTS[2]!, "Ruth Mensah", 90),
-  ];
-}

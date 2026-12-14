@@ -1,7 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { instant } from "@next/playwright";
 import { expect, test } from "@playwright/test";
-import type { Page, TestInfo } from "@playwright/test";
+import type { ConsoleMessage, Page, TestInfo } from "@playwright/test";
 
 import {
   DEMO_TENANT_PREFIX,
@@ -32,13 +32,23 @@ async function expectStandaloneAccountFrame(page: Page) {
 }
 
 async function expectFullViewportMain(page: Page) {
-  const viewport = page.viewportSize()!;
+  const viewport = page.viewportSize();
+
+  if (!viewport) {
+    throw new Error("Expected page viewport size");
+  }
+
   const main = await page.getByRole("main").boundingBox();
   expect(main).not.toBeNull();
-  expect(main!.x).toBe(0);
-  expect(main!.y).toBe(0);
-  expect(main!.width).toBe(viewport.width);
-  expect(main!.height).toBeGreaterThanOrEqual(viewport.height);
+
+  if (!main) {
+    throw new Error("Expected main landmark bounding box");
+  }
+
+  expect(main.x).toBe(0);
+  expect(main.y).toBe(0);
+  expect(main.width).toBe(viewport.width);
+  expect(main.height).toBeGreaterThanOrEqual(viewport.height);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     viewport.width,
   );
@@ -63,7 +73,7 @@ const DEMO_ACCESS_SHOWN_MS = 45_000;
 
 test.describe.configure({ timeout: LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS });
 
-async function timePhase(phase: string, run: () => Promise<unknown>) {
+async function timePhase(phase: string, run: () => Promise<void>) {
   const timing = {
     type: "timing",
     description: `${phase} started, not finished`,
@@ -114,9 +124,13 @@ async function expectWorkspaceReady(page: Page) {
     .toBe(true);
   await page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
 }
 
@@ -141,11 +155,13 @@ async function enterDemoWorkspace(page: Page, next = "/") {
   ).toBeVisible();
 }
 
+const messageType = (message: ConsoleMessage) => message.type();
+
 function watchHydrationErrors(page: Page) {
   const errors: string[] = [];
   page.on("console", (message) => {
     if (
-      message.type() === "error" &&
+      messageType(message) === "error" &&
       /hydration|did not match/i.test(message.text())
     ) {
       errors.push(message.text());
@@ -158,6 +174,39 @@ function watchHydrationErrors(page: Page) {
   });
 
   return errors;
+}
+
+async function openLogin(page: Page, rigActive: boolean) {
+  if (rigActive) {
+    // A static destination alone could pass with the testing API disabled.
+    // Login's request-time content must stay deferred until lock release.
+    await instant(
+      page,
+      async () => {
+        await page.goto("/login");
+        await expect(
+          page.getByRole("status", { name: "Loading sign-in" }),
+        ).toBeVisible();
+        await expectStandaloneAccountFrame(page);
+        await expect(
+          page.getByRole("heading", { name: "Sign In" }),
+        ).toHaveCount(0);
+      },
+      { baseURL: test.info().project.use.baseURL },
+    );
+
+    return;
+  }
+
+  await page.goto("/login");
+}
+
+async function openPasswordHelpFlow(
+  page: Page,
+  rigActive: boolean,
+  openPasswordHelp: () => Promise<void>,
+) {
+  await (rigActive ? instant(page, openPasswordHelp) : openPasswordHelp());
 }
 
 for (const viewport of [
@@ -222,26 +271,7 @@ test("account links preserve invitation-only registration and reach password res
 }) => {
   const rigActive = process.env.INSTANT_NAV_RIG === "1";
 
-  if (rigActive) {
-    // A static destination alone could pass with the testing API disabled.
-    // Login's request-time content must stay deferred until lock release.
-    await instant(
-      page,
-      async () => {
-        await page.goto("/login");
-        await expect(
-          page.getByRole("status", { name: "Loading sign-in" }),
-        ).toBeVisible();
-        await expectStandaloneAccountFrame(page);
-        await expect(
-          page.getByRole("heading", { name: "Sign In" }),
-        ).toHaveCount(0);
-      },
-      { baseURL: test.info().project.use.baseURL },
-    );
-  } else {
-    await page.goto("/login");
-  }
+  await openLogin(page, rigActive);
 
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
 
@@ -253,11 +283,7 @@ test("account links preserve invitation-only registration and reach password res
     await expectStandaloneAccountFrame(page);
   };
 
-  if (rigActive) {
-    await instant(page, openPasswordHelp);
-  } else {
-    await openPasswordHelp();
-  }
+  await openPasswordHelpFlow(page, rigActive, openPasswordHelp);
 
   await expect(page).toHaveURL(/\/forgot-password$/);
   await expect(

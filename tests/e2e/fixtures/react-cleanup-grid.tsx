@@ -55,4 +55,10 @@ function GridFixture() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<GridFixture />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(<GridFixture />);

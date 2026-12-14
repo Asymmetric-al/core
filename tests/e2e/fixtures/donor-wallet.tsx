@@ -67,7 +67,13 @@ client.setQueryData(["donor", "portal"], {
   ],
 });
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Missing #root mount element.");
+}
+
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <MotionProvider>
       <main className="p-4 sm:p-6">

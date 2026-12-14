@@ -233,17 +233,22 @@ export async function sendAs(
 ): Promise<Answer> {
   return await page.evaluate(
     async ({ path: target, claims: headers, method, body }) => {
-      const response = await fetch(target, {
+      const requestHeaders = new Headers(headers);
+      requestHeaders.set("x-n2-on-proof", "replay");
+
+      const requestInit: RequestInit = {
         method: method ?? "GET",
         credentials: "same-origin",
         cache: "no-store",
-        headers: {
-          ...headers,
-          "x-n2-on-proof": "replay",
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
+        headers: requestHeaders,
+      };
+
+      if (body !== undefined) {
+        requestHeaders.set("content-type", "application/json");
+        requestInit.body = JSON.stringify(body);
+      }
+
+      const response = await fetch(target, requestInit);
 
       return {
         status: response.status,
@@ -255,8 +260,8 @@ export async function sendAs(
   );
 }
 
-export function claimsOf(call: OwnApiCall): Record<string, string> {
-  const claims: Record<string, string> = {};
+export function claimsOf(call: OwnApiCall) {
+  const entries: [string, string][] = [];
 
   for (const name of [
     "x-asym-tenant",
@@ -266,11 +271,11 @@ export function claimsOf(call: OwnApiCall): Record<string, string> {
     const value = call.headers[name];
 
     if (value !== undefined) {
-      claims[name] = value;
+      entries.push([name, value]);
     }
   }
 
-  return claims;
+  return Object.fromEntries(entries);
 }
 
 export const LOCATION = {

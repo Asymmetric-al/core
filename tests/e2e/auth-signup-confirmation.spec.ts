@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { TestInfo } from "@playwright/test";
 
 import {
   AUTH_MAIL_TENANT_ID,
@@ -10,6 +11,7 @@ import {
   waitForHydratedForm,
   warmUpRoutes,
 } from "./helpers/auth-mail";
+import type { AuthMailEnv } from "./helpers/auth-mail";
 import {
   coreMailFor,
   entrySiteOf,
@@ -39,9 +41,7 @@ test.beforeAll(async () => {
 const authCookie = (cookies: { name: string }[]) =>
   cookies.some((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name));
 
-test("a new address registers only after arriving from the organization's website, by Core's mailed link, and lands signed in", async ({
-  browser,
-}, testInfo) => {
+function requireSignupRun(testInfo: TestInfo) {
   test.skip(
     testInfo.project.name !== "auth-mail-donor",
     "Registration is open in the donor portal only.",
@@ -49,7 +49,7 @@ test("a new address registers only after arriving from the organization's websit
   test.skip(!env, "Needs a local Supabase stack.");
 
   if (!env) {
-    return;
+    throw new Error("Needs a local Supabase stack.");
   }
 
   const baseURL = testInfo.project.use.baseURL;
@@ -58,11 +58,30 @@ test("a new address registers only after arriving from the organization's websit
     throw new Error("The donor project has no base URL.");
   }
 
+  return { activeEnv: env, baseURL };
+}
+
+async function deleteUserByEmailIfExists(
+  activeEnv: AuthMailEnv,
+  email: string,
+) {
+  const userId = await findUserIdByEmail(activeEnv, email);
+
+  if (userId) {
+    await deleteUser(activeEnv, userId);
+  }
+}
+
+test("a new address registers only after arriving from the organization's website, by Core's mailed link, and lands signed in", async ({
+  browser,
+}, testInfo) => {
+  const { activeEnv, baseURL } = requireSignupRun(testInfo);
+
   const origin = new URL(baseURL).origin;
 
   const email = uniqueTestEmail("wp1-4-signup");
   const password = "confirm me phrase";
-  const siteId = await entrySiteOf(env, AUTH_MAIL_TENANT_ID);
+  const siteId = await entrySiteOf(activeEnv, AUTH_MAIL_TENANT_ID);
   const asking = await browser.newContext({ baseURL: origin });
   const pressing = await browser.newContext({ baseURL: origin });
 
@@ -85,7 +104,7 @@ test("a new address registers only after arriving from the organization's websit
     await expect(page).toHaveURL(`${origin}/login`);
     await register();
     expect(authCookie(await asking.cookies(origin))).toBe(false);
-    expect(await passwordSignInStatus(env, email, password)).toBe(400);
+    expect(await passwordSignInStatus(activeEnv, email, password)).toBe(400);
 
     const sent = await mail.link(email);
     expect(sent.subject).toBe("Finish creating your account");
@@ -100,7 +119,7 @@ test("a new address registers only after arriving from the organization's websit
     await press.getByRole("button", { name: "Create account" }).click();
     await expect(press).toHaveURL(`${origin}/auth/claim`);
     expect(authCookie(await pressing.cookies(origin))).toBe(true);
-    expect(await passwordSignInStatus(env, email, password)).toBe(200);
+    expect(await passwordSignInStatus(activeEnv, email, password)).toBe(200);
     await pressing.clearCookies({ name: "asym-entry-site" });
     await press.goto(`${origin}/auth/claim`);
     await expect(
@@ -119,10 +138,6 @@ test("a new address registers only after arriving from the organization's websit
   } finally {
     await asking.close();
     await pressing.close();
-    const userId = await findUserIdByEmail(env, email);
-
-    if (userId) {
-      await deleteUser(env, userId);
-    }
+    await deleteUserByEmailIfExists(activeEnv, email);
   }
 });

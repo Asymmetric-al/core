@@ -2,6 +2,19 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
+import type { Locator, Page } from "@playwright/test";
+
+async function expectTooltipVisibilityForViewport(
+  page: Page,
+  tooltip: Locator,
+) {
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await expect(tooltip).toBeHidden();
+  } else {
+    await expect(tooltip).toBeVisible();
+  }
+}
+
 test("CRM view actions stay inside a 320px dialog", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await page
@@ -29,7 +42,7 @@ test("CRM view actions stay inside a 320px dialog", async ({ page }) => {
   }
 
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(dialog).not.toBeVisible();
+  await expect(dialog).toBeHidden();
 });
 
 test("CRM view names retain distinct unbroken suffixes", async ({ page }) => {
@@ -105,12 +118,7 @@ test("sidebar composition keeps render state, cancellation and native links", as
   await page.keyboard.press("Shift+Tab");
   await expect(composed).toHaveAttribute("data-render-size", "lg");
   const tooltip = page.getByText("Projects help", { exact: true });
-
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
-    await expect(tooltip).toBeHidden();
-  } else {
-    await expect(tooltip).toBeVisible();
-  }
+  await expectTooltipVisibilityForViewport(page, tooltip);
 
   await page.keyboard.press("Escape");
   await scope.getByRole("button", { name: "Toggle Sidebar" }).click();
