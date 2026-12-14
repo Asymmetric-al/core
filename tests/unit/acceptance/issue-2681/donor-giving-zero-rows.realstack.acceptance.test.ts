@@ -620,30 +620,44 @@ describe.skipIf(!ADMIN_URL)(
         expect(await rowsOf([fx.A.tenant, fx.B.tenant])).toEqual(theirs);
       }));
 
-    it("removes a donor who never gave with its rows at zero in every currency, as the owner; the service role holds no delete right; the other organization's rows stay", () =>
+    it("removes a donor who never gave with its rows at zero in every currency, both by the owner and by a role that holds the table's delete right, as the service role does on a hosted database; the other donor's and the other organization's rows stay (D-18, AL-2681: the earlier wording said the service role holds no delete right, which is true only without the hosted default privileges)", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         await cad(fx.A);
-        const id = await donor(fx.A);
+        await role(db, null);
+        await db.query("GRANT DELETE ON public.donors TO service_role");
+        const first = await donor(fx.A);
+        const second = await donor(fx.A);
         await donor(fx.B);
         const theirs = await rowsOf([fx.B.tenant]);
+        const secondRows = await rowsOfDonor(fx.A.tenant, second);
 
-        expect(await rowsOfDonor(fx.A.tenant, id)).toHaveLength(2);
+        expect(await rowsOfDonor(fx.A.tenant, first)).toHaveLength(2);
+        expect(secondRows).toHaveLength(2);
 
         await role(db, "service_role");
+
+        const viaService = await db.query(
+          "DELETE FROM public.donors WHERE id = $1",
+          [first],
+        );
+
         expect(
-          await attempt(db, "DELETE FROM public.donors WHERE id = $1", [id]),
-        ).toMatchObject({ ok: false, code: "42501" });
+          viaService.rowCount,
+          "a role with the table's delete right removes a donor whose rows are all at zero",
+        ).toBe(1);
         await role(db, null);
-        expect(await rowsOfDonor(fx.A.tenant, id)).toHaveLength(2);
+        expect(await rowsOfDonor(fx.A.tenant, first)).toEqual([]);
+        expect(await rowsOfDonor(fx.A.tenant, second)).toEqual(secondRows);
+        expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
 
         const removed = await db.query(
           "DELETE FROM public.donors WHERE id = $1",
-          [id],
+          [second],
         );
 
         expect(removed.rowCount).toBe(1);
-        expect(await rowsOfDonor(fx.A.tenant, id)).toEqual([]);
+        expect(await rowsOfDonor(fx.A.tenant, second)).toEqual([]);
         expect(await rowsOf([fx.B.tenant])).toEqual(theirs);
       }));
 
