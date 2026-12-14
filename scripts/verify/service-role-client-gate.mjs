@@ -87,7 +87,7 @@ export const isExempt = (file) =>
 
 export const CEILING_ROWS = `
 packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
-packages/api/src/admin/contribution-operations/route.ts operation_admin_context 3
+packages/api/src/admin/contribution-operations/route.ts operation_admin_context 2
 packages/api/src/admin/contributions/index.ts admin_client 1
 packages/api/src/admin/contributions/summary.ts admin_client 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2

@@ -208,7 +208,7 @@ describe("contribution operations permissions", () => {
     },
   );
 
-  it("checks the original capability before retiring a stored CRM or Stripe batch", () => {
+  it("checks apply_corrections, held by the same finance staff and tenant administrators, before retiring a stored CRM batch, and the original capability before retiring a stored Stripe batch", () => {
     const staffWith = (staffRole: "finance" | "development") =>
       authContext({
         memberships: [
@@ -226,7 +226,7 @@ describe("contribution operations permissions", () => {
       ).not.toThrow();
       expect(() =>
         assertContributionActionPermission(donorCare, operation),
-      ).toThrow("Forbidden: requires contributions.retry_crm_post");
+      ).toThrow("Forbidden: requires contributions.apply_corrections");
       expect(() =>
         assertContributionActionPermission(admin, operation),
       ).not.toThrow();
@@ -288,6 +288,7 @@ describe("contribution operations permissions", () => {
     expect(financeStaff).toContain("contributions.apply_corrections");
     expect(financeStaff).toContain("contributions.manage_receipts");
     expect(financeStaff).not.toContain("contributions.approve_corrections");
+    expect(financeStaff).not.toContain("contributions.retry_crm_post");
 
     // AL-2675: the tenant administrator holds the contribution-settings set
     // the retired platform_admin grant held (plan 5.1).
@@ -296,6 +297,7 @@ describe("contribution operations permissions", () => {
     expect(admin).toContain("contributions.run_refunds");
     expect(admin).toContain("contributions.manage_settings");
     expect(admin).toContain("crm.gift_history.manage_view_defaults");
+    expect(admin).not.toContain("contributions.retry_crm_post");
 
     // A role name grants nothing without a membership behind it.
     const superAdmin = resolveContributionCapabilities(

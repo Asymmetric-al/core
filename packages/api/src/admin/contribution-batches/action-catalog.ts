@@ -7,23 +7,9 @@ const PREVIEW_SKIPPABLE_LOW_RISK_ACTIONS = new Set<ContributionActionType>([
   "resend_receipt",
 ]);
 
-const BULK_RISK_OVERRIDES: Partial<
-  Record<ContributionActionType, ContributionBatchRiskLevel>
-> = {
-  // Allocation corrections are medium-risk one at a time, but bulk allocation
-  // edits can reassign financial ownership across many contributions.
-  allocation_correction: "high",
-};
-
 export function getBulkContributionActionRiskLevel(
   actionType: ContributionActionType,
 ): ContributionBatchRiskLevel {
-  const override = BULK_RISK_OVERRIDES[actionType];
-
-  if (override) {
-    return override;
-  }
-
   return getContributionActionRiskLevel(actionType) === "low" ? "low" : "high";
 }
 

@@ -819,7 +819,6 @@ INSERT INTO public.donors (
   tenant_id,
   party_id,
   profile_id,
-  missionary_id,
   ministry_assignment_id,
   name,
   email,
@@ -865,7 +864,6 @@ SELECT
   '00000000-0000-0000-0000-000000000001',
   CASE WHEN gs = 1 THEN '22000000-0000-0000-0000-000000000100'::uuid ELSE ('23000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid END,
   CASE WHEN gs = 1 THEN '11111111-1111-1111-1111-111111111111'::uuid ELSE NULL END,
-  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   first_name || ' ' || last_name,
   lower(first_name || '.' || last_name) || '@partners.test',
@@ -914,8 +912,8 @@ FROM donor_seed;
 -- Riley Okafor's donor record in the demo organization names no profile: the
 -- account link is the only thing that joins the login to it, as after a claim
 -- (AL-2678). The other three links are the demo owner's and Sam Ortiz's.
-INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)
-VALUES ('30000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000016', NULL, NULL, NULL, 'Riley Okafor', 'two-organizations@donors.test', 'individual', 'active', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
+INSERT INTO public.donors (id, tenant_id, party_id, profile_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)
+VALUES ('30000000-0000-0000-0000-000000000016', '00000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000016', NULL, NULL, 'Riley Okafor', 'two-organizations@donors.test', 'individual', 'active', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
 
 INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via, created_at, updated_at)
 VALUES
@@ -998,7 +996,6 @@ WITH post_seed AS (
 INSERT INTO public.posts (
   id,
   tenant_id,
-  missionary_id,
   ministry_assignment_id,
   author_user_id,
   title,
@@ -1018,7 +1015,6 @@ INSERT INTO public.posts (
 SELECT
   id,
   '00000000-0000-0000-0000-000000000001',
-  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   (ARRAY['Back in Chiang Mai', 'Please pray for Noi’s family', 'Mali reads her first book', '100 students enrolled', 'Term two begins', 'Wisdom for the new reading clubs', 'A village that asked for a school', 'Third water filter installed', 'Well repairs at Ban Pa Kia', 'Health for the students', 'Clean water, healthier kids', 'First teacher-training graduates', 'Teacher training weekend', 'Our visa renewal', 'Arun’s new job', 'Reading club library opens', 'Washed-out roads', 'Strength for the teachers', 'The grandmother who learned to write', 'Funded for the months ahead', 'Language progress', 'Safe travel this week', 'Neighbours helping neighbours', 'Five years in Thailand', 'Visiting the hill clinics', 'Two more water filters', 'A Bible for every student', 'New classroom finished', 'Family day at the learning centre', 'Pastor Somchai’s recovery', 'From shy to storyteller', 'Every school has clean water', 'Looking ahead', 'Rest after a busy term', 'Your letters arrived', 'The year so far'])[gs],
@@ -1686,7 +1682,6 @@ INSERT INTO public.follows (
   id,
   tenant_id,
   donor_id,
-  missionary_id,
   ministry_assignment_id,
   status,
   is_donor,
@@ -1699,7 +1694,6 @@ SELECT
   ('90000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
   '00000000-0000-0000-0000-000000000001',
   ('30000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
-  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   CASE WHEN gs % 5 = 0 THEN 'pending' ELSE 'approved' END,
   TRUE,
@@ -2012,7 +2006,6 @@ INSERT INTO public.follower_requests (
   id,
   tenant_id,
   donor_id,
-  missionary_id,
   ministry_assignment_id,
   status,
   access_level,
@@ -2024,7 +2017,6 @@ SELECT
   ('93000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
   '00000000-0000-0000-0000-000000000001',
   ('30000000-0000-0000-0000-' || lpad((gs + 5)::text, 12, '0'))::uuid,
-  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   (ARRAY['pending','approved','rejected'])[((gs - 1) % 3) + 1],
   (ARRAY['view','pray','comment'])[((gs - 1) % 3) + 1],
@@ -2039,7 +2031,6 @@ FROM generate_series(1, 10) AS gs;
 INSERT INTO public.missionary_tasks (
   id,
   tenant_id,
-  missionary_id,
   ministry_assignment_id,
   donor_id,
   title,
@@ -2056,7 +2047,6 @@ INSERT INTO public.missionary_tasks (
 SELECT
   ('94000000-0000-0000-0000-' || lpad(gs::text, 12, '0'))::uuid,
   '00000000-0000-0000-0000-000000000001',
-  '11111111-1111-1111-1111-111111111111',
   '11111111-1111-1111-1111-111111111111',
   ('30000000-0000-0000-0000-' || lpad((((gs - 1) % 15) + 1)::text, 12, '0'))::uuid,
   (ARRAY['Call Avery Lopez to say thank you for the new monthly gift', 'Email Grace Community Church the term-two report', 'Send Taylor Nguyen a handwritten thank-you card', 'Prepare a giving summary for Casey Brooks', 'Call Reese Carter about the missions weekend', 'Send the Diaz Family Foundation the water-filter budget', 'Thank Quinn Kim for the classroom gift', 'Draft an update for Rowan Turner’s small group', 'Check in with Skyler Reed after their card expired', 'Reply to Hayden Bennett’s questions about visiting', 'Send Elliot Shaw photos from the new classroom', 'Share the year’s numbers with Riley Walker', 'Call Cameron Price to welcome them as a new partner', 'Email Dakota Coleman this month’s prayer list', 'Thank Logan Rivera for following our updates', 'Prepare a gift summary for Avery Lopez', 'Call Grace Community Church to plan a church visit', 'Email Taylor Nguyen the term-two update'])[gs],

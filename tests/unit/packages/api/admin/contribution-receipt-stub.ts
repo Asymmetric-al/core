@@ -1,4 +1,3 @@
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { mailRpc } from "../email/mail-gateway-emulation";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -1489,33 +1488,6 @@ export function freshState(split: boolean): State {
     selects: [],
     stagedGift: { ...STAGED_GIFT },
   };
-}
-
-export async function correct(
-  state: State,
-  choice: "pdf" | "email" | "defer",
-  idempotencyKey?: string,
-  expectedRevision?: string,
-) {
-  return await applyContributionCorrection({
-    supabaseAdmin: stub(state),
-    tenantId: TENANT_ID,
-    contributionId: DONATION_ID,
-    actionType: "amount_correction",
-    payload: {
-      amount: 20_000,
-      receiptDelivery:
-        choice === "defer"
-          ? { choice, deferReason: "The donor asked to wait" }
-          : { choice },
-    },
-    reason: "data entry error",
-    actorProfileId: "profile-1",
-    sourceSurface: "contribution_hub",
-    actorCapabilities: ["contributions.manage_receipts"],
-    idempotencyKey,
-    expectedRevision,
-  });
 }
 
 export const workerNameLookups = (state: State) =>

@@ -59,12 +59,10 @@ import {
   TENANT_ID,
 } from "./contribution-receipt-stub";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { sendStagedGiftReceipt } from "../../../../../packages/api/src/giving/receipts";
 
 import type * as StubModule from "./contribution-receipt-stub";
 import type { Row, State } from "./contribution-receipt-stub";
-import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const RECEIPT_KEY = `donation-receipt/${TENANT_ID}/${DONATION_ID}/staged-1`;
 
@@ -142,39 +140,6 @@ const sentRow = (key: string, metadata: Row = {}): Row => ({
   request_digest: "0".repeat(64),
 });
 
-async function correctWith(
-  state: State,
-  options: {
-    key: string;
-    choice?: "email" | "pdf" | "none";
-    actionType?: ContributionActionType;
-    amount?: number;
-    expectedRevision?: string;
-  },
-) {
-  const choice = options.choice ?? "email";
-  const actionType = options.actionType ?? "amount_correction";
-
-  return await applyContributionCorrection({
-    supabaseAdmin: stub(state),
-    tenantId: TENANT_ID,
-    contributionId: DONATION_ID,
-    actionType,
-    payload: {
-      ...(actionType === "amount_correction"
-        ? { amount: options.amount ?? 20_000 }
-        : { fundId: null }),
-      ...(choice === "none" ? {} : { receiptDelivery: { choice } }),
-    },
-    reason: "data entry error",
-    actorProfileId: "profile-1",
-    sourceSurface: "contribution_hub",
-    actorCapabilities: ["contributions.manage_receipts"],
-    idempotencyKey: options.key,
-    expectedRevision: options.expectedRevision,
-  });
-}
-
 beforeEach(() => {
   sendEmailMock.mockReset();
   sendEmailMock.mockResolvedValue(delivered);
@@ -230,23 +195,6 @@ describe("retired current corrected receipt delivery", () => {
       expect(sendEmailMock).not.toHaveBeenCalled();
     },
   );
-
-  it("applies the correction cleanly with WP8c boundary outcome even when no verified sender is configured", async () => {
-    const state = freshState(true);
-    readTenantEmailSettingsMock.mockResolvedValue(null);
-    const answer = await correctWith(state, { key: "applied-without-sender" });
-    expect(answer.receiptOutcome).toEqual({
-      status: "not_required",
-      reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
-      snapshotId: null,
-      affectedFields: ["amount"],
-      requested: null,
-      confirmed: null,
-    });
-    expect(state.adjustments).toHaveLength(1);
-    expect(state.snapshots).toEqual([]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
-  });
 });
 
 describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's own result", () => {
@@ -364,26 +312,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
   });
 });
 
-describe("AL-2681 issue 2857 item 44: action type conflict and send log immutability guards", () => {
-  it("a fund correction's key used for a designation correction with the same fund: refused 409 on the action type alone", async () => {
-    const state = freshState(true);
-    await correctWith(state, {
-      key: "key-44-type",
-      actionType: "fund_correction",
-      choice: "pdf",
-    });
-    await expect(
-      correctWith(state, {
-        key: "key-44-type",
-        actionType: "designation_correction",
-        choice: "pdf",
-      }),
-    ).rejects.toMatchObject({
-      status: 409,
-      message: expect.stringMatching(/already used for a different correction/),
-    });
-  });
-
+describe("AL-2681 issue 2857 item 44: send log immutability guards", () => {
   it("the send log's update after a failed attempt does not touch a row that reads sent", async () => {
     const state = freshState(false);
     state.emailSendLogs = [sentRow(RECEIPT_KEY)];

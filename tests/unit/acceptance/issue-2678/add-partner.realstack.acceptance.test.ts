@@ -264,8 +264,8 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const existing: string[] = [];
 
-        for (const [email, missionary, preferences] of [
-          ["pat@example.test", id.UM2, "{}"],
+        for (const [email, assignment, preferences] of [
+          ["pat@example.test", id.m2, "{}"],
           [
             "pat.anon@example.test",
             null,
@@ -276,14 +276,8 @@ describe.skipIf(!ADMIN_URL)(
           existing.push(
             (
               await db.query(
-                "insert into public.donors (tenant_id, party_id, name, phone, email, missionary_id, ministry_assignment_id, giving_preferences) values ($1, public.donor_party_for_insert($1, null, 'Partner Pat', $2), 'Partner Pat', '+1 555 0100', $2, $3, $5, $4::jsonb) returning id",
-                [
-                  id.TA,
-                  email,
-                  missionary,
-                  preferences,
-                  missionary === id.UM2 ? id.m2 : null,
-                ],
+                "insert into public.donors (tenant_id, party_id, name, phone, email, ministry_assignment_id, giving_preferences) values ($1, public.donor_party_for_insert($1, null, 'Partner Pat', $2), 'Partner Pat', '+1 555 0100', $2, $3, $4::jsonb) returning id",
+                [id.TA, email, assignment, preferences],
               )
             ).rows[0].id,
           );
@@ -679,10 +673,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(two.rows[0].r).toEqual({ ...one.rows[0].r, duplicate: true });
 
         const written = await db.query(
-          `select (select count(*) from public.donors where tenant_id = $1 and missionary_id = $2)::int donors,
+          `select (select count(*) from public.donors where tenant_id = $1 and ministry_assignment_id = $2)::int donors,
                   (select count(*) from public.crm_command_logs where tenant_id = $1 and idempotency_key = $3)::int logs,
                   (select count(*) from public.parties p where p.tenant_id = $1 and p.display_name = 'Partner Pat')::int parties`,
-          [id.TA, id.UM, key],
+          [id.TA, id.mA, key],
         );
 
         expect(written.rows).toEqual([{ donors: 1, logs: 1, parties: 1 }]);
@@ -787,8 +781,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (
             await db.query(
-              "select count(*)::int n from public.donors where tenant_id = $1 and missionary_id = $2",
-              [id.TA, id.UM],
+              "select count(*)::int n from public.donors where tenant_id = $1 and ministry_assignment_id = $2",
+              [id.TA, id.mA],
             )
           ).rows,
         ).toEqual([{ n: 0 }]);

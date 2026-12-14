@@ -35,8 +35,8 @@ import {
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
-import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
-import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
+import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
+import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -448,17 +448,25 @@ describe.skipIf(!ADMIN_URL)(
         const rpc = vi.spyOn(client, "rpc");
 
         const replayCorrection = () =>
-          applyContributionCorrection({
-            supabaseAdmin: client as never,
+          executeContributionAction({
             tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2000, receiptDelivery: { choice: "email" } },
-            reason: "Corrected amount",
             actorProfileId: null,
+            actorPermissions: ["finance:manage_contributions"],
+            actorCapabilities: [
+              "contributions.request_corrections",
+              "contributions.apply_corrections",
+              "contributions.manage_receipts",
+            ],
             sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
+            contributionId: s.donation,
+            command: {
+              type: "amount_correction",
+              payload: { amount: 2000, receiptDelivery: { choice: "email" } },
+            },
+            reason: "Corrected amount",
+            confirmationToken: "confirm",
             idempotencyKey: key,
+            dependencies: createContributionActionDependencies(client as never),
           });
 
         const send = vi
@@ -468,15 +476,8 @@ describe.skipIf(!ADMIN_URL)(
           });
 
         try {
-          const replayed = await replayCorrection();
-          expect(replayed.idempotentReplay).toBe(true);
-          expect(replayed.receiptOutcome).toMatchObject({
-            status: "not_required",
-            reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
-            snapshotId: null,
-            affectedFields: ["amount"],
-            requested: null,
-            confirmed: null,
+          await expect(replayCorrection()).rejects.toMatchObject({
+            status: 410,
           });
           expect(
             rpc.mock.calls.filter(
