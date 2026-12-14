@@ -181,7 +181,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function holds(tenants: string[], zeros = true, q = db) {
-      await expect(law(tenants, zeros, q)).resolves.toEqual([]);
+      await expect(
+        law(tenants, zeros, q),
+        "D-18, AL-2681: every donor has a ready row in each currency of its organization from creation, so the law counts those keys too",
+      ).resolves.toEqual([]);
     }
 
     async function rowsOf(tenant: string, q = db) {
@@ -532,7 +535,10 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT * FROM private.donor_giving_last_gift('${tenant}', '${tenant}', 'usd', false)`,
             `SELECT private.maintain_donor_giving('${tenant}', '{}', '{}', '{}', '{}', '{}')`,
           ]) {
-            await expect(attempt(db, call)).resolves.toMatchObject({
+            await expect(
+              attempt(db, call),
+              `${name} ${call}`,
+            ).resolves.toMatchObject({
               ok: false,
               code: "42501",
             });
@@ -555,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
           `SELECT private.maintain_donor_giving('${t}', ARRAY[NULL]::uuid[], '{}', '{}', '{}', '{}')`,
           `SELECT private.maintain_donor_giving(NULL, '{}', '{}', '{}', '{}', '{}')`,
         ]) {
-          await expect(attempt(db, call)).resolves.toMatchObject({
+          await expect(attempt(db, call), call).resolves.toMatchObject({
             ok: false,
             code: "22004",
           });
@@ -1393,10 +1399,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upOf(UPKEEP));
 
-        await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
-          designated_cents: "1000",
-          ready: false,
-        });
+        await expect(
+          rowOf(fx.A.tenant, d),
+          "the Up cannot trust a row filled before its triggers' break",
+        ).resolves.toMatchObject({ designated_cents: "1000", ready: false });
 
         const refunded = await attempt(
           db,
@@ -1433,7 +1439,10 @@ describe.skipIf(!ADMIN_URL)(
         await post(fx.A, books, d, "2026-01-01", [{ amount: 800 }]);
         await db.query(upOf(UPKEEP));
 
-        await expect(rowOf(fx.A.tenant, d)).resolves.toBeUndefined();
+        await expect(
+          rowOf(fx.A.tenant, d),
+          "the Up writes no row for a gift posted before it",
+        ).resolves.toBeUndefined();
         expect(
           (await law([fx.A.tenant])).map((r) => [r.side, r.donor_id]),
         ).toEqual([["missing", d]]);
@@ -1695,7 +1704,10 @@ describe.skipIf(!ADMIN_URL)(
           await committed(() => db.query(upOf(UPKEEP)));
           upkeepDown = false;
 
-          await expect(rowOf(fx.A.tenant, d)).resolves.toMatchObject({
+          await expect(
+            rowOf(fx.A.tenant, d),
+            "the row the open rebuild made ready before the triggers existed is not trusted",
+          ).resolves.toMatchObject({
             designated_cents: "1000",
             ready: false,
           });

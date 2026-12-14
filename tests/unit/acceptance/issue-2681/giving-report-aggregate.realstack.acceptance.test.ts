@@ -3851,6 +3851,7 @@ describe.skipIf(!ADMIN_URL)(
           for (const slice of ["funds", "donors"]) {
             await expect(
               members(financeA, slice, group, currency),
+              `${slice} ${group} ${currency}`,
             ).resolves.toEqual([]);
           }
         }

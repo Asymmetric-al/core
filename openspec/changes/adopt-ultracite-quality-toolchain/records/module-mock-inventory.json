@@ -1,19 +1,19 @@
 {
   "summary": {
-    "total": 2614,
-    "moduleMocks": 2614,
+    "total": 2612,
+    "moduleMocks": 2612,
     "namespaceSpies": 0,
     "byCategory": {
       "core-internal": 1971,
-      "external-boundary": 642,
+      "external-boundary": 640,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2544, "packages/api": 37, "packages/auth": 33 },
+    "byWorkspace": { "tests": 2542, "packages/api": 37, "packages/auth": 33 },
     "byExternalSpecifier": {
       "@supabase/ssr": 91,
       "next/navigation": 85,
       "next/headers": 79,
-      "sonner": 78,
+      "sonner": 76,
       "@supabase/supabase-js": 65,
       "next/cache": 42,
       "next/server": 37,
@@ -3886,26 +3886,6 @@
     {
       "file": "tests/unit/apps/admin/app/contribution-overlay-writes.test.tsx",
       "line": 42,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "sonner",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/contribution-posting-stale-recovery.test.tsx",
-      "line": 10,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "sonner",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/apps/admin/app/contribution-posting-stale-recovery.test.tsx",
-      "line": 10,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
