@@ -488,7 +488,7 @@ it.each([false, true])(
           WORKFLOW_ID: runId,
           ARCHON_NODE_EXECUTION: JSON.stringify({ runId, path: "review" }),
         },
-        execute: async (input: any) => {
+        execute: async (input: { attempt: string }) => {
           const receipt = {
             status: "failed",
             cleanupConfirmed: false,
@@ -525,7 +525,9 @@ it.each([false, true])(
       const cleanup = current.document.value.cleanup;
       expect([
         cleanup.receipt,
-        ...cleanup.additionalCleanups.map((entry: any) => entry.receipt),
+        ...cleanup.additionalCleanups.map(
+          (entry: { receipt: object }) => entry.receipt,
+        ),
       ]).toEqual(expect.arrayContaining(receipts));
     }
   },

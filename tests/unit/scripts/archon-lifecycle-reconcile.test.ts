@@ -15,10 +15,14 @@ import {
 
 type Lease = { runId: string; live: boolean } | null;
 
+type Run = { id: string; head?: string | null };
+
+type WorkItemValue = Record<string, unknown> & { run: Run | null };
+
 type Doc = {
   name: string;
   revision: number;
-  value: Record<string, any>;
+  value: WorkItemValue;
   lease: Lease;
 };
 
@@ -46,10 +50,20 @@ function assign() {
 }
 
 const observed = (
-  value: Record<string, any>,
+  value: WorkItemValue,
   revision = 1,
   lease: Lease = null,
 ): Doc => ({ name: "core/issues/12", revision, value, lease });
+
+function claimedRun(document: Doc): Run {
+  const { run } = document.value;
+
+  if (run === null) {
+    throw new Error("Expected a claimed run");
+  }
+
+  return run;
+}
 
 // A round run claimed the item on `route`; the engine then ended the run
 // (cancelled or completed) without the run recording its round.
@@ -276,7 +290,7 @@ describe("planReconcile", () => {
 
     it("keeps the run's route for an item claimed before the starting head was recorded", () => {
       const stuck = abandoned("initial");
-      delete stuck.value.run.head;
+      delete claimedRun(stuck).head;
       stuck.value.head = "b".repeat(40);
       expect(
         planReconcile(stuck, { now: T2, runStatus: ended() }).value.route,
@@ -363,7 +377,7 @@ describe("planReconcile", () => {
     for (const next of ["run-4", "run-5"]) {
       const plan = planReconcile(document, {
         now: T2,
-        runStatus: ended(document.value.run.id),
+        runStatus: ended(claimedRun(document).id),
         limits: LIMITS,
       });
 
@@ -371,7 +385,7 @@ describe("planReconcile", () => {
         "repair",
         next,
         observed(plan.value, document.revision + 1, {
-          runId: document.value.run.id,
+          runId: claimedRun(document).id,
           live: false,
         }),
       );

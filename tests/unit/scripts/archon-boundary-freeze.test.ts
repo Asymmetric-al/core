@@ -42,7 +42,51 @@ const {
   setAsideStrays,
   stagingScope,
   verifyCandidate,
-} = freezeLogic as Record<string, any>;
+} = freezeLogic;
+
+type Repair = {
+  acceptance: string[];
+  implementation: string[];
+  source?: string;
+  reviewOnly?: boolean;
+};
+
+type Frozen = {
+  stop?: {
+    reason: string;
+    entry: {
+      blocked?: { code: string; detail?: string };
+      repair?: Repair | null;
+    };
+  };
+  candidate?: string;
+  fields?: { head: string };
+  repair?: Repair | null;
+  report?: ReturnType<typeof buildReport>;
+  hooks?: { preCommit: { status: string; ran: boolean }[] };
+};
+
+type RoundDecision = {
+  outcome?: string;
+  route?: string | null;
+  repair?: Repair | null;
+};
+
+function stopOf(result: Frozen) {
+  if (result.stop === undefined) {
+    throw new Error("Expected freeze to stop");
+  }
+
+  return result.stop;
+}
+
+function candidateOf(result: Frozen) {
+  if (result.candidate === undefined) {
+    throw new Error("Expected freeze to produce a candidate");
+  }
+
+  return result.candidate;
+}
 
 const gitExecutable =
   process.platform === "win32"
@@ -394,7 +438,14 @@ describe("freshTestDrift", () => {
       ["tests/x/c.test.ts", blob("c\n")],
     ]);
 
-    expect(freshTestDrift({ repo, acceptance: recorded, runId: RUN })).toEqual([
+    expect(
+      freshTestDrift({
+        repo,
+        acceptance: recorded,
+        runId: RUN,
+        pending: undefined,
+      }),
+    ).toEqual([
       `${TEST} changed after Ezra recorded it`,
       "tests/x/c.test.ts was deleted",
     ]);
@@ -404,7 +455,12 @@ describe("freshTestDrift", () => {
     const { repo } = repository();
     writeFileSync(`${repo}/${TEST}`, "changed\n");
     expect(
-      freshTestDrift({ repo, acceptance: acceptance(EARLIER), runId: RUN }),
+      freshTestDrift({
+        repo,
+        acceptance: acceptance(EARLIER),
+        runId: RUN,
+        pending: undefined,
+      }),
     ).toEqual([]);
   });
 
@@ -428,6 +484,7 @@ describe("freshTestDrift", () => {
         repo,
         acceptance: acceptance(EARLIER, []),
         runId: RUN,
+        pending: undefined,
         removals: new Set([TEST, "tests/x/gone.test.ts"]),
       }),
     ).toEqual([`${TEST} was removed by Ezra and exists again`]);
@@ -457,12 +514,14 @@ describe("stagingScope", () => {
       brief: BRIEF,
       acceptance: acceptance(RUN),
       runId: RUN,
+      pending: undefined,
     });
 
     const later = stagingScope({
       brief: BRIEF,
       acceptance: acceptance(EARLIER),
       runId: RUN,
+      pending: undefined,
     });
 
     expect({
@@ -486,6 +545,7 @@ describe("stagingScope", () => {
       brief: BRIEF,
       acceptance: acceptance(EARLIER, []),
       runId: RUN,
+      pending: undefined,
       removals: new Set([TEST]),
     });
 
@@ -570,6 +630,21 @@ describe("freezeCandidate", () => {
 
   const MESSAGE = "fix(#7): factory round 2";
 
+  type FreezeRequest = {
+    route: string;
+    value: {
+      base: string;
+      head?: string | null;
+      brief: typeof BRIEF;
+      acceptance: ReturnType<typeof acceptance> & { removed?: string[] };
+    };
+    build: ReturnType<typeof built> | null;
+    commit?: (
+      files: string[],
+      message: string,
+    ) => Promise<{ status: string; stdout: string; stderr: string }>;
+  };
+
   function setup() {
     const fixture = repository();
     const entries: Record<string, unknown> = {};
@@ -594,7 +669,7 @@ describe("freezeCandidate", () => {
       };
     });
 
-    const freeze = (input: Record<string, unknown>) =>
+    const freeze = (input: FreezeRequest): Promise<Frozen> =>
       freezeCandidate({
         git: fixture.git,
         repo: fixture.repo,
@@ -855,7 +930,7 @@ describe("freezeCandidate", () => {
         build: null,
       });
 
-      expect(result.stop.entry.blocked).toEqual({
+      expect(stopOf(result).entry.blocked).toEqual({
         code: "candidate-integrity",
         detail: `acceptance test ${TEST} is missing from the candidate`,
       });
@@ -989,8 +1064,8 @@ describe("freezeCandidate", () => {
       });
 
       expect({
-        repair: result.stop.entry.repair,
-        blocked: result.stop.entry.blocked,
+        repair: stopOf(result).entry.repair,
+        blocked: stopOf(result).entry.blocked,
         kept: readFileSync(`${repo}/packages/api/src/total.ts`, "utf-8"),
         committed: commit.mock.calls.length,
       }).toEqual({
@@ -1016,7 +1091,7 @@ describe("freezeCandidate", () => {
         build: built({ task_status: "BLOCKED", gaps: ["no fee table"] }),
       });
 
-      expect(result.stop.entry.blocked).toEqual({
+      expect(stopOf(result).entry.blocked).toEqual({
         code: "build-blocked",
         detail: "no fee table",
       });
@@ -1044,7 +1119,7 @@ describe("freezeCandidate", () => {
         build: built({ oracle_requests: [ORACLE] }),
       });
 
-      expect(result.stop.entry.repair).toEqual({
+      expect(stopOf(result).entry.repair).toEqual({
         acceptance: [ORACLE],
         implementation: [
           "The pre-commit hooks rejected the change (exit 1). Output tail:\nlint failed",
@@ -1079,11 +1154,13 @@ describe("freezeCandidate", () => {
       });
 
       expect(result.stop).toBeUndefined();
-      expect(run("rev-parse", `${result.candidate}:${NEW}`)).toBe(
+      expect(run("rev-parse", `${candidateOf(result)}:${NEW}`)).toBe(
         blob(NEW_TEXT),
       );
       expect(
-        run("diff", "--name-only", base, result.candidate).split("\n").sort(),
+        run("diff", "--name-only", base, candidateOf(result))
+          .split("\n")
+          .sort(),
       ).toEqual(["packages/api/src/total.ts", NEW]);
     });
 
@@ -1111,7 +1188,7 @@ describe("freezeCandidate", () => {
 
       expect(result.stop).toBeUndefined();
       expect(
-        run("diff", "--no-renames", "--name-status", base, result.candidate)
+        run("diff", "--no-renames", "--name-status", base, candidateOf(result))
           .split("\n")
           .sort(),
       ).toEqual([`A\t${NEW}`, `D\t${TEST}`, "M\tpackages/api/src/total.ts"]);
@@ -1135,7 +1212,7 @@ describe("freezeCandidate", () => {
 
       expect(result.stop).toBeUndefined();
       expect(
-        run("ls-tree", "--name-only", "-r", result.candidate).split("\n"),
+        run("ls-tree", "--name-only", "-r", candidateOf(result)).split("\n"),
       ).not.toContain(TEST);
     });
 
@@ -1178,7 +1255,7 @@ describe("freezeCandidate", () => {
       });
 
       expect(result.stop).toBeUndefined();
-      expect(run("rev-parse", `${result.candidate}:${TEST}`)).toBe(
+      expect(run("rev-parse", `${candidateOf(result)}:${TEST}`)).toBe(
         blob(TEST_TEXT),
       );
     });
@@ -1224,7 +1301,7 @@ describe("freezeCandidate", () => {
       });
 
       expect(result.stop).toBeUndefined();
-      expect(run("rev-parse", `${result.candidate}:${TEST}`)).toBe(
+      expect(run("rev-parse", `${candidateOf(result)}:${TEST}`)).toBe(
         blob(TEST_TEXT),
       );
       expect(readFileSync(`${repo}/${TEST}`, "utf-8")).toBe(TEST_TEXT);
@@ -1262,22 +1339,23 @@ describe("freezeCandidate", () => {
 // a review-only repair must reach the reviewers without BLOCKED, and freeze's
 // oracle repair must send the next round to Ezra.
 describe("freeze between record, claim and after-define", () => {
-  const stopEntry = (result: { stop: { reason: string; entry: object } }) => ({
+  const stopEntry = (result: Frozen) => ({
     review: false,
-    reason: result.stop.reason,
-    ...result.stop.entry,
+    reason: stopOf(result).reason,
+    ...stopOf(result).entry,
   });
 
   it("takes a review-again repair through claim and after-define to a frozen recorded head", async () => {
-    const { decideRound } = recordLogic as Record<string, any>;
-    const { roundStages } = claimLogic as Record<string, any>;
-    const { afterDefinePlan } = defineLogic as Record<string, any>;
+    const { decideRound } = recordLogic;
+    const { roundStages } = claimLogic;
+    const { afterDefinePlan } = defineLogic;
     const { repo, base, commit, git, run } = repository();
     const head = commit({ "packages/api/src/total.ts": "x\n" });
 
-    const decided = decideRound({
+    const decided: RoundDecision = decideRound({
       ledger: { seal: { repair: { kind: "review-again", items: [] } } },
       item: { run: { route: "repair", head }, head },
+      nativeFaults: undefined,
     });
 
     const stages = roundStages(decided.route);
@@ -1287,9 +1365,10 @@ describe("freeze between record, claim and after-define", () => {
       planned: "no",
       hasAcceptance: true,
       hasHead: true,
+      scopeStopped: false,
     });
 
-    const frozen = await freezeCandidate({
+    const frozen: Frozen = await freezeCandidate({
       git,
       repo,
       route: decided.route,
@@ -1327,11 +1406,11 @@ describe("freeze between record, claim and after-define", () => {
   });
 
   it("sends the round after freeze's oracle request to Ezra", async () => {
-    const { decideRound } = recordLogic as Record<string, any>;
+    const { decideRound } = recordLogic;
     const { repo, base, git } = repository();
     const request = "AC1 must expect 101";
 
-    const result = await freezeCandidate({
+    const result: Frozen = await freezeCandidate({
       git,
       repo,
       route: "initial",
@@ -1353,9 +1432,10 @@ describe("freeze between record, claim and after-define", () => {
       },
     });
 
-    const decided = decideRound({
+    const decided: RoundDecision = decideRound({
       ledger: { freeze: stopEntry(result) },
       item: { run: { route: "initial" } },
+      nativeFaults: undefined,
     });
 
     expect({
@@ -1414,7 +1494,7 @@ describe("setAsideStrays", () => {
     });
 
     expect({
-      strays: { tracked: strays.tracked, untracked: strays.untracked },
+      strays: { tracked: strays?.tracked, untracked: strays?.untracked },
       moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
       status: run("status", "--porcelain"),
     }).toEqual({
@@ -1444,6 +1524,7 @@ describe("setAsideStrays", () => {
         brief: BRIEF,
         acceptance: acceptance(EARLIER),
         runId: RUN,
+        pending: undefined,
       }),
       evidenceDir: evidence,
       ledger: {

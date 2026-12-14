@@ -13,6 +13,7 @@ import { DataGridPagination } from "../reui/data-grid/data-grid-pagination";
 import { DataGridScrollArea } from "../reui/data-grid/data-grid-scroll-area";
 import { DataGridTable } from "../reui/data-grid/data-grid-table";
 import { DataGridTableVirtual } from "../reui/data-grid/data-grid-table-virtual";
+import { isEmptyNode } from "../../lib/react-node";
 import { Button } from "../shadcn/button";
 import { Card } from "../shadcn/card";
 import {
@@ -71,13 +72,11 @@ const ROW_INTERACTIVE_SELECTOR = [
 ].join(",");
 
 function startsOnRowControl(target: EventTarget | null) {
-  const element = target as Element | null;
-
-  if (typeof element?.closest !== "function") {
+  if (!(target instanceof Element)) {
     return false;
   }
 
-  const control = element.closest(ROW_INTERACTIVE_SELECTOR);
+  const control = target.closest(ROW_INTERACTIVE_SELECTOR);
 
   return Boolean(control && control.closest("tr, li"));
 }
@@ -157,11 +156,11 @@ function usePanelWidth<T extends HTMLElement>(
   enabled: boolean,
 ) {
   const [width, setWidth] = useState<number | null>(null);
-  useIsomorphicLayoutEffect(() => {
+  useIsomorphicLayoutEffect((): (() => void) | undefined => {
     const element = ref.current;
 
     if (!enabled || !element) {
-      return;
+      return undefined;
     }
 
     const update = (next: number) => {
@@ -173,7 +172,7 @@ function usePanelWidth<T extends HTMLElement>(
     update(element.getBoundingClientRect().width);
 
     if (typeof ResizeObserver === "undefined") {
-      return;
+      return undefined;
     }
 
     const observer = new ResizeObserver((entries) => {
@@ -214,6 +213,20 @@ function DataGridPanelErrorState({ error }: { error: DataGridPanelError }) {
       </Empty>
     </div>
   );
+}
+
+function balancedCardSpan(
+  rowCount: number,
+  index: number,
+  trailingPairCount: number,
+): string {
+  if (rowCount === 1) {
+    return "xl:col-span-6";
+  }
+
+  return index >= rowCount - trailingPairCount
+    ? "xl:col-span-3"
+    : "xl:col-span-2";
 }
 
 function DataGridPanelMobileList<TData extends object>({
@@ -285,11 +298,7 @@ function DataGridPanelMobileList<TData extends object>({
                       rows.length % 2 === 1 &&
                         index === rows.length - 1 &&
                         "md:col-span-2",
-                      rows.length === 1
-                        ? "xl:col-span-6"
-                        : index >= rows.length - trailingPairCount
-                          ? "xl:col-span-3"
-                          : "xl:col-span-2",
+                      balancedCardSpan(rows.length, index, trailingPairCount),
                     ],
                   )
                 : undefined
@@ -362,7 +371,7 @@ export function DataGridPanel<TData extends object>({
 
   const showMobileList =
     Boolean(renderMobileRow) &&
-    (isMobile === true || view === "list" || columnsOverflow);
+    (isMobile || view === "list" || columnsOverflow);
 
   // No records means nothing to page through: no "0 - 0 of 0" pager.
   const showPagination = Boolean(pagination) && !error && recordCount > 0;
@@ -383,7 +392,52 @@ export function DataGridPanel<TData extends object>({
   const enableRowSelection = Boolean(table.options.enableRowSelection);
 
   const paginationSizes =
-    typeof pagination === "object" ? pagination.sizes : undefined;
+    pagination === undefined || pagination === true || pagination === false
+      ? undefined
+      : pagination.sizes;
+
+  const hasFooter = !isEmptyNode(footer);
+
+  let gridBody: ReactNode;
+
+  if (error) {
+    gridBody = <DataGridPanelErrorState error={error} />;
+  } else if (showMobileList && renderMobileRow) {
+    gridBody = (
+      <DataGridPanelMobileList
+        table={table}
+        label={label}
+        isLoading={isLoading}
+        empty={empty}
+        renderMobileRow={renderMobileRow}
+        virtual={virtual}
+        cards={!isMobile}
+        cardLayout={cardLayout}
+      />
+    );
+  } else {
+    gridBody = (
+      // The bottom rule only separates the grid from pagination or a
+      // footer. When the grid ends the card, the card edge closes it.
+      <DataGridContainer
+        className={cn("border-t", (showPagination || hasFooter) && "border-b")}
+      >
+        {virtual ? (
+          <DataGridTableVirtual
+            height={virtual.height}
+            estimateSize={virtual.estimateSize}
+            hasMore={virtual.hasMore}
+            isFetchingMore={virtual.isFetchingMore}
+            onFetchMore={virtual.onFetchMore}
+          />
+        ) : (
+          <DataGridScrollArea orientation="horizontal">
+            <DataGridTable />
+          </DataGridScrollArea>
+        )}
+      </DataGridContainer>
+    );
+  }
 
   return (
     <DataGrid
@@ -401,29 +455,32 @@ export function DataGridPanel<TData extends object>({
         ...tableLayout,
       }}
     >
-      <Card className={cn("min-w-0", className)}>
+      <Card
+        role="presentation"
+        className={cn("min-w-0", className)}
+        onClickCapture={(event) => {
+          clickStartedOnRowControl.current = startsOnRowControl(event.target);
+        }}
+        onClick={() => {
+          clickStartedOnRowControl.current = false;
+        }}
+        onKeyDown={(event) => {
+          handleDataGridRowKeyDown(event, {
+            onSelectAll: enableRowSelection
+              ? () => table.toggleAllRowsSelected()
+              : undefined,
+          });
+        }}
+      >
         <section
           ref={sectionRef}
           aria-label={labelledBy ? undefined : label}
           aria-labelledby={labelledBy}
           data-slot="data-grid-panel"
           className="flex min-w-0 flex-col gap-4"
-          onClickCapture={(event) => {
-            clickStartedOnRowControl.current = startsOnRowControl(event.target);
-          }}
-          onClick={() => {
-            clickStartedOnRowControl.current = false;
-          }}
-          onKeyDown={(event) =>
-            handleDataGridRowKeyDown(event, {
-              onSelectAll: enableRowSelection
-                ? () => table.toggleAllRowsSelected()
-                : undefined,
-            })
-          }
         >
           {selectionBar}
-          {toolbar ? (
+          {isEmptyNode(toolbar) ? null : (
             <div
               data-slot="data-grid-panel-toolbar"
               className="flex min-w-0 flex-wrap items-center gap-2 px-4"
@@ -433,50 +490,14 @@ export function DataGridPanel<TData extends object>({
                 {toolbar}
               </DataGridPanelLayoutContext>
             </div>
-          ) : null}
-          {error ? (
-            <DataGridPanelErrorState error={error} />
-          ) : showMobileList && renderMobileRow ? (
-            <DataGridPanelMobileList
-              table={table}
-              label={label}
-              isLoading={isLoading}
-              empty={empty}
-              renderMobileRow={renderMobileRow}
-              virtual={virtual}
-              cards={isMobile !== true}
-              cardLayout={cardLayout}
-            />
-          ) : (
-            // The bottom rule only separates the grid from pagination or a
-            // footer. When the grid ends the card, the card edge closes it.
-            <DataGridContainer
-              className={cn(
-                "border-t",
-                (showPagination || Boolean(footer)) && "border-b",
-              )}
-            >
-              {virtual ? (
-                <DataGridTableVirtual
-                  height={virtual.height}
-                  estimateSize={virtual.estimateSize}
-                  hasMore={virtual.hasMore}
-                  isFetchingMore={virtual.isFetchingMore}
-                  onFetchMore={virtual.onFetchMore}
-                />
-              ) : (
-                <DataGridScrollArea orientation="horizontal">
-                  <DataGridTable />
-                </DataGridScrollArea>
-              )}
-            </DataGridContainer>
           )}
+          {gridBody}
           {showPagination ? (
             <div data-slot="data-grid-panel-pagination" className="px-4">
               <DataGridPagination sizes={paginationSizes} />
             </div>
           ) : null}
-          {footer ? <div className="px-4">{footer}</div> : null}
+          {hasFooter ? <div className="px-4">{footer}</div> : null}
         </section>
       </Card>
     </DataGrid>

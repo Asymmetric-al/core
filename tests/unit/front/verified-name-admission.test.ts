@@ -3,16 +3,7 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  resetFrontConfigLogForTests,
-  signFrontStamp,
-} from "../../../packages/auth/front";
-import {
-  signWebStudioSelection,
-  WEB_STUDIO_TENANT_COOKIE,
-} from "../../../packages/auth/web-studio";
+import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -132,7 +123,6 @@ vi.mock("@supabase/supabase-js", () => ({
 
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
-const donorModule = await import("../../../apps/donor/proxy");
 
 function home(
   tenantId: string,
@@ -154,78 +144,22 @@ function home(
   };
 }
 
-const NAME_ORIGIN = "http://name-a.localhost:25060";
-const NAME_HOST = "name-a.localhost:25060";
 const ADMIN_INTERNAL = "http://localhost:25061";
 const MISSIONARY_INTERNAL = "http://localhost:25062";
 
 let adminKey: string;
-let missionaryKey: string;
 
 function freshKey() {
   return randomBytes(32).toString("hex").slice(0, 32);
-}
-
-type Init = {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-};
-
-async function stamped(
-  app: "admin" | "missionary",
-  path: string,
-  init: Init = {},
-) {
-  const key = app === "admin" ? adminKey : missionaryKey;
-  const stamp = await signFrontStamp(NAME_ORIGIN, `/${app}`, key);
-  const internal = app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
-
-  const request = new NextRequest(`${internal}/${app}${path}`, {
-    ...init,
-    headers: {
-      host: internal.slice("http://".length),
-      [FRONT_ORIGIN_HEADER]: NAME_ORIGIN,
-      [FRONT_STAMP_HEADER]: stamp,
-      ...init.headers,
-    },
-    nextConfig: { basePath: `/${app}` },
-  });
-
-  return app === "admin"
-    ? await adminModule.proxy(request)
-    : await missionaryModule.proxy(request);
-}
-
-function unstamped(app: "admin" | "missionary", path: string, init: Init = {}) {
-  const internal = app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
-
-  const request = new NextRequest(`${internal}/${app}${path}`, {
-    ...init,
-    nextConfig: { basePath: `/${app}` },
-  });
-
-  return app === "admin"
-    ? adminModule.proxy(request)
-    : missionaryModule.proxy(request);
 }
 
 function forwarded(response: Response, name: string) {
   return response.headers.get(`x-middleware-request-${name}`);
 }
 
-function expectRefused(response: Response, label: string, status = 404) {
-  expect(response.status, label).toBe(status);
-  expect(response.headers.get("cache-control"), label).toBe("no-store");
-  expect(response.headers.get("set-cookie"), label).toBeNull();
-  expect(response.headers.get("x-middleware-next"), label).toBeNull();
-  expect(response.headers.get("x-middleware-rewrite"), label).toBeNull();
-}
-
 beforeEach(() => {
   resetFrontConfigLogForTests();
   adminKey = freshKey();
-  missionaryKey = freshKey();
   state.userId = USER;
   state.rows = P;
   state.refreshCookie = true;
@@ -244,82 +178,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 });
-
-function useMissionary() {
-  vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
-  vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
-}
-
-const ADMIN_PATHS: [string, string, Init][] = [
-  ["a page", "/donors", {}],
-  ["an RSC request", "/donors", { headers: { rsc: "1" } }],
-  [
-    "a prefetch",
-    "/donors",
-    { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
-  ],
-  ["an API GET", "/api/admin/funds", {}],
-  [
-    "an API POST",
-    "/api/admin/funds",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: NAME_ORIGIN },
-      body: "{}",
-    },
-  ],
-  [
-    "a server action",
-    "/donors",
-    {
-      method: "POST",
-      headers: { "next-action": "abc123", origin: NAME_ORIGIN },
-    },
-  ],
-  ["/web-studio", "/web-studio", {}],
-  ["/web-studio/api", "/web-studio/api/pages", {}],
-  ["/login", "/login", {}],
-  ["/invite/x", "/invite/x", {}],
-];
-
-const MISSIONARY_PATHS: [string, string, Init][] = [
-  ["a page", "/donors", {}],
-  ["an RSC request", "/donors", { headers: { rsc: "1" } }],
-  [
-    "a prefetch",
-    "/donors",
-    { headers: { "next-router-prefetch": "1", purpose: "prefetch" } },
-  ],
-  ["an API GET", "/api/missionary/profile", {}],
-  [
-    "an API POST",
-    "/api/missionary/profile",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: NAME_ORIGIN },
-      body: "{}",
-    },
-  ],
-  [
-    "a server action",
-    "/donors",
-    {
-      method: "POST",
-      headers: { "next-action": "abc123", origin: NAME_ORIGIN },
-    },
-  ],
-  ["/login", "/login", {}],
-  ["/invite/x", "/invite/x", {}],
-];
-
-const REFUSED_NAMES: [string, () => Answer][] = [
-  ["an unknown name", () => ({ data: [], error: null })],
-  ["a name that is not home", () => home(TA, { is_home: false })],
-  [
-    "a home without the surface",
-    () => home(TA, { surfaces: ["website", "donor_account"] }),
-  ],
-];
 
 describe.each([
   ["unset", undefined],

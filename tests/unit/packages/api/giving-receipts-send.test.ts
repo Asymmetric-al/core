@@ -37,7 +37,6 @@ import {
 } from "../../../../packages/api/src/email/gateway";
 import { mailRpc } from "./email/mail-gateway-emulation";
 import {
-  buildDonationReceiptEmail,
   prepareStagedGiftReceipt,
   rebuildStagedGiftReceipt,
   sendStagedGiftReceipt,

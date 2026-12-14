@@ -12,7 +12,6 @@ const state = vi.hoisted(() => ({
 const A_NAME = "www.hope-mission.org";
 const CORE = "give.asymmetric.al";
 const SITE_A = "a1a1a1a1-0000-4000-8000-000000000001";
-const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const FUND = "40000000-0000-4000-8000-000000000001";
 const WORKER = "50000000-0000-4000-8000-000000000001";
 

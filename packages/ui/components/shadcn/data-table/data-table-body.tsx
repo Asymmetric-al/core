@@ -20,7 +20,6 @@ import type {
   Table as DataTableInstance,
   TableOptions,
 } from "./tanstack";
-import { Checkbox } from "../checkbox";
 import {
   Table,
   TableBody,
@@ -29,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "../table";
+import { Checkbox } from "../checkbox";
 import { DataTableActionBar } from "./data-table-action-bar";
 import { DataTablePagination } from "./data-table-pagination";
 import { DataTableRowActions } from "./data-table-row-actions";
@@ -36,6 +36,7 @@ import {
   DataTableSkeleton,
   DataTableLoadingOverlay,
 } from "./data-table-skeleton";
+import { EMPTY_RESPONSIVE_FILTER_FIELDS } from "./data-table-responsive-types";
 import { DataTableToolbar } from "./data-table-toolbar";
 import {
   useDataTableStateCore,
@@ -52,13 +53,58 @@ import type {
   DataTableUrlStateConfig,
 } from "./types";
 
+interface PageRowSelection {
+  getIsAllPageRowsSelected: () => boolean;
+  getIsSomePageRowsSelected: () => boolean;
+  toggleAllPageRowsSelected: (value?: boolean) => void;
+}
+
+interface RowSelection {
+  getIsSelected: () => boolean;
+  toggleSelected: (value?: boolean) => void;
+}
+
+interface EligibleRowSelection extends RowSelection {
+  getCanSelect: () => boolean;
+}
+
+function SelectAllPageRowsHeader({ table }: { table: PageRowSelection }) {
+  return (
+    <Checkbox
+      checked={table.getIsAllPageRowsSelected()}
+      indeterminate={
+        table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()
+      }
+      onCheckedChange={(value) => {
+        table.toggleAllPageRowsSelected(value);
+      }}
+      aria-label="Select all"
+      className="translate-y-0.5"
+    />
+  );
+}
+
+function SelectEligibleRowCell({ row }: { row: EligibleRowSelection }) {
+  return (
+    <Checkbox
+      checked={row.getIsSelected()}
+      onCheckedChange={(value) => {
+        row.toggleSelected(value);
+      }}
+      aria-label="Select row"
+      className="translate-y-0.5"
+      disabled={!row.getCanSelect()}
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
+
 const EMPTY_DATA_TABLE_CONFIG: DataTableConfig = {};
 
-export interface DataTableBodyWithTableStateProps<
-  TData extends RowData,
-  TValue,
-> {
-  columns: ColumnDef<TData, TValue>[];
+export interface DataTableBodyWithTableStateProps<TData extends RowData> {
+  columns: ColumnDef<TData>[];
   data: TData[];
   filterFields: DataTableFilterField<TData>[];
   toolbarSearchColumnId?: string;
@@ -92,11 +138,10 @@ export interface DataTableBodyWithTableStateProps<
 
 const EMPTY_DATA_TABLE_INITIAL_STATE: Record<string, never> = {};
 
-export type DataTableBodyShellProps<TData extends RowData, TValue> = {
-  columns: ColumnDef<TData, TValue>[];
+export type DataTableBodyShellProps<TData extends RowData> = {
+  columns: ColumnDef<TData>[];
   data: TData[];
   filterFields?: DataTableFilterField<TData>[];
-  searchKey?: string;
   searchColumnId?: string;
   searchPlaceholder?: string;
   config?: DataTableConfig;
@@ -137,169 +182,6 @@ export type DataTableBodyShellProps<TData extends RowData, TValue> = {
    */
   devtoolsKey?: string;
 };
-
-export function DataTableBody<TData extends RowData, TValue>({
-  columns,
-  data,
-  filterFields = [] as DataTableFilterField<TData>[],
-  searchKey,
-  searchColumnId,
-  searchPlaceholder,
-  config,
-  isLoading = false,
-  pageCount,
-  rowCount,
-  onPaginationChange,
-  onSortingChange,
-  onFiltersChange,
-  onRowSelectionChange,
-  onColumnVisibilityChange,
-  actionBarActions,
-  rowActions,
-  getRowActionAriaLabel,
-  onRowClick,
-  state,
-  getRowId,
-  className,
-  tableClassName,
-  emptyState,
-  toolbar,
-  initialState = EMPTY_DATA_TABLE_INITIAL_STATE as NonNullable<
-    DataTableBodyShellProps<TData, TValue>["initialState"]
-  >,
-  devtoolsKey,
-}: DataTableBodyShellProps<TData, TValue>) {
-  const toolbarSearchColumnId = searchColumnId ?? searchKey;
-
-  const tableState = useDataTableStateCore({
-    initialState,
-    controlledState: state,
-    onSortingChange,
-    onFiltersChange,
-    onPaginationChange,
-    onRowSelectionChange,
-    onColumnVisibilityChange,
-  });
-
-  return (
-    <DataTableBodyWithTableState
-      columns={columns}
-      data={data}
-      filterFields={filterFields}
-      toolbarSearchColumnId={toolbarSearchColumnId}
-      searchPlaceholder={searchPlaceholder}
-      config={config}
-      isLoading={isLoading}
-      pageCount={pageCount}
-      rowCount={rowCount}
-      actionBarActions={actionBarActions}
-      rowActions={rowActions}
-      getRowActionAriaLabel={getRowActionAriaLabel}
-      onRowClick={onRowClick}
-      getRowId={getRowId}
-      className={className}
-      tableClassName={tableClassName}
-      emptyState={emptyState}
-      toolbar={toolbar}
-      tableState={tableState}
-      devtoolsKey={devtoolsKey}
-    />
-  );
-}
-
-export function DataTableBodyWithUrl<TData extends RowData, TValue>({
-  columns,
-  data,
-  filterFields = [] as DataTableFilterField<TData>[],
-  searchKey,
-  searchColumnId,
-  searchPlaceholder,
-  config,
-  isLoading = false,
-  pageCount,
-  rowCount,
-  onPaginationChange,
-  onSortingChange,
-  onFiltersChange,
-  onRowSelectionChange,
-  onColumnVisibilityChange,
-  actionBarActions,
-  rowActions,
-  getRowActionAriaLabel,
-  onRowClick,
-  state,
-  getRowId,
-  className,
-  tableClassName,
-  emptyState,
-  toolbar,
-  initialState = EMPTY_DATA_TABLE_INITIAL_STATE as NonNullable<
-    DataTableBodyShellProps<TData, TValue>["initialState"]
-  >,
-  devtoolsKey,
-  urlState,
-}: DataTableBodyShellProps<TData, TValue> & {
-  urlState: DataTableUrlStateConfig;
-}) {
-  const toolbarSearchColumnId = searchColumnId ?? searchKey;
-
-  const tableState = useDataTableStateWithUrl({
-    initialState,
-    controlledState: state,
-    onSortingChange,
-    onFiltersChange,
-    onPaginationChange,
-    onRowSelectionChange,
-    onColumnVisibilityChange,
-    searchKey,
-    searchColumnId,
-    urlState,
-  });
-
-  return (
-    <DataTableBodyWithTableState
-      columns={columns}
-      data={data}
-      filterFields={filterFields}
-      toolbarSearchColumnId={toolbarSearchColumnId}
-      searchPlaceholder={searchPlaceholder}
-      config={config}
-      isLoading={isLoading}
-      pageCount={pageCount}
-      rowCount={rowCount}
-      actionBarActions={actionBarActions}
-      rowActions={rowActions}
-      getRowActionAriaLabel={getRowActionAriaLabel}
-      onRowClick={onRowClick}
-      getRowId={getRowId}
-      className={className}
-      tableClassName={tableClassName}
-      emptyState={emptyState}
-      toolbar={toolbar}
-      tableState={tableState}
-      devtoolsKey={devtoolsKey}
-    />
-  );
-}
-
-function DataTableBodyEmptyState() {
-  return (
-    <div
-      role="status"
-      aria-atomic="true"
-      className="flex flex-col items-center justify-center py-12 text-center"
-    >
-      <div className="rounded-2xl bg-muted/50 p-4 mb-4">
-        <Inbox className="size-10 text-muted-foreground" />
-      </div>
-      <h3 className="text-lg font-semibold">No results found</h3>
-      <p className="text-sm text-muted-foreground mt-1 max-w-sm">
-        Try adjusting your search or filter criteria to find what you&apos;re
-        looking for.
-      </p>
-    </div>
-  );
-}
 
 function DataTableBodyToolbar<TData extends RowData>({
   enableFilters,
@@ -369,6 +251,36 @@ function DataTableBodyTableFrame<TData extends RowData>({
   tableClassName?: string;
   isLoading: boolean;
 }) {
+  const populatedRows = isVirtualized ? (
+    <>
+      {virtualPaddingTop > 0 && (
+        <TableRow>
+          <TableCell
+            colSpan={tableColumns.length + rowActionsColumnCount}
+            className="p-0"
+            style={{ height: virtualPaddingTop }}
+          />
+        </TableRow>
+      )}
+      {virtualRows.map((virtualRow) => {
+        const row = rows[virtualRow.index];
+
+        return row === undefined ? null : renderRow(row);
+      })}
+      {virtualPaddingBottom > 0 && (
+        <TableRow>
+          <TableCell
+            colSpan={tableColumns.length + rowActionsColumnCount}
+            className="p-0"
+            style={{ height: virtualPaddingBottom }}
+          />
+        </TableRow>
+      )}
+    </>
+  ) : (
+    rows.map((row) => renderRow(row))
+  );
+
   return (
     <div className="relative">
       <DataTableLoadingOverlay isLoading={isLoading} />
@@ -425,36 +337,8 @@ function DataTableBodyTableFrame<TData extends RowData>({
               ))}
             </TableHeader>
             <TableBody>
-              {rows.length ? (
-                isVirtualized ? (
-                  <>
-                    {virtualPaddingTop > 0 && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={tableColumns.length + rowActionsColumnCount}
-                          className="p-0"
-                          style={{ height: virtualPaddingTop }}
-                        />
-                      </TableRow>
-                    )}
-                    {virtualRows.map((virtualRow) => {
-                      const row = rows[virtualRow.index];
-
-                      return renderRow(row as Row<TData>);
-                    })}
-                    {virtualPaddingBottom > 0 && (
-                      <TableRow>
-                        <TableCell
-                          colSpan={tableColumns.length + rowActionsColumnCount}
-                          className="p-0"
-                          style={{ height: virtualPaddingBottom }}
-                        />
-                      </TableRow>
-                    )}
-                  </>
-                ) : (
-                  rows.map((row) => renderRow(row as Row<TData>))
-                )
+              {rows.length > 0 ? (
+                populatedRows
               ) : (
                 <TableRow>
                   <TableCell
@@ -473,6 +357,25 @@ function DataTableBodyTableFrame<TData extends RowData>({
   );
 }
 
+function DataTableBodyEmptyState() {
+  return (
+    <div
+      role="status"
+      aria-atomic="true"
+      className="flex flex-col items-center justify-center py-12 text-center"
+    >
+      <div className="rounded-2xl bg-muted/50 p-4 mb-4">
+        <Inbox className="size-10 text-muted-foreground" />
+      </div>
+      <h3 className="text-lg font-semibold">No results found</h3>
+      <p className="text-sm text-muted-foreground mt-1 max-w-sm">
+        Try adjusting your search or filter criteria to find what you&apos;re
+        looking for.
+      </p>
+    </div>
+  );
+}
+
 function DataTableBodyFooter<TData extends RowData>({
   enablePagination,
   enableRowSelection,
@@ -483,10 +386,7 @@ function DataTableBodyFooter<TData extends RowData>({
   enablePagination: boolean;
   enableRowSelection: boolean;
   table: DataTableInstance<TData>;
-  actionBarActions?: DataTableBodyWithTableStateProps<
-    TData,
-    unknown
-  >["actionBarActions"];
+  actionBarActions?: DataTableBodyWithTableStateProps<TData>["actionBarActions"];
   urlStatePending?: boolean;
 }) {
   return (
@@ -505,7 +405,7 @@ function DataTableBodyFooter<TData extends RowData>({
   );
 }
 
-export function DataTableBodyWithTableState<TData extends RowData, TValue>({
+export function DataTableBodyWithTableState<TData extends RowData>({
   columns,
   data,
   filterFields,
@@ -526,7 +426,7 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
   toolbar,
   tableState,
   devtoolsKey,
-}: DataTableBodyWithTableStateProps<TData, TValue>) {
+}: DataTableBodyWithTableStateProps<TData>) {
   const {
     enableRowSelection = true,
     enableColumnVisibility = true,
@@ -543,28 +443,8 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
   const selectColumn = React.useMemo<ColumnDef<TData>>(
     () => ({
       id: "select",
-      header: ({ table }) => (
-        <Checkbox
-          checked={table.getIsAllPageRowsSelected()}
-          indeterminate={
-            table.getIsSomePageRowsSelected() &&
-            !table.getIsAllPageRowsSelected()
-          }
-          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-          aria-label="Select all"
-          className="translate-y-0.5"
-        />
-      ),
-      cell: ({ row }) => (
-        <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label="Select row"
-          className="translate-y-0.5"
-          disabled={!row.getCanSelect()}
-          onClick={(event) => event.stopPropagation()}
-        />
-      ),
+      header: SelectAllPageRowsHeader,
+      cell: SelectEligibleRowCell,
       enableSorting: false,
       enableHiding: false,
       size: 40,
@@ -573,27 +453,23 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
   );
 
   const tableColumns = React.useMemo<ColumnDef<TData>[]>(() => {
-    // Columns with heterogeneous TValue collapse to `unknown` for the engine,
-    // mirroring v8's `ColumnDef<TData, any>[]` table option.
-    const baseColumns = columns as ColumnDef<TData>[];
-
     if (enableRowSelection) {
-      return [selectColumn, ...baseColumns];
+      return [selectColumn, ...columns];
     }
 
-    return baseColumns;
+    return columns;
   }, [columns, enableRowSelection, selectColumn]);
 
   const resolvedRowCount = rowCount ?? undefined;
 
   const resolvedPageCount =
-    rowCount == null ? (pageCount ?? undefined) : undefined;
+    rowCount === undefined ? (pageCount ?? undefined) : undefined;
 
   React.useEffect(() => {
     if (
       process.env.NODE_ENV !== "production" &&
-      rowCount != null &&
-      pageCount != null
+      rowCount !== undefined &&
+      pageCount !== undefined
     ) {
       console.warn(
         "[asym/ui] DataTable received both rowCount and pageCount. pageCount is ignored because rowCount is authoritative. Pass only one of these props.",
@@ -670,10 +546,11 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
     },
   });
 
-  const rowActionsColumnCount = rowActions?.length ? 1 : 0;
+  const rowActionsColumnCount =
+    rowActions !== undefined && rowActions.length > 0 ? 1 : 0;
 
   const renderRowActionsCell = (row: Row<TData>) => {
-    if (!rowActions?.length) {
+    if (rowActions === undefined || rowActions.length === 0) {
       return null;
     }
 
@@ -762,5 +639,138 @@ export function DataTableBodyWithTableState<TData extends RowData, TValue>({
         urlStatePending={tableState.isUrlStatePending}
       />
     </div>
+  );
+}
+
+export function DataTableBody<TData extends RowData>({
+  columns,
+  data,
+  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
+  searchColumnId,
+  searchPlaceholder,
+  config,
+  isLoading = false,
+  pageCount,
+  rowCount,
+  onPaginationChange,
+  onSortingChange,
+  onFiltersChange,
+  onRowSelectionChange,
+  onColumnVisibilityChange,
+  actionBarActions,
+  rowActions,
+  getRowActionAriaLabel,
+  onRowClick,
+  state,
+  getRowId,
+  className,
+  tableClassName,
+  emptyState,
+  toolbar,
+  initialState = EMPTY_DATA_TABLE_INITIAL_STATE,
+  devtoolsKey,
+}: DataTableBodyShellProps<TData>) {
+  const tableState = useDataTableStateCore({
+    initialState,
+    state,
+    onSortingChange,
+    onFiltersChange,
+    onPaginationChange,
+    onRowSelectionChange,
+    onColumnVisibilityChange,
+  });
+
+  return (
+    <DataTableBodyWithTableState
+      columns={columns}
+      data={data}
+      filterFields={filterFields}
+      toolbarSearchColumnId={searchColumnId}
+      searchPlaceholder={searchPlaceholder}
+      config={config}
+      isLoading={isLoading}
+      pageCount={pageCount}
+      rowCount={rowCount}
+      actionBarActions={actionBarActions}
+      rowActions={rowActions}
+      getRowActionAriaLabel={getRowActionAriaLabel}
+      onRowClick={onRowClick}
+      getRowId={getRowId}
+      className={className}
+      tableClassName={tableClassName}
+      emptyState={emptyState}
+      toolbar={toolbar}
+      tableState={tableState}
+      devtoolsKey={devtoolsKey}
+    />
+  );
+}
+
+export function DataTableBodyWithUrl<TData extends RowData>({
+  columns,
+  data,
+  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
+  searchColumnId,
+  searchPlaceholder,
+  config,
+  isLoading = false,
+  pageCount,
+  rowCount,
+  onPaginationChange,
+  onSortingChange,
+  onFiltersChange,
+  onRowSelectionChange,
+  onColumnVisibilityChange,
+  actionBarActions,
+  rowActions,
+  getRowActionAriaLabel,
+  onRowClick,
+  state,
+  getRowId,
+  className,
+  tableClassName,
+  emptyState,
+  toolbar,
+  initialState = EMPTY_DATA_TABLE_INITIAL_STATE,
+  devtoolsKey,
+  urlState,
+}: DataTableBodyShellProps<TData> & {
+  urlState: DataTableUrlStateConfig;
+}) {
+  const tableState = useDataTableStateWithUrl({
+    initialState,
+    state,
+    onSortingChange,
+    onFiltersChange,
+    onPaginationChange,
+    onRowSelectionChange,
+    onColumnVisibilityChange,
+    searchColumnId,
+    urlState,
+  });
+
+  return (
+    <DataTableBodyWithTableState
+      columns={columns}
+      data={data}
+      filterFields={filterFields}
+      toolbarSearchColumnId={searchColumnId}
+      searchPlaceholder={searchPlaceholder}
+      config={config}
+      isLoading={isLoading}
+      pageCount={pageCount}
+      rowCount={rowCount}
+      actionBarActions={actionBarActions}
+      rowActions={rowActions}
+      getRowActionAriaLabel={getRowActionAriaLabel}
+      onRowClick={onRowClick}
+      getRowId={getRowId}
+      className={className}
+      tableClassName={tableClassName}
+      emptyState={emptyState}
+      toolbar={toolbar}
+      tableState={tableState}
+      devtoolsKey={devtoolsKey}
+    />
   );
 }

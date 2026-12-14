@@ -13,7 +13,6 @@ import type { AuthContext } from "../../../../packages/auth/context";
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "22222222-2222-4222-8222-222222222222";
 const STAFF_ID = "33333333-3333-4333-8333-333333333333";
-const ADMIN_ID = "44444444-4444-4444-8444-444444444444";
 const NOTE_ID = "55555555-5555-4555-8555-555555555555";
 const SUBMISSION_KEY = "88888888-8888-4888-8888-888888888888";
 const REQUEST_ID_1 = "99999999-9999-4999-8999-999999999991";
@@ -174,17 +173,6 @@ function staffActor(overrides: Partial<ActorContext> = {}): ActorContext {
     userId: STAFF_ID,
     ...overrides,
   };
-}
-
-function adminActor(overrides: Partial<ActorContext> = {}): ActorContext {
-  return staffActor({
-    // AL-2675: restricted notes are the tenant administrator's (plan 5.5).
-    isTenantAdministrator: true,
-    profileId: ADMIN_ID,
-    role: "admin",
-    userId: ADMIN_ID,
-    ...overrides,
-  });
 }
 
 const defaultParams = {

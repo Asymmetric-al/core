@@ -109,7 +109,7 @@ describe("OpenSpec binding contract views", () => {
   });
 
   it.each([
-    ["omitted", (line: string) => ""],
+    ["omitted", () => ""],
     ["misspelled", (line: string) => line.replace("contracts/", "contractz/")],
     [
       "conditional",

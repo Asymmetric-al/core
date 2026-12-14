@@ -17,9 +17,39 @@ import {
 //   (code, detail and recovery clipped), and a REPAIR with reviewOnly from
 //   source "readiness" sends the next round to the review route (I1/I2).
 
-type Doc = {
+type Repair = {
+  acceptance: string[];
+  implementation: string[];
+  reviewOnly?: boolean;
+  source: string;
+};
+
+type WorkItemValue = {
+  assignment: { id: string };
+  status: string;
+  route: string | null;
+  round: number;
+  head: string | null;
+  brief: { repair?: Repair } | null;
+  blocker: { code: string; detail?: string; recovery?: string } | null;
+  repeats: Record<string, number>;
+  history: { outcome?: string }[];
+};
+
+type ReservationsValue = { v: number; areas: Record<string, number> };
+
+type FactoryValue = {
+  v: number;
+  intake: string;
+  mode: string;
+  mergeHold: boolean;
+};
+
+type StoredValue = WorkItemValue | ReservationsValue | FactoryValue | null;
+
+type Doc<Value extends StoredValue = WorkItemValue> = {
   revision: number;
-  value: any;
+  value: Value;
   lease: { runId: string; live: boolean } | null;
 };
 
@@ -30,8 +60,14 @@ const POLICY = "c".repeat(64);
 const HEAD = "1".repeat(40);
 const CANDIDATE = "2".repeat(40);
 
-function store(seed: Record<string, Doc>) {
+function store(seed: Record<string, Doc<StoredValue>>) {
   const docs = new Map(Object.entries(structuredClone(seed)));
+
+  function read(name: "core/reservations"): Doc<ReservationsValue> | undefined;
+  function read(name: string): Doc | undefined;
+  function read(name: string) {
+    return docs.get(name);
+  }
 
   const archon = {
     get: vi.fn(async (name: string) => {
@@ -44,7 +80,7 @@ function store(seed: Record<string, Doc>) {
     put: vi.fn(
       async (
         name: string,
-        value: unknown,
+        value: StoredValue,
         options: { ifRevision: number; lease?: string },
       ) => {
         const doc = docs.get(name) ?? { revision: 0, value: null, lease: null };
@@ -69,7 +105,7 @@ function store(seed: Record<string, Doc>) {
     ),
   };
 
-  return { archon, doc: (name: string) => docs.get(name) };
+  return { archon, doc: read };
 }
 
 // #12 waiting on `route` with head HEAD, claimed by run-5 at revision 11. A
@@ -103,7 +139,7 @@ function activeItem(route: string, head = HEAD): Doc {
       revision: 10,
       value: waiting,
       lease: null,
-    } as any,
+    },
     {
       runId: "run-5",
       assignmentId: ASSIGNMENT,
@@ -145,7 +181,7 @@ async function settle(
   });
 
   const fire = vi.fn(
-    async ({ value, revision }: { value: any; revision: number }) => ({
+    async ({ value, revision }: Pick<Doc, "value" | "revision">) => ({
       ok: true,
       outcome: "accepted",
       deliveryId: `${value.assignment.id}:r${value.round + 1}:v${revision}`,
@@ -165,6 +201,10 @@ async function settle(
   });
 
   const value = state.doc("core/issues/12")?.value;
+
+  if (value === undefined) {
+    throw new Error("The settled work item is missing");
+  }
 
   return {
     result,

@@ -19,12 +19,31 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
 import * as gitModule from "../../../scripts/archon-factory/pack/.shared/git.mjs";
 import * as publicationModule from "../../../scripts/archon-factory/pack/.shared/publication.mjs";
 import * as roundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
 import { prepareRoleView } from "../../../scripts/archon-factory/pack/.shared/views.mjs";
 import { PRE_PUSH_PROFILE_ENV } from "../../../scripts/git/pre-push.mjs";
 import { completionLines } from "../../../scripts/verify/ci-preflight.mjs";
+
+type Published = {
+  ok?: boolean;
+  blocked?: { code: string; detail?: string; recovery?: string };
+  repair?: {
+    acceptance: string[];
+    implementation: string[];
+    source: string;
+  } | null;
+  fingerprint?: string;
+};
+
+type CheckReceipt = {
+  status: string;
+  cleanupConfirmed: boolean;
+  reusable: boolean;
+  labels: Record<string, string>;
+};
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
@@ -33,10 +52,10 @@ vi.mock(
   }),
 );
 
-const { createGit, ensureIssueRepo } = gitModule as Record<string, any>;
+const { createGit, ensureIssueRepo } = gitModule;
 
 const { ensureInstall, nodeModulesMounts, runInIssueRepo, sha256 } =
-  roundModule as Record<string, any>;
+  roundModule;
 
 const {
   FULL_PREFLIGHT_ENV,
@@ -45,7 +64,7 @@ const {
   hookedGit,
   publishCandidate,
   restoreHookShims,
-} = publicationModule as Record<string, any>;
+} = publicationModule;
 
 const gitExecutable =
   process.platform === "win32"
@@ -118,7 +137,13 @@ async function issueRound() {
     upstream,
     "+refs/heads/*:refs/remotes/origin/*",
   );
-  const git = createGit({ executable: gitExecutable, issues: paths.issues });
+
+  const git = createGit({
+    executable: gitExecutable,
+    issues: paths.issues,
+    author: undefined,
+  });
+
   const where = await ensureIssueRepo({ git, paths, issue: 7 });
   plain(
     where.repo,
@@ -175,6 +200,20 @@ const passed = (stdout = "", overrides: Record<string, unknown> = {}) =>
 
 type RoundFixture = Awaited<ReturnType<typeof issueRound>>["round"];
 
+async function cleanupFailure(pending: Promise<unknown>) {
+  try {
+    await pending;
+  } catch (error) {
+    if (error instanceof CheckCleanupError) {
+      return error;
+    }
+
+    throw new Error("Expected a CheckCleanupError", { cause: error });
+  }
+
+  throw new Error("Expected the step to fail its cleanup");
+}
+
 const lockDigest = (round: RoundFixture) =>
   sha256(readFileSync(`${round.where.repo}/bun.lock`, "utf-8"));
 
@@ -193,9 +232,9 @@ function seedFor(round: RoundFixture) {
 describe("runInIssueRepo", () => {
   it("acquires shared capacity before trusted candidate code and records uncertain cleanup", async () => {
     const { round, ledger } = await issueRound();
-    let original: any;
+    let original: CheckReceipt | undefined;
 
-    const execute = vi.fn(async (input: any) => {
+    const execute = vi.fn(async (input: { attempt: string }) => {
       const owner = JSON.parse(
         readFileSync(`${round.paths.root}/locks/check-slot-0/owner`, "utf-8"),
       );
@@ -216,11 +255,13 @@ describe("runInIssueRepo", () => {
       return original;
     });
 
-    const error = await runInIssueRepo(
-      round,
-      { command: ["true"], timeoutMs: 1000 },
-      { execute },
-    ).catch((error: any) => error);
+    const error = await cleanupFailure(
+      runInIssueRepo(
+        round,
+        { command: ["true"], timeoutMs: 1000 },
+        { execute },
+      ),
+    );
 
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);
@@ -515,10 +556,12 @@ describe("ensureInstall", () => {
         stderr: "complete stderr",
       };
 
-      const error = await ensureInstall(round, {
-        clean: true,
-        execute: vi.fn(async () => receipt),
-      }).catch((error_: unknown) => error_);
+      const error = await cleanupFailure(
+        ensureInstall(round, {
+          clean: true,
+          execute: vi.fn(async () => receipt),
+        }),
+      );
 
       expect(error.name).toBe("CheckCleanupError");
       expect(error.receipt).toBe(receipt);
@@ -867,7 +910,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
   it("refuses to publish when the pre-push receipt does not show the hook and preflight ran", async () => {
     const { round, ledger } = await issueRound();
 
-    const result = await publishCandidate(
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute: passed("Everything up-to-date\n") },
@@ -887,7 +930,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
   it("returns a failed pre-push as an implementation repair in the shared repair shape", async () => {
     const { round } = await issueRound();
 
-    const result = await publishCandidate(
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       {
@@ -930,7 +973,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
         reusable: true,
       });
 
-    const result = await publishCandidate(
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
@@ -955,7 +998,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
     const { round } = await issueRound();
     const execute = passed(CRASHED, { status: "failed", exitCode: 1 });
 
-    const result = await publishCandidate(
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
@@ -1004,7 +1047,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
   it("records an uncertain host push as push-unknown instead of crashing", async () => {
     const { round, ledger } = await issueRound();
 
-    const result = await publishCandidate(
+    const result: Published = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       {
@@ -1027,7 +1070,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
       const { round } = await issueRound();
       const execute = passed();
 
-      const result = await publishCandidate(
+      const result: Published = await publishCandidate(
         round,
         { branch, candidate: "a".repeat(40) },
         { execute },

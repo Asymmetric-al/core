@@ -62,12 +62,6 @@ export interface DataTableRowMutationAction<TData extends RowData> {
   type: "update" | "delete";
 }
 
-/**
- * @deprecated Use `DataTableRowMutationAction` — distinct from `DataTableInteractiveRowAction`.
- */
-export type DataTableRowAction<TData extends RowData> =
-  DataTableRowMutationAction<TData>;
-
 /** Toolbar / menu actions on a row (table buttons, dropdown, cards). */
 export interface DataTableInteractiveRowAction<TData> {
   /** Optional stable key when multiple actions share the same label. */

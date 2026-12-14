@@ -12,6 +12,7 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isNumeric } from "../../lib/guards";
 import { buttonVariants } from "../shadcn/button";
 
 import type { VariantProps } from "class-variance-authority";
@@ -24,13 +25,8 @@ const defaultRippleTransition: Transition = {
 };
 
 function rippleDurationMs(transition: Transition | undefined): number {
-  const d =
-    transition &&
-    typeof transition === "object" &&
-    "duration" in transition &&
-    typeof (transition as { duration?: unknown }).duration === "number"
-      ? (transition as { duration: number }).duration
-      : DEFAULT_RIPPLE_DURATION_S;
+  const duration = transition?.duration;
+  const d = isNumeric(duration) ? duration : DEFAULT_RIPPLE_DURATION_S;
 
   return Math.ceil(d * 1000);
 }
@@ -63,7 +59,10 @@ function RippleButton({
   const [ripples, setRipples] = React.useState<Ripple[]>([]);
   const buttonRef = React.useRef<HTMLButtonElement>(null);
 
-  React.useImperativeHandle(ref, () => buttonRef.current as HTMLButtonElement);
+  React.useImperativeHandle<HTMLButtonElement | null, HTMLButtonElement | null>(
+    ref,
+    () => buttonRef.current,
+  );
 
   const removeAfterMs = rippleDurationMs(transition);
 

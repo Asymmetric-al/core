@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as FileSystem from "node:fs";
+import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+import type * as IdentityModule from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
+
 const state = vi.hoisted(() => ({
   config: {
     root: "/srv/core-factory",
@@ -23,7 +28,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("node:fs", async (original) => ({
-  ...(await original<Record<string, any>>()),
+  ...(await original<typeof FileSystem>()),
   mkdirSync: (...args: unknown[]) => state.mkdir(...args),
   writeFileSync: (...args: unknown[]) => state.write(...args),
 }));
@@ -31,7 +36,7 @@ vi.mock("node:fs", async (original) => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ConfigModule>()),
     loadConfig: () => state.config,
   }),
 );
@@ -39,7 +44,7 @@ vi.mock(
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ArchonModule>()),
     createArchon: () => ({ get: state.get, list: state.list }),
   }),
 );
@@ -47,7 +52,7 @@ vi.mock(
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof IdentityModule>()),
     ensureInitialRunIdentity: (...args: unknown[]) => state.bind(...args),
   }),
 );

@@ -91,11 +91,13 @@ describe("orphaned factory runs", () => {
       });
     });
 
-    const removeContainers = vi.fn(async ({ labels }: any) => {
-      calls.push(`remove ${labels["core.archon.run"]}`);
+    const removeContainers = vi.fn(
+      async ({ labels }: { labels: { "core.archon.run": string } }) => {
+        calls.push(`remove ${labels["core.archon.run"]}`);
 
-      return { ok: true, found: [], remaining: [], removed: [] };
-    });
+        return { ok: true, found: [], remaining: [], removed: [] };
+      },
+    );
 
     const result = await reapOrphans({
       port: 39_190,

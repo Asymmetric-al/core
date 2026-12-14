@@ -13,6 +13,10 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
 
+import { isEmptyNode } from "../../lib/react-node";
+
+const COMPACT_ATTRIBUTE = { sm: "phone", xl: "until-xl" } as const;
+
 /**
  * "attention" and "critical" flag a count someone should act on (failed
  * runs, rules needing repair, overdue follow-ups). The value gains an icon
@@ -72,13 +76,31 @@ export function MetricCard({
   const shownDetail = state === "unavailable" ? unavailableReason : detail;
   const compact = compactUntil ?? (compactOnPhone ? "sm" : undefined);
 
+  let shownValue: ReactNode = value;
+
+  if (state === "loading") {
+    shownValue = (
+      <>
+        <Skeleton className="h-lh w-16" />
+        <span className="sr-only">Loading</span>
+      </>
+    );
+  } else if (state === "unavailable") {
+    shownValue = (
+      <span className="text-muted-foreground">
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">Not available</span>
+      </span>
+    );
+  }
+
   return (
     <Card
       data-slot="metric-card"
       data-state={state}
       data-tone={tone}
       data-compact={
-        compact === "sm" ? "phone" : compact === "xl" ? "until-xl" : undefined
+        compact === undefined ? undefined : COMPACT_ATTRIBUTE[compact]
       }
       className={cn(
         "min-w-0",
@@ -115,19 +137,7 @@ export function MetricCard({
               tone === "critical" && "text-destructive",
             )}
           >
-            {state === "loading" ? (
-              <>
-                <Skeleton className="h-lh w-16" />
-                <span className="sr-only">Loading</span>
-              </>
-            ) : state === "unavailable" ? (
-              <span className="text-muted-foreground">
-                <span aria-hidden="true">—</span>
-                <span className="sr-only">Not available</span>
-              </span>
-            ) : (
-              value
-            )}
+            {shownValue}
             {tone === "default" ? null : (
               <>
                 <CircleAlert
@@ -144,11 +154,11 @@ export function MetricCard({
           </span>
         </CardTitle>
       </CardHeader>
-      {shownDetail ? (
+      {isEmptyNode(shownDetail) ? null : (
         <CardContent>
           <p className="text-xs text-muted-foreground">{shownDetail}</p>
         </CardContent>
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -158,11 +168,14 @@ export function MetricCard({
  * share one row from small screens (the first spans the phone row), four
  * sit two to a row until extra-large screens.
  */
-const GRID_LAYOUT: Record<number, string> = {
-  1: "grid-cols-1",
-  2: "grid-cols-2",
-  3: "grid-cols-2 sm:grid-cols-3 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1",
-};
+const GRID_LAYOUT = new Map([
+  [1, "grid-cols-1"],
+  [2, "grid-cols-2"],
+  [
+    3,
+    "grid-cols-2 sm:grid-cols-3 [&>*:first-child]:col-span-2 sm:[&>*:first-child]:col-span-1",
+  ],
+]);
 
 const DEFAULT_GRID_LAYOUT = "grid-cols-2 xl:grid-cols-4";
 
@@ -188,7 +201,7 @@ export function MetricGrid({
       data-count={count}
       className={cn(
         "grid gap-2 sm:gap-4",
-        GRID_LAYOUT[count] ?? DEFAULT_GRID_LAYOUT,
+        GRID_LAYOUT.get(count) ?? DEFAULT_GRID_LAYOUT,
         className,
       )}
     >

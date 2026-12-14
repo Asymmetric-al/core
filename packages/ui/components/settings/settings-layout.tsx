@@ -8,6 +8,8 @@ import { Tabs, TabsList, TabsTrigger } from "@asym/ui/components/shadcn/tabs";
 
 import type { ReactNode } from "react";
 
+import { isText } from "../../lib/guards";
+
 export interface SettingsTab {
   value: string;
   label: ReactNode;
@@ -35,7 +37,7 @@ export function SettingsLayout({
     <Tabs
       value={value}
       onValueChange={(next) => {
-        if (typeof next === "string") {
+        if (isText(next)) {
           onValueChange(next);
         }
       }}

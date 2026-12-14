@@ -23,7 +23,9 @@ import {
   handleDataGridKeyboardCommand,
   activateDataGridCellFromKeyboard,
 } from "./data-grid-keyboard";
+import { runDetached } from "../../../lib/detached";
 import { useDataTableVirtualization } from "../data-table/hooks/use-data-table-virtualization";
+import { readRowField, rowFieldText } from "../data-table/row-field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../input-group";
 import {
   DEFAULT_ROW_HEIGHT,
@@ -39,12 +41,15 @@ import type {
   ColumnDef,
   HeaderGroup,
   Row,
+  RowData,
   SortingState,
 } from "../data-table/tanstack";
 
 import type {
   DataGridColumn,
   DataGridCellPosition,
+  DataGridCellType,
+  DataGridCellValue,
   DataGridConfig,
   DataGridCallbacks,
 } from "./types";
@@ -65,10 +70,30 @@ interface DataGridProps<TData extends Record<string, unknown>> {
 
 const EMPTY_DATA_GRID_CONFIG: DataGridConfig = {};
 
-const EMPTY_DATA_GRID_CALLBACKS: DataGridCallbacks<Record<string, unknown>> =
-  {};
+const EMPTY_DATA_GRID_CALLBACKS: DataGridCallbacks<never> = {};
 
 type VirtualGridRow = { index: number; start: number; size: number };
+
+function gridCellValue(
+  gridData: RowData[],
+  rowIndex: number,
+  columnId: string,
+): DataGridCellValue {
+  const row = gridData[rowIndex];
+
+  return row === undefined ? undefined : readRowField(row, columnId);
+}
+
+function pastedCellValue(
+  cellType: DataGridCellType | undefined,
+  value: string,
+): DataGridCellValue {
+  if (cellType === "number") {
+    return Number.parseFloat(value) || 0;
+  }
+
+  return cellType === "checkbox" ? value.toLowerCase() === "true" : value;
+}
 
 function DataGridToolbar({
   enableSearch,
@@ -329,21 +354,22 @@ function copySelectedCellsToClipboard<TData extends Record<string, unknown>>({
     return;
   }
 
-  const rowIndices = [...new Set(selectedCells.map((c) => c.rowIndex))].sort();
+  const rowIndices = [...new Set(selectedCells.map((c) => c.rowIndex))].sort(
+    (first, second) => first - second,
+  );
+
   const columnIds = [...new Set(selectedCells.map((c) => c.columnId))];
 
   const copiedRows = rowIndices.map((rowIndex) =>
-    columnIds.map((columnId) => {
-      const cellValue = gridData[rowIndex]?.[columnId];
-
-      return String(cellValue ?? "");
-    }),
+    columnIds.map((columnId) =>
+      rowFieldText(gridCellValue(gridData, rowIndex, columnId)),
+    ),
   );
 
   setCopiedData(copiedRows);
   onCopy?.(
     selectedCells.map((pos) => ({
-      value: gridData[pos.rowIndex]?.[pos.columnId],
+      value: gridCellValue(gridData, pos.rowIndex, pos.columnId),
       position: pos,
     })),
   );
@@ -400,17 +426,12 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
 
           const columnId = targetCol.id;
 
-          const newValue =
-            targetCol.cellType === "number"
-              ? parseFloat(value) || 0
-              : targetCol.cellType === "checkbox"
-                ? value.toLowerCase() === "true"
-                : value;
+          const newValue = pastedCellValue(targetCol.cellType, value);
 
           newData[targetRowIndex] = {
             ...existingRow,
             [columnId]: newValue,
-          } as TData;
+          };
         });
       });
 
@@ -451,7 +472,7 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
   handleCellChange: (
     rowIndex: number,
     columnId: string,
-    value: unknown,
+    value: DataGridCellValue,
   ) => void;
 }): ColumnDef<TData>[] {
   const cols: ColumnDef<TData>[] = [];
@@ -507,13 +528,13 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
   columns.forEach((col) => {
     cols.push({
       id: col.id,
-      accessorKey: col.accessorKey as string,
+      accessorFn: (original) => readRowField(original, String(col.accessorKey)),
       header: col.header,
       size: col.width ?? DEFAULT_COLUMN_WIDTH,
       minSize: col.minWidth,
       maxSize: col.maxWidth,
       cell: ({ row }) => {
-        const value = row.original[col.accessorKey];
+        const value = readRowField(row.original, String(col.accessorKey));
         const rowIndex = row.index;
 
         const isEditing =
@@ -552,11 +573,111 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
   return cols;
 }
 
+function useDataGridHistory<TData extends Record<string, unknown>>({
+  enableUndo,
+  gridData,
+  setGridData,
+}: {
+  enableUndo: boolean;
+  gridData: TData[];
+  setGridData: React.Dispatch<React.SetStateAction<TData[]>>;
+}) {
+  const [undoStack, setUndoStack] = React.useState<TData[][]>([]);
+  const [redoStack, setRedoStack] = React.useState<TData[][]>([]);
+
+  const saveToUndo = React.useCallback(() => {
+    if (enableUndo) {
+      setUndoStack((prev) => [...prev.slice(-19), [...gridData]]);
+      setRedoStack([]);
+    }
+  }, [gridData, enableUndo]);
+
+  const handleUndo = React.useCallback(() => {
+    if (undoStack.length > 0) {
+      const previousState = undoStack.at(-1);
+
+      if (previousState) {
+        setRedoStack((prev) => [...prev, [...gridData]]);
+        setUndoStack((prev) => prev.slice(0, -1));
+        setGridData(previousState);
+      }
+    }
+  }, [undoStack, setGridData, gridData]);
+
+  const handleRedo = React.useCallback(() => {
+    if (redoStack.length > 0) {
+      const nextState = redoStack.at(-1);
+
+      if (nextState) {
+        setUndoStack((prev) => [...prev, [...gridData]]);
+        setRedoStack((prev) => prev.slice(0, -1));
+        setGridData(nextState);
+      }
+    }
+  }, [redoStack, setGridData, gridData]);
+
+  return { saveToUndo, handleUndo, handleRedo, undoStack, redoStack };
+}
+
+function useDataGridKeyboardCommands({
+  enableCopy,
+  handleCopy,
+  enablePaste,
+  handlePaste,
+  enableUndo,
+  handleRedo,
+  handleUndo,
+  enableRowDelete,
+  selectedRows,
+  handleDeleteRows,
+}: {
+  enableCopy: boolean;
+  handleCopy: () => void;
+  enablePaste: boolean;
+  handlePaste: () => void;
+  enableUndo: boolean;
+  handleRedo: () => void;
+  handleUndo: () => void;
+  enableRowDelete: boolean;
+  selectedRows: Set<number>;
+  handleDeleteRows: () => void;
+}) {
+  const handleKeyDown = React.useCallback(
+    (e: React.KeyboardEvent) =>
+      handleDataGridKeyboardCommand(e, {
+        enableCopy,
+        handleCopy,
+        enablePaste,
+        handlePaste,
+        enableUndo,
+        handleRedo,
+        handleUndo,
+        enableRowDelete,
+        selectedRows,
+        handleDeleteRows,
+      }),
+    [
+      enableCopy,
+      enablePaste,
+      enableUndo,
+      enableRowDelete,
+      handleCopy,
+      handlePaste,
+      handleUndo,
+      handleRedo,
+      handleDeleteRows,
+      selectedRows,
+    ],
+  );
+
+  return { handleKeyDown };
+}
+
 export function DataGrid<TData extends Record<string, unknown>>({
   data,
   columns,
   config = EMPTY_DATA_GRID_CONFIG,
-  callbacks = EMPTY_DATA_GRID_CALLBACKS as DataGridCallbacks<TData>,
+  callbacks = EMPTY_DATA_GRID_CALLBACKS,
   className,
   devtoolsKey,
 }: DataGridProps<TData>) {
@@ -615,14 +736,14 @@ export function DataGrid<TData extends Record<string, unknown>>({
     useDataGridHistory({ enableUndo, gridData, setGridData });
 
   const handleCellChange = React.useCallback(
-    (rowIndex: number, columnId: string, value: unknown) => {
+    (rowIndex: number, columnId: string, value: DataGridCellValue) => {
       saveToUndo();
       setGridData((prev) => {
         const newData = [...prev];
         const existingRow = newData[rowIndex];
 
         if (existingRow) {
-          newData[rowIndex] = { ...existingRow, [columnId]: value } as TData;
+          newData[rowIndex] = { ...existingRow, [columnId]: value };
         }
 
         return newData;
@@ -647,7 +768,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
     }
 
     saveToUndo();
-    const indices = Array.from(selectedRows).sort((a, b) => b - a);
+    const indices = [...selectedRows].sort((a, b) => b - a);
     setGridData((prev) => prev.filter((_, i) => !selectedRows.has(i)));
     onRowDelete?.(indices);
     setSelectedRows(new Set());
@@ -662,14 +783,16 @@ export function DataGrid<TData extends Record<string, unknown>>({
     });
   }, [selectedCells, gridData, onCopy]);
 
-  const handlePaste = React.useCallback(async () => {
-    await pasteClipboardIntoGrid({
-      selectedCells,
-      columns,
-      saveToUndo,
-      onPaste,
-      setGridData,
-    });
+  const handlePaste = React.useCallback(() => {
+    runDetached(
+      pasteClipboardIntoGrid({
+        selectedCells,
+        columns,
+        saveToUndo,
+        onPaste,
+        setGridData,
+      }),
+    );
   }, [selectedCells, columns, saveToUndo, onPaste]);
 
   const { handleKeyDown } = useDataGridKeyboardCommands({
@@ -859,104 +982,4 @@ export function DataGrid<TData extends Record<string, unknown>>({
       />
     </div>
   );
-}
-
-function useDataGridHistory<TData extends Record<string, unknown>>({
-  enableUndo,
-  gridData,
-  setGridData,
-}: {
-  enableUndo: boolean;
-  gridData: TData[];
-  setGridData: React.Dispatch<React.SetStateAction<TData[]>>;
-}) {
-  const [undoStack, setUndoStack] = React.useState<TData[][]>([]);
-  const [redoStack, setRedoStack] = React.useState<TData[][]>([]);
-
-  const saveToUndo = React.useCallback(() => {
-    if (enableUndo) {
-      setUndoStack((prev) => [...prev.slice(-19), [...gridData]]);
-      setRedoStack([]);
-    }
-  }, [gridData, enableUndo]);
-
-  const handleUndo = React.useCallback(() => {
-    if (undoStack.length > 0) {
-      const previousState = undoStack[undoStack.length - 1];
-
-      if (previousState) {
-        setRedoStack((prev) => [...prev, [...gridData]]);
-        setUndoStack((prev) => prev.slice(0, -1));
-        setGridData(previousState);
-      }
-    }
-  }, [undoStack, setGridData, gridData]);
-
-  const handleRedo = React.useCallback(() => {
-    if (redoStack.length > 0) {
-      const nextState = redoStack[redoStack.length - 1];
-
-      if (nextState) {
-        setUndoStack((prev) => [...prev, [...gridData]]);
-        setRedoStack((prev) => prev.slice(0, -1));
-        setGridData(nextState);
-      }
-    }
-  }, [redoStack, setGridData, gridData]);
-
-  return { saveToUndo, handleUndo, handleRedo, undoStack, redoStack };
-}
-
-function useDataGridKeyboardCommands({
-  enableCopy,
-  handleCopy,
-  enablePaste,
-  handlePaste,
-  enableUndo,
-  handleRedo,
-  handleUndo,
-  enableRowDelete,
-  selectedRows,
-  handleDeleteRows,
-}: {
-  enableCopy: boolean;
-  handleCopy: () => void;
-  enablePaste: boolean;
-  handlePaste: () => Promise<void>;
-  enableUndo: boolean;
-  handleRedo: () => void;
-  handleUndo: () => void;
-  enableRowDelete: boolean;
-  selectedRows: Set<number>;
-  handleDeleteRows: () => void;
-}) {
-  const handleKeyDown = React.useCallback(
-    (e: React.KeyboardEvent) =>
-      handleDataGridKeyboardCommand(e, {
-        enableCopy,
-        handleCopy,
-        enablePaste,
-        handlePaste,
-        enableUndo,
-        handleRedo,
-        handleUndo,
-        enableRowDelete,
-        selectedRows,
-        handleDeleteRows,
-      }),
-    [
-      enableCopy,
-      enablePaste,
-      enableUndo,
-      enableRowDelete,
-      handleCopy,
-      handlePaste,
-      handleUndo,
-      handleRedo,
-      handleDeleteRows,
-      selectedRows,
-    ],
-  );
-
-  return { handleKeyDown };
 }

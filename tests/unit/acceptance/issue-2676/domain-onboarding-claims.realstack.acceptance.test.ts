@@ -33,7 +33,7 @@ import type { DomainRpcClient } from "../../../../packages/api/src/domains/contr
 import type { DomainOnboardingPorts } from "../../../../packages/api/src/domains/ports";
 import type { DomainWorkerRpcClient } from "../../../../packages/api/src/identity/domains";
 import { parseOperationsNames } from "../../../../packages/env/src/operations-names";
-import { caller, resolveAsAnon, snapshot } from "./site-fixture";
+import { resolveAsAnon, snapshot } from "./site-fixture";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -179,8 +179,6 @@ describe.skipIf(!ADMIN_URL)(
     ]) {
       id[key] = randomUUID();
     }
-
-    const run = caller(db, id);
 
     const ADM: Caller = {
       sub: "UADM",

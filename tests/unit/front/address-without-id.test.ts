@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto";
-
 import { NextRequest } from "next/server";
 import {
   afterAll,
@@ -11,16 +9,7 @@ import {
   vi,
 } from "vitest";
 
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  resetFrontConfigLogForTests,
-  signFrontStamp,
-} from "../../../packages/auth/front";
-import {
-  signWebStudioSelection,
-  WEB_STUDIO_TENANT_COOKIE,
-} from "../../../packages/auth/web-studio";
+import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
 const USER = "00000000-0000-4000-8000-0000000000e1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -57,7 +46,6 @@ const P_MISS_B = row(TB, "missionary");
 const P = [P_DEV_A, P_FIN_A, P_DEV_B, P_MISS_A, P_MISS_B];
 const Q_CARE_A = row(TA, "staff", "member_care");
 const Q = [Q_CARE_A];
-const D = [row(TA, "donor"), row(TB, "staff", "development")];
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -144,97 +132,17 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const adminModule = await import("../../../apps/admin/proxy");
-const missionaryModule = await import("../../../apps/missionary/proxy");
-
-const ORIGIN = "http://a.test";
-const ADMIN_INTERNAL = "http://localhost:25371";
-const MISSIONARY_INTERNAL = "http://localhost:25372";
-
-type App = "admin" | "missionary";
-
-let keys: Record<App, string>;
-
-function internalOf(app: App) {
-  return app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
-}
-
-function selectApp(app: App) {
-  vi.stubEnv("CORE_APP_BASE_PATH", `/${app}`);
-  vi.stubEnv("FRONT_STAMP_KEY", keys[app]);
-}
-
-async function stamped(
-  app: App,
-  path: string,
-  headers: Record<string, string> = {},
-) {
-  selectApp(app);
-  const stamp = await signFrontStamp(ORIGIN, `/${app}`, keys[app]);
-  const internal = internalOf(app);
-
-  const request = new NextRequest(`${internal}/${app}${path}`, {
-    headers: {
-      host: internal.slice("http://".length),
-      [FRONT_ORIGIN_HEADER]: ORIGIN,
-      [FRONT_STAMP_HEADER]: stamp,
-      ...headers,
-    },
-    nextConfig: { basePath: `/${app}` },
-  });
-
-  return await (app === "admin" ? adminModule.proxy : missionaryModule.proxy)(
-    request,
-  );
-}
 
 function forwarded(response: Response, name: string) {
   return response.headers.get(`x-middleware-request-${name}`);
-}
-
-function expectNotFound(response: Response, label = "") {
-  expect(response.status, label).toBe(404);
-  expect(response.headers.get("cache-control"), label).toBe("no-store");
-  expect(response.headers.get("location"), label).toBeNull();
-  expect(response.headers.get("set-cookie"), label).toBeNull();
-  expect(response.headers.get("x-middleware-rewrite"), label).toBeNull();
-}
-
-function expectServed(
-  response: Response,
-  app: App,
-  innerPath: string,
-  assignmentId: string,
-  prefix: string,
-) {
-  expect(response.headers.get("location")).toBeNull();
-  expect(response.headers.get("x-middleware-rewrite")).toBe(
-    `${internalOf(app)}/${app}${innerPath === "/" ? "" : innerPath}`,
-  );
-  expect(forwarded(response, "x-asym-tenant")).toBe(TA);
-  expect(forwarded(response, "x-asym-assignment")).toBe(assignmentId);
-  expect(forwarded(response, PREFIX)).toBe(prefix);
-  expect(forwarded(response, NAME_GEN)).toBe("7");
 }
 
 function location(response: Response) {
   return response.headers.get("location");
 }
 
-async function studioCookie(assignmentId: string, tenantId = TA) {
-  const value = await signWebStudioSelection(
-    { tenantId, assignmentId },
-    PAYLOAD_SECRET,
-  );
-
-  return `${WEB_STUDIO_TENANT_COOKIE}=${value}`;
-}
-
 beforeEach(() => {
   resetFrontConfigLogForTests();
-  keys = {
-    admin: randomBytes(32).toString("hex").slice(0, 32),
-    missionary: randomBytes(32).toString("hex").slice(0, 32),
-  };
   state.userId = USER;
   state.rows = P;
   state.sessionReads = 0;

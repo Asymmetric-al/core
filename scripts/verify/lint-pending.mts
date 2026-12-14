@@ -128,20 +128,7 @@ export function overlapsParity(
   });
 }
 
-export const oneTimeAdditions: readonly Pending[] = [
-  {
-    rule: "eslint/no-unused-vars",
-    workspace: "tests",
-    task: "RS-tests",
-    count: 57,
-  },
-  {
-    rule: "typescript/no-explicit-any",
-    workspace: "tests",
-    task: "RS-tests",
-    count: 185,
-  },
-];
+export const oneTimeAdditions: readonly Pending[] = [];
 
 export function readPending(): Pending[] {
   try {

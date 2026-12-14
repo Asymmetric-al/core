@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import SignStudioPage from "../../../../apps/admin/app/(app)/sign/page-client";
 

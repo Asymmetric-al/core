@@ -1,3 +1,4 @@
+import { isCallable } from "./guards";
 import { cn } from "./utils";
 import type { ClassValue } from "./utils";
 
@@ -20,7 +21,7 @@ export function mergeBaseUIClassName<State>(
   baseClassName: ClassValue,
   className?: BaseUIClassName<State>,
 ): string | ((state: State) => string) {
-  if (typeof className === "function") {
+  if (isCallable(className)) {
     return (state) => cn(baseClassName, className(state));
   }
 

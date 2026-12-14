@@ -20,7 +20,11 @@ import {
 
 import { cn } from "@asym/ui/lib/utils";
 
-import { countActiveFilters, createEmptyFilterState } from "./types";
+import {
+  countActiveFilters,
+  createEmptyFilterState,
+  parseSavedFilters,
+} from "./types";
 import { Button } from "../../button";
 import {
   Dialog,
@@ -375,21 +379,21 @@ function writeSaved(key: string, value: string): void {
 }
 
 function createLocalStorageSubscribe(key: string) {
-  return (callback: () => void) => {
+  return (onStoreChange: () => void) => {
     const listeners = savedFiltersListeners.get(key) ?? new Set<() => void>();
-    listeners.add(callback);
+    listeners.add(onStoreChange);
     savedFiltersListeners.set(key, listeners);
 
     const handler = (e: StorageEvent) => {
       if (e.key === key || e.key === null) {
-        callback();
+        onStoreChange();
       }
     };
 
     window.addEventListener("storage", handler);
 
     return () => {
-      listeners.delete(callback);
+      listeners.delete(onStoreChange);
 
       if (listeners.size === 0) {
         savedFiltersListeners.delete(key);
@@ -412,10 +416,8 @@ function getLocalStorageSnapshot(key: string): SavedFilter[] {
     let filters = EMPTY_SAVED_FILTERS;
 
     try {
-      const parsed: unknown = stored ? JSON.parse(stored) : null;
-
-      if (Array.isArray(parsed)) {
-        filters = parsed as SavedFilter[];
+      if (stored) {
+        filters = parseSavedFilters(stored);
       }
     } catch {
       // An unreadable saved view does not prevent using the table.
@@ -439,8 +441,8 @@ export function useSavedFilters({
 }: UseSavedFiltersOptions) {
   const fullKey = savedFiltersKey(storageKey);
 
-  const subscribe = useCallback(
-    (callback: () => void) => createLocalStorageSubscribe(fullKey)(callback),
+  const subscribe = useMemo(
+    () => createLocalStorageSubscribe(fullKey),
     [fullKey],
   );
 

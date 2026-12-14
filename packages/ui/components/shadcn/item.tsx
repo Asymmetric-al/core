@@ -74,15 +74,17 @@ function Item({
   }
 > &
   VariantProps<typeof itemVariants>) {
+  const ownProps: React.ComponentProps<"div"> = {
+    className: cn(itemVariants({ variant, size, className })),
+  };
+
+  if (!render) {
+    ownProps.role = "listitem";
+  }
+
   return useRender({
     defaultTagName: "div",
-    props: mergeProps<"div">(
-      {
-        className: cn(itemVariants({ variant, size, className })),
-        ...(render ? {} : { role: "listitem" }),
-      },
-      props,
-    ),
+    props: mergeProps<"div">(ownProps, props),
     render,
     state: {
       slot: "item",

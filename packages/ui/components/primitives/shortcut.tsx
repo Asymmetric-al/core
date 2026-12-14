@@ -12,6 +12,7 @@ import {
 } from "@ui-sdk/react/shortcuts";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
+import { isCallable } from "../../lib/guards";
 import { Kbd } from "../shadcn/kbd";
 
 import type { ComponentProps, RefObject } from "react";
@@ -48,7 +49,7 @@ export type ShortcutOptions = {
 };
 
 const elementOf = (source: ElementSource | undefined) =>
-  (typeof source === "function" ? source() : source?.current) ?? null;
+  (isCallable(source) ? source() : source?.current) ?? null;
 
 // Text entry only, as UI SDK judges typing: a slider, checkbox, radio, file or
 // button input takes no letters, so it must not block a shortcut.
@@ -211,9 +212,9 @@ export function useShortcut(
     canRun(latest.current) &&
     (Boolean(latest.current.within) || !keys || !claimedByRegion(keysId(keys)));
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!claimKeys) {
-      return;
+      return undefined;
     }
 
     const claim = () => canRun(latest.current);
@@ -232,9 +233,9 @@ export function useShortcut(
   const { allowInInput, description } = options;
   // Registered again whenever UI SDK registers the shortcut again, so a held
   // key picks among same-key shortcuts in the order the first press did.
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!keys) {
-      return;
+      return undefined;
     }
 
     return holdKeys({
@@ -255,7 +256,7 @@ export function useShortcut(
   });
 }
 
-const subscribeToNothing = () => () => {};
+const subscribeToNothing = () => () => undefined;
 
 /**
  * The keys as this platform writes them (`⌘K` or `Ctrl+K`) with the matching

@@ -33,7 +33,7 @@ const {
   statusPorcelain,
   trustIssueRepo,
   trustOutbox,
-} = hostGit as Record<string, any>;
+} = hostGit;
 
 const gitExecutable =
   process.platform === "win32"
@@ -103,7 +103,12 @@ function factory() {
     upstream,
     "+refs/heads/*:refs/remotes/origin/*",
   );
-  const git = createGit({ executable: gitExecutable, issues: paths.issues });
+
+  const git = createGit({
+    executable: gitExecutable,
+    issues: paths.issues,
+    author: undefined,
+  });
 
   return { root, paths, git, base, candidate };
 }
@@ -404,8 +409,17 @@ describe("hardened host Git arguments", () => {
 
     const git = createGit({
       executable: "/usr/bin/git",
-      run: async (argv: string[], options: { env: Record<string, string> }) => {
-        calls.push({ argv, env: options.env });
+      author: undefined,
+      issues: undefined,
+      run: async (
+        argv: string[],
+        { env }: { env?: Record<string, string> } = {},
+      ) => {
+        if (env === undefined) {
+          throw new Error("createGit must pass its hardened environment");
+        }
+
+        calls.push({ argv, env });
 
         return { code: 0, stdout: "", stderr: "" };
       },
@@ -438,7 +452,13 @@ describe("hardened host Git arguments", () => {
     mkdirSync(`${repo}/.git/info`, { recursive: true });
     writeFileSync(`${repo}/.git/info/attributes`, "* diff=evil\n");
     writeFileSync(`${repo}/README.md`, "stray\n");
-    const git = createGit({ executable: gitExecutable });
+
+    const git = createGit({
+      executable: gitExecutable,
+      author: undefined,
+      issues: undefined,
+    });
+
     const run = (args: string[]) => git.ok(args, { cwd: repo });
 
     const outputs = {
@@ -469,7 +489,13 @@ describe("hardened host Git arguments", () => {
   it("produces a patch for a real diff (no external diff dies)", async () => {
     const { paths, git, base, candidate } = factory();
     const where = await ensureIssueRepo({ git, paths, issue: 7 });
-    const plainGit = createGit({ executable: gitExecutable });
+
+    const plainGit = createGit({
+      executable: gitExecutable,
+      author: undefined,
+      issues: undefined,
+    });
+
     await expect(
       plainGit.ok(["diff", "--stat", "--patch", `${base}...${candidate}`], {
         cwd: where.repo,
@@ -502,7 +528,7 @@ describe("a build round's unrecorded commit", () => {
       base: made.base,
     });
 
-    return { ...made, repo: where.repo as string };
+    return { ...made, repo: where.repo };
   };
 
   const roundCommit = (repo: string) => {

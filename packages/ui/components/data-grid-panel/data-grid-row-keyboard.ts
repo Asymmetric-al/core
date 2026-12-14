@@ -32,9 +32,9 @@ const ROW_CONTROL_SELECTOR = [
 ].join(",");
 
 function primaryTargets(container: HTMLElement): HTMLElement[] {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(PRIMARY_SELECTOR),
-  ).filter((element) => !element.closest("[hidden]"));
+  return [...container.querySelectorAll<HTMLElement>(PRIMARY_SELECTOR)].filter(
+    (element) => !element.closest("[hidden]"),
+  );
 }
 
 function rowOf(element: Element): Element | null {
@@ -86,14 +86,16 @@ function scrollingBody(
   return null;
 }
 
-function afterRender(callback: () => void) {
+function afterRender(run: () => void) {
   const frame =
-    typeof requestAnimationFrame === "function"
+    "requestAnimationFrame" in globalThis
       ? requestAnimationFrame
       : (next: () => void) => setTimeout(next, 16);
 
   // Two frames: one for the scroll to reach the virtualizer, one to commit.
-  frame(() => frame(callback));
+  frame(() => {
+    frame(run);
+  });
 }
 
 export interface DataGridRowKeyboardOptions {
@@ -118,7 +120,11 @@ export function handleDataGridRowKeyDown(
   options: DataGridRowKeyboardOptions = {},
 ): boolean {
   const container = event.currentTarget;
-  const target = event.target as HTMLElement;
+  const { target } = event;
+
+  if (!(target instanceof Element)) {
+    return false;
+  }
 
   // Never hijack typing inside inputs, menus or other composite widgets.
   if (
@@ -196,9 +202,7 @@ export function handleDataGridRowKeyDown(
         afterRender(() => {
           const edgeTargets = primaryTargets(container);
 
-          const edge = toEnd
-            ? edgeTargets[edgeTargets.length - 1]
-            : edgeTargets[0];
+          const edge = toEnd ? edgeTargets.at(-1) : edgeTargets[0];
 
           if (!edge) {
             return;
