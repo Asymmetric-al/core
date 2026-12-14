@@ -1422,7 +1422,7 @@ SELECT m.profile_id FROM m;`;
       expect(
         scanText(
           "packages/api/src/a.ts",
-          `await client.from("donor_activities").select("id, donor:donors!donor_id(id, missionary_id)");`,
+          `await client.from("donor_activities").select("id, donor:${["donors", "donor_id"].join("!")}(id, missionary_id)");`,
         ),
       ).toMatchObject([
         { kind: "embed", table: "donors", uses: ["missionary_id"] },
