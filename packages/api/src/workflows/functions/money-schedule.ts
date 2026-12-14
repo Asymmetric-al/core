@@ -9,7 +9,9 @@ import type {
   AccountReader,
   MoneyScheduleRpc,
   PaymentReader,
+  ProviderDispute,
   ProviderPayment,
+  ProviderRefund,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
 import { createStripeClient } from "../../stripe/client";
@@ -31,7 +33,16 @@ export function accountReaderFor(secretKey: string): AccountReader {
   };
 }
 
+type ConnectedList = {
+  list(
+    params: Record<string, unknown>,
+    options: { stripeAccount: string },
+  ): Promise<{ data: Record<string, unknown>[]; has_more?: boolean }>;
+};
+
 type ConnectedPaymentIntents = {
+  refunds: ConnectedList;
+  disputes: ConnectedList;
   paymentIntents: {
     retrieve(
       id: string,
@@ -73,6 +84,62 @@ function providerPayment(intent: Record<string, unknown>): ProviderPayment {
   };
 }
 
+function objectId(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value;
+  }
+
+  const id =
+    typeof value === "object" && value !== null
+      ? (value as { id?: unknown }).id
+      : null;
+
+  return typeof id === "string" ? id : null;
+}
+
+function providerRefund(refund: Record<string, unknown>): ProviderRefund {
+  return {
+    id: String(refund.id),
+    object: refund.object as ProviderRefund["object"],
+    status: refund.status as ProviderRefund["status"],
+    amount: asListed(refund.amount),
+    currency: String(refund.currency),
+    payment_intent: objectId(refund.payment_intent),
+    created: asListed(refund.created),
+  };
+}
+
+function providerDispute(dispute: Record<string, unknown>): ProviderDispute {
+  return {
+    id: String(dispute.id),
+    object: dispute.object as ProviderDispute["object"],
+    status: dispute.status as ProviderDispute["status"],
+    amount: asListed(dispute.amount),
+    currency: String(dispute.currency),
+    payment_intent: objectId(dispute.payment_intent),
+    livemode: dispute.livemode as boolean,
+    created: asListed(dispute.created),
+  };
+}
+
+async function listConnected<T>(
+  source: ConnectedList,
+  accountId: string,
+  page: { startingAfter?: string; createdGte: number },
+  map: (item: Record<string, unknown>) => T,
+) {
+  const listed = await source.list(
+    {
+      limit: 100,
+      ...(page.startingAfter ? { starting_after: page.startingAfter } : {}),
+      created: { gte: page.createdGte },
+    },
+    { stripeAccount: accountId },
+  );
+
+  return { items: listed.data.map(map), hasMore: listed.has_more === true };
+}
+
 export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
   const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
     timeout: ACCOUNT_READ_DEADLINE_MS,
@@ -104,6 +171,10 @@ export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
         hasMore: listed.has_more === true,
       };
     },
+    listRefunds: (accountId, page) =>
+      listConnected(stripe.refunds, accountId, page, providerRefund),
+    listDisputes: (accountId, page) =>
+      listConnected(stripe.disputes, accountId, page, providerDispute),
   };
 }
 

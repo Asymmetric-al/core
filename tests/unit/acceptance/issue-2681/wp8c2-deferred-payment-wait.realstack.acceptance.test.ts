@@ -308,7 +308,18 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       });
       await expect(due([e.id])).resolves.toEqual([e.id]);
       expect((await drain(e)).outcome).toBe("applied");
-      expect((await amounts(A)).facts).toEqual([10_000, 6000]);
+      expect(
+        (await amounts(A)).facts,
+        "D-18 AL-2681 net initial posting: pre-post partial refund emits one net initial v1 fact with no gross predecessor",
+      ).toEqual([6000]);
+      expect(
+        (
+          await db.query(
+            "select facts_version, fact_reason, total_amount_cents::int total from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+            [A.tenant],
+          )
+        ).rows,
+      ).toEqual([{ facts_version: 1, fact_reason: "initial", total: 6000 }]);
       await expect(cases(A)).resolves.toEqual([]);
     }));
 
@@ -371,12 +382,25 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
 
         if (kind === "refund") {
-          await expect(amounts(A)).resolves.toMatchObject({
+          await expect(
+            amounts(A),
+            "D-18 AL-2681 net initial posting: recovered pre-post refund emits one net initial v1 fact with no gross predecessor",
+          ).resolves.toMatchObject({
             posted: 10_000,
             refunded: 4000,
             entries: ["refund_reversal:-4000"],
-            facts: [10_000, 6000],
+            facts: [6000],
           });
+          expect(
+            (
+              await db.query(
+                "select facts_version, fact_reason, total_amount_cents::int total from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+                [A.tenant],
+              )
+            ).rows,
+          ).toEqual([
+            { facts_version: 1, fact_reason: "initial", total: 6000 },
+          ]);
         } else {
           await expect(disputes(A)).resolves.toMatchObject([
             {
@@ -654,13 +678,31 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
 
         await expect(due([e.id])).resolves.toEqual([e.id]);
         expect((await drain(e)).outcome).toBe("applied");
-        await expect(amounts(A)).resolves.toEqual({
+        await expect(
+          amounts(A),
+          "D-18 AL-2681 net initial posting: pre-post partial refund emits one net initial v1 fact and deductible basis with no gross predecessor",
+        ).resolves.toEqual({
           refunded: 4000,
           posted: 10_000,
           entries: ["refund_reversal:-4000"],
-          facts: [10_000, 6000],
-          deductible: [10_000, 6000],
+          facts: [6000],
+          deductible: [6000],
         });
+        expect(
+          (
+            await db.query(
+              "select facts_version, fact_reason, total_amount_cents::int total, tax_deductible_amount_cents::int deductible from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+              [A.tenant],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            facts_version: 1,
+            fact_reason: "initial",
+            total: 6000,
+            deductible: 6000,
+          },
+        ]);
         expect((await fields(e)).description).toMatch(/confirm.*4000/i);
         expect((await fields(e)).description).not.toMatch(
           /changed no money|review and post/i,
@@ -698,9 +740,30 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           refunded: 0,
           posted: 10_000,
           entries: ["refund_reinstatement:4000", "refund_reversal:-4000"],
-          facts: [10_000, 6000, 10_000],
-          deductible: [10_000, 6000, 10_000],
+          facts: [6000, 10_000],
+          deductible: [6000, 10_000],
         });
+        expect(
+          (
+            await db.query(
+              "select facts_version, fact_reason, total_amount_cents::int total, tax_deductible_amount_cents::int deductible from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+              [A.tenant],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            facts_version: 1,
+            fact_reason: "initial",
+            total: 6000,
+            deductible: 6000,
+          },
+          {
+            facts_version: 2,
+            fact_reason: "refund",
+            total: 10_000,
+            deductible: 10_000,
+          },
+        ]);
       }),
   );
 });
