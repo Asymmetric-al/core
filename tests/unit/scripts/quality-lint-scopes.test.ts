@@ -1409,6 +1409,52 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 5 rules RS-apps-admin CMS/core cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-unsafe-enum-comparison",
+          file: "packages/probe/unsafe-enum-comparison.ts",
+          typed: true,
+          fail: 'enum Status {\n  Open = "open",\n  Closed = "closed",\n}\n\nexport function isOpen(status: Status): boolean {\n  return status === "open";\n}\n',
+          clean:
+            'enum Status {\n  Open = "open",\n  Closed = "closed",\n}\n\nexport function isOpen(status: Status): boolean {\n  return status === Status.Open;\n}\n',
+        },
+        {
+          rule: "eslint/func-name-matching",
+          file: "apps/admin/probe/func-name-matching.ts",
+          fail: "export const readValue = function otherName(): number {\n  return 1;\n};\n",
+          clean:
+            "export const readValue = function readValue(): number {\n  return 1;\n};\n",
+        },
+        {
+          rule: "react/capitalized-calls",
+          file: "apps/admin/probe/capitalized-calls.tsx",
+          fail: "function Badge() {\n  return <span>ok</span>;\n}\n\nexport function View() {\n  return <div>{Badge()}</div>;\n}\n",
+          clean:
+            "function Badge() {\n  return <span>ok</span>;\n}\n\nexport function View() {\n  return (\n    <div>\n      <Badge />\n    </div>\n  );\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-import-meta-properties",
+          file: "apps/admin/probe/import-meta-properties.ts",
+          fail: 'import { dirname } from "node:path";\nimport { fileURLToPath } from "node:url";\n\nexport const dir = dirname(fileURLToPath(import.meta.url));\n',
+          clean: "export const dir = import.meta.dirname;\n",
+        },
+        {
+          rule: "unicorn/prefer-response-static-json",
+          file: "apps/admin/probe/response-static-json.ts",
+          fail: 'export function ok(): Response {\n  return new Response(JSON.stringify({ ok: true }), {\n    headers: { "content-type": "application/json" },\n  });\n}\n',
+          clean:
+            "export function ok(): Response {\n  return Response.json({ ok: true });\n}\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();
