@@ -1,12 +1,14 @@
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { isObjectValue, isText } from "./guards";
+import { isObjectValue, isText, isTextList, isTruthValue } from "./guards";
 import { OPERATOR_MFA_MESSAGES } from "./operator-mfa";
 import type {
   Enrolment,
   FactorState,
   OperatorMfaFailure,
   PlatformHistory,
+  PlatformHistoryRow,
+  VerifiedFactor,
 } from "./operator-mfa";
 
 const JSON_HEADERS = { "content-type": "application/json" };
@@ -16,21 +18,8 @@ interface OperatorMfaRequest {
   code?: string;
 }
 
-interface RouteRefusal {
-  ok: false;
-  message: string;
-}
-
 interface RouteSuccess {
   ok: true;
-}
-
-interface RouteKind {
-  kind: string;
-}
-
-interface HistoryKind {
-  kind: PlatformHistory["kind"];
 }
 
 function failure(): OperatorMfaFailure {
@@ -68,83 +57,169 @@ function isRouteSuccess(value: unknown): value is RouteSuccess {
   return isObjectValue(value) && "ok" in value && value.ok === true;
 }
 
-function isRouteRefusal(value: unknown): value is RouteRefusal {
+function isEnrolment(value: unknown): value is Enrolment {
+  return (
+    isRouteSuccess(value) &&
+    "factorId" in value &&
+    isText(value.factorId) &&
+    "qrCode" in value &&
+    isText(value.qrCode) &&
+    "secret" in value &&
+    isText(value.secret)
+  );
+}
+
+function isOperatorMfaFailure(value: unknown): value is OperatorMfaFailure {
   return (
     isObjectValue(value) &&
     "ok" in value &&
     value.ok === false &&
     "message" in value &&
-    isText(value.message)
+    isText(value.message) &&
+    "reread" in value &&
+    isTruthValue(value.reread) &&
+    "mismatch" in value &&
+    isTruthValue(value.mismatch)
   );
 }
 
-function isRouteOutcome(value: unknown): value is RouteSuccess | RouteRefusal {
-  return isRouteSuccess(value) || isRouteRefusal(value);
-}
-
-function hasRouteKind(value: unknown): value is RouteKind {
-  return isObjectValue(value) && "kind" in value && isText(value.kind);
-}
-
-function hasHistoryKind(value: unknown): value is HistoryKind {
+function isVerifiedFactor(value: unknown): value is VerifiedFactor {
   return (
     isObjectValue(value) &&
-    "kind" in value &&
-    (value.kind === "rows" ||
-      value.kind === "refused" ||
-      value.kind === "failed")
+    "id" in value &&
+    isText(value.id) &&
+    "friendlyName" in value &&
+    isText(value.friendlyName) &&
+    "createdAt" in value &&
+    isText(value.createdAt)
   );
 }
 
-async function settle(
-  request: Promise<Response>,
-): Promise<RouteSuccess | OperatorMfaFailure> {
-  const outcome = await answer(request, isRouteOutcome);
-
-  if (outcome === null) {
-    return failure();
+function isFactorState(value: unknown): value is FactorState {
+  if (!isObjectValue(value) || !("kind" in value)) {
+    return false;
   }
 
-  return outcome.ok ? outcome : (outcome as OperatorMfaFailure);
+  switch (value.kind) {
+    case "enrol":
+    case "refused": {
+      return true;
+    }
+
+    case "challenge": {
+      return "factorIds" in value && isTextList(value.factorIds);
+    }
+
+    case "area": {
+      return (
+        "factors" in value &&
+        Array.isArray(value.factors) &&
+        value.factors.every(isVerifiedFactor)
+      );
+    }
+
+    case "failed": {
+      return "message" in value && isText(value.message);
+    }
+
+    default: {
+      return false;
+    }
+  }
+}
+
+function isPlatformHistoryRow(value: unknown): value is PlatformHistoryRow {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "createdAt" in value &&
+    isText(value.createdAt) &&
+    "action" in value &&
+    isText(value.action) &&
+    "result" in value &&
+    isText(value.result) &&
+    "identityMode" in value &&
+    isText(value.identityMode) &&
+    "actorId" in value &&
+    isText(value.actorId) &&
+    "policyId" in value &&
+    isText(value.policyId) &&
+    "changeSummary" in value &&
+    isText(value.changeSummary) &&
+    "decisionSummary" in value &&
+    isText(value.decisionSummary)
+  );
+}
+
+function isPlatformHistory(value: unknown): value is PlatformHistory {
+  if (!isObjectValue(value) || !("kind" in value)) {
+    return false;
+  }
+
+  if (value.kind === "rows") {
+    return (
+      "rows" in value &&
+      Array.isArray(value.rows) &&
+      value.rows.every(isPlatformHistoryRow)
+    );
+  }
+
+  return value.kind === "refused" || value.kind === "failed";
+}
+
+async function settle<T extends RouteSuccess>(
+  request: Promise<Response>,
+  succeeded: (value: unknown) => value is T,
+): Promise<T | OperatorMfaFailure> {
+  const outcome = await answer(
+    request,
+    (value: unknown): value is T | OperatorMfaFailure =>
+      succeeded(value) || isOperatorMfaFailure(value),
+  );
+
+  return outcome ?? failure();
 }
 
 export async function readFactorState(): Promise<FactorState> {
   const state = await answer(
     ownApiFetch("/api/operator/mfa", { method: "GET" }),
-    hasRouteKind,
+    isFactorState,
   );
 
-  return state === null
-    ? { kind: "failed", message: OPERATOR_MFA_MESSAGES.generic }
-    : (state as FactorState);
+  return state ?? { kind: "failed", message: OPERATOR_MFA_MESSAGES.generic };
 }
 
 export async function startEnrolment(): Promise<
   Enrolment | OperatorMfaFailure
 > {
-  const outcome = await settle(post("/api/operator/mfa/enrol", {}));
-
-  return outcome.ok ? (outcome as Enrolment) : outcome;
+  return await settle(post("/api/operator/mfa/enrol", {}), isEnrolment);
 }
 
 export async function verifyCode(
   factorId: string,
   code: string,
 ): Promise<RouteSuccess | OperatorMfaFailure> {
-  return await settle(post("/api/operator/mfa/verify", { factorId, code }));
+  return await settle(
+    post("/api/operator/mfa/verify", { factorId, code }),
+    isRouteSuccess,
+  );
 }
 
 export async function removeFactor(
   factorId: string,
 ): Promise<RouteSuccess | OperatorMfaFailure> {
-  return await settle(post("/api/operator/mfa/remove", { factorId }));
+  return await settle(
+    post("/api/operator/mfa/remove", { factorId }),
+    isRouteSuccess,
+  );
 }
 
 export async function readPlatformHistory(): Promise<PlatformHistory> {
   const history = await answer(
     ownApiFetch("/api/operator/history", { method: "GET" }),
-    hasHistoryKind,
+    isPlatformHistory,
   );
 
-  return history === null ? { kind: "failed" } : (history as PlatformHistory);
+  return history ?? { kind: "failed" };
 }

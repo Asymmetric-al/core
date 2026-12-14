@@ -10,7 +10,7 @@ import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
 import { signOutOnServer as defaultSignOutOnServer } from "./client-signout";
 import type { ServerSignOutResult } from "./client-signout";
 import { markSharedBrowserSessionChange } from "./clipboard-reset";
-import { isText, isTruthValue } from "./guards";
+import { isObjectValue, isText, isTruthValue } from "./guards";
 
 import type { SessionProfile, SessionUser } from "./session-profile";
 
@@ -154,6 +154,40 @@ function isolateQueryCacheForOutcome(
   }
 }
 
+function isNullableText(value: unknown): value is string | null {
+  return value === null || isText(value);
+}
+
+function isSessionUser(value: unknown): value is SessionUser {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "email" in value &&
+    isNullableText(value.email)
+  );
+}
+
+function isSessionProfile(value: unknown): value is SessionProfile {
+  return (
+    isObjectValue(value) &&
+    "id" in value &&
+    isText(value.id) &&
+    "user_id" in value &&
+    isText(value.user_id) &&
+    "email" in value &&
+    isNullableText(value.email) &&
+    "first_name" in value &&
+    isNullableText(value.first_name) &&
+    "last_name" in value &&
+    isNullableText(value.last_name) &&
+    "display_name" in value &&
+    isNullableText(value.display_name) &&
+    "avatar_url" in value &&
+    isNullableText(value.avatar_url)
+  );
+}
+
 export async function readSessionUser(): Promise<SessionUser | null> {
   const response = await ownApiFetch("/api/auth/session", { method: "GET" });
 
@@ -161,11 +195,11 @@ export async function readSessionUser(): Promise<SessionUser | null> {
     return null;
   }
 
-  const body = (await response.json()) as {
-    user?: SessionUser | null;
-  } | null;
+  const body: unknown = await response.json();
 
-  return body?.user ?? null;
+  return isObjectValue(body) && "user" in body && isSessionUser(body.user)
+    ? body.user
+    : null;
 }
 
 async function fetchClientAuthOutcome(
@@ -191,24 +225,24 @@ async function fetchClientAuthOutcome(
       return { kind: "unavailable", state: createSignedOutState() };
     }
 
-    const body = (await response.json()) as {
-      user?: SessionUser | null;
-      profile?: SessionProfile | null;
-    } | null;
+    const body: unknown = await response.json();
 
-    const user = body?.user ?? null;
-
-    if (!user) {
+    if (
+      !isObjectValue(body) ||
+      !("user" in body) ||
+      !isSessionUser(body.user)
+    ) {
       return { kind: "signed_out", state: createSignedOutState() };
     }
 
+    const profile =
+      includeProfile && "profile" in body && isSessionProfile(body.profile)
+        ? body.profile
+        : null;
+
     return {
       kind: "authenticated",
-      state: {
-        user,
-        profile: includeProfile ? (body?.profile ?? null) : null,
-        loading: false,
-      },
+      state: { user: body.user, profile, loading: false },
     };
   } catch {
     return { kind: "unavailable", state: createSignedOutState() };

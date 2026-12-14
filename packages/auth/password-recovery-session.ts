@@ -2,12 +2,13 @@ import {
   passwordRecoverySecondsLeft,
   passwordRecoveryStartedAt,
 } from "./password-recovery";
+import type { AuthenticationMethodsClaim } from "./password-recovery";
 import { providerDidNotAnswer } from "./provider-answer";
 
 interface ClaimsReader {
   auth: {
     getClaims: () => Promise<{
-      data: { claims?: { amr?: unknown } } | null;
+      data: { claims?: { amr?: AuthenticationMethodsClaim } } | null;
       error: unknown;
     }>;
   };

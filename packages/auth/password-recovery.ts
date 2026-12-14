@@ -17,6 +17,10 @@ type AmrEntryClaim = {
   readonly timestamp?: unknown;
 };
 
+export type AuthenticationMethodsClaim =
+  | readonly (AmrEntryClaim | string | null)[]
+  | undefined;
+
 function isAmrEntryClaim(value: unknown): value is AmrEntryClaim {
   return isObjectValue(value);
 }
@@ -29,7 +33,7 @@ export function passwordRecoveryRedirectUrl(origin: string): string {
 }
 
 export function passwordRecoveryStartedAt(
-  amr: unknown,
+  amr: AuthenticationMethodsClaim,
   nowSeconds: number,
 ): number | null {
   if (!Array.isArray(amr)) {
@@ -37,9 +41,8 @@ export function passwordRecoveryStartedAt(
   }
 
   let latest: number | null = null;
-  const entries: readonly unknown[] = amr;
 
-  for (const entry of entries) {
+  for (const entry of amr) {
     if (!isAmrEntryClaim(entry)) {
       continue;
     }
@@ -61,7 +64,7 @@ export function passwordRecoveryStartedAt(
 }
 
 export function passwordRecoverySecondsLeft(
-  amr: unknown,
+  amr: AuthenticationMethodsClaim,
   nowSeconds: number,
 ): number | null {
   const latest = passwordRecoveryStartedAt(amr, nowSeconds);

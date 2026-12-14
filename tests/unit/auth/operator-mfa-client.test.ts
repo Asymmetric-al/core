@@ -132,33 +132,63 @@ describe("operator MFA browser client", () => {
     }
   });
 
-  it("passes a body through on its kind, or on its ok flag and message, without reading the rest", async () => {
-    for (const state of [{ kind: "unknown" }, { kind: "challenge" }]) {
+  it("reads a body that leaves out part of its kind's fields as a failure", async () => {
+    for (const state of [
+      { kind: "unknown" },
+      { kind: "challenge" },
+      { kind: "challenge", factorIds: ["factor-1", 2] },
+      { kind: "area", factors: [{ id: "factor-1" }] },
+      { kind: "failed" },
+    ]) {
       answerWith(JSON.stringify(state));
 
-      await expect(readFactorState()).resolves.toStrictEqual(state);
+      await expect(readFactorState()).resolves.toStrictEqual({
+        kind: "failed",
+        message: OPERATOR_MFA_MESSAGES.generic,
+      });
     }
 
-    answerWith(JSON.stringify({ ok: true }));
-    await expect(startEnrolment()).resolves.toStrictEqual({ ok: true });
+    for (const enrolment of [
+      { ok: true },
+      { ok: true, factorId: "factor-1", qrCode: "data:," },
+      { ok: true, factorId: 1, qrCode: "data:,", secret: "JBSWY3DPEHPK3PXP" },
+    ]) {
+      answerWith(JSON.stringify(enrolment));
 
+      await expect(startEnrolment()).resolves.toStrictEqual(GENERIC_FAILURE);
+    }
+
+    for (const refusal of [
+      { ok: false, message: "Server text" },
+      { ok: false, message: "Server text", reread: "no", mismatch: false },
+    ]) {
+      answerWith(JSON.stringify(refusal), 400);
+
+      await expect(removeFactor("factor-1")).resolves.toStrictEqual(
+        GENERIC_FAILURE,
+      );
+    }
+
+    for (const history of [
+      { kind: "rows" },
+      { kind: "rows", rows: [{}] },
+      { kind: "rows", rows: [{ ...HISTORY_ROW, actorId: null }] },
+    ]) {
+      answerWith(JSON.stringify(history));
+
+      await expect(readPlatformHistory()).resolves.toStrictEqual({
+        kind: "failed",
+      });
+    }
+  });
+
+  it("returns a success body with extra fields as the server sent it", async () => {
     answerWith(JSON.stringify({ ok: true, extra: 1 }));
+
     await expect(verifyCode("factor-1", "123456")).resolves.toStrictEqual({
       ok: true,
       extra: 1,
     });
-
-    answerWith(JSON.stringify({ ok: false, message: "Server text" }), 400);
-    await expect(removeFactor("factor-1")).resolves.toStrictEqual({
-      ok: false,
-      message: "Server text",
-    });
-
-    for (const history of [{ kind: "rows" }, { kind: "rows", rows: [{}] }]) {
-      answerWith(JSON.stringify(history));
-
-      await expect(readPlatformHistory()).resolves.toStrictEqual(history);
-    }
   });
 
   it("reads platform history rows, a refusal and a failure, and anything else as a failure", async () => {

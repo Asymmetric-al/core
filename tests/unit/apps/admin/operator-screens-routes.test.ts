@@ -49,15 +49,24 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
     const routes =
       await import("../../../../packages/auth/operator-mfa-client");
 
+    const enrolment = {
+      ok: true,
+      factorId: "f-2",
+      qrCode: "data:image/svg+xml;base64,AAAA",
+      secret: "JBSWY3DPEHPK3PXP",
+    };
+
+    const answers = new Map<string, object>([
+      ["/api/operator/history", { kind: "rows", rows: [] }],
+      ["/api/operator/mfa", { kind: "enrol" }],
+      ["/api/operator/mfa/enrol", enrolment],
+    ]);
+
     h.ownApiFetch.mockImplementation(async (url: string) =>
-      url === "/api/operator/history"
-        ? Response.json({ kind: "rows", rows: [] })
-        : url === "/api/operator/mfa"
-          ? Response.json({ kind: "enrol" })
-          : Response.json({ ok: true }),
+      Response.json(answers.get(url) ?? { ok: true }),
     );
     await expect(routes.readFactorState()).resolves.toEqual({ kind: "enrol" });
-    await expect(routes.startEnrolment()).resolves.toEqual({ ok: true });
+    await expect(routes.startEnrolment()).resolves.toEqual(enrolment);
     await expect(routes.verifyCode("f-1", "492039")).resolves.toEqual({
       ok: true,
     });
