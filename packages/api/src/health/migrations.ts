@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { resolveDeploymentEnvironment } from "@asym/env/target-env";
 import { connection } from "next/server";
 
@@ -41,7 +42,7 @@ interface RpcClient {
 }
 
 export interface RpcClientResult {
-  client: RpcClient | null;
+  client: AdminSupabaseClient | RpcClient | null;
   error: string | null;
 }
 
@@ -191,9 +192,10 @@ export function createMigrationHealthHandler(
       return respond("error", { error: { code: "admin_client_unavailable" } });
     }
 
-    const { data, error } = await client.rpc(
-      RELEASE_DATABASE_CONTRACT.healthRpc,
-    );
+    const { data, error } =
+      "from" in client
+        ? await client.rpc("platform_health")
+        : await client.rpc(RELEASE_DATABASE_CONTRACT.healthRpc);
 
     if (error) {
       const code =

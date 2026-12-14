@@ -1,4 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJson } from "@asym/database/types";
 import { z } from "zod";
 
 export interface DomainWorkerRpcClient {
@@ -50,11 +52,7 @@ const recordAnswerSchema = z.union([
 
 export type RecordDomainCheckAnswer = z.infer<typeof recordAnswerSchema>;
 
-function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
-  if (client) {
-    return client;
-  }
-
+function requireDomainAdminClient(): AdminSupabaseClient {
   const admin = getAdminClient();
 
   if (!admin.client) {
@@ -64,7 +62,7 @@ function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
     );
   }
 
-  return admin.client as unknown as DomainWorkerRpcClient;
+  return admin.client;
 }
 
 export async function claimVerifiedDomain(
@@ -75,13 +73,20 @@ export async function claimVerifiedDomain(
   },
   client?: DomainWorkerRpcClient,
 ): Promise<ClaimVerifiedDomainAnswer> {
-  const admin = resolveAdmin(client);
-
-  const { data, error } = await admin.rpc("claim_verified_domain", {
-    p_attempt_id: input.attemptId,
-    p_observed_at: input.observedAt,
-    p_evidence: input.evidence,
-  });
+  const { data, error } = await (client
+    ? client.rpc("claim_verified_domain", {
+        p_attempt_id: input.attemptId,
+        p_observed_at: input.observedAt,
+        p_evidence: input.evidence,
+      })
+    : requireDomainAdminClient().rpc(
+        "claim_verified_domain",
+        rpcArgs("claim_verified_domain", {
+          p_attempt_id: input.attemptId,
+          p_observed_at: input.observedAt,
+          p_evidence: toJson(input.evidence),
+        }),
+      ));
 
   if (error) {
     throw new DomainWorkerCommandError(
@@ -100,8 +105,9 @@ export async function claimVerifiedDomain(
 export async function issueDomainCheckStart(
   client?: DomainWorkerRpcClient,
 ): Promise<string> {
-  const admin = resolveAdmin(client);
-  const { data, error } = await admin.rpc("issue_domain_check_start");
+  const { data, error } = await (client
+    ? client.rpc("issue_domain_check_start")
+    : requireDomainAdminClient().rpc("issue_domain_check_start"));
 
   if (error) {
     throw new DomainWorkerCommandError(
@@ -167,20 +173,32 @@ export async function recordDomainCheck(
   },
   client?: DomainWorkerRpcClient,
 ): Promise<RecordDomainCheckAnswer> {
-  const admin = resolveAdmin(client);
+  const observations = input.observations.map((obs) => ({
+    proof_step: obs.proofStep,
+    passed: obs.passed,
+    evidence: obs.evidence,
+  }));
 
-  const { data, error } = await admin.rpc("record_domain_check", {
-    p_generation: input.generation,
-    p_observed_at: input.observedAt,
-    p_observed_by_kind: input.observedByKind,
-    p_observed_by: input.observedBy,
-    p_observed_assignment_id: input.observedAssignmentId,
-    p_observations: input.observations.map((obs) => ({
-      proof_step: obs.proofStep,
-      passed: obs.passed,
-      evidence: obs.evidence,
-    })),
-  });
+  const { data, error } = await (client
+    ? client.rpc("record_domain_check", {
+        p_generation: input.generation,
+        p_observed_at: input.observedAt,
+        p_observed_by_kind: input.observedByKind,
+        p_observed_by: input.observedBy,
+        p_observed_assignment_id: input.observedAssignmentId,
+        p_observations: observations,
+      })
+    : requireDomainAdminClient().rpc(
+        "record_domain_check",
+        rpcArgs("record_domain_check", {
+          p_generation: input.generation,
+          p_observed_at: input.observedAt,
+          p_observed_by_kind: input.observedByKind,
+          p_observed_by: input.observedBy,
+          p_observed_assignment_id: input.observedAssignmentId,
+          p_observations: toJson(observations),
+        }),
+      ));
 
   if (error) {
     throw new DomainWorkerCommandError(

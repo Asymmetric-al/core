@@ -21,7 +21,7 @@ import {
 } from "../storage/receipt-file-store";
 import type { ReceiptFileStoreClient } from "../storage/receipt-file-store";
 
-import type { requireWorkflowAdminClient } from "../workflows/admin-client";
+import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { DocRaptorClient } from "@asym/docraptor-client";
 
 export const RECEIPT_FILE_JOB_LIMIT = 10;
@@ -83,11 +83,29 @@ export type ReceiptFileJobClient = ReceiptFileStoreClient & {
   }>;
 };
 
-export function receiptFileJobClient(
-  client: ReturnType<typeof requireWorkflowAdminClient>,
-): ReceiptFileJobClient {
-  return client;
-}
+type ReceiptFileJobDbClient = AdminSupabaseClient | ReceiptFileJobClient;
+
+type ReceiptFileRpcName =
+  | "gift_receipt_file_hold"
+  | "gift_receipt_file_claim"
+  | "gift_receipt_file_finish"
+  | "gift_receipt_file_fail";
+
+type ReceiptFileRpcArgs = {
+  gift_receipt_file_hold: Record<string, never>;
+  gift_receipt_file_claim: { p_limit: number };
+  gift_receipt_file_finish: {
+    p_file_id: string;
+    p_claim_token: string;
+    p_sha256: string;
+    p_byte_size: number;
+  };
+  gift_receipt_file_fail: {
+    p_file_id: string;
+    p_claim_token: string;
+    p_reason: string;
+  };
+};
 
 export type ReceiptFileJobResult =
   | { outcome: "held"; held: number }
@@ -173,12 +191,29 @@ export async function resolveProductionReceiptRenderer(
   };
 }
 
-async function call(
-  client: ReceiptFileJobClient,
-  fn: string,
-  args: Record<string, unknown>,
+async function call<Fn extends ReceiptFileRpcName>(
+  client: ReceiptFileJobDbClient,
+  fn: Fn,
+  args: ReceiptFileRpcArgs[Fn],
 ): Promise<Record<string, unknown>> {
-  const { data, error } = await client.rpc(fn, args);
+  const { data, error } = await ("from" in client
+    ? fn === "gift_receipt_file_hold"
+      ? client.rpc("gift_receipt_file_hold")
+      : fn === "gift_receipt_file_claim"
+        ? client.rpc(
+            "gift_receipt_file_claim",
+            args as ReceiptFileRpcArgs["gift_receipt_file_claim"],
+          )
+        : fn === "gift_receipt_file_finish"
+          ? client.rpc(
+              "gift_receipt_file_finish",
+              args as ReceiptFileRpcArgs["gift_receipt_file_finish"],
+            )
+          : client.rpc(
+              "gift_receipt_file_fail",
+              args as ReceiptFileRpcArgs["gift_receipt_file_fail"],
+            )
+    : client.rpc(fn, args));
 
   if (error || !isRecord(data)) {
     throw new Error(`${fn}: ${error?.message ?? "no answer"}`);
@@ -188,7 +223,7 @@ async function call(
 }
 
 async function giveBack(
-  client: ReceiptFileJobClient,
+  client: ReceiptFileJobDbClient,
   file: ClaimIdentity,
   reason: "render_failed" | "template_unknown",
 ) {
@@ -202,7 +237,7 @@ async function giveBack(
 type FileOutcome = "ready" | "failed" | "skipped";
 
 async function makeFile(
-  client: ReceiptFileJobClient,
+  client: ReceiptFileJobDbClient,
   renderer: ReceiptRenderer,
   value: unknown,
 ): Promise<FileOutcome> {
@@ -297,7 +332,7 @@ async function makeFile(
 }
 
 export async function runReceiptFileJob(input: {
-  client: ReceiptFileJobClient;
+  client: ReceiptFileJobDbClient;
   resolveRenderer: () => Promise<ReceiptRenderer | null>;
   limit?: number;
   budgetMs?: number;

@@ -10,6 +10,8 @@ import type {
   EmailTemplateVersionRowAnswer,
 } from "./template-answers";
 import { commandHttpError } from "../shared/command-rpc";
+import { toJsonObject } from "@asym/database/types";
+
 import { ApiHttpError } from "../shared/http-errors";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -367,7 +369,7 @@ export async function createEmailTemplate(input: {
 }): Promise<{ template: EmailTemplateRow; version: EmailTemplateVersionRow }> {
   const { data, error } = await input.client.rpc("create_email_template", {
     p_tenant_id: input.tenantId,
-    p_payload: toTemplatePayload(input.template),
+    p_payload: toJsonObject(toTemplatePayload(input.template)),
     p_binding: bindingOf(input.template.editorMetadata ?? {}),
   });
 
@@ -398,7 +400,7 @@ export async function updateEmailTemplate(input: {
     p_tenant_id: input.tenantId,
     p_template_id: input.templateId,
     p_expected_version: current.version,
-    p_patch: toPatchPayload(input.patch),
+    p_patch: toJsonObject(toPatchPayload(input.patch)),
     p_binding: binding,
     p_sync_bindings: Boolean(binding || bindingOf(current.editor_metadata)),
   });

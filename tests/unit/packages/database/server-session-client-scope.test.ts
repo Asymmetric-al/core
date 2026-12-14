@@ -100,7 +100,7 @@ describe("createRequestSessionClient in @asym/api", () => {
 
       const supabase = await createRequestSessionClient(request, SCOPE);
 
-      await supabase.from("crm_table_preferences").select("id");
+      await supabase.from("crm_table_user_preferences").select("id");
 
       expect(lastRestHeaders().get("x-asym-tenant")).toBe(SCOPE.tenantId);
       expect(lastRestHeaders().get("x-asym-assignment")).toBe(

@@ -2,6 +2,7 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 
 import { readStaffSession } from "./staff-session";
+import type { Database } from "@asym/database/types";
 import type { StaffSessionState } from "./staff-session";
 
 export async function readBearerStaffSession(
@@ -15,7 +16,9 @@ export async function readBearerStaffSession(
     return { state: "unavailable" };
   }
 
-  const client = createClient(url, key, { accessToken: async () => token });
+  const client = createClient<Database>(url, key, {
+    accessToken: async () => token,
+  });
 
   return await readStaffSession(client, tenantId, touch);
 }

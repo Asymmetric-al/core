@@ -13,6 +13,7 @@ import type { EveModelPolicyDocument } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
 
 function identityParams(input: {
   auth: AuthenticatedContext;
@@ -158,7 +159,7 @@ export async function createEveModelPolicyDraft(input: {
       rpcName,
       {
         p_tenant_id: input.auth.tenantId,
-        p_policy: input.policy,
+        p_policy: toJsonObject(input.policy),
         p_policy_hash: policyHash,
         p_audit_id: auditId,
       },
@@ -173,12 +174,12 @@ export async function createEveModelPolicyDraft(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "create_eve_model_policy_draft",
-    {
-      p_policy: input.policy,
+    rpcArgs("create_eve_model_policy_draft", {
+      p_policy: toJsonObject(input.policy),
       p_policy_hash: policyHash,
       p_audit_id: auditId,
       ...identityParams(input),
-    },
+    }),
   );
 
   return readUuidMutationResult(data, error);
@@ -235,7 +236,7 @@ export async function evaluateEveModelPolicyDraft(input: {
         p_policy_id: input.policyId,
         p_policy_hash: currentHash,
         p_eval_status: evaluation.status,
-        p_eval_summary: evaluation,
+        p_eval_summary: toJsonObject(evaluation),
         p_audit_id: crypto.randomUUID(),
       },
     );
@@ -251,14 +252,14 @@ export async function evaluateEveModelPolicyDraft(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "evaluate_eve_model_policy_draft",
-    {
+    rpcArgs("evaluate_eve_model_policy_draft", {
       p_policy_id: input.policyId,
       p_policy_hash: currentHash,
       p_eval_status: evaluation.status,
-      p_eval_summary: evaluation,
+      p_eval_summary: toJsonObject(evaluation),
       p_audit_id: crypto.randomUUID(),
       ...identityParams(input),
-    },
+    }),
   );
 
   assertBooleanMutationResult(data, error);
@@ -283,19 +284,22 @@ export async function activateEveModelPolicy(input: {
   });
 
   if (input.sessionClient) {
-    const rpcName = input.platformOperator
-      ? "platform_activate_eve_model_policy"
-      : "activate_eve_model_policy_for_session";
+    const activateArgs = {
+      p_tenant_id: input.auth.tenantId,
+      p_policy_id: input.policyId,
+      p_expected_active_policy_id: input.expectedActivePolicyId,
+      p_audit_id: crypto.randomUUID(),
+    };
 
-    const { data, error } = await commandClient(input.sessionClient).rpc(
-      rpcName,
-      {
-        p_tenant_id: input.auth.tenantId,
-        p_policy_id: input.policyId,
-        p_expected_active_policy_id: input.expectedActivePolicyId,
-        p_audit_id: crypto.randomUUID(),
-      },
-    );
+    const { data, error } = input.platformOperator
+      ? await commandClient(input.sessionClient).rpc(
+          "platform_activate_eve_model_policy",
+          rpcArgs("platform_activate_eve_model_policy", activateArgs),
+        )
+      : await commandClient(input.sessionClient).rpc(
+          "activate_eve_model_policy_for_session",
+          rpcArgs("activate_eve_model_policy_for_session", activateArgs),
+        );
 
     assertBooleanMutationResult(data, error);
 
@@ -308,12 +312,12 @@ export async function activateEveModelPolicy(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "activate_eve_model_policy",
-    {
+    rpcArgs("activate_eve_model_policy", {
       p_policy_id: input.policyId,
       p_expected_active_policy_id: input.expectedActivePolicyId,
       p_audit_id: crypto.randomUUID(),
       ...identityParams(input),
-    },
+    }),
   );
 
   assertBooleanMutationResult(data, error);
@@ -361,11 +365,11 @@ export async function rollbackEveModelPolicy(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "rollback_eve_model_policy",
-    {
+    rpcArgs("rollback_eve_model_policy", {
       p_expected_active_policy_id: input.expectedActivePolicyId,
       p_audit_id: crypto.randomUUID(),
       ...identityParams(input),
-    },
+    }),
   );
 
   assertBooleanMutationResult(data, error);
@@ -429,7 +433,7 @@ export async function createEveModelBudgetOverride(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "apply_eve_model_budget_override",
-    {
+    rpcArgs("apply_eve_model_budget_override", {
       p_override_id: input.overrideId,
       p_policy_id: input.policyId,
       p_scope_type: input.scopeType,
@@ -442,7 +446,7 @@ export async function createEveModelBudgetOverride(input: {
       p_reason: summarizeEveAuditValue(input.reason),
       p_audit_id: crypto.randomUUID(),
       ...identityParams(input),
-    },
+    }),
   );
 
   return readUuidMutationResult(data, error);

@@ -1,3 +1,4 @@
+import { toJsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -167,7 +168,7 @@ async function writeMissionaryDonor(
   const result = await input.sessionClient.rpc("update_missionary_partner", {
     p_tenant_id: input.tenantId,
     p_donor_id: input.donorId,
-    p_patch: input.patch,
+    p_patch: toJsonObject(input.patch),
   });
 
   assertMutationSucceeded(result, fallbackMessage);

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { requestScopeOf } from "@asym/auth/context";
+import { toJsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -303,10 +304,10 @@ export const POST = withPlatformOperation(
             execution_mode: "background",
             total_count: body.records.length,
             reason: body.reason ?? null,
-            selection_snapshot: {
+            selection_snapshot: toJsonObject({
               records: body.records,
-            },
-            preview_snapshot: body.previewSnapshot ?? {},
+            }),
+            preview_snapshot: toJsonObject(body.previewSnapshot ?? {}),
             confirmation_snapshot: {
               confirmationToken: body.confirmationToken,
             },
@@ -339,7 +340,7 @@ export const POST = withPlatformOperation(
                 resource_id: record.id,
                 donation_id: record.id,
                 staged_gift_id: record.stagedGiftId ?? null,
-                payload: record.payload ?? {},
+                payload: toJsonObject(record.payload ?? {}),
                 status: "pending",
                 result: {},
               })),
@@ -395,10 +396,10 @@ export const POST = withPlatformOperation(
             execution_mode: "immediate",
             total_count: body.records.length,
             reason: body.reason ?? null,
-            selection_snapshot: {
+            selection_snapshot: toJsonObject({
               records: body.records,
-            },
-            preview_snapshot: body.previewSnapshot ?? {},
+            }),
+            preview_snapshot: toJsonObject(body.previewSnapshot ?? {}),
             confirmation_snapshot: {
               confirmationToken: body.confirmationToken,
             },

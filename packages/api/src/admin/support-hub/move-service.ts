@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 
+import type { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonArray } from "@asym/database/types";
+import type { TablesUpdate } from "@asym/database/types";
+import { z } from "zod";
+
 import { appendSupportAudit } from "./audit";
 import { acquireWorkClaim, releaseWorkClaim } from "../../workflows/claims";
-
-import type { getAdminClient } from "@asym/database/supabase/admin";
 
 type MoveClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
 
@@ -175,7 +178,7 @@ export async function moveSupportConversation(
     assigneeCleared = !agent || agent.is_active === false;
   }
 
-  const patch: Record<string, unknown> = {
+  const patch: TablesUpdate<"support_conversations"> = {
     inbox_id: input.destinationInboxId,
   };
 
@@ -266,6 +269,22 @@ export interface BulkMoveItemResult {
   code?: MoveFailureCode;
   message?: string;
 }
+
+const bulkMoveItemResultSchema: z.ZodType<BulkMoveItemResult> = z.object({
+  conversationId: z.string(),
+  status: z.enum(["moved", "failed", "skipped_claimed"]),
+  code: z
+    .enum([
+      "reason_invalid",
+      "conversation_not_found",
+      "destination_not_found",
+      "same_inbox",
+      "resolved_confirmation_required",
+      "move_failed",
+    ])
+    .optional(),
+  message: z.string().optional(),
+});
 
 export interface BulkMoveResult {
   batchOperationId: string;
@@ -411,7 +430,7 @@ export async function bulkMoveSupportConversations(
           destination_inbox_id: input.destinationInboxId,
           reason,
           created_by_profile_id: input.actorProfileId,
-          items,
+          items: toJsonArray(items),
           status: failed === 0 ? "completed" : "partial",
           retry_of: null,
         },
@@ -467,7 +486,13 @@ export async function retryFailedBulkMove(
     return { status: "nothing_to_retry" };
   }
 
-  const previousItems = (batchRow.items ?? []) as BulkMoveItemResult[];
+  const parsedItems = z
+    .array(bulkMoveItemResultSchema)
+    .safeParse(batchRow.items);
+
+  const previousItems: BulkMoveItemResult[] = parsedItems.success
+    ? parsedItems.data
+    : [];
 
   const failedIds = previousItems
     .filter((item) => item.status !== "moved")
@@ -521,7 +546,7 @@ export async function retryFailedBulkMove(
     await client
       .from("support_bulk_move_operations")
       .update({
-        items: mergedItems,
+        items: toJsonArray(mergedItems),
         status: failed === 0 ? "completed" : "partial",
       })
       .eq("tenant_id", input.tenantId)

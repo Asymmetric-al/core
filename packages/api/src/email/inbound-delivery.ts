@@ -14,6 +14,7 @@ import type {
 } from "../workflows/ledger";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 export { isInboundTenantActive } from "./inbound-tenant";
 
@@ -36,7 +37,7 @@ export function storeInboundMessage(
   },
 ) {
   return client.rpc("mail_inbound_store", {
-    p_message: {
+    p_message: toJsonObject({
       resend_email_id: envelope.id,
       event_id: event.id,
       legacy_event_id: event.legacyId,
@@ -49,7 +50,7 @@ export function storeInboundMessage(
       payload: event.payload,
       recovery_tenant_id: event.recovery?.tenantId,
       recovery_verified_at: event.recovery?.verifiedAt,
-    },
+    }),
   });
 }
 

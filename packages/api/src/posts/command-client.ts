@@ -1,3 +1,6 @@
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 export interface CommandRefusal {
   code?: string;
   message?: string;
@@ -7,12 +10,14 @@ export interface CommandRefusal {
 export interface CommandClient {
   rpc(
     fn: string,
-    args: Record<string, unknown>,
+    args?: Record<string, unknown>,
   ): PromiseLike<{ data: unknown; error: CommandRefusal | null }>;
 }
 
-export function commandClient(client: unknown): CommandClient {
-  return client as CommandClient;
+export function commandClient(
+  client: SupabaseClient<Database>,
+): SupabaseClient<Database> {
+  return client;
 }
 
 export const UPDATE_NOT_SAVED =

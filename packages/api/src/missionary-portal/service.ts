@@ -1,3 +1,5 @@
+import { rpcArgs, toJsonObject } from "@asym/database/types";
+
 import { buildMissionaryPortalSnapshot, mapMissionaryTask } from "./model";
 import type {
   MissionaryPortalDonationRow,
@@ -594,12 +596,15 @@ export async function writeMissionaryTask(
 ) {
   const row = assertResult(
     (await input.sessionClient
-      .rpc("write_missionary_task", {
-        p_tenant_id: input.tenantId,
-        p_operation: operation,
-        p_task_id: id,
-        p_patch: patch,
-      })
+      .rpc(
+        "write_missionary_task",
+        rpcArgs("write_missionary_task", {
+          p_tenant_id: input.tenantId,
+          p_operation: operation,
+          p_task_id: id,
+          p_patch: toJsonObject(patch),
+        }),
+      )
       .select(
         operation === "delete"
           ? "id"

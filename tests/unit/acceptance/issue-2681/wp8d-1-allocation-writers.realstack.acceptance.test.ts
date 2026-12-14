@@ -29,7 +29,11 @@ const productFiles = (...pattern: string[]) => {
       { encoding: "utf-8" },
     )
       .split("\n")
-      .filter(Boolean)
+      .filter(
+        (file) =>
+          Boolean(file) &&
+          file !== "packages/database/types/supabase.generated.ts",
+      )
       .sort();
   } catch (error) {
     if ((error as { status?: number }).status === 1) {
@@ -86,10 +90,10 @@ const TABLE_FILES: readonly {
   },
   {
     file: "packages/api/src/auth/cleanup-demo-users.ts",
-    tableCalls: 0,
+    tableCalls: 1,
     writes: 0,
     reason:
-      "counts a demo user's rows through its list of money tables and writes none of them",
+      "counts a demo user's rows through typed reads per money table and writes none of them",
   },
   {
     file: STAGED_GIFTS,

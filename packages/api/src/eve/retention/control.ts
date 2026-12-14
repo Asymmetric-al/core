@@ -20,6 +20,7 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 const BUCKET = "eve-replay-artifacts";
 const MAX_ARTIFACT_BYTES = 5_000_000;
@@ -152,11 +153,11 @@ export async function storeEveReplayArtifact(input: {
 
   const { data: prepared, error: prepareError } = await caller.rpc(
     "prepare_eve_replay_artifact",
-    {
+    rpcArgs("prepare_eve_replay_artifact", {
       p_run_id: input.runId ?? null,
       p_artifact_kind: input.artifactKind,
       p_redacted_summary: summarizeEveAuditValue(input.redactedSummary),
-    },
+    }),
   );
 
   const pending = pendingArtifact(prepared);
@@ -314,7 +315,7 @@ export async function setEveRetentionHold(input: {
   holdType: EveRetentionHoldType;
   reason: string;
   scopeType: EveRetentionScopeType;
-  sessionClient: Pick<RequestSessionClient, "rpc">;
+  sessionClient: RequestSessionClient;
   targetId: string;
 }) {
   const { data, error } = await commandClient(input.sessionClient).rpc(

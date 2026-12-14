@@ -4,6 +4,7 @@ import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -220,7 +221,7 @@ async function appendGiftAuditEvent(input: {
       actor_profile_id: input.actorProfileId ?? null,
       action: input.action,
       note: input.note ?? null,
-      details: input.details ?? {},
+      details: toJsonObject(input.details ?? {}),
     });
 
   requireNoError(error, "Failed to write staged gift audit event.");
@@ -300,6 +301,7 @@ async function ensureInitialAllocation(input: {
     .insert({
       tenant_id: input.tenantId,
       staged_gift_id: input.stagedGiftId,
+      intake_format: "legacy_header",
       fund_id: input.allocation.fundId,
       missionary_id: input.allocation.missionaryId,
       amount: input.allocation.amount,
@@ -350,6 +352,7 @@ export async function stageGiftFromStripeDonation(
     .insert({
       tenant_id: tenantId,
       donation_id: input.donation.id,
+      intake_format: "legacy_header",
       donor_id: input.donation.donor_id,
       missionary_id: input.donation.missionary_id,
       fund_id: input.donation.fund_id,

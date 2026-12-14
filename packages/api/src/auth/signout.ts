@@ -17,6 +17,7 @@ import {
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 
@@ -113,7 +114,7 @@ async function revokePreReleaseSession(
 
   try {
     const { error } = await signOutCurrentSession(
-      createServerClient(url, key, session.options),
+      createServerClient<Database>(url, key, session.options),
     );
 
     if (error) {
@@ -174,7 +175,7 @@ function createAuthClient(request: Request) {
     },
   });
 
-  const supabase = createServerClient(url, key, session.options);
+  const supabase = createServerClient<Database>(url, key, session.options);
 
   return {
     supabase,

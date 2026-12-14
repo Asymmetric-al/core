@@ -8,10 +8,7 @@ import {
   mapContributionAdjustmentRow,
 } from "./effective-values";
 import type { EffectiveContributionResult } from "./effective-values";
-import {
-  asPostedContributionRowsClient,
-  loadStaffPostedContributionRows,
-} from "./posted-rows";
+import { loadStaffPostedContributionRows } from "./posted-rows";
 import type {
   PostedContributionRowsSourceClient,
   StaffPostedContributionRow,
@@ -392,7 +389,7 @@ async function loadContributionMissionaryLabels(
  * same gift always derives the same shared fields regardless of surface.
  */
 export async function loadSharedContributionRowInputs(
-  client: Pick<AdminSupabaseClient, "from">,
+  client: AdminSupabaseClient | Pick<AdminSupabaseClient, "from">,
   input: {
     tenantId: string;
     donations: SharedRowDonationSource[];
@@ -515,18 +512,14 @@ export async function loadSharedContributionRowInputs(
   );
 
   const fallbackPostedClient =
-    "rpc" in client && typeof client.rpc === "function"
-      ? asPostedContributionRowsClient(
-          client as unknown as PostedContributionRowsSourceClient,
-        )
+    "from" in client && "rpc" in client && typeof client.rpc === "function"
+      ? client
       : undefined;
 
   const postedRowsByDonationId =
     postedDonationIdList.length > 0
       ? await loadStaffPostedContributionRows(
-          input.postedClient
-            ? asPostedContributionRowsClient(input.postedClient)
-            : fallbackPostedClient,
+          input.postedClient ?? fallbackPostedClient,
           input.tenantId,
           postedDonationIdList,
         )

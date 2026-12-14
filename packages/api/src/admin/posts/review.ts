@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -51,14 +52,31 @@ export const POST = withOperation(
       p_post_id: params.data.postId,
     };
 
-    const { error } = await commandClient(sessionClient).rpc(
-      `${decision}_ministry_update`,
+    const { error } =
       decision === "approve"
-        ? { ...target, p_version: version }
+        ? await commandClient(sessionClient).rpc(
+            "approve_ministry_update",
+            rpcArgs("approve_ministry_update", {
+              ...target,
+              p_version: version ?? null,
+            }),
+          )
         : decision === "reject"
-          ? { ...target, p_version: version, p_reason: reason }
-          : { ...target, p_reason: reason },
-    );
+          ? await commandClient(sessionClient).rpc(
+              "reject_ministry_update",
+              rpcArgs("reject_ministry_update", {
+                ...target,
+                p_version: version ?? null,
+                p_reason: reason ?? null,
+              }),
+            )
+          : await commandClient(sessionClient).rpc(
+              "withdraw_ministry_update",
+              rpcArgs("withdraw_ministry_update", {
+                ...target,
+                p_reason: reason ?? null,
+              }),
+            );
 
     if (error?.code === "42501") {
       return NextResponse.json(

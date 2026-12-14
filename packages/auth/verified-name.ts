@@ -1,10 +1,11 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
 import { coreHostText, isCoreName } from "./core-names";
 
-import type { SiteFunctions } from "@asym/database/types";
+import type { Database, SiteFunctions } from "@asym/database/types";
 import type { NextRequest } from "next/server";
 
 type VerifiedHostRow =
@@ -78,18 +79,16 @@ const UNAVAILABLE = { kind: "unavailable" } as const;
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export function createVerifiedNameClient(): VerifiedNameClient | null {
+export function createVerifiedNameClient(): SupabaseClient<Database> | null {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
     return null;
   }
 
-  const client: VerifiedNameClient = createClient(url, key, {
+  return createClient<Database>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-
-  return client;
 }
 
 interface WellFormedRow {

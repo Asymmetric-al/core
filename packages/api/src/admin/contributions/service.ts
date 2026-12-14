@@ -16,12 +16,9 @@ import type {
   AdminContributionsSummary,
 } from "./types";
 import type { PostedContributionRowsSourceClient } from "../contribution-shared/posted-rows";
-import type {
-  AdminSupabaseFluentFilterBuilder,
-  SupabaseColumn,
-} from "../shared/supabase-filter-builder";
+import type { SupabaseColumn } from "../shared/supabase-filter-builder";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { Donation } from "@asym/database/types";
+import type { Tables } from "@asym/database/types";
 
 type AdminSupabase = AdminSupabaseClient;
 
@@ -118,7 +115,7 @@ export function expandContributionStatusFilters(
   return Array.from(new Set(expanded));
 }
 
-type DonationColumn = SupabaseColumn<Donation>;
+type DonationColumn = SupabaseColumn<Tables<"donations">>;
 
 const SORT_COLUMN_BY_FIELD = {
   giftDate: "gift_date",
@@ -179,16 +176,26 @@ async function resolveMatchingDonorIds(
   return Array.from(donorIds);
 }
 
-type ContributionQueryBuilder<TQuery> = AdminSupabaseFluentFilterBuilder<
-  Donation,
-  TQuery
->;
+function createBaseContributionQuery(
+  supabaseAdmin: AdminSupabase,
+  tenantId: string,
+) {
+  return supabaseAdmin
+    .from("donations")
+    .select(
+      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at",
+    )
+    .eq("tenant_id", tenantId)
+    .or(COUNTED_INTAKE_FILTER);
+}
 
-function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
-  query: TQuery,
+type ContributionQuery = ReturnType<typeof createBaseContributionQuery>;
+
+function applyBaseFilters(
+  query: ContributionQuery,
   params: AdminContributionsParams,
   directSearchableDonorIds: string[],
-): TQuery {
+): ContributionQuery {
   const { filters, search } = params;
 
   if (filters.statuses.length > 0) {
@@ -275,10 +282,10 @@ function applyBaseFilters<TQuery extends ContributionQueryBuilder<TQuery>>(
   return query;
 }
 
-function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
-  query: TQuery,
+function applyCursor(
+  query: ContributionQuery,
   params: AdminContributionsParams,
-): TQuery {
+): ContributionQuery {
   const { cursor, sort } = params;
 
   if (!cursor) {
@@ -442,13 +449,7 @@ async function fetchFilteredDonationRows(
     }
   }
 
-  let query = supabaseAdmin
-    .from("donations")
-    .select(
-      "id, tenant_id, donor_id, missionary_id, fund_id, amount, currency, status, donation_type, payment_method, is_recurring, recurring_interval, notes, stripe_payment_intent_id, gift_date, campaign_id, pledge_id, processed_at, completed_at, failed_at, error_code, error_message, stripe_charge_id, refunded_at, refund_amount, source, intake_format, created_at, updated_at",
-    )
-    .eq("tenant_id", tenantId)
-    .or(COUNTED_INTAKE_FILTER);
+  let query = createBaseContributionQuery(supabaseAdmin, tenantId);
 
   query = applyBaseFilters(query, params, matchingDonorIds);
 

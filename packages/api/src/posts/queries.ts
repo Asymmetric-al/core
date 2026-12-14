@@ -32,17 +32,21 @@ export async function getPostReactionStatus(
   ]);
 
   const likedSet = new Set(
-    (likesResult.data || []).map((like: { post_id: string }) => like.post_id),
+    (likesResult.data ?? []).flatMap((like) =>
+      like.post_id ? [like.post_id] : [],
+    ),
   );
 
   const prayedSet = new Set(
-    (prayersResult.data || []).map(
-      (prayer: { post_id: string }) => prayer.post_id,
+    (prayersResult.data ?? []).flatMap((prayer) =>
+      prayer.post_id ? [prayer.post_id] : [],
     ),
   );
 
   const firedSet = new Set(
-    (firesResult.data || []).map((fire: { post_id: string }) => fire.post_id),
+    (firesResult.data ?? []).flatMap((fire) =>
+      fire.post_id ? [fire.post_id] : [],
+    ),
   );
 
   return { likedSet, prayedSet, firedSet };

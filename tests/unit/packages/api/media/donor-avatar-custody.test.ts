@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 
+import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
+import type { Database } from "@asym/database/types";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
@@ -419,14 +421,19 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       maybeSingle: async () => ({ data: null, error: null }),
     };
 
+    const client = createClient<Database>(ORIGIN, "test-anon-key", {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
+
+    vi.spyOn(client, "from").mockReturnValue(chain as never);
+
     const res = await readMediaCustody(
       {
         tenantId: TENANT_A,
-        client: {
-          auth: {} as never,
-          from: () => chain as never,
-          rpc: vi.fn() as never,
-        },
+        client,
       },
       ASSET_A,
     );

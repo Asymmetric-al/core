@@ -4348,7 +4348,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     ...over,
   });
 
-  it("after a complete payment pass, probes and compares refunds then disputes from 120 days back, never the payments' 30-day bound", async () => {
+  it("probes refunds and disputes before a new payment pass, and after it completes compares refunds then disputes from 120 days back, never the payments' 30-day bound (D-18, AL-2681 reconciliation follow-up: a reversal pass in progress resumes before a new payment pass, so the probes come first)", async () => {
     const { rpc, calls } = fakeRpc([accountDue()], {
       compare_provider_payments: comparedPage,
       compare_provider_reversals: reversals(),
@@ -4364,9 +4364,9 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     expect(PROVIDER_REVERSAL_WINDOW_SECONDS).toBe(120 * 24 * 60 * 60);
     expect(calls.map((c) => c.fn).slice(-6)).toEqual([
       "reconcile_payment_account",
+      "compare_provider_reversals",
+      "compare_provider_reversals",
       "compare_provider_payments",
-      "compare_provider_reversals",
-      "compare_provider_reversals",
       "compare_provider_reversals",
       "compare_provider_reversals",
     ]);
@@ -4398,6 +4398,10 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       { p_account_id: ACCOUNT_ROW, p_page: { kind: "refund", position: true } },
       {
         p_account_id: ACCOUNT_ROW,
+        p_page: { kind: "dispute", position: true },
+      },
+      {
+        p_account_id: ACCOUNT_ROW,
         p_page: {
           kind: "refund",
           items: [refund("re_listed1")],
@@ -4407,10 +4411,6 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
           created_gte: refundGte,
           starting_after: null,
         },
-      },
-      {
-        p_account_id: ACCOUNT_ROW,
-        p_page: { kind: "dispute", position: true },
       },
       {
         p_account_id: ACCOUNT_ROW,
@@ -4479,7 +4479,7 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
     ]);
   });
 
-  it("compares no reversal when the payment pass did not complete, when the reader cannot list them, or when the account has no binding", async () => {
+  it("compares no reversal when the payment pass did not complete, when the reader cannot list them, or when the account has no binding (D-18, AL-2681 reconciliation follow-up: the position probes now come before the payment pass, so a probe is no comparison; nothing is listed and no page is compared)", async () => {
     const unfinished = fakeRpc([accountDue()], {
       compare_provider_payments: comparedPage,
       compare_provider_reversals: reversals(),
@@ -4517,9 +4517,17 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
         unfinished.rpc,
       ),
     );
-    expect(
-      unfinished.calls.some((c) => c.fn === "compare_provider_reversals"),
-    ).toBe(false);
+
+    const comparedPages = (base: ReturnType<typeof fakeRpc>) =>
+      base.calls.filter(
+        (c) =>
+          c.fn === "compare_provider_reversals" &&
+          !(c.args.p_page as ReversalPage).position,
+      );
+
+    expect(comparedPages(unfinished)).toEqual([]);
+    expect(read.listRefunds).not.toHaveBeenCalled();
+    expect(read.listDisputes).not.toHaveBeenCalled();
 
     const noBinding = fakeRpc([accountDue()], {
       compare_provider_payments: {
@@ -4529,12 +4537,14 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       compare_provider_reversals: reversals(),
     });
 
+    const unbound = reader();
+
     await runMoneySchedule(
-      deps({ paymentReader: () => reader() }, noBinding.rpc),
+      deps({ paymentReader: () => unbound }, noBinding.rpc),
     );
-    expect(
-      noBinding.calls.some((c) => c.fn === "compare_provider_reversals"),
-    ).toBe(false);
+    expect(comparedPages(noBinding)).toEqual([]);
+    expect(unbound.listRefunds).not.toHaveBeenCalled();
+    expect(unbound.listDisputes).not.toHaveBeenCalled();
 
     const paymentsOnly = fakeRpc([accountDue()], {
       compare_provider_payments: comparedPage,
@@ -4710,5 +4720,300 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       { stripeAccount: "acct_alpha1" },
     );
     expect(() => paymentReaderFor("sk_live_schedule_reader")).toThrow();
+  });
+});
+
+describe("AL-2681 reconciliation follow-up: a listed reversal with no creation time, and a reversal pass in progress", () => {
+  const accountDue = (): Due => ({
+    kind: "account",
+    id: ACCOUNT_ROW,
+    tenant_id: TENANT,
+    detail: "acct_alpha1",
+  });
+
+  const refund = (id: string) => ({
+    id,
+    object: "refund" as const,
+    status: "succeeded",
+    amount: 1500,
+    currency: "usd",
+    payment_intent: "pi_refunded1",
+    created: 1_895_000_000,
+  });
+
+  const dispute = (id: string) => ({
+    id,
+    object: "dispute" as const,
+    status: "needs_response",
+    amount: 2000,
+    currency: "usd",
+    payment_intent: "pi_disputed1",
+    livemode: false,
+    created: 1_895_000_000,
+  });
+
+  type ReversalPage = {
+    kind: string;
+    position?: boolean;
+    items?: unknown[];
+    complete?: boolean;
+    next_cursor?: string | null;
+    created_gte?: number;
+  };
+
+  type ListedFrom = { startingAfter?: string };
+
+  function storedPasses() {
+    const passes: Record<string, { cursor: string; gte: number }> = {};
+
+    const answer = (args: Record<string, unknown>) => {
+      const page = args.p_page as ReversalPage;
+
+      if (page.position) {
+        return {
+          data: {
+            outcome: "position",
+            kind: page.kind,
+            cursor: passes[page.kind]?.cursor ?? null,
+            created_gte: passes[page.kind]?.gte ?? null,
+          },
+          error: null,
+        };
+      }
+
+      if (page.complete) {
+        delete passes[page.kind];
+      } else {
+        passes[page.kind] = {
+          cursor: page.next_cursor!,
+          gte: page.created_gte!,
+        };
+      }
+
+      return {
+        data: {
+          outcome: "compared",
+          kind: page.kind,
+          compared: page.items!.length,
+          opened: [],
+          complete: page.complete,
+          cursor: page.complete ? null : page.next_cursor,
+        },
+        error: null,
+      };
+    };
+
+    return { passes, answer };
+  }
+
+  it("the reader refuses a listed refund or dispute with no creation time as a failed read, and the tick compares nothing from it", async () => {
+    createStripeClientMock.mockClear();
+
+    const refundsList = vi.fn(async () => ({
+      data: [{ ...refund("re_nocreated1"), created: null }],
+      has_more: false,
+    }));
+
+    const disputesList = vi.fn(async () => {
+      const { created: _created, ...rest } = dispute("dp_nocreated1");
+
+      return { data: [rest], has_more: false };
+    });
+
+    createStripeClientMock.mockReturnValue({
+      paymentIntents: {
+        list: vi.fn(async () => ({ data: [], has_more: false })),
+      },
+      refunds: { list: refundsList },
+      disputes: { list: disputesList },
+    } as never);
+
+    try {
+      const read = paymentReaderFor("sk_test_schedule_reader");
+
+      const refused = await read
+        .listRefunds("acct_alpha1", { createdGte: 1_880_000_000 })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(refused).toBeInstanceOf(Error);
+      expect((refused as Error).message).toMatch(/re_nocreated1/);
+      expect(classifyProviderReadFailure(refused)).toBe("read_failed");
+      await expect(
+        read.listDisputes("acct_alpha1", { createdGte: 1_880_000_000 }),
+      ).rejects.toThrow(/dp_nocreated1/);
+
+      const { rpc, calls } = fakeRpc([accountDue()], {
+        compare_provider_payments: comparedPage,
+        compare_provider_reversals: storedPasses().answer,
+      });
+
+      const result = await runMoneySchedule(
+        deps({ paymentReader: () => paymentReaderFor("sk_test_x") }, rpc),
+      );
+
+      expect(
+        calls.filter(
+          (c) =>
+            c.fn === "compare_provider_reversals" &&
+            !(c.args.p_page as ReversalPage).position,
+        ),
+      ).toEqual([]);
+
+      const part = result.parts.find((p) => p.part === "reconciliation");
+      expect(part).toMatchObject({ handled: 0, failures: 1 });
+      expect(part?.error).toMatch(/re_nocreated1/);
+      expect(part?.error).not.toMatch(/^comparison_/);
+    } finally {
+      createStripeClientMock.mockReset();
+      createStripeClientMock.mockReturnValue({});
+    }
+  });
+
+  it("tick 1 completes the payment pass and leaves the refund pass deferred with a cursor; tick 2 resumes that refund listing before any payment listing, and lists no payment when its budget ends inside the refund pass", async () => {
+    const stored = storedPasses();
+    const order: string[] = [];
+    let now = 0;
+    let page = 0;
+
+    const list = vi.fn(async () => {
+      order.push("payments");
+
+      return { payments: [], hasMore: false };
+    });
+
+    const listRefunds = vi.fn(async (_account: string, at: ListedFrom) => {
+      order.push(`refunds from ${at.startingAfter ?? "the start"}`);
+      now += 31_000;
+      page += 1;
+
+      return { items: [refund(`re_page${page}`)], hasMore: true };
+    });
+
+    const listDisputes = vi.fn(async (_account: string, at: ListedFrom) => {
+      order.push(`disputes from ${at.startingAfter ?? "the start"}`);
+
+      return { items: [dispute("dp_page1")], hasMore: false };
+    });
+
+    const tick = async () => {
+      now = 0;
+      order.length = 0;
+
+      const { rpc } = fakeRpc([accountDue()], {
+        compare_provider_payments: comparedPage,
+        compare_provider_reversals: stored.answer,
+      });
+
+      return await runMoneySchedule(
+        deps(
+          {
+            clock: () => now,
+            budgetMs: 45_000,
+            readerDeadlineMs: 10_000,
+            databaseDeadlineMs: 5000,
+            paymentReader: () => ({ list, listRefunds, listDisputes }),
+          },
+          rpc,
+        ),
+      );
+    };
+
+    const first = await tick();
+
+    expect(order).toEqual(["payments", "refunds from the start"]);
+    expect(stored.passes.refund).toMatchObject({ cursor: "re_page1" });
+    expect(first.parts.find((p) => p.part === "reconciliation")).toMatchObject({
+      handled: 0,
+      failures: 0,
+      deferred: 1,
+    });
+
+    const window = stored.passes.refund!.gte;
+    const second = await tick();
+
+    expect(order).toEqual(["refunds from re_page1"]);
+    expect(list).toHaveBeenCalledOnce();
+    expect(listRefunds.mock.calls[1]![1]).toEqual({
+      startingAfter: "re_page1",
+      createdGte: window,
+    });
+    expect(stored.passes.refund).toEqual({ cursor: "re_page2", gte: window });
+    expect(second.parts.find((p) => p.part === "reconciliation")).toMatchObject(
+      { handled: 0, failures: 0, deferred: 1 },
+    );
+
+    listRefunds.mockImplementationOnce(
+      async (_account: string, at: ListedFrom) => {
+        order.push(`refunds from ${at.startingAfter ?? "the start"}`);
+
+        return { items: [refund("re_last")], hasMore: false };
+      },
+    );
+
+    const third = await tick();
+
+    expect(order).toEqual([
+      "refunds from re_page2",
+      "payments",
+      "disputes from the start",
+    ]);
+    expect(stored.passes).toEqual({});
+    expect(third.parts.find((p) => p.part === "reconciliation")).toMatchObject({
+      handled: 1,
+      failures: 0,
+      deferred: 0,
+    });
+  });
+
+  it("a payment pass in progress still resumes first, before a reversal pass in progress", async () => {
+    const stored = storedPasses();
+    stored.passes.refund = { cursor: "re_held1", gte: 1_880_000_000 };
+    const order: string[] = [];
+
+    const { rpc } = fakeRpc([accountDue()], {
+      reconcile_payment_account: {
+        data: {
+          outcome: "in_line",
+          binding_status: "active",
+          payments_cursor: "pi_held1",
+          payments_window_from: 1_890_000_000,
+          tenant_id: TENANT,
+        },
+        error: null,
+      },
+      compare_provider_payments: comparedPage,
+      compare_provider_reversals: stored.answer,
+    });
+
+    const listed =
+      (name: string) => async (_account: string, at: ListedFrom) => {
+        order.push(`${name} from ${at.startingAfter ?? "the start"}`);
+
+        return name === "payments"
+          ? { payments: [], hasMore: false }
+          : { items: [], hasMore: false };
+      };
+
+    await runMoneySchedule(
+      deps(
+        {
+          paymentReader: () => ({
+            list: vi.fn(listed("payments")) as never,
+            listRefunds: vi.fn(listed("refunds")) as never,
+            listDisputes: vi.fn(listed("disputes")) as never,
+          }),
+        },
+        rpc,
+      ),
+    );
+
+    expect(order).toEqual([
+      "payments from pi_held1",
+      "refunds from re_held1",
+      "disputes from the start",
+    ]);
   });
 });

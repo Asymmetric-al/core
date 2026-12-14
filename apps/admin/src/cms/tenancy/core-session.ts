@@ -13,12 +13,11 @@ import { createServerClient } from "@supabase/ssr";
 
 import { readEditingActor } from "../access/tenant-context";
 
+import type { ServerSupabaseClient } from "@asym/database/supabase/server";
+import type { Database } from "@asym/database/types";
 import type { PayloadRequest } from "payload";
 
-type CoreSessionClient = Pick<
-  ReturnType<typeof createServerClient>,
-  "auth" | "from" | "rpc"
->;
+type CoreSessionClient = ServerSupabaseClient;
 
 export type CoreSession = {
   client: CoreSessionClient;
@@ -82,7 +81,7 @@ export async function openCoreSession(
     return null;
   }
 
-  const client = (dependencies.createClient ?? createServerClient)(
+  const client = (dependencies.createClient ?? createServerClient)<Database>(
     url,
     anonKey,
     {
@@ -140,13 +139,11 @@ export async function readMediaCustody(
     return { kind: "missing" };
   }
 
-  const row = data as Partial<MediaCustody>;
-
   if (
-    typeof row.id !== "string" ||
-    typeof row.tenant_id !== "string" ||
-    typeof row.status !== "string" ||
-    row.tenant_id.toLowerCase() !== session.tenantId.toLowerCase()
+    typeof data.id !== "string" ||
+    typeof data.tenant_id !== "string" ||
+    typeof data.status !== "string" ||
+    data.tenant_id.toLowerCase() !== session.tenantId.toLowerCase()
   ) {
     return { kind: "unreadable" };
   }
@@ -154,19 +151,12 @@ export async function readMediaCustody(
   return {
     kind: "found",
     asset: {
-      id: row.id.toLowerCase(),
-      tenant_id: row.tenant_id.toLowerCase(),
-      status: row.status,
+      id: data.id.toLowerCase(),
+      tenant_id: data.tenant_id.toLowerCase(),
+      status: data.status,
     },
   };
 }
-
-type MissionarySubjectRow = {
-  id: string;
-  public_name: string | null;
-  security_level: string | null;
-  security_level_source: string | null;
-};
 
 export async function readMissionary(
   session: CoreSession,
@@ -191,7 +181,7 @@ export async function readMissionary(
     throw new Error("Core could not check the missionary.");
   }
 
-  const row = ((data ?? []) as MissionarySubjectRow[]).find(
+  const row = (data ?? []).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
 
@@ -208,16 +198,6 @@ export async function readMissionary(
     securityLevelSource: row.security_level_source ?? null,
   };
 }
-
-type FundSubjectRow = {
-  id: string;
-  public_name: string | null;
-  public_description: string | null;
-  is_active: boolean | null;
-  missionary_id: string | null;
-  worker_security_level: string | null;
-  worker_security_level_source: string | null;
-};
 
 export async function readFund(
   session: CoreSession,
@@ -240,7 +220,7 @@ export async function readFund(
     throw new Error("Core could not check the fund.");
   }
 
-  const row = ((data ?? []) as FundSubjectRow[]).find(
+  const row = (data ?? []).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
 
@@ -277,7 +257,7 @@ export async function readPublishHosts(
   }
 
   if (Array.isArray(data)) {
-    for (const row of data as { host?: unknown }[]) {
+    for (const row of data) {
       const normalized =
         typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
 
@@ -311,7 +291,7 @@ export async function readLiveSitePages(
   const paths = new Map<string, string>();
 
   if (Array.isArray(data)) {
-    for (const row of data as { doc_id?: unknown; path?: unknown }[]) {
+    for (const row of data) {
       if (
         typeof row?.doc_id === "string" &&
         row.doc_id.length > 0 &&

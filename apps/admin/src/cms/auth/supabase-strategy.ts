@@ -10,10 +10,7 @@ import {
   listE2EAuthAssignments,
   resolveActiveAssignment,
 } from "@asym/auth/principal";
-import type {
-  ActiveAssignment,
-  AssignmentRpcClient,
-} from "@asym/auth/principal";
+import type { ActiveAssignment } from "@asym/auth/principal";
 import {
   ASSIGNMENT_HEADER,
   isNameGenerationRefused,
@@ -48,7 +45,7 @@ import { readWebStudioTenantCookie } from "../web-studio-tenant-cookie";
 import { markWebStudioRefusal } from "./web-studio-refusal";
 import type { WebStudioRefusal } from "./web-studio-refusal";
 
-import type { StaffSubrole } from "@asym/database/types";
+import type { Database, StaffSubrole } from "@asym/database/types";
 import type { AuthStrategy, BasePayload } from "payload";
 
 const STRATEGY_NAME = "supabase-session";
@@ -383,7 +380,7 @@ export function createWebStudioCallerResolver(
       return (await e2e()) ?? refuse("no_session");
     }
 
-    const supabase = createSupabaseClient(
+    const supabase = createSupabaseClient<Database>(
       supabaseURL,
       supabaseAnonKey,
       sessionCookieClient(policy, { getAll: () => requestCookies }).options,
@@ -425,7 +422,7 @@ export function createWebStudioCallerResolver(
 
     const resolution = await resolveActiveAssignment(
       { ...narrowing, userId: supabaseUser.id },
-      createRpcAssignmentReader(supabase as unknown as AssignmentRpcClient),
+      createRpcAssignmentReader(supabase),
     );
 
     if (!resolution.ok) {

@@ -6,40 +6,26 @@ import {
 } from "@asym/api/eve/sandbox";
 import { defineTool } from "eve/tools";
 import { writeFile } from "eve/tools/defaults";
+import { z } from "zod";
 
 import { resolveSandboxClientContext } from "../../src/session-client-registry";
 
-interface WriteFileInput {
-  content: string;
-  filePath: string;
-}
-
-function parseWriteFileInput(input: unknown): WriteFileInput | null {
-  if (
-    typeof input === "object" &&
-    input !== null &&
-    "content" in input &&
-    typeof input.content === "string" &&
-    "filePath" in input &&
-    typeof input.filePath === "string"
-  ) {
-    return { content: input.content, filePath: input.filePath };
-  }
-
-  return null;
-}
+const writeFileInput = z.object({ content: z.string(), filePath: z.string() });
 
 export function createEveWriteFileTool(
-  executeWriteFile: typeof writeFile.execute = writeFile.execute,
+  executeWriteFile: typeof writeFile.execute = (toolInput, ctx) =>
+    writeFile.execute(toolInput, ctx),
 ) {
   return defineTool({
     ...writeFile,
     approval({ toolInput }) {
-      const input = parseWriteFileInput(toolInput);
+      const parsed = writeFileInput.safeParse(toolInput);
 
-      if (!input) {
+      if (!parsed.success) {
         return { type: "denied", reason: "Invalid sandbox file input." };
       }
+
+      const input = parsed.data;
 
       const scan = scanEveSandboxWrite({
         content: input.content,
@@ -57,11 +43,13 @@ export function createEveWriteFileTool(
       return scan.requiresApproval ? "user-approval" : "not-applicable";
     },
     async execute(rawInput, ctx) {
-      const input = parseWriteFileInput(rawInput);
+      const parsed = writeFileInput.safeParse(rawInput);
 
-      if (!input) {
+      if (!parsed.success) {
         throw new Error("Invalid sandbox file input.");
       }
+
+      const input = parsed.data;
 
       const scan = scanEveSandboxWrite({
         content: input.content,
