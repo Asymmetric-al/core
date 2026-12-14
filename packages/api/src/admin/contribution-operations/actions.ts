@@ -11,7 +11,6 @@ import {
   executeApproveStagedGift,
   executeCorrection,
   executeDonorRelink,
-  executeRefund,
   executeResendReceipt,
 } from "./action-handlers";
 import {
@@ -44,9 +43,16 @@ export async function executeContributionAction<TContribution = unknown>(
     isApprovalRequestAction(commandActionType(rawInput)) &&
     requiresCorrectionApproval(rawInput);
 
-  assertActorPermissions(rawInput, policy, {
+  assertActorPermissions(rawInput, {
     requiresApproval: actionRequiresApproval,
   });
+
+  if (commandActionType(rawInput) === "refund") {
+    throw new ApiHttpError(
+      410,
+      "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.",
+    );
+  }
 
   const input = normalizeActionInput(
     await applyApprovedCorrectionRequest(rawInput),
@@ -68,7 +74,10 @@ export async function executeContributionAction<TContribution = unknown>(
     }
 
     case "refund": {
-      return await executeRefund(input);
+      throw new ApiHttpError(
+        410,
+        "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.",
+      );
     }
 
     case "amount_correction":

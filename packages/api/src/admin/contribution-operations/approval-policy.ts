@@ -83,6 +83,10 @@ export function correctionRequiresApproval(input: {
 }): boolean {
   const { actionType, policy } = input;
 
+  if (actionType === "donor_relink") {
+    return false;
+  }
+
   if (policy.strongerApprovalCategories.includes(actionType)) {
     return true;
   }
