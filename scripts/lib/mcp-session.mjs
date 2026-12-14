@@ -1,3 +1,7 @@
+import { McpHttpError } from "./mcp-http-error.mjs";
+
+export { McpHttpError } from "./mcp-http-error.mjs";
+
 // Protocol policy is owned by Core agent tooling. Recheck these versions on
 // each MCP executable/server upgrade; legacy is negotiated, never assumed.
 export const MCP_MODERN_VERSIONS = Object.freeze(["2026-07-28"]);
@@ -13,15 +17,9 @@ export class McpRpcError extends Error {
     super(
       `MCP JSON-RPC error (${typeof code === "number" ? code : "unknown"})`,
     );
+    this.name = "McpRpcError";
     this.code = code;
     this.data = data;
-    this.status = status;
-  }
-}
-
-export class McpHttpError extends Error {
-  constructor(method, status) {
-    super(`${method} HTTP ${status}`);
     this.status = status;
   }
 }
@@ -89,7 +87,9 @@ export async function createMcpSession({
             : undefined;
 
         if (!next) {
-          throw new Error("No mutually supported modern MCP protocol version");
+          throw new Error("No mutually supported modern MCP protocol version", {
+            cause: error,
+          });
         }
 
         protocol = next;
@@ -130,22 +130,23 @@ export async function createMcpSession({
       if (!MCP_LEGACY_VERSIONS.includes(initialized?.protocolVersion)) {
         throw new Error(
           "Server negotiated an unsupported MCP protocol version",
+          { cause: error },
         );
       }
 
-      protocol = initialized.protocolVersion;
+      const legacyProtocol = initialized.protocolVersion;
       await request("notifications/initialized", undefined, {
-        protocol,
+        protocol: legacyProtocol,
         notification: true,
       });
 
       return {
         mode: "legacy",
-        protocol,
+        protocol: legacyProtocol,
         capabilities: initialized.capabilities,
         serverInfo: initialized.serverInfo,
         rpc: (method, params, notification = false) =>
-          request(method, params, { protocol, notification }),
+          request(method, params, { protocol: legacyProtocol, notification }),
       };
     }
   }

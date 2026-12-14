@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { transactionTracker } from "../lib/migration-lock-state.mjs";
 import {
@@ -483,6 +483,14 @@ function readPrivileges(tokens) {
   return privileges;
 }
 
+function readBulkKind(tokens) {
+  if (take(tokens, "all", "tables", "in", "schema")) {
+    return "table";
+  }
+
+  return take(tokens, "all", "sequences", "in", "schema") ? "sequence" : null;
+}
+
 function readAccess(tokens, state, revoke) {
   const optionOnly = revoke && take(tokens, "grant", "option", "for");
   const privileges = readPrivileges(tokens);
@@ -491,11 +499,7 @@ function readAccess(tokens, state, revoke) {
     return;
   }
 
-  const bulk = take(tokens, "all", "tables", "in", "schema")
-    ? "table"
-    : take(tokens, "all", "sequences", "in", "schema")
-      ? "sequence"
-      : null;
+  const bulk = readBulkKind(tokens);
 
   const kind =
     bulk ??

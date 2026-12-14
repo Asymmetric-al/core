@@ -2,7 +2,6 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { authMailEnvFromStatus, statusArguments } from "./run-auth-mail.mjs";
 

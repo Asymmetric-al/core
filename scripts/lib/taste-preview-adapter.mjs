@@ -8,6 +8,9 @@ const overlayRoot = fileURLToPath(
   new URL("../refresh-overlays/", import.meta.url),
 );
 
+const hasControlCharacter = (text) =>
+  [...text].some((character) => character.codePointAt(0) < 0x20);
+
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 
 async function regular(root, relative, optional = false) {
@@ -19,7 +22,8 @@ async function regular(root, relative, optional = false) {
         !part ||
         part === "." ||
         part === ".." ||
-        /[\\:\u0000-\u001F\u007F]/u.test(part),
+        /[\\:\u007F]/u.test(part) ||
+        hasControlCharacter(part),
     )
   ) {
     throw new Error("Unsafe taste preview adapter path");

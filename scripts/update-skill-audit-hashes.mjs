@@ -14,7 +14,6 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { formatSource } from "./lib/format-source.mts";
 
 const defaultRoot = path.resolve(import.meta.dirname, "..");
@@ -196,7 +195,13 @@ async function main() {
   await updateHashes(repoRoot, names);
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+async function runCli() {
+  try {
+    await main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+runCli();

@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
@@ -58,9 +57,13 @@ function readJsonFile(relativePath) {
 }
 
 function getPathValue(value, dottedPath) {
-  return dottedPath
-    .split(".")
-    .reduce((current, part) => current?.[part], value);
+  let current = value;
+
+  for (const part of dottedPath.split(".")) {
+    current = current?.[part];
+  }
+
+  return current;
 }
 
 function expectedLabel(value) {

@@ -35,6 +35,24 @@ const scope = [
 
 const adverseScenario = "An unresolved P24-01 contract-check fixture scenario";
 
+function gitEnvironment() {
+  // Preserve executable/OS transport only; Git overrides and credentials stay excluded.
+  const env = {};
+
+  if (process.env.PATH !== undefined) {
+    env.PATH = process.env.PATH;
+  }
+
+  if (process.platform === "win32" && process.env.SystemRoot !== undefined) {
+    env.SystemRoot = process.env.SystemRoot;
+  }
+
+  env.GIT_CONFIG_NOSYSTEM = "1";
+  env.GIT_CONFIG_GLOBAL = process.platform === "win32" ? "NUL" : "/dev/null";
+
+  return env;
+}
+
 function git(args, { bytes = false } = {}) {
   return execFileSync(
     "git",
@@ -53,15 +71,7 @@ function git(args, { bytes = false } = {}) {
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
       // Git identity must not be redirected by caller Git configuration or credentials.
-      env: {
-        // Preserve executable/OS transport only; Git overrides and credentials stay excluded.
-        ...(process.env.PATH === undefined ? {} : { PATH: process.env.PATH }),
-        ...(process.platform === "win32" && process.env.SystemRoot !== undefined
-          ? { SystemRoot: process.env.SystemRoot }
-          : {}),
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
-      },
+      env: gitEnvironment(),
     },
   );
 }
@@ -98,6 +108,14 @@ function ownedBytes(relative) {
   return readFileSync(filename, {
     flag: constants.O_RDONLY | constants.O_NOFOLLOW,
   });
+}
+
+function compareText(left, right) {
+  if (left < right) {
+    return -1;
+  }
+
+  return left > right ? 1 : 0;
 }
 
 function ownedFile(relative) {
@@ -189,7 +207,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
       );
     }
 
-    function cleanProof() {
+    const cleanProof = () => {
       for (const file of executedCode) {
         try {
           ownedFile(file);
@@ -370,7 +388,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
           "Retry from an unchanged committed candidate.",
         );
       }
-    }
+    };
 
     cleanProof();
 
@@ -550,12 +568,11 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
     }
   }
 
-  manifest.diagnostics.sort((a, b) =>
-    a.file < b.file
-      ? -1
-      : a.file > b.file
-        ? 1
-        : a.line - b.line || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0),
+  manifest.diagnostics.sort(
+    (a, b) =>
+      compareText(a.file, b.file) ||
+      a.line - b.line ||
+      compareText(a.code, b.code),
   );
   console.log(JSON.stringify(manifest));
 

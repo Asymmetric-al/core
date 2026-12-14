@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { z } from "zod";
 
@@ -130,6 +130,17 @@ export function runSuites(suites, run) {
   }
 
   for (const { profile, files } of batches.values()) {
+    const options = {
+      env: { ...process.env, ASYM_LOCAL_STACK_SUITE_PROFILE: profile },
+      stdio: ["inherit", "inherit", "inherit", "pipe"],
+      encoding: "utf-8",
+      shell: false,
+    };
+
+    if (["operator", "signIn"].includes(profile)) {
+      options.timeout = 600_000;
+    }
+
     const result = run(
       process.execPath,
       [
@@ -139,15 +150,7 @@ export function runSuites(suites, run) {
         batchArgument,
         ...files,
       ],
-      {
-        env: { ...process.env, ASYM_LOCAL_STACK_SUITE_PROFILE: profile },
-        stdio: ["inherit", "inherit", "inherit", "pipe"],
-        encoding: "utf-8",
-        shell: false,
-        ...(["operator", "signIn"].includes(profile)
-          ? { timeout: 600_000 }
-          : {}),
-      },
+      options,
     );
 
     const passingFiles = new Set(

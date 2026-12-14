@@ -42,9 +42,9 @@ function sections(markdown) {
 export function companionProblems(markdown, properties) {
   const found = sections(markdown);
 
-  const problems = COMPANION_HEADINGS.filter(
-    (heading) => !found.has(heading),
-  ).map((heading) => `missing heading "## ${heading}"`);
+  const problems = COMPANION_HEADINGS.flatMap((heading) =>
+    found.has(heading) ? [] : [`missing heading "## ${heading}"`],
+  );
 
   const requireName = (heading, name) => {
     const body = found.get(heading);

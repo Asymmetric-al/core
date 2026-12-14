@@ -21,7 +21,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { queryJson } from "./lib/postgres.mjs";
 
@@ -188,7 +187,13 @@ FROM items;`;
 export function buildFingerprint(entries) {
   const sorted = [...entries]
     .map(([key, def]) => [String(key), def === null ? "" : String(def)])
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    .sort(([a], [b]) => {
+      if (a < b) {
+        return -1;
+      }
+
+      return a > b ? 1 : 0;
+    });
 
   const duplicate = sorted.find(([key], i) => sorted[i - 1]?.[0] === key);
 
@@ -218,7 +223,7 @@ export function captureFingerprint({ databaseUrl, query = queryJson }) {
   });
 
   if (!Array.isArray(entries)) {
-    throw new Error("The fingerprint query returned no list.");
+    throw new TypeError("The fingerprint query returned no list.");
   }
 
   return buildFingerprint(entries);
@@ -314,7 +319,7 @@ export function readFingerprint(file) {
   const parsed = JSON.parse(readFileSync(file, "utf-8"));
 
   if (!Array.isArray(parsed?.entries)) {
-    throw new Error(`${file} is not a fingerprint.`);
+    throw new TypeError(`${file} is not a fingerprint.`);
   }
 
   return { ...buildFingerprint(parsed.entries), version: parsed.version };

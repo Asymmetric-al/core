@@ -74,9 +74,9 @@ const conninfoValue = (value) =>
  * start psql through runPsqlQuery or spawnPsql, which run
  * requirePsqlHonoursRequireAuth first for a hosted address.
  *
- * @param {string} databaseUrl
- * @param {Readonly<Record<string, string | undefined>>} [baseEnv]
- * @returns {{ connection: string; env: NodeJS.ProcessEnv }}
+ * @param {string} databaseUrl The Postgres address to connect to.
+ * @param {Readonly<Record<string, string | undefined>>} [baseEnv] The environment psql would inherit.
+ * @returns {{ connection: string; env: NodeJS.ProcessEnv }} The connection argument and the environment to start psql with.
  */
 export function psqlConnection(databaseUrl, baseEnv = process.env) {
   let url;
@@ -224,14 +224,19 @@ export function spawnPsql({
     });
   }
 
-  // -X: a ~/.psqlrc or a PSQLRC file could otherwise \connect elsewhere (H11).
-  return spawnSync(psqlBin, [connection, "-X", ...args], {
+  const options = {
     cwd,
     env,
     shell: false,
     stdio: input === undefined ? "inherit" : ["pipe", "inherit", "inherit"],
-    ...(input === undefined ? {} : { input }),
-  });
+  };
+
+  if (input !== undefined) {
+    options.input = input;
+  }
+
+  // -X: a ~/.psqlrc or a PSQLRC file could otherwise \connect elsewhere (H11).
+  return spawnSync(psqlBin, [connection, "-X", ...args], options);
 }
 
 export const WIN32_PSQL_ARG_THRESHOLD = 16_384;
@@ -281,14 +286,19 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
 
   const invocation = buildPsqlQueryInvocation({ connection, sql });
 
-  const result = spawnSync(psqlBin, invocation.args, {
+  const options = {
     cwd,
     env,
     encoding: "utf-8",
     shell: false,
     maxBuffer: 256 * 1024 * 1024,
-    ...(invocation.input === undefined ? {} : { input: invocation.input }),
-  });
+  };
+
+  if (invocation.input !== undefined) {
+    options.input = invocation.input;
+  }
+
+  const result = spawnSync(psqlBin, invocation.args, options);
 
   if (result.error) {
     throw new Error(`could not run psql: ${result.error.message}`);

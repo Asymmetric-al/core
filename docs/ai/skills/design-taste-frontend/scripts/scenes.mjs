@@ -11,7 +11,7 @@
 // Exit code 0 = every scene ran; 1 = a scene never started, fell back to rest on desktop, or the page
 // logged errors. Zero dependencies: drives an installed Chrome/Edge/Chromium. Node 22+.
 import { mkdirSync } from "node:fs";
-import { resolve, join, relative } from "node:path";
+import path from "node:path";
 import {
   requirePreviewUrl,
   sceneScreenshotName,
@@ -34,7 +34,7 @@ const flag = (k, d) => {
   return v;
 };
 
-const outDir = resolve(flag("out", ".taste-skill/scenes"));
+const outDir = path.resolve(flag("out", ".taste-skill/scenes"));
 
 const STEPS = Math.max(2, +flag("steps", 10));
 const WAIT = +flag("wait", 900);
@@ -65,7 +65,7 @@ const browser = await Browser.launch();
 const helper = await browser.newPage({ width: 1600, height: 1000 });
 const problems = [];
 
-async function sheet(frames, labels, cellW, cellH, cols, path) {
+async function sheet(frames, labels, cellW, cellH, cols, file) {
   const rows = Math.ceil(frames.length / cols);
   await helper.setViewport({
     width: cols * cellW,
@@ -79,7 +79,7 @@ async function sheet(frames, labels, cellW, cellH, cols, path) {
     cellH,
     cols,
   });
-  await helper.screenshot({ path, quality: 78 });
+  await helper.screenshot({ path: file, quality: 78 });
 }
 
 const SCENES = `[...document.querySelectorAll(${JSON.stringify(only || "section.scene, .scene[data-scene]")})].map((el, i) => { const r = el.getBoundingClientRect(); return { id: el.id || el.dataset.scene || ('scene-' + (i + 1)), top: Math.round(r.top + scrollY), height: Math.round(r.height), live: el.classList.contains('is-live'), rest: el.classList.contains('is-rest') }; })`;
@@ -87,12 +87,22 @@ const SCENES = `[...document.querySelectorAll(${JSON.stringify(only || "section.
 const go = (y) =>
   `(() => { const y = ${y}; if (window.Stage && Stage.lenis) Stage.lenis.scrollTo(y, { immediate: true, force: true }); else window.scrollTo(0, y); return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`;
 
-const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
+const rel = (p) => path.relative(process.cwd(), p).split("\\").join("/");
+
+const sceneState = (sc) => {
+  if (sc.live) {
+    return "running";
+  }
+
+  return sc.rest ? "finished composition" : "not started";
+};
 
 async function run(label, vp) {
   const page = await browser.newPage(vp);
   await page.goto(url, { timeoutMs: 40_000, settleMs: 1200 });
-  await page.eval("document.fonts.ready.then(() => true)").catch(() => {});
+  await page
+    .eval("document.fonts.ready.then(() => true)")
+    .catch(() => undefined);
   await sleep(500);
   const scenes = await page.eval(SCENES);
 
@@ -130,7 +140,7 @@ async function run(label, vp) {
     ];
 
     for (const p of points) {
-      await page.eval(go(Math.round(p.y))).catch(() => {});
+      await page.eval(go(Math.round(p.y))).catch(() => undefined);
       await sleep(WAIT);
       frames.push(await page.screenshot({ quality: 72 }));
       labels.push(`${sc.id} ${p.l}`);
@@ -139,16 +149,16 @@ async function run(label, vp) {
     const cw = vp.width >= 1000 ? 480 : 240;
     const ch = Math.round((cw * H) / vp.width);
 
-    const path = join(outDir, sceneScreenshotName(sceneIndex, label));
-    await sheet(frames, labels, cw, ch, vp.width >= 1000 ? 4 : 7, path);
+    const sheetPath = path.join(outDir, sceneScreenshotName(sceneIndex, label));
+    await sheet(frames, labels, cw, ch, vp.width >= 1000 ? 4 : 7, sheetPath);
     console.log(
-      `${label.padEnd(8)} ${sc.id}: ${(sc.height / H).toFixed(1)} screens tall, ${sc.live ? "running" : sc.rest ? "finished composition" : "not started"} → ${rel(path)}`,
+      `${label.padEnd(8)} ${sc.id}: ${(sc.height / H).toFixed(1)} screens tall, ${sceneState(sc)} → ${rel(sheetPath)}`,
     );
   }
 
   if (label === "desktop" && scenes.length) {
     // frame timing while the page is wheeled through its scenes
-    await page.eval(go(Math.max(0, scenes[0].top - H))).catch(() => {});
+    await page.eval(go(Math.max(0, scenes[0].top - H))).catch(() => undefined);
     await sleep(400);
     await page.eval(
       `(() => { window.__f = []; let last = performance.now(); const tick = (t) => { window.__f.push(t - last); last = t; if (window.__f.length < 600) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`,
@@ -162,7 +172,7 @@ async function run(label, vp) {
     );
     await sleep(600);
     const f = await page.eval("window.__f.slice(2)");
-    const sorted = f.slice().sort((a, b) => a - b);
+    const sorted = [...f].sort((a, b) => a - b);
     console.log(
       `smoothness: ${f.length} frames, median ${(sorted[Math.floor(f.length / 2)] || 0).toFixed(1)} ms, ${f.filter((d) => d > 34).length} over 34 ms (headless timing is rough; a handful is normal)`,
     );
@@ -194,16 +204,23 @@ try {
   const frames = [];
   const labels = [];
 
-  for (let y = 0, k = 0; y < h && k < 16; y += 900, k++) {
+  for (let k = 0, y = 0; y < h && k < 16; y += 900, k++) {
     await rp.eval(`window.scrollTo(0, ${y})`);
     await sleep(350);
     frames.push(await rp.screenshot({ quality: 70 }));
     labels.push(`reduced motion, screen ${k + 1}`);
   }
 
-  await sheet(frames, labels, 360, 225, 4, join(outDir, "reduced-desktop.jpg"));
+  await sheet(
+    frames,
+    labels,
+    360,
+    225,
+    4,
+    path.join(outDir, "reduced-desktop.jpg"),
+  );
   console.log(
-    `reduced  ${frames.length} screens → ${rel(join(outDir, "reduced-desktop.jpg"))}`,
+    `reduced  ${frames.length} screens → ${rel(path.join(outDir, "reduced-desktop.jpg"))}`,
   );
   await rp.close();
 } finally {

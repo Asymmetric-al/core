@@ -13,7 +13,6 @@ import {
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
@@ -73,6 +72,19 @@ export type ProofSettings = {
   accounts: Record<AccountName, string>;
 };
 
+function accountIdFrom(env: NodeJS.ProcessEnv, name: AccountName): string {
+  const variable = ACCOUNT_VARIABLES[name];
+  const value = (env[variable] ?? "").trim();
+
+  if (!ACCOUNT_ID.test(value)) {
+    throw new Error(
+      `${variable} must name the TEST connected account ${name} (acct_...)`,
+    );
+  }
+
+  return value;
+}
+
 export function readProofSettings(env: NodeJS.ProcessEnv): ProofSettings {
   if (env[PROOF_FLAG] !== "1") {
     throw new Error(
@@ -93,22 +105,11 @@ export function readProofSettings(env: NodeJS.ProcessEnv): ProofSettings {
     );
   }
 
-  const accounts = {} as Record<AccountName, string>;
-
-  for (const [name, variable] of Object.entries(ACCOUNT_VARIABLES) as [
-    AccountName,
-    string,
-  ][]) {
-    const value = (env[variable] ?? "").trim();
-
-    if (!ACCOUNT_ID.test(value)) {
-      throw new Error(
-        `${variable} must name the TEST connected account ${name} (acct_...)`,
-      );
-    }
-
-    accounts[name] = value;
-  }
+  const accounts = {
+    A1: accountIdFrom(env, "A1"),
+    A2: accountIdFrom(env, "A2"),
+    B1: accountIdFrom(env, "B1"),
+  };
 
   return { secretKey, publishableKey, accounts };
 }
@@ -147,6 +148,13 @@ export function evidencePath(root: string, at: Date): string {
   return path.join(root, ".e2e-logs", "giving-stripe-test", stamp);
 }
 
+function errorCode(error: unknown): string | undefined {
+  const failure: NodeJS.ErrnoException | undefined =
+    error instanceof Error ? error : undefined;
+
+  return failure?.code;
+}
+
 const EVIDENCE_TRIES = 100;
 
 export function createEvidenceDir(root: string, at: Date): string {
@@ -159,7 +167,7 @@ export function createEvidenceDir(root: string, at: Date): string {
     try {
       mkdirSync(dir);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      if (errorCode(error) === "EEXIST") {
         continue;
       }
 
@@ -178,7 +186,18 @@ export function createEvidenceDir(root: string, at: Date): string {
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-export type StripeGet = (path: string, account?: string) => Promise<unknown>;
+export type StripeAnswer =
+  | string
+  | number
+  | boolean
+  | null
+  | StripeAnswer[]
+  | { [key: string]: StripeAnswer };
+
+export type StripeGet = (
+  path: string,
+  account?: string,
+) => Promise<StripeAnswer>;
 
 const KEYED_BY_THE_ANSWER = "metadata";
 
@@ -189,7 +208,7 @@ function fieldOf(at: readonly PropertyKey[], whole: string): string {
   return kept.map(String).join(".") || whole;
 }
 
-function parseShape<T>(
+function parseProofValue<T>(
   schema: z.ZodType<T>,
   value: unknown,
   what: string,
@@ -215,7 +234,7 @@ export function parseStripeAnswer<T>(
   answer: unknown,
   call: string,
 ): T {
-  return parseShape(
+  return parseProofValue(
     schema,
     answer,
     `Stripe's answer to ${call}`,
@@ -238,7 +257,8 @@ export function readProofFile<T>(
     text = readFileSync(file, "utf-8");
   } catch (error) {
     throw new Error(
-      `${name} is there but cannot be read (${(error as NodeJS.ErrnoException).code ?? "no error code"})`,
+      `${name} is there but cannot be read (${errorCode(error) ?? "no error code"})`,
+      { cause: error },
     );
   }
 
@@ -250,7 +270,7 @@ export function readProofFile<T>(
     throw new Error(`${name} is not JSON, so the proof cannot read it`);
   }
 
-  return parseShape(schema, value, name, "the whole file");
+  return parseProofValue(schema, value, name, "the whole file");
 }
 
 const STRIPE_ERROR_CODE = /^[a-z0-9_]{1,100}$/;
@@ -276,14 +296,21 @@ const IntentAnswer = z.object({
   metadata: z.record(z.string(), z.string()).optional(),
 });
 
+const IntentLivemode = z.object({
+  id: z.string().regex(PAYMENT_INTENT_ID).optional().catch(undefined),
+  livemode: z.unknown(),
+});
+
 const IntentLivemodes = z.object({
-  data: z.array(z.record(z.string(), z.unknown())),
+  data: z.array(IntentLivemode),
 });
 
 const IntentPageAnswer = z.object({
   data: z.array(IntentAnswer),
   has_more: z.boolean(),
 });
+
+const JsonAnswer = z.json();
 
 export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
   return async (pathname, account) => {
@@ -316,7 +343,7 @@ export function stripeGetter(fetchImpl: Fetch, secretKey: string): StripeGet {
     }
 
     try {
-      return await response.json();
+      return JsonAnswer.parse(await response.json());
     } catch {
       throw new Error(
         `Stripe's answer to GET ${pathname}${account ? ` on ${account}` : ""} is not JSON, so the proof cannot read it`,
@@ -341,13 +368,14 @@ async function readAccount(
     try {
       return parseStripeAnswer(AccountAnswer, await get(at), `GET ${at}`);
     } catch (error) {
-      if ((error as { code?: unknown }).code !== NOT_YET_READABLE) {
+      if (errorCode(error) !== NOT_YET_READABLE) {
         throw error;
       }
 
       if (Date.now() >= until) {
         throw new Error(
           `${name} (${id}) cannot yet be read through Stripe's accounts API (${NOT_YET_READABLE}): a new TEST account becomes readable some minutes after it is made, and the run waited ${Math.round(waitMs / 60_000)} minutes (GIVING_PROOF_ACCOUNT_WAIT_MINUTES); run it again later`,
+          { cause: error },
         );
       }
 
@@ -372,7 +400,7 @@ export async function verifyTestAccounts(
       wait.retryMs ?? 30_000,
     );
 
-    if (account.livemode !== false) {
+    if (account.livemode) {
       throw new Error(
         `${name} (${id}) is not a TEST account: livemode is ${String(account.livemode)}`,
       );
@@ -393,6 +421,21 @@ export type IntentReadback = {
 
 const INTENT_PAGES = 20;
 
+function refuseLiveIntents(
+  data: readonly z.infer<typeof IntentLivemode>[],
+  account: string,
+): void {
+  for (const intent of data) {
+    if (intent.livemode !== false) {
+      throw new Error(
+        intent.id === undefined
+          ? `a PaymentIntent on ${account} whose id is not of Stripe's shape: livemode is not false`
+          : `${intent.id} on ${account}: livemode is not false`,
+      );
+    }
+  }
+}
+
 export async function paymentIntentsSince(
   get: StripeGet,
   account: string,
@@ -412,7 +455,11 @@ export async function paymentIntentsSince(
       query.set("starting_after", after);
     }
 
-    const answer = await get(`/v1/payment_intents?${query}`, account);
+    const answer = await get(
+      `/v1/payment_intents?${query.toString()}`,
+      account,
+    );
+
     refuseLiveIntents(
       parseStripeAnswer(IntentLivemodes, answer, call).data,
       account,
@@ -444,21 +491,6 @@ export async function paymentIntentsSince(
   throw new Error(
     `${account} has more than ${INTENT_PAGES * 100} PaymentIntents since the run began: the read stops rather than answer part of them`,
   );
-}
-
-function refuseLiveIntents(
-  data: readonly Record<string, unknown>[],
-  account: string,
-): void {
-  for (const intent of data) {
-    if (intent.livemode !== false) {
-      throw new Error(
-        typeof intent.id === "string" && PAYMENT_INTENT_ID.test(intent.id)
-          ? `${intent.id} on ${account}: livemode is not false`
-          : `a PaymentIntent on ${account} whose id is not of Stripe's shape: livemode is not false`,
-      );
-    }
-  }
 }
 
 export function serverEnvironment(
@@ -545,8 +577,7 @@ const runCli: CliRun = (command, args, env) =>
 const CLI_MISSING =
   "the Stripe CLI (stripe) is not on PATH: install it, or put it on PATH, and run again; the run hands it the key itself";
 
-const missing = (error: unknown) =>
-  (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
+const missing = (error: unknown) => errorCode(error) === "ENOENT";
 
 export function cliAccount(secretKey: string, run: CliRun = runCli): string {
   const answered = run("stripe", ["get", "/v1/account"], {
@@ -694,8 +725,8 @@ function piped(
 type Listener = {
   ready: Promise<void>;
   exited: Promise<string>;
-  stop(): void;
-  flush(): void;
+  stop: () => void;
+  flush: () => void;
 };
 
 function startListener(
@@ -797,8 +828,8 @@ function startListener(
 export type ProofRun = {
   pid: number | undefined;
   done: Promise<number>;
-  stop(deadlineMs: number): Promise<void>;
-  flush(): void;
+  stop: (deadlineMs: number) => Promise<void>;
+  flush: () => void;
 };
 
 export function startProof(
@@ -848,7 +879,7 @@ export function startProof(
   });
 
   const signal = (name: NodeJS.Signals) => {
-    if (child.pid) {
+    if (child.pid !== undefined && child.pid > 0) {
       try {
         process.kill(-child.pid, name);
 
@@ -926,13 +957,13 @@ const isAlive = (pid: number) => {
 
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+    return errorCode(error) === "EPERM";
   }
 };
 
 export type Sweep = {
-  track(pid: number): void;
-  stopAll(graceMs?: number): Promise<number[]>;
+  track: (pid: number) => void;
+  stopAll: (graceMs?: number) => Promise<number[]>;
 };
 
 export function processSweep(
@@ -958,9 +989,7 @@ export function processSweep(
     const queue = [...roots, ...seen.keys()];
     const visited = new Set<number>();
 
-    while (queue.length > 0) {
-      const pid = queue.shift()!;
-
+    for (let pid = queue.shift(); pid !== undefined; pid = queue.shift()) {
       if (visited.has(pid)) {
         continue;
       }
@@ -1155,10 +1184,12 @@ function reportSpecs(report: PlaywrightReport): ReportSpec[] {
 const namedBy = (title: string, name: string) =>
   title === name || title.startsWith(`${name} `);
 
-export function caseResults(report: PlaywrightReport | null): {
+export type CaseResults = {
   cases: CaseOutcome[];
   problems: string[];
-} {
+};
+
+export function caseResults(report: PlaywrightReport | null): CaseResults {
   if (!report) {
     return {
       cases: LEVEL_2_CASES.map((name) => ({
@@ -1240,6 +1271,12 @@ const readDbReadback = (evidence: string): DbReadback | null =>
     "db-readback.json",
   );
 
+const ACCOUNT_NAMES = [
+  "A1",
+  "A2",
+  "B1",
+] as const satisfies readonly AccountName[];
+
 const ACCOUNT_TENANT: Record<AccountName, "A" | "B"> = {
   A1: "A",
   A2: "A",
@@ -1249,7 +1286,7 @@ const ACCOUNT_TENANT: Record<AccountName, "A" | "B"> = {
 const recordedPaid = (row: DbReadbackRow) =>
   row.status === "completed" &&
   row.livemode === false &&
-  typeof row.stripe_payment_intent_id === "string" &&
+  row.stripe_payment_intent_id !== null &&
   row.paid_on !== null &&
   row.paid_on === row.provider_account_ref;
 
@@ -1268,18 +1305,20 @@ export function compareReadbacks(
   const problems: string[] = [];
 
   const owner = new Map<string, string>(
-    (Object.entries(accounts) as [AccountName, string][]).map(([name, id]) => [
-      id,
+    ACCOUNT_NAMES.map((name) => [
+      accounts[name],
       readback.tenants[ACCOUNT_TENANT[name]],
     ]),
   );
+
+  const accountOf = new Map<string, string>(Object.entries(accounts));
 
   const byGift = new Map(rows.map((row) => [row.donation_id, row]));
 
   const intents = Object.entries(stripe).flatMap(([name, list]) =>
     list.map((intent) => ({
       intent,
-      account: accounts[name as AccountName],
+      account: accountOf.get(name),
     })),
   );
 
@@ -1318,7 +1357,7 @@ export function compareReadbacks(
     }
 
     const charged = `${String(found.intent.amount)} ${String(found.intent.currency).toLowerCase()}`;
-    const recorded = `${String(row.amount)} ${String(row.currency).toLowerCase()}`;
+    const recorded = `${String(row.amount)} ${row.currency.toLowerCase()}`;
 
     if (charged !== recorded) {
       problems.push(
@@ -1383,9 +1422,9 @@ export function redactEvidence(dir: string, redact: (text: string) => string) {
 }
 
 export type Interrupts = {
-  signal(): NodeJS.Signals | null;
-  wait(): Promise<NodeJS.Signals>;
-  release(): void;
+  signal: () => NodeJS.Signals | null;
+  wait: () => Promise<NodeJS.Signals>;
+  release: () => void;
 };
 
 export type ProofDeps = {
@@ -1397,7 +1436,7 @@ export type ProofDeps = {
     databaseUrl: string;
     action: string;
     psqlBin: string;
-  }) => unknown;
+  }) => void;
   portAnswering: (port: number) => Promise<boolean>;
   waitForQuiet: (
     stopped: Promise<unknown>,
@@ -1418,7 +1457,9 @@ const DEFAULT_DEPS: ProofDeps = {
   spawn: spawnChild,
   readStack: (env) => readStack(env),
   signingSecret: (secretKey) => signingSecret(secretKey),
-  requireDisposable: (options) => requireDisposableDatabase(options),
+  requireDisposable: (options) => {
+    requireDisposableDatabase(options);
+  },
   portAnswering: (port) => portAnswering(port),
   waitForQuiet: (stopped, deadlineMs) =>
     waitForQuietOrFail(stopped, deadlineMs),
@@ -1429,6 +1470,15 @@ const DEFAULT_DEPS: ProofDeps = {
   readyTimeoutMs: 120_000,
   stopDeadlineMs: 120_000,
   evidenceRoot: REPO_ROOT,
+};
+
+type ProofState = {
+  listener: Listener | null;
+  interrupts: Interrupts | null;
+  proof: ProofRun | null;
+  code: number;
+  failure: string | null;
+  cases: CaseOutcome[];
 };
 
 const PROOF_PORTS = () => [GUEST_GIVING_PORTS.donor, GUEST_GIVING_PORTS.admin];
@@ -1470,14 +1520,7 @@ export async function main(
   const proofLog: string[] = [];
   const sweep = d.sweep();
 
-  const state: {
-    listener: Listener | null;
-    interrupts: Interrupts | null;
-    proof: ProofRun | null;
-    code: number;
-    failure: string | null;
-    cases: CaseOutcome[];
-  } = {
+  const state: ProofState = {
     listener: null,
     interrupts: null,
     proof: null,
@@ -1566,7 +1609,7 @@ export async function main(
 
     state.proof = proof;
 
-    if (proof.pid) {
+    if (proof.pid !== undefined && proof.pid > 0) {
       sweep.track(proof.pid);
     }
 
@@ -1665,7 +1708,7 @@ export async function main(
   if (left.length > 0) {
     state.failure = [state.failure, ...left].filter(Boolean).join("; ");
 
-    if (typeof result === "number") {
+    if (!(result instanceof Error)) {
       result = result === 0 ? 1 : result;
     }
   }
@@ -1718,19 +1761,15 @@ export async function main(
   return result;
 }
 
-if (
-  process.argv[1] &&
-  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
-) {
-  main().then(
-    (code) => process.exit(code),
-    (error: unknown) => {
-      process.stderr.write(
-        `[giving-proof] ${redactor([process.env.STRIPE_SECRET_KEY ?? ""])(
-          error instanceof Error ? error.message : String(error),
-        )}\n`,
-      );
-      process.exit(1);
-    },
-  );
+if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
+  try {
+    process.exit(await main());
+  } catch (error) {
+    process.stderr.write(
+      `[giving-proof] ${redactor([process.env.STRIPE_SECRET_KEY ?? ""])(
+        error instanceof Error ? error.message : String(error),
+      )}\n`,
+    );
+    process.exit(1);
+  }
 }

@@ -59,11 +59,9 @@ export function assertCmsMigrationTarget({
   try {
     const configured = new URL(supabaseUrl);
 
-    if (configured.protocol !== "https:") {
-      throw new Error();
+    if (configured.protocol === "https:") {
+      ref = /^([a-z0-9-]+)\.supabase\.co$/.exec(configured.hostname)?.[1];
     }
-
-    ref = /^([a-z0-9-]+)\.supabase\.co$/.exec(configured.hostname)?.[1];
   } catch {
     // Report the configuration requirement without including private values.
   }

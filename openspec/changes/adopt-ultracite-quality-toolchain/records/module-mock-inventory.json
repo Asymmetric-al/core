@@ -1,21 +1,21 @@
 {
   "summary": {
-    "total": 2634,
-    "moduleMocks": 2634,
+    "total": 2624,
+    "moduleMocks": 2624,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1991,
-      "external-boundary": 642,
+      "core-internal": 1982,
+      "external-boundary": 641,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2564, "packages/api": 37, "packages/auth": 33 },
+    "byWorkspace": { "tests": 2554, "packages/api": 37, "packages/auth": 33 },
     "byExternalSpecifier": {
       "@supabase/ssr": 91,
       "next/navigation": 85,
       "next/headers": 79,
       "sonner": 78,
       "@supabase/supabase-js": 65,
-      "next/cache": 42,
+      "next/cache": 41,
       "next/server": 37,
       "next/link": 26,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 19,
@@ -2314,16 +2314,6 @@
       "category": "external-boundary"
     },
     {
-      "file": "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
-      "line": 21,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/admin",
-      "category": "core-internal"
-    },
-    {
       "file": "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
       "line": 18,
       "column": 1,
@@ -2465,7 +2455,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
-      "line": 68,
+      "line": 67,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2475,7 +2465,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
-      "line": 85,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2485,7 +2475,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
-      "line": 90,
+      "line": 89,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2495,7 +2485,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
-      "line": 106,
+      "line": 105,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2505,7 +2495,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
-      "line": 122,
+      "line": 121,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -18644,96 +18634,6 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 19,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../../packages/api/src/identity/require-fresh-proof",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 23,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/database/supabase/admin",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 27,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/auth/context",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 37,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "@asym/lib/audit/logger",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 41,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/cache",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 43,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../../packages/api/src/admin/contribution-operations/actions",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 48,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../../packages/api/src/admin/contribution-operations/correction-requests",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 57,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../../packages/api/src/admin/contribution-operations/dependencies",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts",
-      "line": 62,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../../../packages/api/src/admin/contribution-operations/approval-notifications",
-      "category": "core-internal"
-    },
-    {
       "file": "tests/unit/packages/api/admin/contribution-tenant-stripe-key-route.test.ts",
       "line": 13,
       "column": 1,
@@ -18775,7 +18675,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-tenant-stripe-key-route.test.ts",
-      "line": 69,
+      "line": 68,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

@@ -31,8 +31,17 @@ export function scrubbed(text, secrets = []) {
 }
 
 export function sweepOutput(result, secrets = []) {
-  return [result.stdout, result.stderr]
-    .flatMap((stream) => String(stream ?? "").split("\n"))
-    .map((line) => scrubbed(line, secrets).trimEnd())
-    .filter(Boolean);
+  const lines = [];
+
+  for (const stream of [result.stdout, result.stderr]) {
+    for (const line of String(stream ?? "").split("\n")) {
+      const kept = scrubbed(line, secrets).trimEnd();
+
+      if (kept) {
+        lines.push(kept);
+      }
+    }
+  }
+
+  return lines;
 }

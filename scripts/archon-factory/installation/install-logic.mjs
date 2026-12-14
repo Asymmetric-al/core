@@ -75,8 +75,8 @@ export const PLUGINS = [
   },
 ];
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-export const fileSha = (file) => sha(readFileSync(file));
+const sha256Of = (bytes) => createHash("sha256").update(bytes).digest("hex");
+export const fileSha = (file) => sha256Of(readFileSync(file));
 
 // Content digest of a directory tree: relative paths and file hashes.
 export function treeDigest(dir, { include = () => true } = {}) {
@@ -101,7 +101,7 @@ export function treeDigest(dir, { include = () => true } = {}) {
 
   walk(dir);
 
-  return sha(JSON.stringify(entries));
+  return sha256Of(JSON.stringify(entries));
 }
 
 // Identity of what is being installed: the stage's pack and installer tree,
@@ -253,7 +253,7 @@ export function buildFactoryConfig({
   port,
   image,
 }) {
-  return {
+  const config = {
     version: 1,
     installation: "core-dev-vm100",
     root,
@@ -285,7 +285,14 @@ export function buildFactoryConfig({
       profile: "/home/admin/.claude",
       provider: "claude",
     },
-    ...(existing.storage === undefined ? {} : { storage: existing.storage }),
+  };
+
+  if (existing.storage !== undefined) {
+    config.storage = existing.storage;
+  }
+
+  return {
+    ...config,
     defaultEndState: existing.defaultEndState ?? "PR_READY",
     // Automated PR reviewers readiness waits for, e.g.
     // [{ login: "coderabbitai[bot]", required: true, skipMarkers: ["Review skipped"] }].
@@ -370,7 +377,7 @@ const parse = (stdout) => {
   try {
     return JSON.parse(stdout);
   } catch {
-    return undefined;
+    return null;
   }
 };
 
@@ -526,13 +533,17 @@ export function pluginPaths(home, { id, executable }) {
   };
 }
 
+function readReceipt(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
 export function readPlugin(home, plugin) {
   const paths = pluginPaths(home, plugin);
-  let receipt = null;
-
-  try {
-    receipt = JSON.parse(readFileSync(paths.receipt, "utf-8"));
-  } catch {}
+  const receipt = readReceipt(paths.receipt);
 
   return {
     sha256: existsSync(paths.binary) ? fileSha(paths.binary) : null,
