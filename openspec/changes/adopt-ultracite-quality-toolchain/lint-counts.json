@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "33f3d798b4d7af80a76b6da4960edd77c2ea7167",
+  "revision": "6a6a0650f9cb73dbb76ff3a18651725249ec3f22",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -276,7 +276,7 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "tests",
       "scope": "tests",
-      "count": 511
+      "count": 505
     },
     {
       "rule": "anti-slop/no-shape-in-symbol-names",
@@ -684,7 +684,7 @@
       "rule": "eslint/no-loop-func",
       "workspace": "tests",
       "scope": "tests",
-      "count": 51
+      "count": 42
     },
     {
       "rule": "eslint/no-multi-assign",
@@ -792,7 +792,7 @@
       "rule": "eslint/no-promise-executor-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 271
+      "count": 267
     },
     {
       "rule": "eslint/no-proto",
@@ -1620,7 +1620,7 @@
       "rule": "typescript/await-thenable",
       "workspace": "tests",
       "scope": "tests",
-      "count": 7
+      "count": 6
     },
     {
       "rule": "typescript/consistent-return",
@@ -1920,7 +1920,7 @@
       "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8625
+      "count": 8624
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -2550,7 +2550,7 @@
       "rule": "typescript/strict-void-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1408
+      "count": 1402
     },
     {
       "rule": "typescript/switch-exhaustiveness-check",
@@ -3270,7 +3270,7 @@
       "rule": "vitest/consistent-test-it",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1740
+      "count": 1733
     },
     {
       "rule": "vitest/expect-expect",
@@ -3282,7 +3282,7 @@
       "rule": "vitest/expect-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 317
+      "count": 315
     },
     {
       "rule": "vitest/no-conditional-expect",
@@ -3294,37 +3294,13 @@
       "rule": "vitest/no-conditional-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1309
-    },
-    {
-      "rule": "vitest/no-conditional-tests",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 8
-    },
-    {
-      "rule": "vitest/no-disabled-tests",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 2
-    },
-    {
-      "rule": "vitest/no-duplicate-hooks",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 11
+      "count": 1307
     },
     {
       "rule": "vitest/no-standalone-expect",
       "workspace": "tests",
       "scope": "tests",
-      "count": 851
-    },
-    {
-      "rule": "vitest/prefer-called-exactly-once-with",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 80
+      "count": 837
     },
     {
       "rule": "vitest/prefer-called-once",
@@ -3336,37 +3312,19 @@
       "rule": "vitest/prefer-called-with",
       "workspace": "tests",
       "scope": "tests",
-      "count": 133
+      "count": 1
     },
     {
       "rule": "vitest/prefer-comparison-matcher",
       "workspace": "tests",
       "scope": "tests",
-      "count": 10
+      "count": 5
     },
     {
       "rule": "vitest/prefer-each",
       "workspace": "tests",
       "scope": "tests",
-      "count": 140
-    },
-    {
-      "rule": "vitest/prefer-equality-matcher",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 11
-    },
-    {
-      "rule": "vitest/prefer-expect-resolves",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 193
-    },
-    {
-      "rule": "vitest/prefer-expect-type-of",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 6
+      "count": 8
     },
     {
       "rule": "vitest/prefer-hooks-in-order",
@@ -3378,25 +3336,7 @@
       "rule": "vitest/prefer-hooks-in-order",
       "workspace": "tests",
       "scope": "tests",
-      "count": 40
-    },
-    {
-      "rule": "vitest/prefer-hooks-on-top",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 26
-    },
-    {
-      "rule": "vitest/prefer-mock-return-shorthand",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 41
-    },
-    {
-      "rule": "vitest/prefer-spy-on",
-      "workspace": "tests",
-      "scope": "tests",
-      "count": 131
+      "count": 37
     },
     {
       "rule": "vitest/prefer-to-be",
@@ -3414,7 +3354,7 @@
       "rule": "vitest/prefer-to-contain",
       "workspace": "tests",
       "scope": "tests",
-      "count": 19
+      "count": 1
     },
     {
       "rule": "vitest/require-to-throw-message",
