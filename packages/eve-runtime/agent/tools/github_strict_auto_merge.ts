@@ -5,6 +5,7 @@ import {
   eveStrictAutoMergeRunId,
   runEveStrictAutoMergeTool,
 } from "../../src/github/strict-auto-merge-tool-runtime";
+import { isString } from "../../src/value-guards";
 
 const strictAutoMergeInput = z
   .object({
@@ -20,8 +21,9 @@ export default defineDynamic({
       const repository = auth?.attributes.repository;
       const installation = auth?.attributes.installation_id;
 
-      const installationId =
-        typeof installation === "string" ? Number(installation) : Number.NaN;
+      const installationId = isString(installation)
+        ? Number(installation)
+        : Number.NaN;
 
       if (
         auth?.authenticator !== "github-webhook" ||
@@ -42,15 +44,17 @@ export default defineDynamic({
         execute(request, toolCtx) {
           const delivery = auth.attributes.delivery_id;
 
-          const deliveryId =
-            typeof delivery === "string" ? delivery : toolCtx.session.turn.id;
+          const deliveryId = isString(delivery)
+            ? delivery
+            : toolCtx.session.turn.id;
 
           const login = auth.attributes.user_login;
 
           const verifiedRequest = {
             ...request,
-            accountableLogin:
-              typeof login === "string" ? login : "verified-github-sender",
+            accountableLogin: isString(login)
+              ? login
+              : "verified-github-sender",
           };
 
           return runEveStrictAutoMergeTool({

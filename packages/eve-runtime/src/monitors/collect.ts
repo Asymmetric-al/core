@@ -1,22 +1,130 @@
 import { detectEveGithubProtectedAreas } from "@asym/api/eve/github-review";
+import { z } from "zod";
 
+import { isNumber } from "../value-guards";
+
+import type { GithubJsonValue } from "../value-guards";
 import type {
   EveEngineeringFindingSeverity,
   EveEngineeringMonitorConfig,
   EveEngineeringMonitorEvidence,
 } from "@asym/api/eve/engineering-monitors";
 
-export type EveMonitorGithubReader = <T>(path: string) => Promise<T>;
+export type EveMonitorGithubReader = (path: string) => Promise<GithubJsonValue>;
+
+const failedConclusion = z.enum([
+  "failure",
+  "timed_out",
+  "cancelled",
+  "action_required",
+]);
+
+const workflowRunsResponse = z.object({
+  workflow_runs: z
+    .array(
+      z.object({
+        conclusion: z.string().nullish(),
+        head_sha: z.string().nullish(),
+        html_url: z.string().nullish(),
+        id: z.number().nullish(),
+        name: z.string().nullish(),
+        updated_at: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+});
+
+const headCommit = z.object({ sha: z.string().nullish() }).nullish();
+
+const stalePullRequestsResponse = z.array(
+  z.object({
+    draft: z.boolean().nullish(),
+    head: headCommit,
+    html_url: z.string().nullish(),
+    labels: z.array(z.object({ name: z.string().nullish() })).nullish(),
+    number: z.number().nullish(),
+    updated_at: z.string().nullish(),
+  }),
+);
+
+const dependabotAlertsResponse = z.array(
+  z.object({
+    created_at: z.string().nullish(),
+    dependency: z
+      .object({
+        package: z.object({ name: z.string().nullish() }).nullish(),
+        scope: z.string().nullish(),
+      })
+      .nullish(),
+    html_url: z.string().nullish(),
+    number: z.number().nullish(),
+    security_advisory: z
+      .object({
+        ghsa_id: z.string().nullish(),
+        severity: z.string().nullish(),
+      })
+      .nullish(),
+  }),
+);
+
+const codeScanningAlertsResponse = z.array(
+  z.object({
+    created_at: z.string().nullish(),
+    html_url: z.string().nullish(),
+    most_recent_instance: z.object({ ref: z.string().nullish() }).nullish(),
+    number: z.number().nullish(),
+    rule: z
+      .object({
+        security_severity_level: z.string().nullish(),
+        tags: z.array(z.string()).nullish(),
+      })
+      .nullish(),
+  }),
+);
+
+const protectedPullRequestsResponse = z.array(
+  z.object({
+    head: headCommit,
+    html_url: z.string().nullish(),
+    number: z.number().nullish(),
+    requested_reviewers: z.array(z.unknown()).nullish(),
+  }),
+);
+
+const changedFilesResponse = z.array(
+  z.object({ filename: z.string().nullish() }),
+);
+
+const rateLimitResponse = z.object({
+  resources: z
+    .record(
+      z.string(),
+      z
+        .object({
+          limit: z.number().optional(),
+          remaining: z.number().optional(),
+          reset: z.number().optional(),
+        })
+        .nullish(),
+    )
+    .optional(),
+});
+
+function isPositive(value: number | null | undefined): value is number {
+  return value !== null && value !== undefined && value > 0;
+}
 
 function limit(config: EveEngineeringMonitorConfig): number {
   const value = config.threshold.maxItems;
 
-  return typeof value === "number" && Number.isSafeInteger(value)
+  return isNumber(value) && Number.isSafeInteger(value)
     ? Math.min(Math.max(value, 1), 100)
     : 25;
 }
 
-function safeSeverity(value: unknown): EveEngineeringFindingSeverity {
+function safeSeverity(
+  value: string | null | undefined,
+): EveEngineeringFindingSeverity {
   return value === "critical" ||
     value === "high" ||
     value === "medium" ||
@@ -29,35 +137,22 @@ async function collectCiFailures(
   config: EveEngineeringMonitorConfig,
   github: EveMonitorGithubReader,
 ): Promise<EveEngineeringMonitorEvidence[]> {
-  const response = await github<{
-    workflow_runs?: {
-      conclusion?: string;
-      head_sha?: string;
-      html_url?: string;
-      id?: number;
-      name?: string;
-      updated_at?: string;
-    }[];
-  }>(
-    `/repos/Asymmetric-al/core/actions/runs?status=completed&per_page=${limit(config)}`,
+  const response = workflowRunsResponse.parse(
+    await github(
+      `/repos/Asymmetric-al/core/actions/runs?status=completed&per_page=${limit(config)}`,
+    ),
   );
 
-  const conclusions = new Set([
-    "failure",
-    "timed_out",
-    "cancelled",
-    "action_required",
-  ]);
-
   return (response.workflow_runs ?? []).flatMap((run) => {
+    const conclusion = failedConclusion.safeParse(run.conclusion);
+
     if (
-      !run.id ||
+      !isPositive(run.id) ||
       !run.head_sha ||
       !run.html_url ||
       !run.updated_at ||
       !run.name ||
-      !run.conclusion ||
-      !conclusions.has(run.conclusion)
+      !conclusion.success
     ) {
       return [];
     }
@@ -66,11 +161,7 @@ async function collectCiFailures(
       {
         type: "ci_failure",
         checkId: String(run.id),
-        conclusion: run.conclusion as
-          | "action_required"
-          | "cancelled"
-          | "failure"
-          | "timed_out",
+        conclusion: conclusion.data,
         observedAt: run.updated_at,
         repository: "Asymmetric-al/core",
         safeUrl: run.html_url,
@@ -87,25 +178,20 @@ async function collectStalePullRequests(
   github: EveMonitorGithubReader,
   now: Date,
 ): Promise<EveEngineeringMonitorEvidence[]> {
-  const pulls = await github<
-    {
-      draft?: boolean;
-      head?: { sha?: string };
-      html_url?: string;
-      labels?: { name?: string }[];
-      number?: number;
-      updated_at?: string;
-    }[]
-  >(`/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`);
+  const pulls = stalePullRequestsResponse.parse(
+    await github(
+      `/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`,
+    ),
+  );
 
   const configured = config.threshold.ageSeconds;
 
   const thresholdSeconds =
-    typeof configured === "number" && configured >= 3600 ? configured : 604_800;
+    isNumber(configured) && configured >= 3600 ? configured : 604_800;
 
   return pulls.flatMap((pull) => {
     if (
-      !pull.number ||
+      !isPositive(pull.number) ||
       !pull.head?.sha ||
       !pull.html_url ||
       !pull.updated_at ||
@@ -174,36 +260,23 @@ async function collectSecurityAlerts(
   github: EveMonitorGithubReader,
   now: Date,
 ): Promise<EveEngineeringMonitorEvidence[]> {
-  const [dependabot, codeScanning] = await Promise.all([
-    github<
-      {
-        created_at?: string;
-        dependency?: { package?: { name?: string }; scope?: string };
-        html_url?: string;
-        number?: number;
-        security_advisory?: { ghsa_id?: string; severity?: string };
-      }[]
-    >(
+  const [dependabotBody, codeScanningBody] = await Promise.all([
+    github(
       `/repos/Asymmetric-al/core/dependabot/alerts?state=open&per_page=${limit(config)}`,
     ),
-    github<
-      {
-        created_at?: string;
-        html_url?: string;
-        most_recent_instance?: { ref?: string };
-        number?: number;
-        rule?: { security_severity_level?: string; tags?: string[] };
-      }[]
-    >(
+    github(
       `/repos/Asymmetric-al/core/code-scanning/alerts?state=open&per_page=${limit(config)}`,
     ),
   ]);
+
+  const dependabot = dependabotAlertsResponse.parse(dependabotBody);
+  const codeScanning = codeScanningAlertsResponse.parse(codeScanningBody);
 
   const dependencyEvidence = dependabot.flatMap((alert) => {
     const advisory = alert.security_advisory;
 
     if (
-      !alert.number ||
+      !isPositive(alert.number) ||
       !alert.created_at ||
       !alert.html_url ||
       !advisory?.ghsa_id ||
@@ -231,7 +304,12 @@ async function collectSecurityAlerts(
   const scanningEvidence = codeScanning.flatMap((alert) => {
     const severity = alert.rule?.security_severity_level;
 
-    if (!alert.number || !alert.created_at || !alert.html_url || !severity) {
+    if (
+      !isPositive(alert.number) ||
+      !alert.created_at ||
+      !alert.html_url ||
+      !severity
+    ) {
       return [];
     }
 
@@ -260,24 +338,23 @@ async function collectProtectedPullRequests(
   github: EveMonitorGithubReader,
   now: Date,
 ): Promise<EveEngineeringMonitorEvidence[]> {
-  const pulls = await github<
-    {
-      head?: { sha?: string };
-      html_url?: string;
-      number?: number;
-      requested_reviewers?: unknown[];
-    }[]
-  >(`/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`);
+  const pulls = protectedPullRequestsResponse.parse(
+    await github(
+      `/repos/Asymmetric-al/core/pulls?state=open&per_page=${limit(config)}`,
+    ),
+  );
 
   const findings: EveEngineeringMonitorEvidence[] = [];
 
   for (const pull of pulls) {
-    if (!pull.number || !pull.head?.sha || !pull.html_url) {
+    if (!isPositive(pull.number) || !pull.head?.sha || !pull.html_url) {
       continue;
     }
 
-    const files = await github<{ filename?: string }[]>(
-      `/repos/Asymmetric-al/core/pulls/${pull.number}/files?per_page=100`,
+    const files = changedFilesResponse.parse(
+      await github(
+        `/repos/Asymmetric-al/core/pulls/${pull.number}/files?per_page=100`,
+      ),
     );
 
     const protectedAreas = detectEveGithubProtectedAreas(
@@ -312,15 +389,10 @@ async function collectRateLimit(
   github: EveMonitorGithubReader,
   now: Date,
 ): Promise<EveEngineeringMonitorEvidence[]> {
-  const response = await github<{
-    resources?: {
-      core?: { limit?: number; remaining?: number; reset?: number };
-      graphql?: { limit?: number; remaining?: number; reset?: number };
-    };
-  }>("/rate_limit");
+  const response = rateLimitResponse.parse(await github("/rate_limit"));
 
   const configured = config.threshold.remainingPercent;
-  const threshold = typeof configured === "number" ? configured : 10;
+  const threshold = isNumber(configured) ? configured : 10;
 
   return Object.entries(response.resources ?? {}).flatMap(([scope, value]) => {
     const total = value?.limit;
@@ -328,9 +400,9 @@ async function collectRateLimit(
     const reset = value?.reset;
 
     if (
-      !total ||
+      !isPositive(total) ||
       remaining === undefined ||
-      !reset ||
+      !isPositive(reset) ||
       (remaining / total) * 100 > threshold
     ) {
       return [];
@@ -390,6 +462,10 @@ export async function collectEveEngineeringMonitorEvidence(input: {
 
     case "budget_rate_limit": {
       return await collectRateLimit(input.config, input.github, input.now);
+    }
+
+    default: {
+      throw new Error("Unsupported engineering monitor type.");
     }
   }
 }
