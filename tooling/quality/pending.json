@@ -693,12 +693,6 @@
     "count": 7
   },
   {
-    "rule": "jsx-a11y/no-redundant-roles",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
-  },
-  {
     "rule": "node/callback-return",
     "task": "RS-node",
     "count": 17
