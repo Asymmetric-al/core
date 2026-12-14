@@ -19,8 +19,66 @@ import { cookies, headers } from "next/headers";
 
 import type { OrganizationChoiceLoad } from "@asym/ui/components/auth/organization-choice-form";
 
+import { isString } from "@/lib/value-guards";
 import { clipboardResetCookie } from "@/src/cms/clipboard-reset";
 import { webStudioTenantCookie } from "@/src/cms/web-studio-tenant-cookie";
+
+function readFormText(formData: FormData, key: string): string {
+  const value = formData.get(key);
+
+  return isString(value) ? value : "";
+}
+
+async function setChosenOrganization(formData: FormData): Promise<string> {
+  const next = safeWebStudioNext(readFormText(formData, "next"));
+  const signedIn = await getSignedInAssignments();
+
+  if (signedIn.kind === "signed_out") {
+    // Back to this choice, and then to the page, once signed in.
+    return await redirectFromActionInTenant(
+      `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
+    );
+  }
+
+  if (signedIn.kind === "unavailable") {
+    return await redirectFromActionInTenant(webStudioChooserAddress(next));
+  }
+
+  const name = await readServerNameTenantState();
+
+  if (isNameTenantRefused(name)) {
+    return await redirectFromActionInTenant("/no-access");
+  }
+
+  const decision = decideWebStudioAccess({
+    nameTenantId: nameTenantIdOf(name),
+    assignments: signedIn.assignments,
+    cookie: {
+      kind: "selected",
+      selection: {
+        tenantId: readFormText(formData, "tenant"),
+        assignmentId: readFormText(formData, "assignment"),
+      },
+    },
+  });
+
+  if (decision.kind !== "allow") {
+    return await redirectFromActionInTenant(
+      webStudioChooserAddress(next, { refused: true }),
+    );
+  }
+
+  const cookieStore = await cookies();
+  cookieStore.set(
+    await webStudioTenantCookie({
+      tenantId: decision.assignment.tenantId,
+      assignmentId: decision.assignment.assignmentId,
+    }),
+  );
+  cookieStore.set(clipboardResetCookie());
+
+  return next;
+}
 
 /**
  * Sets the organization Web Studio works in (plan 5.2; AL-2675, WP2b slice
@@ -50,55 +108,4 @@ export async function chooseWebStudioOrganizationToLoad(
   }
 
   return await redirectFromActionInTenant(next);
-}
-
-async function setChosenOrganization(formData: FormData): Promise<string> {
-  const next = safeWebStudioNext(String(formData.get("next") ?? ""));
-  const signedIn = await getSignedInAssignments();
-
-  if (signedIn.kind === "signed_out") {
-    // Back to this choice, and then to the page, once signed in.
-    return await redirectFromActionInTenant(
-      `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
-    );
-  }
-
-  if (signedIn.kind === "unavailable") {
-    return await redirectFromActionInTenant(webStudioChooserAddress(next));
-  }
-
-  const name = await readServerNameTenantState();
-
-  if (isNameTenantRefused(name)) {
-    return await redirectFromActionInTenant("/no-access");
-  }
-
-  const decision = decideWebStudioAccess({
-    nameTenantId: nameTenantIdOf(name),
-    assignments: signedIn.assignments,
-    cookie: {
-      kind: "selected",
-      selection: {
-        tenantId: String(formData.get("tenant") ?? ""),
-        assignmentId: String(formData.get("assignment") ?? ""),
-      },
-    },
-  });
-
-  if (decision.kind !== "allow") {
-    return await redirectFromActionInTenant(
-      webStudioChooserAddress(next, { refused: true }),
-    );
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(
-    await webStudioTenantCookie({
-      tenantId: decision.assignment.tenantId,
-      assignmentId: decision.assignment.assignmentId,
-    }),
-  );
-  cookieStore.set(clipboardResetCookie());
-
-  return next;
 }

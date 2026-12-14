@@ -45,8 +45,13 @@ import {
   RotateCw,
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { z } from "zod";
 
-import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
+import { runDetached } from "../../../../lib/detached";
+import {
+  WEB_STUDIO_COLLECTION_CONFIGS,
+  isWebStudioCollectionSlug,
+} from "../collections/config";
 import {
   DASHBOARD_DOCUMENTS_QUERY_KEY,
   pinnedDocumentKey,
@@ -54,7 +59,10 @@ import {
   updatePinnedDocument,
 } from "../preferences/pinned-documents";
 import { Link } from "../routing";
-import { DASHBOARD_DOCUMENTS_PAGE_SIZE } from "./dashboard-documents";
+import {
+  DASHBOARD_DOCUMENTS_PAGE_SIZE,
+  dashboardDocumentsPageSchema,
+} from "./dashboard-documents";
 
 import type {
   DashboardDocument,
@@ -62,14 +70,14 @@ import type {
   DashboardDocumentsPage,
   DocumentsTab,
 } from "./dashboard-documents";
-import type { WebStudioCollectionSlug } from "../collections/config";
 
 const QUERY_KEY = DASHBOARD_DOCUMENTS_QUERY_KEY;
 const SAVE_ERROR = "Pins couldn't be updated. Try again.";
+const documentsTabSchema = z.enum(["pinned", "recents"]);
 
 function studioConfigFor(slug: string) {
-  return slug in WEB_STUDIO_COLLECTION_CONFIGS
-    ? WEB_STUDIO_COLLECTION_CONFIGS[slug as WebStudioCollectionSlug]
+  return isWebStudioCollectionSlug(slug)
+    ? WEB_STUDIO_COLLECTION_CONFIGS[slug]
     : null;
 }
 
@@ -130,11 +138,14 @@ function useDashboardDocuments(
     queryKey: [...QUERY_KEY, tab, page],
     enabled: Boolean(user),
     initialData: page === 1 ? initialData : undefined,
-    queryFn: async () =>
-      (await serverFunction({
+    queryFn: async () => {
+      const raw = await serverFunction({
         name: "get-activity-widget-docs",
         args: { limit: DASHBOARD_DOCUMENTS_PAGE_SIZE, page, type: tab },
-      })) as DashboardDocumentsPage,
+      });
+
+      return dashboardDocumentsPageSchema.parse(raw);
+    },
     // Keep this tab's last page on screen while the next one loads, so the
     // pager keeps focus and its live region; never another tab's documents.
     placeholderData: (previous, previousQuery) =>
@@ -354,7 +365,9 @@ function TabBody({
     return (
       <DocumentsError
         busy={query.isFetching}
-        onRetry={() => void query.refetch()}
+        onRetry={() => {
+          runDetached(query.refetch());
+        }}
       />
     );
   }
@@ -392,25 +405,31 @@ function TabBody({
     );
   }
 
+  let listContent = <RecentlyViewedList documents={items} />;
+
+  if (items.length === 0) {
+    // A page past the end while earlier pages still have documents
+    // (another session unpinned them): the pager keeps them reachable.
+    listContent = (
+      <p className="text-sm text-muted-foreground">
+        No documents on this page.
+      </p>
+    );
+  } else if (tab === "pinned") {
+    listContent = (
+      <PinnedList
+        documents={items}
+        disabled={saving || query.isPlaceholderData}
+        onUnpin={onUnpin}
+      />
+    );
+  }
+
   // The pager keeps its place in every branch, so changing pages never
   // remounts the button that was pressed.
   return (
     <div aria-busy={query.isFetching} className="flex flex-col gap-3">
-      {items.length === 0 ? (
-        // A page past the end while earlier pages still have documents
-        // (another session unpinned them): the pager keeps them reachable.
-        <p className="text-sm text-muted-foreground">
-          No documents on this page.
-        </p>
-      ) : tab === "pinned" ? (
-        <PinnedList
-          documents={items}
-          disabled={saving || query.isPlaceholderData}
-          onUnpin={onUnpin}
-        />
-      ) : (
-        <RecentlyViewedList documents={items} />
-      )}
+      {listContent}
       <DocumentsPager
         page={page}
         totalDocs={totalDocs}
@@ -432,9 +451,7 @@ function focusAfterRemoval(
   lost: FocusedControl,
   page: number | undefined,
 ) {
-  const unpins = Array.from(
-    panel.querySelectorAll<HTMLElement>("[data-unpin]"),
-  );
+  const unpins = [...panel.querySelectorAll<HTMLElement>("[data-unpin]")];
 
   let target = panel.querySelector<HTMLElement>('[role="alert"] button');
 
@@ -490,8 +507,61 @@ export function YourDocuments({
   );
 
   const shownPage = query.data?.page;
+  const shownPageRef = useRef(shownPage);
   const sectionRef = useRef<HTMLElement>(null);
   const focused = useRef<FocusedControl | null>(null);
+
+  useEffect(() => {
+    shownPageRef.current = shownPage;
+  }, [shownPage]);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+
+    if (!section) {
+      return () => undefined;
+    }
+
+    const handleFocusIn = (event: FocusEvent) => {
+      if (!(event.target instanceof HTMLElement)) {
+        return;
+      }
+
+      const row = [...section.querySelectorAll("[data-unpin]")].indexOf(
+        event.target,
+      );
+
+      focused.current = {
+        element: event.target,
+        page: shownPageRef.current,
+        row: row === -1 ? null : row,
+      };
+    };
+
+    const handleFocusOut = (event: FocusEvent) => {
+      const element = event.target;
+
+      if (!(element instanceof HTMLElement)) {
+        return;
+      }
+
+      // Removing the focused element can fire blur too; only a real move
+      // away, with the element still on the page, forgets it.
+      queueMicrotask(() => {
+        if (element.isConnected && focused.current?.element === element) {
+          focused.current = null;
+        }
+      });
+    };
+
+    section.addEventListener("focusin", handleFocusIn);
+    section.addEventListener("focusout", handleFocusOut);
+
+    return () => {
+      section.removeEventListener("focusin", handleFocusIn);
+      section.removeEventListener("focusout", handleFocusOut);
+    };
+  }, []);
 
   useEffect(() => {
     if (initialPagesRef.current?.[tab]) {
@@ -563,7 +633,9 @@ export function YourDocuments({
       tab={tab}
       query={query}
       saving={saving}
-      onUnpin={(document) => void unpin(document)}
+      onUnpin={(document) => {
+        runDetached(unpin(document));
+      }}
       onPageChange={(page) =>
         setPages((currentPages) => ({ ...currentPages, [tab]: page }))
       }
@@ -571,31 +643,7 @@ export function YourDocuments({
   );
 
   return (
-    <section
-      ref={sectionRef}
-      aria-labelledby={headingId}
-      onFocus={(event) => {
-        const row = Array.from(
-          event.currentTarget.querySelectorAll("[data-unpin]"),
-        ).indexOf(event.target);
-
-        focused.current = {
-          element: event.target,
-          page: shownPage,
-          row: row === -1 ? null : row,
-        };
-      }}
-      onBlur={(event) => {
-        const element = event.target;
-        // Removing the focused element can fire blur too; only a real move
-        // away, with the element still on the page, forgets it.
-        queueMicrotask(() => {
-          if (element.isConnected && focused.current?.element === element) {
-            focused.current = null;
-          }
-        });
-      }}
-    >
+    <section ref={sectionRef} aria-labelledby={headingId}>
       <Card>
         <CardHeader>
           <CardTitle>
@@ -611,7 +659,11 @@ export function YourDocuments({
             onValueChange={(value) => {
               setSaveError(null);
               setStatus("");
-              setTab(value as DocumentsTab);
+              const parsed = documentsTabSchema.safeParse(value);
+
+              if (parsed.success) {
+                setTab(parsed.data);
+              }
             }}
           >
             <TabsList aria-labelledby={headingId}>

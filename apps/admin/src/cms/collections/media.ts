@@ -4,31 +4,32 @@ import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
 
+const mediaAdmin: NonNullable<CollectionConfig["admin"]> = {
+  defaultColumns: ["alt", "credit", "folder", "updatedAt"],
+  useAsTitle: "alt",
+  enableRichTextLink: false,
+};
+
+if (isNativeCollectionWebStudioEnabled("media")) {
+  mediaAdmin.components = {
+    views: {
+      edit: studioDocumentEditViews(
+        "/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx#MediaNativeEditView",
+      ),
+      list: {
+        Component:
+          "/src/cms-ui/web-studio/media/list/MediaNativeListView.tsx#MediaNativeListView",
+      },
+    },
+  };
+}
+
 export const Media: CollectionConfig = tenantScoped(
   {
     slug: "media",
     authorship: true,
     versions: false,
-    admin: {
-      defaultColumns: ["alt", "credit", "folder", "updatedAt"],
-      useAsTitle: "alt",
-      enableRichTextLink: false,
-      ...(isNativeCollectionWebStudioEnabled("media")
-        ? {
-            components: {
-              views: {
-                edit: studioDocumentEditViews(
-                  "/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx#MediaNativeEditView",
-                ),
-                list: {
-                  Component:
-                    "/src/cms-ui/web-studio/media/list/MediaNativeListView.tsx#MediaNativeListView",
-                },
-              },
-            },
-          }
-        : {}),
-    },
+    admin: mediaAdmin,
     fields: [
       {
         name: "alt",

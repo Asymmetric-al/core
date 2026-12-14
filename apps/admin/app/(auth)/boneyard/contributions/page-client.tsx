@@ -21,7 +21,7 @@ export default function BoneyardContributionsCapturePage() {
     <ContributionsMainBody
       data={boneyardContributionsFixture}
       isLoading={false}
-      onSelectContribution={() => {}}
+      onSelectContribution={() => undefined}
     />
   );
 

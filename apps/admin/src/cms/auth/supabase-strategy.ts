@@ -1,6 +1,5 @@
 import {
   assertSupabaseDatasourceAllowedForE2EBypass,
-  E2E_AUTH_COOKIE_NAME,
   getE2EAuthCookieNameForProxyHost,
   isE2EAuthBypassEnabled,
   parseE2EAuthCookieValue,
@@ -49,6 +48,7 @@ import type { Database, StaffSubrole } from "@asym/database/types";
 import type { AuthStrategy, BasePayload } from "payload";
 
 const STRATEGY_NAME = "supabase-session";
+const LEGACY_E2E_AUTH_COOKIE_NAME = "asym_e2e_auth";
 
 type PayloadAuthStore = Pick<
   BasePayload,
@@ -65,8 +65,20 @@ type CmsAuthUser = PrincipalLinkRow & {
   canPublish: boolean;
 };
 
+type SupabaseCookieClientOptions = ReturnType<
+  typeof sessionCookieClient
+>["options"];
+
+function createDefaultSupabaseClient(
+  supabaseUrl: string,
+  supabaseKey: string,
+  options: SupabaseCookieClientOptions,
+) {
+  return createServerClient<Database>(supabaseUrl, supabaseKey, options);
+}
+
 export type SupabaseStrategyDependencies = {
-  createSupabaseClient?: typeof createServerClient;
+  createSupabaseClient?: typeof createDefaultSupabaseClient;
   readWebStudioCookie?: (value: string | null) => Promise<WebStudioCookieState>;
 };
 
@@ -274,7 +286,7 @@ async function decideE2EBypass({
       readCookieValue(requestCookies, surfaceCookieName),
     )) ??
     (await parseE2EAuthCookieValue(
-      readCookieValue(requestCookies, E2E_AUTH_COOKIE_NAME),
+      readCookieValue(requestCookies, LEGACY_E2E_AUTH_COOKIE_NAME),
     ));
 
   if (!e2eSession) {
@@ -336,7 +348,7 @@ export function createWebStudioCallerResolver(
   dependencies: SupabaseStrategyDependencies = {},
 ): (input: WebStudioCallerInput) => Promise<WebStudioCaller> {
   const createSupabaseClient =
-    dependencies.createSupabaseClient ?? createServerClient;
+    dependencies.createSupabaseClient ?? createDefaultSupabaseClient;
 
   const readCookie =
     dependencies.readWebStudioCookie ?? readWebStudioTenantCookie;
@@ -380,7 +392,7 @@ export function createWebStudioCallerResolver(
       return (await e2e()) ?? refuse("no_session");
     }
 
-    const supabase = createSupabaseClient<Database>(
+    const supabase = createSupabaseClient(
       supabaseURL,
       supabaseAnonKey,
       sessionCookieClient(policy, { getAll: () => requestCookies }).options,

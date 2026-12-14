@@ -1,6 +1,9 @@
 import { sharedServerFunctions } from "@payloadcms/ui/utilities/serverFunctionRegistry";
 
-import { DASHBOARD_DOCUMENTS_PAGE_SIZE } from "./dashboard-documents";
+import {
+  DASHBOARD_DOCUMENTS_PAGE_SIZE,
+  dashboardDocumentsPageSchema,
+} from "./dashboard-documents";
 import { loadWebStudioDashboardData } from "./load-dashboard-data";
 import { WebStudioDashboard } from "./web-studio-dashboard";
 
@@ -20,7 +23,9 @@ async function loadInitialDocuments(
   const { cookies, locale, permissions, req } = initPageResult;
 
   try {
-    return (await sharedServerFunctions["get-activity-widget-docs"]?.({
+    const raw: unknown = await sharedServerFunctions[
+      "get-activity-widget-docs"
+    ]?.({
       cookies,
       importMap,
       locale,
@@ -30,7 +35,11 @@ async function loadInitialDocuments(
       limit: DASHBOARD_DOCUMENTS_PAGE_SIZE,
       page: 1,
       type,
-    })) as DashboardDocumentsPage | undefined;
+    });
+
+    const parsed = dashboardDocumentsPageSchema.safeParse(raw);
+
+    return parsed.success ? parsed.data : undefined;
   } catch (error) {
     req.payload.logger.error(
       { err: error },

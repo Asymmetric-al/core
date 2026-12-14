@@ -11,7 +11,7 @@ import {
 } from "@asym/database/document-scope";
 import { retiredScopeResponse } from "@asym/database/request-scope-headers";
 
-import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
+import { isString } from "../../../../lib/value-guards";
 import {
   readWebStudioRefusalDigest,
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
@@ -19,6 +19,7 @@ import {
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
+import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
 
 /**
  * Every call a Web Studio document makes to Payload's REST routes names the
@@ -69,7 +70,7 @@ const WRAPPED = Symbol.for("asym.webStudio.documentFetch");
 type WrappableWindow = Window & { [WRAPPED]?: true };
 
 function requestUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") {
+  if (isString(input)) {
     return input;
   }
 
@@ -86,11 +87,14 @@ function withoutMessage(response: Response): Response {
   headers.delete("content-length");
   headers.set("content-type", "application/json");
 
-  return new Response(JSON.stringify({ errors: [] }), {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  return Response.json(
+    { errors: [] },
+    {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    },
+  );
 }
 
 /** The method a call is made with: its init's, else its request's, else GET. */

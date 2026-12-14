@@ -29,7 +29,7 @@ function assignPopupTriggerRoles(root: ParentNode) {
 export function usePopupTriggerRoles(root: HTMLElement | null) {
   useEffect(() => {
     if (!root) {
-      return;
+      return () => undefined;
     }
 
     assignPopupTriggerRoles(root);

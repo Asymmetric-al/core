@@ -12,11 +12,13 @@ const DevtoolsShell = dynamic(
     Promise.all([
       import("@tanstack/react-devtools"),
       import("@tanstack/react-table-devtools"),
-    ]).then(([{ TanStackDevtools }, { tableDevtoolsPlugin }]) => ({
-      default: function DevtoolsShellInner() {
+    ]).then(([{ TanStackDevtools }, { tableDevtoolsPlugin }]) => {
+      function DevtoolsShellInner() {
         return <TanStackDevtools plugins={[tableDevtoolsPlugin()]} />;
-      },
-    })),
+      }
+
+      return { default: DevtoolsShellInner };
+    }),
   { ssr: false },
 );
 

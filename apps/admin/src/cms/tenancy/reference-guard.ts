@@ -1,8 +1,16 @@
-import { idOf } from "./reference-id";
-import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { z } from "zod";
 
+import {
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isString,
+} from "../../../lib/value-guards";
+import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { idOf } from "./reference-id";
+
+import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { FieldRefusal } from "./refusal";
-import type { CollectionSlug, Field, PayloadRequest, Where } from "payload";
+import type { Field, PayloadRequest, Where } from "payload";
 
 export { idOf } from "./reference-id";
 
@@ -20,35 +28,35 @@ export type Reference = {
 
 type Collected = { references: Reference[]; refusals: FieldRefusal[] };
 
-type FieldLike = Field & {
-  name?: string;
-  type: string;
-  fields?: Field[];
-  tabs?: { name?: string; fields: Field[] }[];
-  blocks?: { slug: string; fields: Field[] }[];
-  blockReferences?: (string | { slug: string; fields: Field[] })[];
-  relationTo?: string | string[];
-  hasMany?: boolean;
-};
-
 type BlockLike = { slug: string; fields: Field[] };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+type BlockContainerField = {
+  blocks?: readonly (string | BlockLike)[];
+  blockReferences?: readonly (string | BlockLike)[];
+};
+
+type LexicalState = { root: JsonBodyObject };
+
+function isLexicalState(value: JsonBodyValue): value is LexicalState {
+  return (
+    isJsonBodyRecord(value) &&
+    isJsonBodyRecord(value.root) &&
+    Array.isArray(value.root.children)
+  );
 }
 
 function pushRelation(
   out: Collected,
   path: string,
-  relationTo: string | string[] | undefined,
-  value: unknown,
+  relationTo: string | readonly string[] | undefined,
+  value: JsonBodyValue,
 ) {
   if (value === null || value === undefined) {
     return;
   }
 
   if (Array.isArray(relationTo)) {
-    if (!isRecord(value) || typeof value.relationTo !== "string") {
+    if (!isJsonBodyRecord(value) || !isString(value.relationTo)) {
       out.refusals.push({ path, message: "This reference is not valid." });
 
       return;
@@ -61,7 +69,7 @@ function pushRelation(
 
   const id = idOf(value);
 
-  if (!relationTo || id === null) {
+  if (!isString(relationTo) || relationTo.length === 0 || id === null) {
     out.refusals.push({ path, message: "This reference is not valid." });
 
     return;
@@ -77,28 +85,36 @@ function pushRelation(
 }
 
 function findBlock(
-  field: FieldLike,
-  blockType: unknown,
+  field: BlockContainerField,
+  blockType: JsonBodyValue,
   configBlocks: readonly BlockLike[],
 ): BlockLike | null {
-  if (typeof blockType !== "string") {
+  if (!isString(blockType)) {
     return null;
   }
 
-  const inline = (field.blocks ?? []).find((block) => block.slug === blockType);
+  for (const candidate of field.blocks ?? []) {
+    if (isString(candidate)) {
+      if (candidate === blockType) {
+        return configBlocks.find((block) => block.slug === candidate) ?? null;
+      }
 
-  if (inline) {
-    return inline;
+      continue;
+    }
+
+    if (candidate.slug === blockType) {
+      return candidate;
+    }
   }
 
   for (const reference of field.blockReferences ?? []) {
-    const slug = typeof reference === "string" ? reference : reference.slug;
+    const slug = isString(reference) ? reference : reference.slug;
 
     if (slug !== blockType) {
       continue;
     }
 
-    if (typeof reference !== "string") {
+    if (!isString(reference)) {
       return reference;
     }
 
@@ -108,156 +124,24 @@ function findBlock(
   return null;
 }
 
-function collectFields(
-  fields: readonly Field[],
-  data: unknown,
-  prefix: string,
+function visitNode(
+  node: JsonBodyValue,
+  path: string,
   out: Collected,
-  configBlocks: readonly BlockLike[],
+  walkNested: (
+    value: JsonBodyValue,
+    nestedPath: string,
+    target: Collected,
+  ) => void,
 ) {
-  const values = isRecord(data) ? data : {};
-
-  for (const raw of fields) {
-    const field = raw as FieldLike;
-    const name = typeof field.name === "string" ? field.name : null;
-
-    if (!name) {
-      if (field.type === "tabs") {
-        for (const tab of field.tabs ?? []) {
-          if (tab.name) {
-            collectFields(
-              tab.fields,
-              values[tab.name],
-              `${prefix}${tab.name}.`,
-              out,
-              configBlocks,
-            );
-          } else {
-            collectFields(tab.fields, values, prefix, out, configBlocks);
-          }
-        }
-      } else if (field.fields) {
-        collectFields(field.fields, values, prefix, out, configBlocks);
-      }
-
-      continue;
-    }
-
-    if (prefix === "" && STAMPED_FIELDS.has(name)) {
-      continue;
-    }
-
-    const value = values[name];
-    const path = `${prefix}${name}`;
-
-    switch (field.type) {
-      case "relationship":
-      case "upload": {
-        if (Array.isArray(value)) {
-          value.forEach((item, index) =>
-            pushRelation(out, `${path}.${index}`, field.relationTo, item),
-          );
-        } else {
-          pushRelation(out, path, field.relationTo, value);
-        }
-
-        break;
-      }
-
-      case "array": {
-        if (Array.isArray(value)) {
-          value.forEach((row, index) =>
-            collectFields(
-              field.fields ?? [],
-              row,
-              `${path}.${index}.`,
-              out,
-              configBlocks,
-            ),
-          );
-        }
-
-        break;
-      }
-
-      case "group": {
-        collectFields(field.fields ?? [], value, `${path}.`, out, configBlocks);
-        break;
-      }
-
-      case "richText": {
-        if (value === null || value === undefined) {
-          break;
-        }
-
-        if (!isLexicalState(value)) {
-          out.refusals.push({
-            path,
-            message: "This rich text is not in a format Web Studio can check.",
-          });
-          break;
-        }
-
-        visitNode(value.root, `${path}.root`, out);
-        break;
-      }
-
-      case "blocks": {
-        if (Array.isArray(value)) {
-          value.forEach((row, index) => {
-            const block = findBlock(
-              field,
-              isRecord(row) ? row.blockType : null,
-              configBlocks,
-            );
-
-            if (!block) {
-              out.refusals.push({
-                path: `${path}.${index}`,
-                message: "This section type is not allowed.",
-              });
-
-              return;
-            }
-
-            collectFields(
-              block.fields,
-              row,
-              `${path}.${index}.`,
-              out,
-              configBlocks,
-            );
-          });
-        }
-
-        break;
-      }
-
-      default: {
-        break;
-      }
-    }
-  }
-}
-
-function isLexicalState(
-  value: unknown,
-): value is { root: Record<string, unknown> } {
-  return (
-    isRecord(value) &&
-    isRecord(value.root) &&
-    Array.isArray(value.root.children)
-  );
-}
-
-function visitNode(node: unknown, path: string, out: Collected) {
-  if (!isRecord(node)) {
+  if (!isJsonBodyRecord(node)) {
     return;
   }
 
-  const fields = isRecord(node.fields) ? node.fields : null;
+  const fields = isJsonBodyRecord(node.fields) ? node.fields : null;
+  const nodeType = isString(node.type) ? node.type : "";
 
-  switch (node.type) {
+  switch (nodeType) {
     case "upload": {
       out.refusals.push({
         path,
@@ -289,9 +173,13 @@ function visitNode(node: unknown, path: string, out: Collected) {
         fields?.linkType === "internal" ||
         (doc !== undefined && doc !== null)
       ) {
-        const id = isRecord(doc) ? idOf(doc.value) : null;
+        const id = isJsonBodyRecord(doc) ? idOf(doc.value) : null;
 
-        if (!isRecord(doc) || doc.relationTo !== "pages" || id === null) {
+        if (
+          !isJsonBodyRecord(doc) ||
+          doc.relationTo !== "pages" ||
+          id === null
+        ) {
           out.refusals.push({
             path,
             message: "An internal link may point only at a page of this Site.",
@@ -326,18 +214,18 @@ function visitNode(node: unknown, path: string, out: Collected) {
   }
 
   if (fields) {
-    walkData(fields, `${path}.fields`, out);
+    walkNested(fields, `${path}.fields`, out);
   }
 
-  if (Array.isArray(node.children)) {
+  if (isJsonBodyArray(node.children)) {
     node.children.forEach((child, index) =>
-      visitNode(child, `${path}.children.${index}`, out),
+      visitNode(child, `${path}.children.${index}`, out, walkNested),
     );
   }
 }
 
-function walkData(value: unknown, path: string, out: Collected) {
-  if (Array.isArray(value)) {
+function walkData(value: JsonBodyValue, path: string, out: Collected) {
+  if (isJsonBodyArray(value)) {
     value.forEach((item, index) =>
       walkData(item, path ? `${path}.${index}` : String(index), out),
     );
@@ -345,14 +233,14 @@ function walkData(value: unknown, path: string, out: Collected) {
     return;
   }
 
-  if (!isRecord(value)) {
+  if (!isJsonBodyRecord(value)) {
     return;
   }
 
   const lexical = isLexicalState(value);
 
   if (lexical) {
-    visitNode(value.root, path ? `${path}.root` : "root", out);
+    visitNode(value.root, path ? `${path}.root` : "root", out, walkData);
   }
 
   for (const [key, item] of Object.entries(value)) {
@@ -361,6 +249,157 @@ function walkData(value: unknown, path: string, out: Collected) {
     }
 
     walkData(item, path ? `${path}.${key}` : key, out);
+  }
+}
+
+function collectFields(
+  fields: readonly Field[],
+  data: JsonBodyValue,
+  prefix: string,
+  out: Collected,
+  configBlocks: readonly BlockLike[],
+) {
+  const values: JsonBodyObject = isJsonBodyRecord(data) ? data : {};
+
+  for (const field of fields) {
+    const name = "name" in field && isString(field.name) ? field.name : null;
+
+    if (!name) {
+      if (field.type === "tabs") {
+        for (const tab of field.tabs) {
+          if ("name" in tab && isString(tab.name)) {
+            collectFields(
+              tab.fields,
+              values[tab.name],
+              `${prefix}${tab.name}.`,
+              out,
+              configBlocks,
+            );
+          } else {
+            collectFields(tab.fields, values, prefix, out, configBlocks);
+          }
+        }
+      } else if ("fields" in field && Array.isArray(field.fields)) {
+        collectFields(field.fields, values, prefix, out, configBlocks);
+      }
+
+      continue;
+    }
+
+    if (prefix === "" && STAMPED_FIELDS.has(name)) {
+      continue;
+    }
+
+    const value = values[name];
+    const path = `${prefix}${name}`;
+
+    switch (field.type) {
+      case "relationship":
+      case "upload": {
+        if (isJsonBodyArray(value)) {
+          value.forEach((item, index) =>
+            pushRelation(out, `${path}.${index}`, field.relationTo, item),
+          );
+        } else {
+          pushRelation(out, path, field.relationTo, value);
+        }
+
+        break;
+      }
+
+      case "array": {
+        if (isJsonBodyArray(value)) {
+          value.forEach((row, index) =>
+            collectFields(
+              field.fields,
+              row,
+              `${path}.${index}.`,
+              out,
+              configBlocks,
+            ),
+          );
+        }
+
+        break;
+      }
+
+      case "group": {
+        collectFields(field.fields, value, `${path}.`, out, configBlocks);
+        break;
+      }
+
+      case "richText": {
+        if (value === null || value === undefined) {
+          break;
+        }
+
+        if (!isLexicalState(value)) {
+          out.refusals.push({
+            path,
+            message: "This rich text is not in a format Web Studio can check.",
+          });
+          break;
+        }
+
+        visitNode(value.root, `${path}.root`, out, walkData);
+        break;
+      }
+
+      case "blocks": {
+        if (isJsonBodyArray(value)) {
+          value.forEach((row, index) => {
+            const block = findBlock(
+              field,
+              isJsonBodyRecord(row) ? row.blockType : null,
+              configBlocks,
+            );
+
+            if (!block) {
+              out.refusals.push({
+                path: `${path}.${index}`,
+                message: "This section type is not allowed.",
+              });
+
+              return;
+            }
+
+            collectFields(
+              block.fields,
+              row,
+              `${path}.${index}.`,
+              out,
+              configBlocks,
+            );
+          });
+        }
+
+        break;
+      }
+
+      case "checkbox":
+      case "code":
+      case "collapsible":
+      case "date":
+      case "email":
+      case "join":
+      case "json":
+      case "number":
+      case "point":
+      case "radio":
+      case "row":
+      case "select":
+      case "slug":
+      case "tabs":
+      case "text":
+      case "textarea":
+      case "ui": {
+        break;
+      }
+
+      default: {
+        break;
+      }
+    }
   }
 }
 
@@ -382,7 +421,7 @@ function unique<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
 
 export function collectReferences(
   fields: readonly Field[],
-  document: Record<string, unknown>,
+  document: JsonBodyObject,
   configBlocks: readonly BlockLike[] = [],
 ): Collected {
   const out: Collected = { references: [], refusals: [] };
@@ -402,7 +441,19 @@ export function collectReferences(
   };
 }
 
-type Target = { id: string; tenant: unknown; site: unknown };
+type Target = { id: string; tenant: string | null; site: string | null };
+
+const targetDocSchema = z.object({
+  id: z.union([z.string(), z.number()]).transform(String),
+  tenant: z.string().nullish(),
+  site: z
+    .union([
+      z.string(),
+      z.number(),
+      z.object({ id: z.union([z.string(), z.number()]) }),
+    ])
+    .nullish(),
+});
 
 async function readTargets(
   req: PayloadRequest,
@@ -417,13 +468,12 @@ async function readTargets(
     return found;
   }
 
-  const collection = relationTo as CollectionSlug;
   const where: Where = { id: { in: valid } };
   let docs: unknown[];
 
   if (asActor) {
     ({ docs } = await req.payload.find({
-      collection,
+      collection: relationTo,
       depth: 0,
       limit: 0,
       overrideAccess: false,
@@ -439,25 +489,50 @@ async function readTargets(
       );
     }
 
-    docs = await serviceFind(req.payload, { collection, depth: 0, req, where });
+    docs = await serviceFind(req.payload, {
+      collection: relationTo,
+      depth: 0,
+      req,
+      where,
+    });
   }
 
-  for (const doc of docs as Record<string, unknown>[]) {
-    found.set(String(doc.id), {
-      id: String(doc.id),
-      tenant: doc.tenant,
-      site: idOf(doc.site),
+  for (const rawDoc of docs) {
+    const parsed = targetDocSchema.safeParse(rawDoc);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    found.set(parsed.data.id, {
+      id: parsed.data.id,
+      tenant: parsed.data.tenant ?? null,
+      site: idOf(parsed.data.site),
     });
   }
 
   return found;
 }
 
-const MESSAGES: Record<string, string> = {
-  "site-presentations": "Choose a Site of this organization.",
-  media: "Choose media of this organization.",
-  pages: "Choose a page of this organization's Site.",
-};
+function refusalMessageFor(relationTo: string): string {
+  switch (relationTo) {
+    case "site-presentations": {
+      return "Choose a Site of this organization.";
+    }
+
+    case "media": {
+      return "Choose media of this organization.";
+    }
+
+    case "pages": {
+      return "Choose a page of this organization's Site.";
+    }
+
+    default: {
+      return "This reference is not allowed.";
+    }
+  }
+}
 
 export async function checkReferences(
   req: PayloadRequest,
@@ -492,7 +567,7 @@ export async function checkReferences(
       if (!sameTenant || !sameSite) {
         refusals.push({
           path: reference.path,
-          message: MESSAGES[relationTo] ?? "This reference is not allowed.",
+          message: refusalMessageFor(relationTo),
         });
       }
     }

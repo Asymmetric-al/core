@@ -1,5 +1,6 @@
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 
+import { isString } from "../../../lib/value-guards";
 import {
   createLegacyRichTextField,
   createPageLayoutField,
@@ -165,7 +166,7 @@ export const Pages: CollectionConfig = tenantScoped(
       refusePublishedStatus,
       refuseLiveWrite,
       ({ merged }) =>
-        typeof merged.slug === "string" &&
+        isString(merged.slug) &&
         merged.slug !== "home" &&
         isReservedPublicPageSlug(merged.slug)
           ? [

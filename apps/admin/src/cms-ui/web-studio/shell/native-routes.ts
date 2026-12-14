@@ -1,21 +1,37 @@
+import { isString } from "../../../../lib/value-guards";
 import {
   WEB_STUDIO_COLLECTION_CONFIGS,
   getEnabledWebStudioCollections,
+  isWebStudioCollectionSlug,
 } from "../collections/config";
 
 import type { WebStudioCollectionSlug } from "../collections/config";
 
 const ADMIN_ROUTE = "/web-studio";
 
-const DOCUMENT_SUBVIEW_LABELS: Record<string, string> = {
-  api: "API",
-  preview: "Live preview",
-  versions: "Versions",
-};
+function documentSubviewLabel(subView: string): string {
+  switch (subView) {
+    case "api": {
+      return "API";
+    }
 
-const ROOT_VIEW_LABELS: Record<string, string> = {
-  account: "Account",
-};
+    case "preview": {
+      return "Live preview";
+    }
+
+    case "versions": {
+      return "Versions";
+    }
+
+    default: {
+      return "Document";
+    }
+  }
+}
+
+function rootViewLabel(area: string): string | undefined {
+  return area === "account" ? "Account" : undefined;
+}
 
 function segmentsAfterAdmin(pathname: string): string[] | null {
   const trimmed = pathname.replace(/\/+$/, "");
@@ -95,15 +111,14 @@ export function describeWebStudioStockRoute(
   const [area, collection, documentId, subView] = segments;
 
   if (area !== "collections" || !collection) {
-    const label = area ? (ROOT_VIEW_LABELS[area] ?? undefined) : undefined;
+    const label = area ? rootViewLabel(area) : undefined;
 
     return label ? { sectionLabel: label } : {};
   }
 
-  const studioConfig =
-    collection in WEB_STUDIO_COLLECTION_CONFIGS
-      ? WEB_STUDIO_COLLECTION_CONFIGS[collection as WebStudioCollectionSlug]
-      : undefined;
+  const studioConfig = isWebStudioCollectionSlug(collection)
+    ? WEB_STUDIO_COLLECTION_CONFIGS[collection]
+    : undefined;
 
   const sectionLabel =
     studioConfig?.sectionLabel ?? collectionLabels[collection] ?? collection;
@@ -112,12 +127,13 @@ export function describeWebStudioStockRoute(
     return { sectionLabel };
   }
 
-  const currentLabel =
-    documentId === "trash"
-      ? "Trash"
-      : subView
-        ? (DOCUMENT_SUBVIEW_LABELS[subView] ?? "Document")
-        : "Document";
+  let currentLabel = "Document";
+
+  if (documentId === "trash") {
+    currentLabel = "Trash";
+  } else if (subView) {
+    currentLabel = documentSubviewLabel(subView);
+  }
 
   return {
     sectionLabel,
@@ -146,7 +162,7 @@ export function documentCrumbFromStepNav(
   const href = `${ADMIN_ROUTE}/collections/${collection}/${documentId}`;
   const item = stepNav.find((entry) => entry.url === href);
 
-  return item && typeof item.label === "string" && item.label
+  return item && isString(item.label) && item.label
     ? { label: item.label, href }
     : null;
 }
