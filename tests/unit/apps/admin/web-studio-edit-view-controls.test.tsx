@@ -62,7 +62,9 @@ vi.mock(
 );
 
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: (props: ComponentProps<"a">) => <a {...props} />,
+  Link: ({ children, ...props }: ComponentProps<"a">) => (
+    <a {...props}>{children}</a>
+  ),
 }));
 
 vi.mock(

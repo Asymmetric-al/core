@@ -33,8 +33,8 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
     const ref = createRef<HTMLAnchorElement>();
     const click = vi.fn((event) => event.preventDefault());
 
-    function RouterLink(props: ComponentProps<"a">) {
-      return <a {...props} />;
+    function RouterLink({ children, ...props }: ComponentProps<"a">) {
+      return <a {...props}>{children}</a>;
     }
 
     render(
@@ -82,7 +82,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
               variant="amount"
               value={25}
               nativeButton
-              render={<button />}
+              render={(props) => <button type="submit" {...props} />}
             >
               $25
             </RadioGroupItem>
@@ -90,7 +90,7 @@ describe("shared presentation APIs exposed by the current lint analyzer", () => 
               variant="amount-compact"
               value={50}
               nativeButton
-              render={<button />}
+              render={(props) => <button type="submit" {...props} />}
             >
               $50
             </RadioGroupItem>

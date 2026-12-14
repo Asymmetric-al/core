@@ -345,12 +345,18 @@ export function LinkedReceiptResendForm({
                   )
                 }
               >
-                <Label>
-                  <RadioGroupItem value="provider_case" />
+                <Label htmlFor={`${prefix}-provider-case`}>
+                  <RadioGroupItem
+                    id={`${prefix}-provider-case`}
+                    value="provider_case"
+                  />
                   Provider case
                 </Label>
-                <Label>
-                  <RadioGroupItem value="provider_event" />
+                <Label htmlFor={`${prefix}-provider-event`}>
+                  <RadioGroupItem
+                    id={`${prefix}-provider-event`}
+                    value="provider_event"
+                  />
                   Provider event
                 </Label>
               </RadioGroup>

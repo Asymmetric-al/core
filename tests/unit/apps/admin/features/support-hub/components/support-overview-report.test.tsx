@@ -83,9 +83,7 @@ vi.mock(
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
   () => ({
-    ReportFilters: ({ trailing }: { trailing: React.ReactNode }) => (
-      <>{trailing}</>
-    ),
+    ReportFilters: ({ trailing }: { trailing: React.ReactNode }) => trailing,
   }),
 );
 

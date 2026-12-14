@@ -7,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function SupportSettingsNotificationsPage() {
-  return (
-    <>
-      <NotificationPreferencesForm />
-    </>
-  );
+  return <NotificationPreferencesForm />;
 }

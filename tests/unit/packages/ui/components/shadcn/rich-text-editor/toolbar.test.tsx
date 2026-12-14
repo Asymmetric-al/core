@@ -609,17 +609,36 @@ describe("rich-text-editor/toolbar", () => {
   });
 
   describe("read-only", () => {
+    function InEditor({
+      editor,
+      readOnly,
+      children,
+    }: {
+      editor: unknown;
+      readOnly: boolean;
+      children: React.ReactNode;
+    }) {
+      const value = React.useMemo(
+        () => ({ editor: editor as never, readOnly: readOnly || undefined }),
+        [editor, readOnly],
+      );
+
+      return (
+        <EditorContext.Provider value={value}>
+          {children}
+        </EditorContext.Provider>
+      );
+    }
+
     function renderInEditor(
       editor: unknown,
       readOnly: boolean,
       toolbar: React.ReactElement,
     ) {
       return (
-        <EditorContext.Provider
-          value={{ editor: editor as never, readOnly: readOnly || undefined }}
-        >
+        <InEditor editor={editor} readOnly={readOnly}>
           {toolbar}
-        </EditorContext.Provider>
+        </InEditor>
       );
     }
 

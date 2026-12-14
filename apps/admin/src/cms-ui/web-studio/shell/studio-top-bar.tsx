@@ -130,7 +130,13 @@ function StudioUserMenu() {
           {organization?.canSwitch ? (
             // A full document load: nothing of this organization's page
             // stays behind.
-            <DropdownMenuItem render={<a href={switchHref} />}>
+            <DropdownMenuItem
+              render={({ children, ...props }) => (
+                <a {...props} href={switchHref}>
+                  {children}
+                </a>
+              )}
+            >
               <ArrowLeftRight aria-hidden="true" />
               Switch organization
             </DropdownMenuItem>

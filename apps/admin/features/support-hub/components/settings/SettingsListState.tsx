@@ -55,7 +55,7 @@ export function SettingsListState({
     );
   }
 
-  return <>{children}</>;
+  return children;
 }
 
 /** True when a section has no rows to show because its load failed or runs. */
