@@ -13,6 +13,22 @@ interface StatCardProps {
   isActive?: boolean;
 }
 
+function ValueText({ value }: { value: number }) {
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <motion.span
+      key={value}
+      initial={reduceMotion ? false : { scale: 1.15, opacity: 0 }}
+      animate={{ scale: 1, opacity: 1 }}
+      transition={transitionStandard}
+      className="text-3xl font-bold tabular-nums tracking-tight"
+    >
+      {value}
+    </motion.span>
+  );
+}
+
 export function StatCard({
   label,
   value,
@@ -52,22 +68,6 @@ export function StatCard({
         {label}
       </span>
     </button>
-  );
-}
-
-function ValueText({ value }: { value: number }) {
-  const reduceMotion = useReducedMotion();
-
-  return (
-    <motion.span
-      key={value}
-      initial={reduceMotion ? false : { scale: 1.15, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={transitionStandard}
-      className="text-3xl font-bold tabular-nums tracking-tight"
-    >
-      {value}
-    </motion.span>
   );
 }
 

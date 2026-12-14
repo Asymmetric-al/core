@@ -1,5 +1,8 @@
-import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
+
+import { repositoryRoot } from "./playwright.root-dir.cjs";
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 
 import {
   GUEST_GIVING_PORTS,
@@ -24,7 +27,11 @@ function builtServerCommand(app: string, port: number, hostname: string) {
   return `bun run --cwd apps/${app} build && bun run --cwd apps/${app} start -- --port ${port} --hostname ${hostname}`;
 }
 
-const givingEnv: Record<string, string | undefined> = {
+type PlaywrightWebServerEnv = NonNullable<
+  Extract<PlaywrightTestConfig["webServer"], { command: string }>["env"]
+>;
+
+const givingEnv: NodeJS.ProcessEnv = {
   ...process.env,
   NODE_OPTIONS: IPV4_FIRST,
   E2E_AUTH_BYPASS: "false",
@@ -44,12 +51,13 @@ const givingEnv: Record<string, string | undefined> = {
     : "",
   RESEND_BASE_URL: `http://127.0.0.1:${process.env.GUEST_GIVING_MAIL_PORT || 3167}`,
   RESEND_ENCRYPTION_KEY: process.env.GUEST_GIVING_RESEND_ENCRYPTION_KEY,
-  ...(!process.env.PAYLOAD_DATABASE_URI && process.env.GUEST_GIVING_E2E_DB_URL
-    ? { PAYLOAD_DATABASE_URI: process.env.GUEST_GIVING_E2E_DB_URL }
-    : {}),
 };
 
-const adminEnv: Record<string, string | undefined> = {
+if (!process.env.PAYLOAD_DATABASE_URI && process.env.GUEST_GIVING_E2E_DB_URL) {
+  givingEnv.PAYLOAD_DATABASE_URI = process.env.GUEST_GIVING_E2E_DB_URL;
+}
+
+const adminEnv: NodeJS.ProcessEnv = {
   ...givingEnv,
   OPERATIONS_NAMES: `localhost:${GUEST_GIVING_PORTS.admin}`,
 };
@@ -67,7 +75,7 @@ export default defineConfig({
   expect: { timeout: LEVEL_2 ? 120_000 : 30_000 },
   reporter: [
     ["list"],
-    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...failureSummaryReporters(repositoryRoot).map((file): [string] => [file]),
   ],
   use: {
     trace: "off",
@@ -84,7 +92,7 @@ export default defineConfig({
         "localhost",
       ),
       url: `http://127.0.0.1:${GUEST_GIVING_PORTS.donor}/api/playwright-ready`,
-      env: givingEnv as Record<string, string>,
+      env: givingEnv as PlaywrightWebServerEnv,
       reuseExistingServer: false,
       timeout: BUILD_AND_START_TIMEOUT_MS,
     },
@@ -97,7 +105,7 @@ export default defineConfig({
               "localhost",
             ),
             url: `http://127.0.0.1:${GUEST_GIVING_PORTS.admin}/api/playwright-ready`,
-            env: adminEnv as Record<string, string>,
+            env: adminEnv as PlaywrightWebServerEnv,
             reuseExistingServer: false,
             timeout: BUILD_AND_START_TIMEOUT_MS,
           },

@@ -34,6 +34,16 @@ const views: { id: TaskView; label: string }[] = [
   { id: "completed", label: "Completed" },
 ];
 
+function countBadgeClass(isActive: boolean, isOverdue: boolean) {
+  if (isActive) {
+    return "bg-primary text-primary-foreground";
+  }
+
+  return isOverdue
+    ? "bg-destructive/10 text-destructive"
+    : "bg-muted text-muted-foreground";
+}
+
 export function TaskViewTabs({
   currentView,
   onViewChange,
@@ -51,11 +61,14 @@ export function TaskViewTabs({
           {views.map((view) => {
             const isActive = currentView === view.id;
             const count = counts?.[view.id];
-            const isOverdue = view.id === "overdue" && count && count > 0;
+
+            const isOverdue =
+              view.id === "overdue" && count !== undefined && count > 0;
 
             return (
               <button
                 key={view.id}
+                type="button"
                 onClick={() => onViewChange(view.id)}
                 className={cn(
                   "relative flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors",
@@ -70,11 +83,7 @@ export function TaskViewTabs({
                   <span
                     className={cn(
                       "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold",
-                      isActive
-                        ? "bg-primary text-primary-foreground"
-                        : isOverdue
-                          ? "bg-destructive/10 text-destructive"
-                          : "bg-muted text-muted-foreground",
+                      countBadgeClass(isActive, isOverdue),
                     )}
                   >
                     {count}

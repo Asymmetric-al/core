@@ -3143,9 +3143,10 @@ tests) and Vitest test-name parity verification:
     (`mirror-ci-images.test.ts`), `typescript/no-duplicate-type-constituents`
     (`doorway-invitation.ts`, `inbound-routing.ts`),
     `typescript/prefer-string-starts-ends-with`
-    (`supporter-names.static.acceptance.test.ts`, `mail-gateway-emulation.ts`),
+    (`tests/unit/docs/builder-pr-checks.test.ts:57`),
     and `unicorn/no-useless-fallback-in-spread` (3
-    `apps/factory-console/tests/` files with `TS2698`).
+    `apps/factory-console/tests/` files with `TS2698`, plus
+    `packages/api/tests/unit/stripe-connect-onboarding.test.ts:115`).
   - **Cross-rule `--fix` overlap disclosure (L7):** Commits 18
     (`1bb82ae2d3`, 1 hunk in
     `tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts:393`)
@@ -3159,12 +3160,13 @@ tests) and Vitest test-name parity verification:
   - **Post-CI & independent Opus 5.5 review follow-ups (`ae6ad5f831` and
     review-polish commit):** Restored PostgreSQL `pg_encoding_to_char` exact
     `UTF8` checks (`identity.realstack.acceptance.test.ts:155` via
-    `toMatch(/^UTF8$/)` and `static.acceptance.test.ts:321` via `/\\bUTF8\\b/`);
+    `toMatch(/^UTF8$/)` and `static.acceptance.test.ts:321` via `/\bUTF8\b/`);
     rewrote all 23 stateful/realstack `.resolves.<matcher>(await ...)` sites
     across 14 test files as sequential `await` statements to eliminate
     concurrent PostgreSQL client interleaving; reconciled all 97 `packages/api`
     and 2 `packages/auth` oracle gap-ledger keys 1-to-1 after `eslint/curly`,
-    `typescript/return-await`, and `unicorn/catch-error-name`; added the
+    `typescript/return-await`, `unicorn/catch-error-name`,
+    `eslint/prefer-template`, and one Oxfmt/Prettier line wrap; added the
     `vitest/prefer-expect-resolves` concurrency caveat and
     `unicorn/text-encoding-identifier-case` non-Node `UTF8` caveat to
     `docs/ai/rules/code-quality.md`; and added the `eslint/no-case-declarations`
@@ -3185,3 +3187,69 @@ tests) and Vitest test-name parity verification:
   oracle gap ledgers (`packages/api` 97 keys, `packages/auth` 2 keys),
   `records/module-mock-inventory.json`, `records/supabase-client-inventory.json`,
   and `lint-counts.json` (`program-inventory.json` verified unchanged).
+
+## E119. Wave 3 Batch 1 — small workspaces (RS-*) [X]
+
+Executed on `chore/AL-2728-rs-small-workspaces` on top of `origin/develop`
+(`7d34e78b3ddef3276e6c31a93cede69fc14a8587`, merged PR #3233, parents
+`16ac065079` and `805212a55f`). Includes integrated M2 bookkeeping (`tasks.md`
+`6.2` marked `[x]` after verifying `CORE_LINT_PARALLEL=1 node
+scripts/verify/lint-pending.mts --base origin/develop` on `7d34e78b3d`: `565
+pending scopes verified against typed lint`; 3 P3 prose errata corrected in
+`E118`).
+
+- **7 workspaces repaired to `0` findings under `CORE_LINT_AUDIT_PENDING=1` typed
+  lint (`373 -> 0` total findings, 729 rules, 0 new directives, 0 new source
+  comments):**
+  - `tooling/quality` (`5 -> 0`, 9 files): renamed shadowed `cpuCount`, explicit
+    `null` return, `Object.fromEntries` env filtering, strict `Buffer` checks in
+    `lint.mts`.
+  - `tooling/eslint-config` (`16 -> 0`, 10 files): reordered declarations above
+    callers, avoided param reassignment and nested ternaries, replaced
+    conditional empty-object spreads, and pruned reduced `shadcn/no-raw-colors`
+    counts in `suppressions.json` (`alerts-section.tsx` `16 -> 13`,
+    `task-table.tsx` `21 -> 19`) via `bun run lint:ui -- --prune-suppressions
+    packages/missionary`.
+  - `(root)` (`46 -> 0`, 18 root JS/TS files): Zod parsing for Vitest alias/pin
+    configs, named Playwright env/binding contracts, removed nested ternaries
+    and conditional empty-object spreads, added `playwright.root-dir.cjs` for
+    the 5 Babel-loaded Playwright configs imported across working directories,
+    and kept `playwright.n2-on.config.ts` standalone (`process.cwd()`) for
+    isolated temp-dir tests (`ci-test-summary.test.ts`). All 6 Playwright
+    configs list tests cleanly via `@playwright/test/cli.js test --list`.
+  - `packages/env` (`36 -> 0`, 9 files): Zod v4 `z.email()`/`z.url()`/`"custom"`
+    upgrades, `Map`-backed target environment normalization, `codePointAt`/
+    `fromCodePoint`, reordered `database-url.mjs` helpers.
+  - `packages/config` (`47 -> 0`, 12 files): `parseHostname` helper without
+    empty `catch`, `Number.parseInt`/`Number.isNaN`, `.flatMap()`, typed
+    `NAV_SECTIONS`, narrowed `pdf-studio-native.ts` helpers (also removing 1
+    pre-existing `oxlint-disable-next-line unicorn/prefer-math-trunc`).
+  - `packages/missionary` (`104 -> 0`, 45 files): Zod API response schemas,
+    explicit error classes (`AddPartnerRefusedError`, `TaskRouteRefusedError`
+    with backwards-compatible exported aliases), ASCII-control stripper without
+    control regex, strict boolean/null checks, explicit `<button type="button">`,
+    a11y cell text cleanup, `BarProps` + renamed rounded-bar renderers for
+    `anti-slop/no-shape-in-symbol-names` (with matching private-helper string
+    update in
+    `tests/unit/packages/react-doctor-complexity-missionary-contracts.test.ts`),
+    and recursive `NotificationDataValue`.
+  - `packages/email` (`119 -> 0`, 20 files): recursive `EmailJsonPrimitive`/
+    `EmailJsonValue`/`EmailJsonObject` and `EmailStudioDesignDocument` (exported
+    through `index.ts`), property-signature `EmailStudioEditorHandle`,
+    `Map`-backed lookups, typed Resend JSON/error/inbound/send/validate/webhook
+    helpers, Unicode `/\p{Cc}/u` header check, and ES2022-compatible sorting
+    under `isolatedDeclarations: true`.
+- **Pending list reduction (`565 -> 516`):** Deleted all `49` workspace-scoped
+  entries for the 7 workspaces from `tooling/quality/pending.json` (`(root)` 5,
+  `tooling/eslint-config` 4, `tooling/quality` 2, `packages/env` 3,
+  `packages/config` 5, `packages/email` 14, `packages/missionary` 16). `0`
+  rules reached `0` findings repo-wide, so `0` new VR-4 seeds were required.
+  Regenerated `lint-counts.json` via `node scripts/verify/lint-pending.mts
+  --write` and verified with `--check` and `--base origin/develop`.
+- **Verification:**
+  - `CORE_LINT_AUDIT_PENDING=1 CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --typed <each of 7 paths>`: `0 warnings, 0 errors` across all 7 paths (`123` files, `729` rules).
+  - `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --typed`: `0 warnings, 0 errors` across `5956` files.
+  - `CORE_LINT_PARALLEL=1 node scripts/verify/lint-pending.mts --base origin/develop`: `516 pending scopes verified against typed lint`.
+  - `bun run typecheck`: `15/15` Turbo tasks passed across all 16 packages + `tsconfig.root.json`, `scripts/tsconfig.json`, `tooling/tsconfig.json`.
+  - `bun run format:check` (`9457` files), `bun run verify:comments` (`2306` files, `18434` comments, none new), `bun run verify:eslint`, `bun run verify:workspace-contract`, `bun run lint:ui -- packages/missionary`, `bun run lint:residual`, `bun run openspec:validate` (`110/110`), `bun run verify:openspec-deltas` (`114/114`), `node scripts/verify/supabase-client-inventory.mts --check` (`1549` entries), `node scripts/verify/module-mock-inventory.mts --check` (`2634` entries): all passed.
+  - Focused Vitest suites: package/dashboard/studio suites (`52/52` files, `396/396` tests, including solo rerun of `react-email-upstream.test.tsx`), quality script suites (`10/10` files, `674 passed, 2 skipped`), Batch B consumer suites (`31/31` files, `460/460` tests after updating `react-doctor-complexity-missionary-contracts.test.ts`), `ci-test-summary.test.ts` Playwright optional-reporter cases (`3/3`), and remaining non-Windows-only suites naming changed files passed (only pre-existing Windows-only path-separator/`chmod`/`bash`/`LC_ALL` failures observed locally on Windows).

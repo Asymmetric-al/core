@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
+import type { ViteUserConfig } from "vitest/config";
 
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { perImporterAtAlias } from "./vitest.per-importer-alias.mts";
@@ -14,6 +15,44 @@ const rootDir = fileURLToPath(new URL(".", import.meta.url));
 const libraryRequire = createRequire(
   new URL("packages/lib/package.json", import.meta.url),
 );
+
+const testConfig: NonNullable<ViteUserConfig["test"]> = {
+  reporters: [...configDefaults.reporters, ...failureSummaryReporters(rootDir)],
+  setupFiles: ["./tests/setup/unit-env.ts"],
+  include: [
+    "tests/unit/**/*.test.ts",
+    "tests/unit/**/*.test.tsx",
+    "packages/api/tests/unit/**/*.test.ts",
+    "packages/api/tests/unit/**/*.test.tsx",
+    "packages/auth/**/*.test.ts",
+    /** The private VM 100 operator Console keeps its unit tests app-local (its Playwright e2e under tests/e2e stays app-only). */
+    "apps/factory-console/tests/**/*.test.ts",
+  ],
+  environment: "node",
+  env: {
+    SKIP_ENV_VALIDATION: "1",
+    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
+  },
+  testTimeout: 60_000,
+  hookTimeout: 120_000,
+  clearMocks: true,
+  /** TipTap React ships ESM subpaths; inline so `vi.mock` replaces the same module graph under coverage. */
+  server: {
+    deps: {
+      inline: ["@tiptap/react", "@tiptap/react/menus", "sonner"],
+    },
+  },
+  coverage: {
+    provider: "v8",
+    reporter: ["text", "json", "json-summary", "html"],
+    reportsDirectory: "coverage",
+  },
+};
+
+if (process.platform === "win32") {
+  testConfig.maxWorkers = 4;
+}
 
 export default defineConfig({
   /**
@@ -75,41 +114,5 @@ export default defineConfig({
       ),
     },
   },
-  test: {
-    reporters: [
-      ...configDefaults.reporters,
-      ...failureSummaryReporters(rootDir),
-    ],
-    setupFiles: ["./tests/setup/unit-env.ts"],
-    include: [
-      "tests/unit/**/*.test.ts",
-      "tests/unit/**/*.test.tsx",
-      "packages/api/tests/unit/**/*.test.ts",
-      "packages/api/tests/unit/**/*.test.tsx",
-      "packages/auth/**/*.test.ts",
-      /** The private VM 100 operator Console keeps its unit tests app-local (its Playwright e2e under tests/e2e stays app-only). */
-      "apps/factory-console/tests/**/*.test.ts",
-    ],
-    environment: "node",
-    ...(process.platform === "win32" ? { maxWorkers: 4 } : {}),
-    env: {
-      SKIP_ENV_VALIDATION: "1",
-      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-    },
-    testTimeout: 60_000,
-    hookTimeout: 120_000,
-    clearMocks: true,
-    /** TipTap React ships ESM subpaths; inline so `vi.mock` replaces the same module graph under coverage. */
-    server: {
-      deps: {
-        inline: ["@tiptap/react", "@tiptap/react/menus", "sonner"],
-      },
-    },
-    coverage: {
-      provider: "v8",
-      reporter: ["text", "json", "json-summary", "html"],
-      reportsDirectory: "coverage",
-    },
-  },
+  test: testConfig,
 });

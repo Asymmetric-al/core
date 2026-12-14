@@ -20,6 +20,18 @@ interface AlertsSectionProps {
   alerts: Alert[];
 }
 
+function alertDotClass(type: string) {
+  if (type === "at-risk") {
+    return "bg-amber-500";
+  }
+
+  if (type === "new") {
+    return "bg-emerald-500";
+  }
+
+  return "bg-rose-500";
+}
+
 export function AlertsSection({ alerts }: AlertsSectionProps) {
   return (
     <Card className="border-zinc-100 bg-white shadow-sm rounded-xl overflow-hidden">
@@ -43,13 +55,7 @@ export function AlertsSection({ alerts }: AlertsSectionProps) {
             >
               <div className="flex items-center gap-3">
                 <div
-                  className={`size-1.5 rounded-full ${
-                    alert.type === "at-risk"
-                      ? "bg-amber-500"
-                      : alert.type === "new"
-                        ? "bg-emerald-500"
-                        : "bg-rose-500"
-                  }`}
+                  className={`size-1.5 rounded-full ${alertDotClass(alert.type)}`}
                 />
                 <span className="text-xs font-bold text-zinc-900 uppercase tracking-tight">
                   {alert.label}

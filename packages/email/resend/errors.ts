@@ -1,7 +1,19 @@
 import { HTTP_STATUS, RESEND_ERROR_CODES, RETRY_CONFIG } from "../constants";
 import { asNumber, asString, isJsonRecord } from "./json";
+import type { JsonRecord } from "./json";
 
 import type { ResendErrorDetails } from "./types";
+
+export type ResendHeadersInput =
+  | Headers
+  | JsonRecord
+  | Record<string, string | null | undefined>
+  | null
+  | undefined;
+
+function isResendHeadersInput(value: unknown): value is ResendHeadersInput {
+  return value instanceof Headers || isJsonRecord(value);
+}
 
 export function mapResendErrorCode(
   name?: string | null,
@@ -54,21 +66,19 @@ export function mapResendErrorCode(
   return RESEND_ERROR_CODES.UNKNOWN;
 }
 
-export function extractResendErrorDetails(
-  errorLike: unknown,
-): ResendErrorDetails {
-  if (!isJsonRecord(errorLike)) {
+export function extractResendErrorDetails(cause: unknown): ResendErrorDetails {
+  if (!isJsonRecord(cause)) {
     return {
       message: "Unknown Resend error",
     };
   }
 
-  const name = asString(errorLike.name) ?? undefined;
-  const message = asString(errorLike.message) ?? "Unknown Resend error";
-  const statusCode = asNumber(errorLike.statusCode) ?? undefined;
+  const name = asString(cause.name) ?? undefined;
+  const message = asString(cause.message) ?? "Unknown Resend error";
+  const statusCode = asNumber(cause.statusCode) ?? undefined;
 
   let retryAfter: number | undefined;
-  const retryAfterValue = asNumber(errorLike.retryAfter);
+  const retryAfterValue = asNumber(cause.retryAfter);
 
   if (retryAfterValue !== null && retryAfterValue >= 0) {
     retryAfter = retryAfterValue;
@@ -77,17 +87,16 @@ export function extractResendErrorDetails(
   return { name, message, statusCode, retryAfter };
 }
 
-function getHeaderValue(headers: unknown, name: string): string | null {
-  if (!headers) {
+function getHeaderValue(
+  headers: ResendHeadersInput,
+  name: string,
+): string | null {
+  if (headers === null || headers === undefined) {
     return null;
   }
 
   if (headers instanceof Headers) {
     return headers.get(name);
-  }
-
-  if (!isJsonRecord(headers)) {
-    return null;
   }
 
   const lowerName = name.toLowerCase();
@@ -103,23 +112,9 @@ function getHeaderValue(headers: unknown, name: string): string | null {
   return null;
 }
 
-export function extractRetryAfterFromThrown(
-  error: unknown,
+export function extractRetryAfterSeconds(
+  headers: ResendHeadersInput,
 ): number | undefined {
-  if (error && typeof error === "object" && "headers" in error) {
-    const nested = extractRetryAfterSeconds(
-      (error as { headers?: unknown }).headers,
-    );
-
-    if (nested !== undefined) {
-      return nested;
-    }
-  }
-
-  return extractRetryAfterSeconds(error);
-}
-
-export function extractRetryAfterSeconds(headers: unknown): number | undefined {
   const retryAfter = getHeaderValue(headers, "retry-after");
 
   if (!retryAfter) {
@@ -139,6 +134,26 @@ export function extractRetryAfterSeconds(headers: unknown): number | undefined {
   }
 
   return undefined;
+}
+
+export function extractRetryAfterFromThrown(
+  cause: unknown,
+): number | undefined {
+  if (isJsonRecord(cause) && "headers" in cause) {
+    const headersCandidate = cause.headers;
+
+    if (isResendHeadersInput(headersCandidate)) {
+      const nested = extractRetryAfterSeconds(headersCandidate);
+
+      if (nested !== undefined) {
+        return nested;
+      }
+    }
+  }
+
+  return isResendHeadersInput(cause)
+    ? extractRetryAfterSeconds(cause)
+    : undefined;
 }
 
 export function isRetryable(details: ResendErrorDetails): boolean {

@@ -58,6 +58,22 @@ const taskTableGetDueDateLabel = (date?: string | null) => {
 
 const EMPTY_CELL_VALUE = "N/A";
 
+function priorityDotClass(priority: Task["priority"]) {
+  if (priority === "high") {
+    return "bg-destructive";
+  }
+
+  if (priority === "medium") {
+    return "bg-amber-500";
+  }
+
+  if (priority === "low") {
+    return "bg-blue-500";
+  }
+
+  return "bg-muted-foreground/30";
+}
+
 interface TaskTableProps {
   tasks: Task[];
   selectedTaskIds: string[];
@@ -169,6 +185,7 @@ export function TaskTable({
                     <td className="p-4">
                       <div className="flex items-center gap-3">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             onStatusChange(task);
@@ -240,22 +257,15 @@ export function TaskTable({
                       </Badge>
                     </td>
                     <td className="p-4">
-                      <div className="flex items-center gap-2">
-                        <div
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span
+                          aria-hidden
                           className={cn(
                             "size-2 rounded-full",
-                            task.priority === "high"
-                              ? "bg-destructive"
-                              : task.priority === "medium"
-                                ? "bg-amber-500"
-                                : task.priority === "low"
-                                  ? "bg-blue-500"
-                                  : "bg-muted-foreground/30",
+                            priorityDotClass(task.priority),
                           )}
                         />
-                        <span className="text-xs text-muted-foreground">
-                          {priorityConfig.label}
-                        </span>
+                        {priorityConfig.label}
                       </div>
                     </td>
                     <td className="p-4">

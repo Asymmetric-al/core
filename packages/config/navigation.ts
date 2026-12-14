@@ -75,6 +75,13 @@ export const EVERY_ROLE: Role[] = [
   "admin",
 ];
 
+const NAV_SECTIONS: readonly NavSection[] = [
+  "home",
+  "modules",
+  "tools",
+  "system",
+];
+
 export const NAV_SECTION_LABELS: Record<NavSection, string | null> = {
   home: null,
   modules: "Modules",
@@ -439,23 +446,31 @@ export function getNavItemsByRole(
   role: Role,
   capabilities?: readonly string[],
 ): NavItem[] {
-  return navigation
-    .filter((item) => isNavItemAllowed(item, role, capabilities))
-    .map((item) =>
+  return navigation.flatMap((item) => {
+    if (!isNavItemAllowed(item, role, capabilities)) {
+      return [];
+    }
+
+    if (
       item.items?.some(
         (sub) => sub.roles !== undefined || Boolean(sub.requiredCapability),
       )
-        ? {
-            ...item,
-            items: item.items.filter(
-              (sub) =>
-                (!sub.roles || sub.roles.includes(role)) &&
-                (!sub.requiredCapability ||
-                  Boolean(capabilities?.includes(sub.requiredCapability))),
-            ),
-          }
-        : item,
-    );
+    ) {
+      return [
+        {
+          ...item,
+          items: item.items.filter(
+            (sub) =>
+              (!sub.roles || sub.roles.includes(role)) &&
+              (!sub.requiredCapability ||
+                Boolean(capabilities?.includes(sub.requiredCapability))),
+          ),
+        },
+      ];
+    }
+
+    return [item];
+  });
 }
 
 /** The role's destinations grouped by sidebar section, in display order. */
@@ -465,13 +480,13 @@ export function getNavSectionsByRole(
 ): { section: NavSection; label: string | null; items: NavItem[] }[] {
   const items = getNavItemsByRole(role, capabilities);
 
-  return (Object.keys(NAV_SECTION_LABELS) as NavSection[])
-    .map((section) => ({
-      section,
-      label: NAV_SECTION_LABELS[section],
-      items: items.filter((item) => item.section === section),
-    }))
-    .filter((group) => group.items.length > 0);
+  return NAV_SECTIONS.flatMap((section) => {
+    const sectionItems = items.filter((item) => item.section === section);
+
+    return sectionItems.length > 0
+      ? [{ section, label: NAV_SECTION_LABELS[section], items: sectionItems }]
+      : [];
+  });
 }
 
 /**
