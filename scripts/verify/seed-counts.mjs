@@ -7,7 +7,6 @@
 // Usage: DATABASE_URL=<seeded database> node scripts/verify/seed-counts.mjs
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { runPsqlQuery } from "../lib/psql.mjs";
 
@@ -15,22 +14,6 @@ export const EXPECTATIONS_PATH = "supabase/seed-expectations.json";
 const TABLE = /^[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*$/;
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
-
-/** The validated `{ "schema.table": count }` map from the expectation file. */
-export function readSeedExpectations(root = repoRoot) {
-  const file = path.join(root, EXPECTATIONS_PATH);
-  let parsed;
-
-  try {
-    parsed = JSON.parse(readFileSync(file, "utf-8"));
-  } catch (error) {
-    throw new Error(
-      `${EXPECTATIONS_PATH} could not be read: ${error instanceof Error ? error.message : error}`,
-    );
-  }
-
-  return validateSeedExpectations(parsed);
-}
 
 export function validateSeedExpectations(parsed) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -76,6 +59,23 @@ export function validateSeedExpectations(parsed) {
   return Object.fromEntries(entries);
 }
 
+/** The validated `{ "schema.table": count }` map from the expectation file. */
+export function readSeedExpectations(root = repoRoot) {
+  const file = path.join(root, EXPECTATIONS_PATH);
+  let parsed;
+
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf-8"));
+  } catch (error) {
+    throw new Error(
+      `${EXPECTATIONS_PATH} could not be read: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
+    );
+  }
+
+  return validateSeedExpectations(parsed);
+}
+
 /** `SELECT count(*)` for one validated `schema.table`, quoted. */
 export function countSql(table) {
   if (!TABLE.test(table)) {
@@ -104,6 +104,7 @@ export function psqlCount({
   } catch (error) {
     throw new Error(
       `psql could not count ${table}: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
     );
   }
 }

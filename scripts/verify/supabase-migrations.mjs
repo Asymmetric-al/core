@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";

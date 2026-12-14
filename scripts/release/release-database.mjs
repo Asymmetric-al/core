@@ -33,7 +33,6 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   RELEASE_DATABASE_CONTRACT,
@@ -64,7 +63,7 @@ import {
 import { queryJson, runPsql } from "./lib/postgres.mjs";
 import {
   RELEASE_ENVIRONMENTS,
-  ReleaseStop,
+  ReleaseStopError,
   readDatabaseCa,
 } from "./lib/release-environment.mjs";
 import { assertRolePassword, scramSha256Verifier } from "./lib/scram.mjs";
@@ -83,7 +82,7 @@ const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export {
   RELEASE_ENVIRONMENTS,
-  ReleaseStop,
+  ReleaseStopError,
   readDatabaseCa,
 } from "./lib/release-environment.mjs";
 
@@ -105,7 +104,32 @@ async function requireDisposableDatabaseShared(options) {
 }
 
 function stop(message) {
-  throw new ReleaseStop(message);
+  throw new ReleaseStopError(message);
+}
+
+function stripQueryPassword(url) {
+  if (!url.searchParams.has("password")) {
+    return;
+  }
+
+  let password;
+  url.search = url.search
+    .slice(1)
+    .split("&")
+    .filter((pair) => {
+      const separator = pair.indexOf("=");
+
+      if (decodeURIComponent(pair.slice(0, separator)) !== "password") {
+        return true;
+      }
+
+      password = decodeURIComponent(pair.slice(separator + 1));
+
+      return false;
+    })
+    .join("&");
+
+  return password;
 }
 
 /**
@@ -204,7 +228,7 @@ export function withDatabaseCaFile(
   settings,
   { tempRoot = process.env.RUNNER_TEMP || os.tmpdir(), now = new Date() } = {},
 ) {
-  const unchanged = { settings, remove() {} };
+  const unchanged = { settings, remove: () => undefined };
   let url;
 
   try {
@@ -259,31 +283,6 @@ export function childEnvironment(extra = {}, base = process.env) {
     ),
     ...extra,
   };
-}
-
-function stripQueryPassword(url) {
-  if (!url.searchParams.has("password")) {
-    return undefined;
-  }
-
-  let password;
-  url.search = url.search
-    .slice(1)
-    .split("&")
-    .filter((pair) => {
-      const separator = pair.indexOf("=");
-
-      if (decodeURIComponent(pair.slice(0, separator)) !== "password") {
-        return true;
-      }
-
-      password = decodeURIComponent(pair.slice(separator + 1));
-
-      return false;
-    })
-    .join("&");
-
-  return password;
 }
 
 /** A connection string without its password, and the password. */
@@ -391,106 +390,6 @@ export function checkLedgers({
   }
 
   return { applied, checks };
-}
-
-export function preflight({
-  settings,
-  root = repoRoot,
-  query = queryJson,
-  log = console.log,
-}) {
-  assertTarget(settings);
-
-  const health = readReleaseHealth({
-    databaseUrl: settings.databaseUrl,
-    query,
-  });
-
-  if (!health) {
-    stop(
-      "The database has no release health function: it predates WP1 or its setup is incomplete. Dispatch first-rebuild with the census link only if no head exists and the marker is absent or disposable.",
-    );
-  }
-
-  if (health.environment === null) {
-    if (Object.values(health.heads).some(Boolean)) {
-      stop(
-        "The database has no environment marker but has a recorded head. First-rebuild is forbidden; stop and consult the owner.",
-      );
-    }
-
-    stop(
-      "The database has no environment marker or recorded head. Dispatch first-rebuild with the census link and fresh owner approval.",
-    );
-  }
-
-  if (!settings.policy.markers.includes(health.environment)) {
-    stop(
-      `The ${settings.environment} release refuses a database marked ${health.environment}.`,
-    );
-  }
-
-  if (
-    settings.policy.rebuild === "first-only" &&
-    !Object.values(health.heads).some(Boolean)
-  ) {
-    if (health.environment !== "disposable") {
-      stop(
-        `This database has no recorded head and is marked ${health.environment}. The marker forbids first-rebuild; stop and consult the owner.`,
-      );
-    }
-
-    stop(
-      "This database has no recorded head. Dispatch first-rebuild again with the census link, typed confirmation and fresh owner approval.",
-    );
-  }
-
-  // A rebuild that stopped between its seed and the replacement of the seed's
-  // password leaves that published password live (record D-24).
-  // Review K3: a rebuild that stopped after it reopened postgres's defaults
-  // in public, and before the chain closed them, must not be migrated.
-  const defaults = query({
-    databaseUrl: settings.databaseUrl,
-    sql: DEFAULTS_OPEN_SQL,
-    label: "read the default privileges of postgres in public",
-  });
-
-  if (defaults?.open) {
-    stop(
-      [
-        "The default privileges of postgres grant access to anon, authenticated, or PUBLIC, globally or in schema public; nothing was migrated or deployed.",
-        "Inspect the grants with psql's \\ddp.",
-        "Revoke each offending grant with ALTER DEFAULT PRIVILEGES FOR ROLE postgres [IN SCHEMA public] REVOKE <privileges> ON <object type> FROM <grantee>, then rerun the release.",
-        "Omit IN SCHEMA public for a global grant.",
-        "First-rebuild is an option only when no head is recorded and the marker is absent or disposable.",
-      ].join(" "),
-    );
-  }
-
-  const published = countPublishedLogins({ settings, root, query });
-
-  if (published > 0) {
-    stop(
-      `${published} login(s) carry a password published in the repository: a rebuild stopped between its seed and the replacement of that password. Nothing was migrated or deployed. ${PUBLISHED_PASSWORD_REPAIR}, then release again.`,
-    );
-  }
-
-  const { checks } = checkLedgers({
-    databaseUrl: settings.databaseUrl,
-    root,
-    query,
-  });
-
-  for (const check of checks) {
-    log(
-      `${check.ledger}: ${check.pending.length} pending, database head ${check.databaseHead ?? "none"}, source head ${check.sourceHead ?? "none"}${check.ahead.length ? `, database ahead by ${check.ahead.length}` : ""}`,
-    );
-  }
-
-  checkSitePresentations({ databaseUrl: settings.databaseUrl, query, log });
-  log(`Target ${settings.projectRef} is marked ${health.environment}.`);
-
-  return { marker: health.environment, checks };
 }
 
 export const CORE_SURFACE_HOSTS_FILE =
@@ -827,7 +726,7 @@ COMMIT;`,
       log,
     });
   } catch (error) {
-    if (error instanceof ReleaseStop) {
+    if (error instanceof ReleaseStopError) {
       throw error;
     }
 
@@ -875,6 +774,246 @@ export function checkSitePresentations({
   );
 
   return state;
+}
+
+/**
+ * When the step tries each login after it has set a password, in seconds
+ * after the change. The shared pooler (Supavisor) caches a role's credentials
+ * for a while, so a login right after `ALTER ROLE ... PASSWORD` can be refused
+ * although the new password is right; a new login attempt is what makes the
+ * pooler fetch the new one (Supabase, "Supavisor error: password
+ * authentication failed after rotating database password"). On the preview
+ * project the pooler refused the first login after a change and accepted one
+ * about 80 seconds later (WP1.6 report). So the last attempt comes after 90
+ * seconds. Supavisor v2.10.1 (commit 83ca93e1f463f37ff7882aaa87f810a0de5ef9cc,
+ * its newest tag on 18 November 2026) blocks a project's client address for
+ * 120 seconds after 10 refused logins in 150 seconds
+ * (`lib/supavisor/circuit_breaker.ex`, `:auth_error`). Supabase does not
+ * publish which version its pooler runs, so for hosted these figures are an
+ * estimate. With the first login before the change, one role costs at most
+ * four refusals and the two roles of one run at most eight.
+ */
+export const ROLE_LOGIN_VERIFICATION = Object.freeze({
+  attemptsAtSeconds: Object.freeze([0, 30, 90]),
+});
+
+/**
+ * Whether a refused login of `role` means its secret is not a usable password
+ * of that role ("password") or something else ("other"). Two forms only, as
+ * Supavisor v2.10.1 (commit 83ca93e1f463f37ff7882aaa87f810a0de5ef9cc) words
+ * them:
+ *
+ * - `password authentication failed for user "<role>"` (SQLSTATE 28P01): a
+ *   wrong password (`lib/supavisor/errors/wrong_password_error.ex`), or one
+ *   changed since the pooler cached the role's salt
+ *   (`lib/supavisor/errors/password_changed_error.ex`, which keeps Postgres's
+ *   own wording). Postgres says the same.
+ * - `(EAUTHQUERY) unsupported or invalid secret format`: the stored secret is
+ *   neither a SCRAM verifier nor MD5, as for a role made without a password
+ *   (`lib/supavisor/auth_query.ex`, `parse_secret/2`).
+ *
+ * Both seen word for word on the preview project's pooler on 18 November
+ * 2026 (review K4; report, section 19), naming the bare role, not
+ * `<role>.<ref>`: `FATAL:  password authentication failed for user
+ * "cms_owner"` at 17:00:02 UTC for a wrong password, and `FATAL:  (EAUTHQUERY)
+ * unsupported or invalid secret format` (SQLSTATE XX000) at 17:01:07 UTC for
+ * a login role with no password.
+ *
+ * Every other refusal is "other", other EAUTHQUERY reasons included: a failed
+ * or timed-out auth query, an unknown user, an MD5 secret. So is a refusal
+ * naming another user, and so are no route, TLS, the role's connection limit
+ * and the pooler's circuit breaker.
+ */
+export function classifyLoginRefusal(message, role) {
+  const text = String(message ?? "");
+
+  if (text.includes(`password authentication failed for user "${role}"`)) {
+    return "password";
+  }
+
+  if (text.includes("(EAUTHQUERY) unsupported or invalid secret format")) {
+    return "password";
+  }
+
+  return "other";
+}
+
+function sleepSync(milliseconds) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/** One login as `role` with `password`; refusals come back, never thrown. */
+function tryRoleLogin({ settings, role, password, query }) {
+  let who;
+
+  try {
+    who = query({
+      databaseUrl: roleDatabaseUrl(settings.databaseUrl, role, password),
+      label: `log in as ${role}`,
+      sql: "SELECT json_build_object('user', current_user)::text;",
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return { ok: false, kind: classifyLoginRefusal(message, role), message };
+  }
+
+  if (who?.user !== role) {
+    stop(`Logging in as ${role} did not yield that role.`);
+  }
+
+  return { ok: true };
+}
+
+export function cmsRolePasswords(env, roleVariables = CMS_ROLES) {
+  const names = Object.keys(roleVariables);
+
+  if (
+    names.length !== 2 ||
+    names.some((name) => !/^[a-z_][a-z0-9_]{0,62}$/.test(name))
+  ) {
+    stop("The CMS roles must be two plain role names.");
+  }
+
+  const passwords = Object.entries(roleVariables).map(([role, variable]) => {
+    try {
+      assertRolePassword(env[variable], variable);
+    } catch (error) {
+      stop(error.message);
+    }
+
+    return { role, password: env[variable] };
+  });
+
+  if (passwords[0].password === passwords[1].password) {
+    stop(`${names.join(" and ")} must have different passwords.`);
+  }
+
+  return passwords;
+}
+
+/**
+ * Makes the two CMS login roles' passwords those of the job's secrets (plan
+ * 7.5, 8.5). Each role first logs in with its secret: when that works the
+ * password is already right and nothing changes, so the pooler has nothing
+ * stale to hold. Only a login refused for the password (a rotation, a restore
+ * from backup, a role just made) sets it, from a SCRAM verifier computed here,
+ * and then the step logs in again within ROLE_LOGIN_VERIFICATION's bound. A
+ * login refused for any other reason leaves that role's password unchanged
+ * and stops the step. An earlier role may already have its new password.
+ * No password or verifier reaches an argument list, a log line or an error.
+ */
+export function setCmsRolePasswords({
+  settings,
+  env = process.env,
+  roles: roleVariables = CMS_ROLES,
+  query = queryJson,
+  run = runPsql,
+  log = console.log,
+  sleep = sleepSync,
+  now = Date.now,
+  // What the run skipped, and what to run next, when a password was set but
+  // never verified (review H4). The default suits the dispatched
+  // set-cms-role-passwords operation; migrate and the rebuilds say their own.
+  next = "Wait two minutes, then dispatch set-cms-role-passwords again; a password that then logs in is left alone.",
+  // The same for a refusal the step does not recognise, before it changed
+  // anything (review K3).
+  nextUnchanged = "Fix what the refusal names, then dispatch set-cms-role-passwords again; for the pooler's circuit breaker, wait two minutes first.",
+}) {
+  assertTarget(settings);
+  const names = Object.keys(roleVariables);
+  const passwords = cmsRolePasswords(env, roleVariables);
+
+  const roles = query({
+    databaseUrl: settings.databaseUrl,
+    label: "find CMS roles",
+    sql: `SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text
+          FROM pg_roles WHERE rolname IN (${names.map((name) => `'${name}'`).join(", ")}) AND rolcanlogin;`,
+  });
+
+  for (const { role } of passwords) {
+    if (!roles.includes(role)) {
+      stop(
+        `Login role ${role} does not exist; the CMS role migration has not run.`,
+      );
+    }
+  }
+
+  const { attemptsAtSeconds } = ROLE_LOGIN_VERIFICATION;
+  const boundSeconds = attemptsAtSeconds.at(-1);
+  const outcomes = [];
+
+  for (const { role, password } of passwords) {
+    const first = tryRoleLogin({ settings, role, password, query });
+
+    if (first.ok) {
+      log(`The ${role} password already logs in; nothing changed.`);
+      outcomes.push({ role, changed: false });
+      continue;
+    }
+
+    if (first.kind !== "password") {
+      const changed = outcomes
+        .values()
+        .filter((outcome) => outcome.changed)
+        .map((outcome) => outcome.role)
+        .toArray();
+
+      const earlier = changed.length
+        ? ` The password for ${changed.join(", ")} was already changed and verified.`
+        : "";
+
+      stop(
+        `Logging in as ${role} was refused for a reason other than its password, so its password was not changed: ${first.message}${earlier} ${nextUnchanged}`,
+      );
+    }
+
+    run({
+      databaseUrl: settings.databaseUrl,
+      label: `set ${role} password`,
+      variables: { RELEASE_ROLE_VERIFIER: scramSha256Verifier(password) },
+      sql: `\\getenv verifier RELEASE_ROLE_VERIFIER
+ALTER ROLE ${role} WITH PASSWORD :'verifier';`,
+    });
+    const changedAt = now();
+    let attempts = 0;
+    let last = first;
+
+    for (const seconds of attemptsAtSeconds) {
+      const wait = changedAt + seconds * 1000 - now();
+
+      if (wait > 0) {
+        sleep(wait);
+      }
+
+      attempts += 1;
+      last = tryRoleLogin({ settings, role, password, query });
+
+      if (last.ok) {
+        break;
+      }
+
+      if (last.kind !== "password") {
+        stop(
+          `The ${role} password was set, but logging in as ${role} was then refused for another reason: ${last.message} ${next}`,
+        );
+      }
+    }
+
+    if (!last.ok) {
+      stop(
+        `The ${role} password was set, but logging in as ${role} was still refused after ${attempts} attempts over ${boundSeconds} seconds; the pooler may hold the old credentials longer. ${next}`,
+      );
+    }
+
+    const waited = Math.round((now() - changedAt) / 1000);
+    log(
+      `Set the ${role} password; it logged in on attempt ${attempts}, ${waited} s after the change.`,
+    );
+    outcomes.push({ role, changed: true, attempts, waitedSeconds: waited });
+  }
+
+  return outcomes;
 }
 
 export const SITE_PRESENTATION_SWEEP =
@@ -1232,30 +1371,104 @@ SELECT json_build_object('published_logins', 0)::text;
   return count;
 }
 
-/**
- * The dispatched operation replace-seeded-login-passwords: repairs a database
- * whose seeded logins still carry a password the repository publishes, which
- * a rebuild that stopped between its seed and the replacement leaves behind.
- * It gives those logins RELEASE_SEED_LOGIN_PASSWORD, as the rebuild would
- * have, resets nothing and touches no other login.
- */
-export function repairSeededLoginPasswords({
+export function preflight({
   settings,
-  env = process.env,
   root = repoRoot,
   query = queryJson,
   log = console.log,
 }) {
   assertTarget(settings);
-  const password = env.RELEASE_SEED_LOGIN_PASSWORD;
 
-  try {
-    assertLoginPassword(password, "RELEASE_SEED_LOGIN_PASSWORD");
-  } catch (error) {
-    stop(error.message);
+  const health = readReleaseHealth({
+    databaseUrl: settings.databaseUrl,
+    query,
+  });
+
+  if (!health) {
+    stop(
+      "The database has no release health function: it predates WP1 or its setup is incomplete. Dispatch first-rebuild with the census link only if no head exists and the marker is absent or disposable.",
+    );
   }
 
-  return replaceSeededLoginPasswords({ settings, password, root, query, log });
+  if (health.environment === null) {
+    if (Object.values(health.heads).some(Boolean)) {
+      stop(
+        "The database has no environment marker but has a recorded head. First-rebuild is forbidden; stop and consult the owner.",
+      );
+    }
+
+    stop(
+      "The database has no environment marker or recorded head. Dispatch first-rebuild with the census link and fresh owner approval.",
+    );
+  }
+
+  if (!settings.policy.markers.includes(health.environment)) {
+    stop(
+      `The ${settings.environment} release refuses a database marked ${health.environment}.`,
+    );
+  }
+
+  if (
+    settings.policy.rebuild === "first-only" &&
+    !Object.values(health.heads).some(Boolean)
+  ) {
+    if (health.environment !== "disposable") {
+      stop(
+        `This database has no recorded head and is marked ${health.environment}. The marker forbids first-rebuild; stop and consult the owner.`,
+      );
+    }
+
+    stop(
+      "This database has no recorded head. Dispatch first-rebuild again with the census link, typed confirmation and fresh owner approval.",
+    );
+  }
+
+  // A rebuild that stopped between its seed and the replacement of the seed's
+  // password leaves that published password live (record D-24).
+  // Review K3: a rebuild that stopped after it reopened postgres's defaults
+  // in public, and before the chain closed them, must not be migrated.
+  const defaults = query({
+    databaseUrl: settings.databaseUrl,
+    sql: DEFAULTS_OPEN_SQL,
+    label: "read the default privileges of postgres in public",
+  });
+
+  if (defaults?.open) {
+    stop(
+      [
+        "The default privileges of postgres grant access to anon, authenticated, or PUBLIC, globally or in schema public; nothing was migrated or deployed.",
+        "Inspect the grants with psql's \\ddp.",
+        "Revoke each offending grant with ALTER DEFAULT PRIVILEGES FOR ROLE postgres [IN SCHEMA public] REVOKE <privileges> ON <object type> FROM <grantee>, then rerun the release.",
+        "Omit IN SCHEMA public for a global grant.",
+        "First-rebuild is an option only when no head is recorded and the marker is absent or disposable.",
+      ].join(" "),
+    );
+  }
+
+  const published = countPublishedLogins({ settings, root, query });
+
+  if (published > 0) {
+    stop(
+      `${published} login(s) carry a password published in the repository: a rebuild stopped between its seed and the replacement of that password. Nothing was migrated or deployed. ${PUBLISHED_PASSWORD_REPAIR}, then release again.`,
+    );
+  }
+
+  const { checks } = checkLedgers({
+    databaseUrl: settings.databaseUrl,
+    root,
+    query,
+  });
+
+  for (const check of checks) {
+    log(
+      `${check.ledger}: ${check.pending.length} pending, database head ${check.databaseHead ?? "none"}, source head ${check.sourceHead ?? "none"}${check.ahead.length ? `, database ahead by ${check.ahead.length}` : ""}`,
+    );
+  }
+
+  checkSitePresentations({ databaseUrl: settings.databaseUrl, query, log });
+  log(`Target ${settings.projectRef} is marked ${health.environment}.`);
+
+  return { marker: health.environment, checks };
 }
 
 /**
@@ -1304,6 +1517,32 @@ SELECT json_build_object(
   );
 
   return result;
+}
+
+/**
+ * The dispatched operation replace-seeded-login-passwords: repairs a database
+ * whose seeded logins still carry a password the repository publishes, which
+ * a rebuild that stopped between its seed and the replacement leaves behind.
+ * It gives those logins RELEASE_SEED_LOGIN_PASSWORD, as the rebuild would
+ * have, resets nothing and touches no other login.
+ */
+export function repairSeededLoginPasswords({
+  settings,
+  env = process.env,
+  root = repoRoot,
+  query = queryJson,
+  log = console.log,
+}) {
+  assertTarget(settings);
+  const password = env.RELEASE_SEED_LOGIN_PASSWORD;
+
+  try {
+    assertLoginPassword(password, "RELEASE_SEED_LOGIN_PASSWORD");
+  } catch (error) {
+    stop(error.message);
+  }
+
+  return replaceSeededLoginPasswords({ settings, password, root, query, log });
 }
 
 const NOTHING_AFTER_FAILED_PUSH =
@@ -1368,6 +1607,54 @@ function describeStoppedPush({ settings, query, carried }) {
   };
 }
 
+const RESCREEN_TALLY_SQL = `SELECT json_build_object(
+  'withdrawn', (SELECT count(*) FROM public.audit_logs WHERE action = 'site_release.withdrawn_on_rescreen')
+)::text;`;
+
+export function reportRescreenWithdrawals({
+  databaseUrl,
+  query = queryJson,
+  log = console.log,
+}) {
+  let tally;
+
+  try {
+    tally = query({
+      databaseUrl,
+      sql: RESCREEN_TALLY_SQL,
+      label: "read the name re-screen tally",
+    });
+  } catch (error) {
+    stop(
+      `Could not read how many live releases the name re-screen withdrew: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  const withdrawn = tally?.withdrawn;
+
+  if (!Number.isSafeInteger(withdrawn) || withdrawn < 0) {
+    stop(
+      "The name re-screen tally was not a count; read public.audit_logs where action = 'site_release.withdrawn_on_rescreen' before deploying.",
+    );
+  }
+
+  log(
+    `Name re-screen (migration 20261204010000): ${withdrawn} live release(s) withdrawn. Above zero, read which heads were withdrawn and tell each organization's staff (docs/ops/release-job.md).`,
+  );
+
+  return withdrawn;
+}
+
+function refusePending(checks, after) {
+  const pending = checks.filter((check) => check.pending.length > 0);
+
+  if (pending.length > 0) {
+    stop(
+      `Migrations still pending after ${after}: ${pending.map((check) => `${check.ledger} ${check.pending.join(", ")}`).join("; ")}`,
+    );
+  }
+}
+
 export function migrate({
   settings,
   env = process.env,
@@ -1391,7 +1678,7 @@ export function migrate({
   try {
     supabaseCli(runCommand, "Supabase migrations", ["db", "push"], settings);
   } catch (error) {
-    if (!(error instanceof ReleaseStop)) {
+    if (!(error instanceof ReleaseStopError)) {
       throw error;
     }
 
@@ -1444,54 +1731,6 @@ export function migrate({
   log("Both ledgers hold every source migration.");
   reportRescreenWithdrawals({ databaseUrl: settings.databaseUrl, query, log });
   sweepSitePresentations({ settings, query, runCommand, log });
-}
-
-const RESCREEN_TALLY_SQL = `SELECT json_build_object(
-  'withdrawn', (SELECT count(*) FROM public.audit_logs WHERE action = 'site_release.withdrawn_on_rescreen')
-)::text;`;
-
-export function reportRescreenWithdrawals({
-  databaseUrl,
-  query = queryJson,
-  log = console.log,
-}) {
-  let tally;
-
-  try {
-    tally = query({
-      databaseUrl,
-      sql: RESCREEN_TALLY_SQL,
-      label: "read the name re-screen tally",
-    });
-  } catch (error) {
-    stop(
-      `Could not read how many live releases the name re-screen withdrew: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  }
-
-  const withdrawn = tally?.withdrawn;
-
-  if (!Number.isSafeInteger(withdrawn) || withdrawn < 0) {
-    stop(
-      "The name re-screen tally was not a count; read public.audit_logs where action = 'site_release.withdrawn_on_rescreen' before deploying.",
-    );
-  }
-
-  log(
-    `Name re-screen (migration 20261204010000): ${withdrawn} live release(s) withdrawn. Above zero, read which heads were withdrawn and tell each organization's staff (docs/ops/release-job.md).`,
-  );
-
-  return withdrawn;
-}
-
-function refusePending(checks, after) {
-  const pending = checks.filter((check) => check.pending.length > 0);
-
-  if (pending.length > 0) {
-    stop(
-      `Migrations still pending after ${after}: ${pending.map((check) => `${check.ledger} ${check.pending.join(", ")}`).join("; ")}`,
-    );
-  }
 }
 
 export function gates({
@@ -1786,6 +2025,16 @@ export function readStateAfterFailedReset({ settings, query = queryJson }) {
   }
 }
 
+function resetRecoveryStep(state, mode) {
+  if (state.marker && state.marker !== "disposable") {
+    return "This marker forbids a reset; stop and investigate with the owner.";
+  }
+
+  return mode === "first" || !state.marker
+    ? "Fix the cause, then dispatch first-rebuild again with the census link, typed confirmation and fresh approval, provided no head has been recorded."
+    : "Fix the cause. Rebuild it again.";
+}
+
 function failedResetMessage({ resetFailure, state, mode }) {
   const head = `The reset failed (${resetFailure.message}) after the platform's default privileges were put back.`;
   const guide = `docs/ops/release-job.md, "If the reset fails after this step"`;
@@ -1802,12 +2051,7 @@ function failedResetMessage({ resetFailure, state, mode }) {
     ? "the default privileges of postgres in public are open to anon and authenticated, as the restore left them: the chain did not get as far as closing them"
     : "the default privileges of postgres in public are closed again: the chain ran past the migration that closes them";
 
-  const next =
-    state.marker && state.marker !== "disposable"
-      ? "This marker forbids a reset; stop and investigate with the owner."
-      : mode === "first" || !state.marker
-        ? "Fix the cause, then dispatch first-rebuild again with the census link, typed confirmation and fresh approval, provided no head has been recorded."
-        : "Fix the cause. Rebuild it again.";
+  const next = resetRecoveryStep(state, mode);
 
   const guard = state.open
     ? " Until then preflight refuses migrate on it."
@@ -2046,244 +2290,6 @@ export async function rebuild({
   log("Rebuild complete; the database is marked disposable.");
 }
 
-/**
- * When the step tries each login after it has set a password, in seconds
- * after the change. The shared pooler (Supavisor) caches a role's credentials
- * for a while, so a login right after `ALTER ROLE ... PASSWORD` can be refused
- * although the new password is right; a new login attempt is what makes the
- * pooler fetch the new one (Supabase, "Supavisor error: password
- * authentication failed after rotating database password"). On the preview
- * project the pooler refused the first login after a change and accepted one
- * about 80 seconds later (WP1.6 report). So the last attempt comes after 90
- * seconds. Supavisor v2.10.1 (commit 83ca93e1f463f37ff7882aaa87f810a0de5ef9cc,
- * its newest tag on 18 November 2026) blocks a project's client address for
- * 120 seconds after 10 refused logins in 150 seconds
- * (`lib/supavisor/circuit_breaker.ex`, `:auth_error`). Supabase does not
- * publish which version its pooler runs, so for hosted these figures are an
- * estimate. With the first login before the change, one role costs at most
- * four refusals and the two roles of one run at most eight.
- */
-export const ROLE_LOGIN_VERIFICATION = Object.freeze({
-  attemptsAtSeconds: Object.freeze([0, 30, 90]),
-});
-
-/**
- * Whether a refused login of `role` means its secret is not a usable password
- * of that role ("password") or something else ("other"). Two forms only, as
- * Supavisor v2.10.1 (commit 83ca93e1f463f37ff7882aaa87f810a0de5ef9cc) words
- * them:
- *
- * - `password authentication failed for user "<role>"` (SQLSTATE 28P01): a
- *   wrong password (`lib/supavisor/errors/wrong_password_error.ex`), or one
- *   changed since the pooler cached the role's salt
- *   (`lib/supavisor/errors/password_changed_error.ex`, which keeps Postgres's
- *   own wording). Postgres says the same.
- * - `(EAUTHQUERY) unsupported or invalid secret format`: the stored secret is
- *   neither a SCRAM verifier nor MD5, as for a role made without a password
- *   (`lib/supavisor/auth_query.ex`, `parse_secret/2`).
- *
- * Both seen word for word on the preview project's pooler on 18 November
- * 2026 (review K4; report, section 19), naming the bare role, not
- * `<role>.<ref>`: `FATAL:  password authentication failed for user
- * "cms_owner"` at 17:00:02 UTC for a wrong password, and `FATAL:  (EAUTHQUERY)
- * unsupported or invalid secret format` (SQLSTATE XX000) at 17:01:07 UTC for
- * a login role with no password.
- *
- * Every other refusal is "other", other EAUTHQUERY reasons included: a failed
- * or timed-out auth query, an unknown user, an MD5 secret. So is a refusal
- * naming another user, and so are no route, TLS, the role's connection limit
- * and the pooler's circuit breaker.
- */
-export function classifyLoginRefusal(message, role) {
-  const text = String(message ?? "");
-
-  if (text.includes(`password authentication failed for user "${role}"`)) {
-    return "password";
-  }
-
-  if (text.includes("(EAUTHQUERY) unsupported or invalid secret format")) {
-    return "password";
-  }
-
-  return "other";
-}
-
-function sleepSync(milliseconds) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-}
-
-/** One login as `role` with `password`; refusals come back, never thrown. */
-function tryRoleLogin({ settings, role, password, query }) {
-  let who;
-
-  try {
-    who = query({
-      databaseUrl: roleDatabaseUrl(settings.databaseUrl, role, password),
-      label: `log in as ${role}`,
-      sql: "SELECT json_build_object('user', current_user)::text;",
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-
-    return { ok: false, kind: classifyLoginRefusal(message, role), message };
-  }
-
-  if (who?.user !== role) {
-    stop(`Logging in as ${role} did not yield that role.`);
-  }
-
-  return { ok: true };
-}
-
-export function cmsRolePasswords(env, roleVariables = CMS_ROLES) {
-  const names = Object.keys(roleVariables);
-
-  if (
-    names.length !== 2 ||
-    names.some((name) => !/^[a-z_][a-z0-9_]{0,62}$/.test(name))
-  ) {
-    stop("The CMS roles must be two plain role names.");
-  }
-
-  const passwords = Object.entries(roleVariables).map(([role, variable]) => {
-    try {
-      assertRolePassword(env[variable], variable);
-    } catch (error) {
-      stop(error.message);
-    }
-
-    return { role, password: env[variable] };
-  });
-
-  if (passwords[0].password === passwords[1].password) {
-    stop(`${names.join(" and ")} must have different passwords.`);
-  }
-
-  return passwords;
-}
-
-/**
- * Makes the two CMS login roles' passwords those of the job's secrets (plan
- * 7.5, 8.5). Each role first logs in with its secret: when that works the
- * password is already right and nothing changes, so the pooler has nothing
- * stale to hold. Only a login refused for the password (a rotation, a restore
- * from backup, a role just made) sets it, from a SCRAM verifier computed here,
- * and then the step logs in again within ROLE_LOGIN_VERIFICATION's bound. A
- * login refused for any other reason leaves that role's password unchanged
- * and stops the step. An earlier role may already have its new password.
- * No password or verifier reaches an argument list, a log line or an error.
- */
-export function setCmsRolePasswords({
-  settings,
-  env = process.env,
-  roles: roleVariables = CMS_ROLES,
-  query = queryJson,
-  run = runPsql,
-  log = console.log,
-  sleep = sleepSync,
-  now = Date.now,
-  // What the run skipped, and what to run next, when a password was set but
-  // never verified (review H4). The default suits the dispatched
-  // set-cms-role-passwords operation; migrate and the rebuilds say their own.
-  next = "Wait two minutes, then dispatch set-cms-role-passwords again; a password that then logs in is left alone.",
-  // The same for a refusal the step does not recognise, before it changed
-  // anything (review K3).
-  nextUnchanged = "Fix what the refusal names, then dispatch set-cms-role-passwords again; for the pooler's circuit breaker, wait two minutes first.",
-}) {
-  assertTarget(settings);
-  const names = Object.keys(roleVariables);
-  const passwords = cmsRolePasswords(env, roleVariables);
-
-  const roles = query({
-    databaseUrl: settings.databaseUrl,
-    label: "find CMS roles",
-    sql: `SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text
-          FROM pg_roles WHERE rolname IN (${names.map((name) => `'${name}'`).join(", ")}) AND rolcanlogin;`,
-  });
-
-  for (const { role } of passwords) {
-    if (!roles.includes(role)) {
-      stop(
-        `Login role ${role} does not exist; the CMS role migration has not run.`,
-      );
-    }
-  }
-
-  const { attemptsAtSeconds } = ROLE_LOGIN_VERIFICATION;
-  const boundSeconds = attemptsAtSeconds.at(-1);
-  const outcomes = [];
-
-  for (const { role, password } of passwords) {
-    const first = tryRoleLogin({ settings, role, password, query });
-
-    if (first.ok) {
-      log(`The ${role} password already logs in; nothing changed.`);
-      outcomes.push({ role, changed: false });
-      continue;
-    }
-
-    if (first.kind !== "password") {
-      const changed = outcomes
-        .filter((outcome) => outcome.changed)
-        .map((outcome) => outcome.role);
-
-      const earlier = changed.length
-        ? ` The password for ${changed.join(", ")} was already changed and verified.`
-        : "";
-
-      stop(
-        `Logging in as ${role} was refused for a reason other than its password, so its password was not changed: ${first.message}${earlier} ${nextUnchanged}`,
-      );
-    }
-
-    run({
-      databaseUrl: settings.databaseUrl,
-      label: `set ${role} password`,
-      variables: { RELEASE_ROLE_VERIFIER: scramSha256Verifier(password) },
-      sql: `\\getenv verifier RELEASE_ROLE_VERIFIER
-ALTER ROLE ${role} WITH PASSWORD :'verifier';`,
-    });
-    const changedAt = now();
-    let attempts = 0;
-    let last = first;
-
-    for (const seconds of attemptsAtSeconds) {
-      const wait = changedAt + seconds * 1000 - now();
-
-      if (wait > 0) {
-        sleep(wait);
-      }
-
-      attempts += 1;
-      last = tryRoleLogin({ settings, role, password, query });
-
-      if (last.ok) {
-        break;
-      }
-
-      if (last.kind !== "password") {
-        stop(
-          `The ${role} password was set, but logging in as ${role} was then refused for another reason: ${last.message} ${next}`,
-        );
-      }
-    }
-
-    if (!last.ok) {
-      stop(
-        `The ${role} password was set, but logging in as ${role} was still refused after ${attempts} attempts over ${boundSeconds} seconds; the pooler may hold the old credentials longer. ${next}`,
-      );
-    }
-
-    const waited = Math.round((now() - changedAt) / 1000);
-    log(
-      `Set the ${role} password; it logged in on attempt ${attempts}, ${waited} s after the change.`,
-    );
-    outcomes.push({ role, changed: true, attempts, waitedSeconds: waited });
-  }
-
-  return outcomes;
-}
-
 const STEPS = {
   preflight: ({ settings }) => preflight({ settings }),
   migrate: ({ settings, env }) => migrate({ settings, env }),
@@ -2328,9 +2334,18 @@ const STEPS = {
  */
 export function requirePsqlForHostedRelease({ psqlBin, run } = {}) {
   try {
+    const overrides = {};
+
+    if (psqlBin) {
+      overrides.psqlBin = psqlBin;
+    }
+
+    if (run) {
+      overrides.run = run;
+    }
+
     requirePsqlHonoursRequireAuth({
-      ...(psqlBin ? { psqlBin } : {}),
-      ...(run ? { run } : {}),
+      ...overrides,
       env: childEnvironment(),
     });
   } catch (error) {
@@ -2361,8 +2376,10 @@ export async function runStep(step, env = process.env) {
 }
 
 if (process.argv[1] && import.meta.filename === path.resolve(process.argv[1])) {
-  runStep(process.argv[2]).catch((error) => {
+  try {
+    await runStep(process.argv[2]);
+  } catch (error) {
     console.error(`release-database: ${error.message}`);
     process.exitCode = 1;
-  });
+  }
 }

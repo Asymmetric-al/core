@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   APP_BASE_PATHS,
@@ -23,15 +22,7 @@ const hasPrefix = (prefix) => (value) => value.startsWith(prefix);
 const hasMinLength = (length) => (value) => value.length >= length;
 const isBooleanString = (value) => value === "true" || value === "false";
 
-const isUrl = (value) => {
-  try {
-    new URL(value);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
+const isUrl = (value) => URL.canParse(value);
 
 const isPostgresUrl = (value) =>
   value.startsWith("postgres://") || value.startsWith("postgresql://");
@@ -79,15 +70,18 @@ const TURNSTILE_KEY_NAMES = [
 const TURNSTILE_TESTING_KEY = /^[1-3]x0{20,}[A-Z]{2}$/;
 
 export function turnstileTestingEnv(envValues) {
-  return TURNSTILE_KEY_NAMES.filter(
-    (key) =>
-      typeof envValues[key] === "string" &&
-      TURNSTILE_TESTING_KEY.test(envValues[key].trim()),
-  ).map((key) => ({
-    key,
-    reason:
-      "is one of Cloudflare's published Turnstile testing keys, which pass every challenge",
-  }));
+  return TURNSTILE_KEY_NAMES.flatMap((key) =>
+    typeof envValues[key] === "string" &&
+    TURNSTILE_TESTING_KEY.test(envValues[key].trim())
+      ? [
+          {
+            key,
+            reason:
+              "is one of Cloudflare's published Turnstile testing keys, which pass every challenge",
+          },
+        ]
+      : [],
+  );
 }
 
 const required = (key, reason = "must be set", validate = isNonEmpty) => ({
@@ -232,10 +226,6 @@ function parseJson(text, fallback) {
   }
 }
 
-export function parseVercelEnvKeys(jsonText) {
-  return parseVercelEnvEntries(jsonText).map((env) => env.key);
-}
-
 export function parseVercelEnvEntries(jsonText) {
   const parsed = parseJson(jsonText, {});
   const envs = Array.isArray(parsed.envs) ? parsed.envs : [];
@@ -247,6 +237,10 @@ export function parseVercelEnvEntries(jsonText) {
     }))
     .filter((env) => typeof env.key === "string" && env.key.length > 0)
     .sort((a, b) => a.key.localeCompare(b.key));
+}
+
+export function parseVercelEnvKeys(jsonText) {
+  return parseVercelEnvEntries(jsonText).map((env) => env.key);
 }
 
 function appliesToProduction(env) {
@@ -325,11 +319,13 @@ export function resolveProductionEnvTypes(jsonText) {
 export function parseVercelDeployments(jsonText) {
   const parsed = parseJson(jsonText, {});
 
-  const deployments = Array.isArray(parsed.deployments)
-    ? parsed.deployments
-    : Array.isArray(parsed)
-      ? parsed
-      : [];
+  let deployments = [];
+
+  if (Array.isArray(parsed.deployments)) {
+    deployments = parsed.deployments;
+  } else if (Array.isArray(parsed)) {
+    deployments = parsed;
+  }
 
   return deployments.map((deployment) => ({
     url: deployment.url ?? deployment.name ?? "",
@@ -467,6 +463,15 @@ function isSensitivePlaceholderText(value) {
   );
 }
 
+function isSensitivePlaceholder(key, envValues, envTypes) {
+  const value = envValues[key];
+
+  return (
+    envTypes?.[key] === "sensitive" &&
+    (!isNonEmpty(value) || isSensitivePlaceholderText(value))
+  );
+}
+
 export function invalidEnvValues(envValues, requiredEnv, envTypes = {}) {
   return requiredEnv.flatMap((requirement) => {
     const key = requirementKey(requirement);
@@ -500,15 +505,6 @@ export function invalidEnvValues(envValues, requiredEnv, envTypes = {}) {
       },
     ];
   });
-}
-
-function isSensitivePlaceholder(key, envValues, envTypes) {
-  const value = envValues[key];
-
-  return (
-    envTypes?.[key] === "sensitive" &&
-    (!isNonEmpty(value) || isSensitivePlaceholderText(value))
-  );
 }
 
 function hiddenEnvValues(envKeys, envValues, envTypes, requiredEnv) {

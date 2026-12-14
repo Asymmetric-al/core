@@ -1,4 +1,4 @@
-import { matchesGlob } from "node:path";
+import path from "node:path";
 
 import { parseSource } from "./source-comments.mjs";
 
@@ -42,7 +42,7 @@ export function invalidOxlintDirectives(text, file) {
   }
 
   const { comments } = parseSource(text, file);
-  const oracle = matchesGlob(file, "**/tests/oracles/**/*.oracle.ts");
+  const oracle = path.matchesGlob(file, "**/tests/oracles/**/*.oracle.ts");
 
   return comments.flatMap(({ value, loc, range }) => {
     const match = directive.exec(value);

@@ -2,7 +2,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
@@ -61,9 +60,9 @@ function start(args, env) {
 }
 
 /**
- * @param {{ pid?: number, exitCode: number | null, signalCode: string | null }} child
- * @param {{ platform?: string, kill?: (pid: number, signal: string) => unknown, runSync?: (command: string, args: string[], options: { encoding: "utf8" }) => { status: number | null, stderr?: string, error?: Error } }} [options]
- * @returns {string | null}
+ * @param {{ pid?: number, exitCode: number | null, signalCode: string | null }} child The spawned process whose tree to stop.
+ * @param {{ platform?: string, kill?: (pid: number, signal: string) => unknown, runSync?: (command: string, args: string[], options: { encoding: "utf8" }) => { status: number | null, stderr?: string, error?: Error } }} [options] Platform and process seams for tests.
+ * @returns {string | null} Why the tree could not be stopped, or null once it is stopped.
  */
 export function stopTree(
   child,
@@ -109,7 +108,7 @@ export function stopTree(
   }
 }
 
-/** @param {string} nextDir */
+/** @param {string} nextDir The app's .next directory, whose dev cache is kept. */
 export function clearBuildOutput(nextDir) {
   if (!existsSync(nextDir)) {
     return;
@@ -149,51 +148,13 @@ async function answers(url, child) {
 
       return true;
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
     }
   }
 
   return false;
-}
-
-async function main(args) {
-  const ports = runnerPorts();
-  const env = runnerEnv(ports);
-  const children = [];
-
-  const stopAll = () => {
-    let stopped = true;
-
-    for (const child of children) {
-      const failure = stopTree(child);
-
-      if (failure) {
-        console.error(`error: ${failure}`);
-        stopped = false;
-      }
-    }
-
-    return stopped;
-  };
-
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    process.once(signal, () => {
-      stopAll();
-      process.exit(1);
-    });
-  }
-
-  let code = 1;
-
-  try {
-    code = await serveAndTest(args, ports, env, children);
-  } finally {
-    if (!stopAll() && code === 0) {
-      code = 1;
-    }
-  }
-
-  return code;
 }
 
 async function serveAndTest(args, ports, env, children) {
@@ -268,6 +229,46 @@ async function serveAndTest(args, ports, env, children) {
   }
 
   return run(specArguments(args), env);
+}
+
+async function main(args) {
+  const ports = runnerPorts();
+  const env = runnerEnv(ports);
+  const children = [];
+
+  const stopAll = () => {
+    let stopped = true;
+
+    for (const child of children) {
+      const failure = stopTree(child);
+
+      if (failure) {
+        console.error(`error: ${failure}`);
+        stopped = false;
+      }
+    }
+
+    return stopped;
+  };
+
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+    process.once(signal, () => {
+      stopAll();
+      process.exit(1);
+    });
+  }
+
+  let code = 1;
+
+  try {
+    code = await serveAndTest(args, ports, env, children);
+  } finally {
+    if (!stopAll() && code === 0) {
+      code = 1;
+    }
+  }
+
+  return code;
 }
 
 const invokedDirectly =

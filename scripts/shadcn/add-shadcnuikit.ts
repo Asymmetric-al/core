@@ -1,6 +1,5 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join, basename, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 type RegistryFile = {
   type?: string;
@@ -30,13 +29,13 @@ const SAFE_TARGET_PREFIXES = [
 // install `@types/bun`. Declare the one Bun call it makes; the declaration is
 // type-only and scoped to this module.
 declare const Bun: {
-  spawnSync(options: {
+  spawnSync: (options: {
     cmd: string[];
     stdin: "inherit";
     stdout: "inherit";
     stderr: "inherit";
     env: NodeJS.ProcessEnv;
-  }): { exitCode: number };
+  }) => { exitCode: number };
 };
 
 type ParsedArgs = {
@@ -116,7 +115,7 @@ function normalizeItemName(input: string): string {
 }
 
 async function readTokenFromEnvLocal(): Promise<string | undefined> {
-  const envLocalPath = join(process.cwd(), ".env.local");
+  const envLocalPath = path.join(process.cwd(), ".env.local");
 
   try {
     const contents = await readFile(envLocalPath, "utf-8");
@@ -182,25 +181,14 @@ export function sanitizeRegistryPayload(payload: RegistryItem): RegistryItem {
 
   const sanitizedFiles = files.map((file) => {
     const sanitized: RegistryFile = { ...file };
-
-    const hasTarget =
-      typeof sanitized.target === "string" &&
-      sanitized.target.trim().length > 0;
+    const target = sanitized.target?.trim();
 
     // shadcn v3.8+ validates explicit targets for safety. Some third-party
     // payloads include paths that are valid for the provider but unsafe for the
     // local filesystem. Keep only repo aliases and let the CLI validate last.
-    if (hasTarget && typeof sanitized.target === "string") {
-      const target = sanitized.target.trim();
-
-      if (isSafeRegistryTarget(target)) {
-        sanitized.target = target;
-      } else {
-        delete sanitized.target;
-      }
-    }
-
-    if (!hasTarget && "target" in sanitized) {
+    if (target && isSafeRegistryTarget(target)) {
+      sanitized.target = target;
+    } else {
       delete sanitized.target;
     }
 
@@ -211,6 +199,47 @@ export function sanitizeRegistryPayload(payload: RegistryItem): RegistryItem {
     ...payload,
     files: sanitizedFiles,
   };
+}
+
+type RegistryErrorBody = {
+  message: string;
+};
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === "string";
+}
+
+function isRegistryFile(value: unknown): value is RegistryFile {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (!("type" in value) || isOptionalString(value.type)) &&
+    (!("target" in value) || isOptionalString(value.target)) &&
+    (!("path" in value) || isOptionalString(value.path))
+  );
+}
+
+function isRegistryItem(value: unknown): value is RegistryItem {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (!("name" in value) || isOptionalString(value.name)) &&
+    (!("files" in value) ||
+      value.files === undefined ||
+      (Array.isArray(value.files) && value.files.every(isRegistryFile)))
+  );
+}
+
+function isRegistryErrorBody(value: unknown): value is RegistryErrorBody {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "message" in value &&
+    typeof value.message === "string" &&
+    value.message.length > 0
+  );
 }
 
 async function fetchRegistryItem(
@@ -231,13 +260,7 @@ async function fetchRegistryItem(
     try {
       const body: unknown = await response.json();
 
-      if (
-        typeof body === "object" &&
-        body !== null &&
-        "message" in body &&
-        typeof body.message === "string" &&
-        body.message.length > 0
-      ) {
+      if (isRegistryErrorBody(body)) {
         message = body.message;
       }
     } catch {
@@ -247,7 +270,13 @@ async function fetchRegistryItem(
     throw new Error(`Failed to fetch "${name}" from shadcnuikit: ${message}`);
   }
 
-  const payload = (await response.json()) as RegistryItem;
+  const payload: unknown = await response.json();
+
+  if (!isRegistryItem(payload)) {
+    throw new Error(
+      `Failed to fetch "${name}" from shadcnuikit: the registry item is malformed`,
+    );
+  }
 
   return sanitizeRegistryPayload(payload);
 }
@@ -269,18 +298,18 @@ async function main(): Promise<void> {
     );
   }
 
-  const tempDir = await mkdtemp(join(process.cwd(), ".shadcnuikit-"));
+  const tempDir = await mkdtemp(path.join(process.cwd(), ".shadcnuikit-"));
 
   try {
     const tempRegistryFiles: string[] = [];
 
     for (const name of itemNames) {
       const payload = await fetchRegistryItem(name, token);
-      const filename = `${basename(name)}.json`;
-      const filePath = join(tempDir, filename);
+      const filename = `${path.basename(name)}.json`;
+      const filePath = path.join(tempDir, filename);
       await writeFile(filePath, JSON.stringify(payload, null, 2), "utf-8");
       tempRegistryFiles.push(
-        relative(process.cwd(), filePath).replaceAll("\\", "/"),
+        path.relative(process.cwd(), filePath).replaceAll("\\", "/"),
       );
     }
 
@@ -326,8 +355,8 @@ async function main(): Promise<void> {
   }
 }
 
-const executedPath = process.argv[1] ? resolve(process.argv[1]) : null;
+const executedPath = process.argv[1] ? path.resolve(process.argv[1]) : null;
 
-if (executedPath === fileURLToPath(import.meta.url)) {
+if (executedPath === import.meta.filename) {
   await main();
 }

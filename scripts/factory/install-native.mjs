@@ -29,18 +29,8 @@ const policyMarkers = [
   "<!-- END Samson coordination policy -->",
 ];
 
-function readOptional(file, root) {
-  rejectDestinationSymlinks(file, root);
-
-  try {
-    return readFileSync(file);
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      return null;
-    }
-
-    throw error;
-  }
+function escapeRegex(value) {
+  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function ownedBlock(text, markers, label, required = false) {
@@ -77,10 +67,6 @@ function ownedBlock(text, markers, label, required = false) {
   const end = ends[0].index + ends[0][0].length;
 
   return { start, end, text: text.slice(start, end) };
-}
-
-function escapeRegex(value) {
-  return value.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function mergeBlock(existing, block, markers, label) {
@@ -200,6 +186,7 @@ function canonicalDirectory(directory) {
 
       throw new Error(
         `Invalid or dangling destination directory alias: ${ancestor}. Files were left unchanged.`,
+        { cause: error },
       );
     }
 
@@ -250,6 +237,20 @@ function rejectDestinationSymlinks(file, root) {
         throw error;
       }
     }
+  }
+}
+
+function readOptional(file, root) {
+  rejectDestinationSymlinks(file, root);
+
+  try {
+    return readFileSync(file);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+
+    throw error;
   }
 }
 
@@ -434,8 +435,8 @@ export function installNative({
   }
 
   // Complete all source and destination validation before the first write.
-  for (const [file, , , root] of plan) {
-    rejectDestinationSymlinks(file, root);
+  for (const entry of plan) {
+    rejectDestinationSymlinks(entry[0], entry[3]);
   }
 
   validateToml(tomlFiles);

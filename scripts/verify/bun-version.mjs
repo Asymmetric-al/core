@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const defaultRepoRoot = path.resolve(import.meta.dirname, "../..");
 
@@ -191,7 +190,7 @@ function isMapping(value) {
 }
 
 function readWorkflowEnv(env, label, expected, errors) {
-  if (env == null) {
+  if (env === undefined || env === null) {
     return {};
   }
 
@@ -255,7 +254,7 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
       const jobEnv = readWorkflowEnv(job.env, jobLabel, expected, errors);
 
-      if (job.steps == null) {
+      if (job.steps === undefined || job.steps === null) {
         continue;
       }
 

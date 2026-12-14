@@ -7392,7 +7392,7 @@
   {
     "file": "scripts/supabase-env-smoke.mjs",
     "scope": "script",
-    "line": 46,
+    "line": 56,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -7402,7 +7402,7 @@
   {
     "file": "scripts/supabase-env-smoke.mjs",
     "scope": "script",
-    "line": 52,
+    "line": 62,
     "column": 17,
     "kind": "factory",
     "name": "createClient",

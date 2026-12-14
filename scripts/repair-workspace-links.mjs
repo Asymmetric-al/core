@@ -15,7 +15,6 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const __dirname = import.meta.dirname;
 
@@ -30,7 +29,7 @@ const SKIPPABLE_SYMLINK_ERROR_CODES = new Set([
 
 const MAX_BACKUP_PATH_ATTEMPTS = 1000;
 
-/** @param {string} repoRoot */
+/** @param {string} repoRoot The repository root whose package.json lists the workspaces. */
 function discoverWorkspaceDirs(repoRoot, fileSystem) {
   const rootPackageJson = JSON.parse(
     fileSystem.readFileSync(path.join(repoRoot, "package.json"), "utf-8"),
@@ -39,7 +38,7 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
   const globs = rootPackageJson?.workspaces ?? [];
 
   if (!Array.isArray(globs)) {
-    throw new Error(
+    throw new TypeError(
       `[repair-workspace-links] Expected an array "workspaces" field in ${path.join(repoRoot, "package.json")}.`,
     );
   }
@@ -67,7 +66,7 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
   );
 }
 
-/** @param {string} dir */
+/** @param {string} dir The workspace directory holding the package.json to read. */
 function readPackageJson(dir, fileSystem) {
   return JSON.parse(
     fileSystem.readFileSync(path.join(dir, "package.json"), "utf-8"),
@@ -115,8 +114,8 @@ function findInterruptedRepairBackup(linkPath, fileSystem) {
 }
 
 /**
- * @param {string} repoRoot
- * @returns {{ repaired: string[] }}
+ * @param {string} repoRoot The repository root whose workspace links are repaired.
+ * @returns {{ repaired: string[] }} The links that were repaired.
  */
 export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
   const workspaceDirs = discoverWorkspaceDirs(repoRoot, fileSystem);

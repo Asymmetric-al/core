@@ -5,15 +5,28 @@ export interface ReencryptionReport {
   unreadable: number;
 }
 
-function failureDetail(error: unknown): string {
-  if (typeof error === "object" && error !== null) {
-    const { code, status } = error as { code?: unknown; status?: unknown };
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
 
-    if (typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code)) {
+function isPrintableCode(code: unknown): code is string {
+  return typeof code === "string" && /^[A-Za-z0-9_]{1,32}$/.test(code);
+}
+
+function isIntegerStatus(status: unknown): status is number {
+  return typeof status === "number" && Number.isInteger(status);
+}
+
+function failureDetail(error: unknown): string {
+  if (isObject(error)) {
+    const code = "code" in error ? error.code : undefined;
+    const status = "status" in error ? error.status : undefined;
+
+    if (isPrintableCode(code)) {
       return `code ${code}`;
     }
 
-    if (typeof status === "number" && Number.isInteger(status)) {
+    if (isIntegerStatus(status)) {
       return `status ${status}`;
     }
   }
@@ -143,8 +156,7 @@ export async function runReencryption(input: {
     return report.unreadable > 0 || (write && report.conflicted > 0) ? 1 : 0;
   } catch (error) {
     if (
-      typeof error === "object" &&
-      error !== null &&
+      isObject(error) &&
       "code" in error &&
       error.code === "MISSING_ROTATION_KEY"
     ) {
@@ -163,20 +175,36 @@ export async function runReencryption(input: {
 
 const EMAIL_SOURCE = "../../packages/api/src/email";
 
+type KeyRotationModule = {
+  reencryptStoredTenantEmailKeys: (
+    store: unknown,
+    options: { write: boolean },
+  ) => Promise<ReencryptionReport>;
+};
+
+function isKeyRotationModule(value: unknown): value is KeyRotationModule {
+  return (
+    isObject(value) &&
+    "reencryptStoredTenantEmailKeys" in value &&
+    typeof value.reencryptStoredTenantEmailKeys === "function"
+  );
+}
+
 async function reencrypt(options: {
   write: boolean;
 }): Promise<ReencryptionReport> {
-  const rotation = (await import(`${EMAIL_SOURCE}/key-rotation.ts`)) as {
-    reencryptStoredTenantEmailKeys: (
-      store: unknown,
-      options: { write: boolean },
-    ) => Promise<ReencryptionReport>;
-  };
+  const rotation: unknown = await import(`${EMAIL_SOURCE}/key-rotation.ts`);
+
+  if (!isKeyRotationModule(rotation)) {
+    throw new Error("key-rotation.ts does not export the re-encryption.");
+  }
 
   return await rotation.reencryptStoredTenantEmailKeys(async () => {
-    const settings = (await import(`${EMAIL_SOURCE}/sender-secrets.ts`)) as {
-      storedTenantEmailKeys: unknown;
-    };
+    const settings: unknown = await import(`${EMAIL_SOURCE}/sender-secrets.ts`);
+
+    if (!isObject(settings) || !("storedTenantEmailKeys" in settings)) {
+      throw new Error("sender-secrets.ts does not export the key store.");
+    }
 
     return settings.storedTenantEmailKeys;
   }, options);

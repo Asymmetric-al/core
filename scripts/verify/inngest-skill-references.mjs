@@ -2,7 +2,6 @@
 
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const __filename = import.meta.filename;
 const __dirname = import.meta.dirname;
@@ -89,9 +88,11 @@ async function main() {
 }
 
 if (process.argv[1] === __filename) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error("Inngest skill reference verification failed");
     console.error(error);
     process.exit(1);
-  });
+  }
 }

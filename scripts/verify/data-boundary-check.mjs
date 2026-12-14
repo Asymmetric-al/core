@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const __dirname = import.meta.dirname;
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -23,7 +22,7 @@ const bannedAppSourcePatterns = [
 ];
 
 const bannedRawSupabaseAppImports = ["@supabase/supabase-js"];
-const appRawSupabaseImportAllowlist = new Set([]);
+const appRawSupabaseImportAllowlist = new Set();
 const PRODUCT_SCAN_ROOTS = ["apps", "packages"];
 
 export const BROWSER_CLIENT_LOADS = Object.freeze({
@@ -189,6 +188,14 @@ export function collectRetiredTwentyRuntimeViolationsFromSource(
   );
 }
 
+function statExists(targetPath) {
+  try {
+    return statSync(targetPath).isDirectory() || statSync(targetPath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function collectRetiredTwentyRuntimeViolations() {
   const files = RETIRED_TWENTY_SCAN_ROOTS.flatMap((dir) => {
     const directoryPath = path.join(repoRoot, dir);
@@ -267,14 +274,6 @@ function collectProductSourceFiles() {
       ? collectTypeScriptFiles(directoryPath)
       : [];
   });
-}
-
-function statExists(targetPath) {
-  try {
-    return statSync(targetPath).isDirectory() || statSync(targetPath).isFile();
-  } catch {
-    return false;
-  }
 }
 
 function collectViolations(filePath, bannedPatterns) {

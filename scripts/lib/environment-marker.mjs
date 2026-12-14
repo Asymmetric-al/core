@@ -51,6 +51,7 @@ function query(databaseUrl, sql, psqlBin) {
   } catch (error) {
     throw new Error(
       `could not read the environment marker: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
     );
   }
 }
@@ -98,6 +99,7 @@ export function requireDisposableTarget({
   } catch (error) {
     throw new Error(
       `refusing to ${action} ${where}: ${error instanceof Error ? error.message : error}`,
+      { cause: error },
     );
   }
 

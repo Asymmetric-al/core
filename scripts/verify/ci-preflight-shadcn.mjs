@@ -116,7 +116,7 @@ function lockProjection(text) {
     const entry = packages[key];
 
     if (!Array.isArray(entry)) {
-      throw new Error(`unreadable entry ${key}`);
+      throw new TypeError(`unreadable entry ${key}`);
     }
 
     const meta = entry.find((part) => plainObject(part)) ?? {};
@@ -155,6 +155,14 @@ export const SHADCN_RESOLUTION_FILES = Object.freeze([
   "bun.lock",
 ]);
 
+function projectionFor(file) {
+  if (file === "package.json") {
+    return manifestProjection;
+  }
+
+  return file === "bun.lock" ? lockProjection : null;
+}
+
 /**
  * Whether a change to the root package.json or bun.lock can change what the
  * shadcn CLI resolves: the shadcn version and its dependency tree, the UI
@@ -164,12 +172,7 @@ export const SHADCN_RESOLUTION_FILES = Object.freeze([
  * when it cannot tell, the review runs.
  */
 export function shadcnResolutionChanged(file, before, after) {
-  const project =
-    file === "package.json"
-      ? manifestProjection
-      : file === "bun.lock"
-        ? lockProjection
-        : null;
+  const project = projectionFor(file);
 
   if (!project || typeof before !== "string" || typeof after !== "string") {
     return true;

@@ -572,7 +572,7 @@ export async function runBaselineProof() {
       user: editorA,
     });
 
-  const shape = (doc) => {
+  const mediaReferencesOf = (doc) => {
     const hero = doc.layout?.[0] ?? {};
     const rich = doc.layout?.[1]?.body?.root?.children?.[0]?.children?.[0];
     const content = doc.content?.root?.children?.[0]?.children?.[0];
@@ -593,8 +593,8 @@ export async function runBaselineProof() {
     pageId: blocksPage.id,
     mediaId: media.id,
     tenantId: tenantA,
-    depth0: shape(await readAt(0)),
-    depth1: shape(await readAt(1)),
+    depth0: mediaReferencesOf(await readAt(0)),
+    depth1: mediaReferencesOf(await readAt(1)),
   };
 
   const statusTarget = await actor.actorCreate(await reqFor(editorA), {
