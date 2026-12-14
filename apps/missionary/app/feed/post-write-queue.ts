@@ -16,23 +16,32 @@ type PendingWrite = {
 
 export type SavedAnswer = { post: Post; revision?: unknown };
 
+export class HeldSaveError extends Error {
+  constructor() {
+    super("Held save");
+    this.name = "HeldSaveError";
+  }
+}
+
 const heldSave = () => ({
   ok: false as const,
   error: {
     kind: "network" as const,
-    cause: new HeldSave(),
+    cause: new HeldSaveError(),
     message: "This update must be refreshed before it is saved again.",
   },
 });
 
-export class HeldSave extends Error {}
-
 export function isHeldSave(error: FetchFailure) {
-  return error.kind === "network" && error.cause instanceof HeldSave;
+  return error.kind === "network" && error.cause instanceof HeldSaveError;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
 }
 
 export function boundRevision(answer: SavedAnswer): string | null {
-  if (typeof answer.revision === "string" && answer.revision !== "") {
+  if (isNonEmptyString(answer.revision)) {
     return answer.revision;
   }
 
@@ -87,7 +96,7 @@ export function writeExistingPost(
     return result;
   };
 
-  const request = pending.tail.then(write, write);
+  const request = pending.tail.catch(() => undefined).then(write);
   pending.tail = request;
   pendingWrites.set(postId, pending);
 
@@ -97,7 +106,7 @@ export function writeExistingPost(
     }
   };
 
-  void request.then(clear, clear);
+  request.finally(clear).catch(() => undefined);
 
   return request;
 }

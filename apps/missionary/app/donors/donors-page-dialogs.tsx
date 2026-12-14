@@ -22,6 +22,55 @@ import * as React from "react";
 import { EditDonorDialog } from "./edit-donor-dialog";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
+import type { DonorActivityType } from "./donor-mutation-client";
+
+function noteDialogTitle(activityType: DonorActivityType): string {
+  switch (activityType) {
+    case "note": {
+      return "Add note";
+    }
+
+    case "call": {
+      return "Log Call";
+    }
+
+    case "meeting": {
+      return "Log Meeting";
+    }
+
+    case "email": {
+      return "Log Email";
+    }
+
+    default: {
+      const exhaustive: never = activityType;
+      throw new Error(`Unhandled activity type: ${String(exhaustive)}`);
+    }
+  }
+}
+
+function noteDialogPlaceholder(activityType: DonorActivityType): string {
+  switch (activityType) {
+    case "call": {
+      return "What did you discuss?";
+    }
+
+    case "meeting": {
+      return "Meeting notes...";
+    }
+
+    case "note":
+    case "email": {
+      return "Type your note here...";
+    }
+
+    default: {
+      const exhaustive: never = activityType;
+      throw new Error(`Unhandled activity type: ${String(exhaustive)}`);
+    }
+  }
+}
+
 export function DonorsPageActivityDialogs() {
   const view = useDonorsPageViewFields();
   const { selected: selectedDonor } = view.donors;
@@ -54,13 +103,7 @@ export function DonorsPageActivityDialogs() {
         <DialogContent className="sm:max-w-125" scrollable>
           <DialogHeader>
             <DialogTitle>
-              {noteComposer.activityType === "note"
-                ? "Add note"
-                : noteComposer.activityType === "call"
-                  ? "Log Call"
-                  : noteComposer.activityType === "meeting"
-                    ? "Log Meeting"
-                    : "Log Email"}
+              {noteDialogTitle(noteComposer.activityType)}
             </DialogTitle>
             <DialogDescription>
               Add to {selectedDonor?.name}&apos;s timeline.
@@ -77,7 +120,7 @@ export function DonorsPageActivityDialogs() {
                 return;
               }
 
-              void handleNoteComposerSave();
+              handleNoteComposerSave().catch(() => undefined);
             }}
           >
             <FieldGroup>
@@ -89,13 +132,7 @@ export function DonorsPageActivityDialogs() {
                   maxLength={4000}
                   value={noteComposer.noteInput}
                   onChange={(e) => noteComposer.setNoteInput(e.target.value)}
-                  placeholder={
-                    noteComposer.activityType === "call"
-                      ? "What did you discuss?"
-                      : noteComposer.activityType === "meeting"
-                        ? "Meeting notes..."
-                        : "Type your note here..."
-                  }
+                  placeholder={noteDialogPlaceholder(noteComposer.activityType)}
                   rows={6}
                 />
               </Field>
@@ -137,7 +174,9 @@ export function DonorsPageActivityDialogs() {
 
           editDialog.close();
         }}
-        onSuccess={refreshDonors}
+        onSuccess={() => {
+          refreshDonors().catch(() => undefined);
+        }}
         onNotSetUp={view.status.refusedNotSetUp}
         open={editDialog.isOpen}
       />

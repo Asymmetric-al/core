@@ -52,19 +52,19 @@ function organizationGivingHref(
 }
 
 /** How often a gift repeats, in the words people use. */
-const SCHEDULE: Record<string, { phrase: string; periodsPerYear: number }> = {
-  weekly: { phrase: "a week", periodsPerYear: 52 },
-  biweekly: { phrase: "every 2 weeks", periodsPerYear: 26 },
-  monthly: { phrase: "a month", periodsPerYear: 12 },
-  quarterly: { phrase: "every 3 months", periodsPerYear: 4 },
-  annually: { phrase: "a year", periodsPerYear: 1 },
-  annual: { phrase: "a year", periodsPerYear: 1 },
-  yearly: { phrase: "a year", periodsPerYear: 1 },
-};
+const SCHEDULE = new Map<string, { phrase: string; periodsPerYear: number }>([
+  ["weekly", { phrase: "a week", periodsPerYear: 52 }],
+  ["biweekly", { phrase: "every 2 weeks", periodsPerYear: 26 }],
+  ["monthly", { phrase: "a month", periodsPerYear: 12 }],
+  ["quarterly", { phrase: "every 3 months", periodsPerYear: 4 }],
+  ["annually", { phrase: "a year", periodsPerYear: 1 }],
+  ["annual", { phrase: "a year", periodsPerYear: 1 }],
+  ["yearly", { phrase: "a year", periodsPerYear: 1 }],
+]);
 
 function schedule(frequency: string) {
   return (
-    SCHEDULE[frequency.toLowerCase()] ?? {
+    SCHEDULE.get(frequency.toLowerCase()) ?? {
       phrase: frequency,
       periodsPerYear: 0,
     }
@@ -158,16 +158,17 @@ function initials(name: string) {
   );
 }
 
-function brandName(brand: string) {
-  const names: Record<string, string> = {
-    visa: "Visa",
-    mastercard: "Mastercard",
-    amex: "American Express",
-    discover: "Discover",
-  };
+const CARD_BRAND_NAMES = new Map<string, string>([
+  ["visa", "Visa"],
+  ["mastercard", "Mastercard"],
+  ["amex", "American Express"],
+  ["discover", "Discover"],
+]);
 
+function brandName(brand: string) {
   return (
-    names[brand.toLowerCase()] ?? brand.charAt(0).toUpperCase() + brand.slice(1)
+    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
+    brand.charAt(0).toUpperCase() + brand.slice(1)
   );
 }
 
@@ -194,16 +195,19 @@ function GiftRow({
   const fundLine =
     gift.fund?.name === name ? null : (gift.fund?.name ?? "General support");
 
-  const when =
-    giftStanding === "Active"
-      ? gift.nextChargeAt
-        ? nextGiftLabel(gift.nextChargeAt)
-        : "Next gift date not set"
-      : giftStanding === "Paused"
-        ? "No gift scheduled while paused"
-        : gift.endsAt
-          ? `Stopped ${formatPledgeDate(gift.endsAt)}`
-          : "No more gifts scheduled";
+  let when: string;
+
+  if (giftStanding === "Active") {
+    when = gift.nextChargeAt
+      ? nextGiftLabel(gift.nextChargeAt)
+      : "Next gift date not set";
+  } else if (giftStanding === "Paused") {
+    when = "No gift scheduled while paused";
+  } else {
+    when = gift.endsAt
+      ? `Stopped ${formatPledgeDate(gift.endsAt)}`
+      : "No more gifts scheduled";
+  }
 
   return (
     <li
@@ -300,6 +304,119 @@ export default function DonorPledgesPage() {
     return periodsPerYear > 0 && periodsPerYear < 12;
   });
 
+  const givingHref = organizationGivingHref(
+    snapshot.data?.organizationWebsiteHost,
+  );
+
+  let activeCountSentence: string;
+
+  if (!giftsComplete) {
+    activeCountSentence = `From at least ${activeCount} active gifts.`;
+  } else if (activeCount === 1) {
+    activeCountSentence = "From 1 active gift.";
+  } else {
+    activeCountSentence = `From ${activeCount} active gifts.`;
+  }
+
+  let body: React.ReactNode;
+
+  if (loading && !giftsRetry.retrying) {
+    body = (
+      <div
+        className="flex flex-col gap-4"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading recurring gifts"
+      >
+        <Skeleton className="h-24 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </div>
+    );
+  } else if (snapshot.error || giftsRetry.retrying) {
+    body = (
+      <Card ref={failureView}>
+        <CardContent className="flex flex-col items-start gap-3">
+          <p
+            key={giftsRetry.failedRetries}
+            role="alert"
+            className="text-sm text-foreground"
+          >
+            We couldn’t load your recurring gifts.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={giftsRetry.retrying}
+            focusableWhenDisabled
+            onClick={giftsRetry.retry}
+          >
+            {giftsRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  } else if (gifts.length === 0) {
+    body = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No recurring gifts yet</EmptyTitle>
+          <EmptyDescription>
+            A monthly gift gives a missionary support they can plan around.
+          </EmptyDescription>
+        </EmptyHeader>
+        {givingHref ? (
+          <EmptyContent>
+            <a
+              href={givingHref}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Support our ministry
+            </a>
+          </EmptyContent>
+        ) : null}
+      </Empty>
+    );
+  } else {
+    body = (
+      <>
+        <Card>
+          <CardContent className="flex flex-col gap-1">
+            <p className="text-sm text-muted-foreground">
+              Your recurring giving
+            </p>
+            <p className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
+              {monthlyTotal
+                ? `${formatMoney(monthlyTotal.amountCents, monthlyTotal.currency, "en-US")} a month`
+                : "Monthly total unavailable"}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {activeCountSentence}
+              {spreadsGifts
+                ? " Gifts every 3 months or once a year are spread across the months."
+                : null}
+            </p>
+            {monthlyTotal ? null : (
+              <p className="text-sm text-muted-foreground">
+                {giftsComplete
+                  ? "Gift amounts, currencies or schedules cannot be combined into one monthly total."
+                  : "Only your newest recurring gifts are listed here, so they can’t be added up into a monthly total."}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
+            <ul className="flex flex-col divide-y divide-border">
+              {ordered.map((gift) => (
+                <GiftRow key={gift.id} gift={gift} paidWith={paidWith(gift)} />
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </>
+    );
+  }
+
   return (
     <div
       ref={pageRef}
@@ -328,104 +445,7 @@ export default function DonorPledgesPage() {
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {loading && !giftsRetry.retrying ? (
-        <div
-          className="flex flex-col gap-4"
-          role="status"
-          aria-busy="true"
-          aria-label="Loading recurring gifts"
-        >
-          <Skeleton className="h-24 w-full rounded-xl" />
-          <Skeleton className="h-64 w-full rounded-xl" />
-        </div>
-      ) : snapshot.error || giftsRetry.retrying ? (
-        <Card ref={failureView}>
-          <CardContent className="flex flex-col items-start gap-3">
-            <p
-              key={giftsRetry.failedRetries}
-              role="alert"
-              className="text-sm text-foreground"
-            >
-              We couldn’t load your recurring gifts.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={giftsRetry.retrying}
-              focusableWhenDisabled
-              onClick={giftsRetry.retry}
-            >
-              {giftsRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : gifts.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>No recurring gifts yet</EmptyTitle>
-            <EmptyDescription>
-              A monthly gift gives a missionary support they can plan around.
-            </EmptyDescription>
-          </EmptyHeader>
-          {organizationGivingHref(snapshot.data?.organizationWebsiteHost) ? (
-            <EmptyContent>
-              <a
-                href={organizationGivingHref(
-                  snapshot.data?.organizationWebsiteHost,
-                )!}
-                className={buttonVariants({ variant: "outline" })}
-              >
-                Support our ministry
-              </a>
-            </EmptyContent>
-          ) : null}
-        </Empty>
-      ) : (
-        <>
-          <Card>
-            <CardContent className="flex flex-col gap-1">
-              <p className="text-sm text-muted-foreground">
-                Your recurring giving
-              </p>
-              <p className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
-                {monthlyTotal
-                  ? `${formatMoney(monthlyTotal.amountCents, monthlyTotal.currency, "en-US")} a month`
-                  : "Monthly total unavailable"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {giftsComplete
-                  ? activeCount === 1
-                    ? "From 1 active gift."
-                    : `From ${activeCount} active gifts.`
-                  : `From at least ${activeCount} active gifts.`}
-                {spreadsGifts
-                  ? " Gifts every 3 months or once a year are spread across the months."
-                  : null}
-              </p>
-              {monthlyTotal ? null : (
-                <p className="text-sm text-muted-foreground">
-                  {giftsComplete
-                    ? "Gift amounts, currencies or schedules cannot be combined into one monthly total."
-                    : "Only your newest recurring gifts are listed here, so they can’t be added up into a monthly total."}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent>
-              <ul className="flex flex-col divide-y divide-border">
-                {ordered.map((gift) => (
-                  <GiftRow
-                    key={gift.id}
-                    gift={gift}
-                    paidWith={paidWith(gift)}
-                  />
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        </>
-      )}
+      {body}
     </div>
   );
 }

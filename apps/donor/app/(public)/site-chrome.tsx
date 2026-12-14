@@ -139,6 +139,38 @@ export async function SiteChromeSync() {
   return <SyncSiteChrome site={served.site} />;
 }
 
+function isAbsoluteMetadataTitle(
+  title: Metadata["title"],
+): title is { absolute: string } {
+  return typeof title === "object" && title !== null && "absolute" in title;
+}
+
+function isDefaultMetadataTitle(
+  title: Metadata["title"],
+): title is Extract<Metadata["title"], { default: string }> {
+  return typeof title === "object" && title !== null && "default" in title;
+}
+
+function isStringMetadataTitle(title: Metadata["title"]): title is string {
+  return typeof title === "string";
+}
+
+function extractBaseTitle(title: Metadata["title"]): string {
+  if (isAbsoluteMetadataTitle(title)) {
+    return title.absolute;
+  }
+
+  if (isStringMetadataTitle(title)) {
+    return title;
+  }
+
+  if (isDefaultMetadataTitle(title)) {
+    return title.default;
+  }
+
+  return "";
+}
+
 export async function publicLayoutMetadata(): Promise<Metadata> {
   const served = await servedSite();
 
@@ -147,18 +179,25 @@ export async function publicLayoutMetadata(): Promise<Metadata> {
   }
 
   const siteName = served.site?.name ?? null;
+  const openGraph: NonNullable<Metadata["openGraph"]> = { type: "website" };
 
-  return {
+  if (siteName) {
+    openGraph.siteName = siteName;
+  }
+
+  const metadata: Metadata = {
     title: {
       default: siteName ?? "Page",
       template: "%s",
     },
-    ...(siteName ? { applicationName: siteName } : {}),
-    openGraph: {
-      type: "website",
-      ...(siteName ? { siteName } : {}),
-    },
+    openGraph,
   };
+
+  if (siteName) {
+    metadata.applicationName = siteName;
+  }
+
+  return metadata;
 }
 
 export async function publicLeafMetadata(
@@ -177,29 +216,38 @@ export async function publicLeafMetadata(
     };
   }
 
-  const title =
-    typeof base.title === "object" && base.title && "absolute" in base.title
-      ? base.title.absolute
-      : String(base.title ?? "");
-
+  const title = extractBaseTitle(base.title);
   const description = base.description ?? undefined;
   const siteName = served.site?.name ?? null;
 
-  return {
-    title: { absolute: title },
-    ...(siteName ? { applicationName: siteName } : {}),
+  const openGraph: NonNullable<Metadata["openGraph"]> = {
+    type: "website",
+    title,
     description,
-    openGraph: {
-      type: "website",
-      title,
-      description,
-      ...(siteName ? { siteName } : {}),
-    },
+  };
+
+  if (siteName) {
+    openGraph.siteName = siteName;
+  }
+
+  const metadata: Metadata = {
+    title: { absolute: title },
+    description,
+    openGraph,
     twitter: {
       card: "summary",
       title,
       description,
     },
-    ...(base.robots ? { robots: base.robots } : {}),
   };
+
+  if (siteName) {
+    metadata.applicationName = siteName;
+  }
+
+  if (base.robots !== undefined && base.robots !== null && base.robots !== "") {
+    metadata.robots = base.robots;
+  }
+
+  return metadata;
 }

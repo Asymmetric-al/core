@@ -62,11 +62,25 @@ export function validateImageFile(file: File): ImageValidationResult {
   return { valid: true };
 }
 
+function isDataUrlString(
+  result: string | ArrayBuffer | null,
+): result is string {
+  return typeof result === "string";
+}
+
 export function loadImageAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(new Error("Failed to read file"));
+    reader.addEventListener("load", () => {
+      if (isDataUrlString(reader.result)) {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Failed to read file"));
+      }
+    });
+    reader.addEventListener("error", () =>
+      reject(new Error("Failed to read file")),
+    );
     reader.readAsDataURL(file);
   });
 }
@@ -162,11 +176,13 @@ export async function createDownscaledPreview(
   return canvas.toDataURL("image/jpeg", 0.92);
 }
 
+const DEFAULT_FLIP = { horizontal: false, vertical: false };
+
 export async function getCroppedImg(
   imageSrc: string,
   pixelCrop: CropArea,
   rotation = 0,
-  flip = { horizontal: false, vertical: false },
+  flip = DEFAULT_FLIP,
   options: Partial<CropOptions> = {},
 ): Promise<Blob | null> {
   const {
@@ -215,7 +231,8 @@ export async function getCroppedImg(
   ctx.putImageData(data, 0, 0);
 
   if (
-    maxOutputDimension &&
+    maxOutputDimension !== undefined &&
+    maxOutputDimension > 0 &&
     (canvas.width > maxOutputDimension || canvas.height > maxOutputDimension)
   ) {
     const scale = Math.min(
@@ -264,8 +281,15 @@ export function getErrorMessage(error: ImageValidationError): string {
       return "This image appears to be corrupt or invalid";
     }
 
-    default: {
+    case "unknown": {
       return "An error occurred while processing the image";
+    }
+
+    default: {
+      const exhaustive: never = error;
+      throw new Error(
+        `Unhandled image validation error: ${String(exhaustive)}`,
+      );
     }
   }
 }

@@ -57,6 +57,10 @@ const YearOverYearChart = dynamic(() => import("./analytics-charts"), {
 
 const YEAR_OVER_YEAR_TITLE = "The last 12 months beside the year before";
 
+interface ShareBarStyle extends React.CSSProperties {
+  "--share": string;
+}
+
 function Region({
   title,
   description,
@@ -281,6 +285,69 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
   const share = (cents: number) =>
     mixTotal > 0 ? Math.round((cents / mixTotal) * 100) : 0;
 
+  let givingMixContent: React.ReactNode;
+
+  if (year.giftCount === 0) {
+    givingMixContent = (
+      <p className="text-sm text-muted-foreground">
+        No completed gifts in the last 12 months.
+      </p>
+    );
+  } else if (year.currency) {
+    givingMixContent = (
+      <div className="flex flex-col gap-4">
+        <div
+          role="img"
+          aria-label={mixRows
+            .map((row) => `${row.label} ${share(row.cents)}%`)
+            .join(", ")}
+          className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
+        >
+          {mixRows.map((row) => {
+            const barStyle: ShareBarStyle = {
+              "--share": `${(row.cents / mixTotal) * 100}%`,
+            };
+
+            return (
+              <div
+                key={row.kind}
+                data-kind={row.kind}
+                className={cn(
+                  "h-full w-(--share) first:rounded-l-full last:rounded-r-full",
+                  row.swatch,
+                )}
+                style={barStyle}
+              />
+            );
+          })}
+        </div>
+        <ul className="flex flex-col gap-3">
+          {mixRows.map((row) => (
+            <li
+              key={row.kind}
+              className="flex items-center justify-between gap-3 text-sm"
+            >
+              <span className="flex items-center gap-2 text-foreground">
+                <span
+                  aria-hidden
+                  className={cn("size-2.5 shrink-0 rounded-full", row.swatch)}
+                />
+                {row.label}
+              </span>
+              <span className="tabular-nums text-muted-foreground">
+                {`${formatMoney(row.cents, year.currency)} · ${share(row.cents)}%`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  } else {
+    givingMixContent = (
+      <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>
+    );
+  }
+
   return (
     <div className="@container/stats flex flex-col gap-6">
       {/* Three across only when the column, not the viewport, is wide enough: the expanded sidebar takes 13rem at md. */}
@@ -334,61 +401,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
         title="How people gave"
         description="The last 12 months by kind of gift."
       >
-        {year.giftCount === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No completed gifts in the last 12 months.
-          </p>
-        ) : year.currency ? (
-          <div className="flex flex-col gap-4">
-            <div
-              role="img"
-              aria-label={mixRows
-                .map((row) => `${row.label} ${share(row.cents)}%`)
-                .join(", ")}
-              className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted"
-            >
-              {mixRows.map((row) => (
-                <div
-                  key={row.kind}
-                  data-kind={row.kind}
-                  className={cn(
-                    "h-full w-(--share) first:rounded-l-full last:rounded-r-full",
-                    row.swatch,
-                  )}
-                  style={
-                    {
-                      "--share": `${(row.cents / mixTotal) * 100}%`,
-                    } as React.CSSProperties
-                  }
-                />
-              ))}
-            </div>
-            <ul className="flex flex-col gap-3">
-              {mixRows.map((row) => (
-                <li
-                  key={row.kind}
-                  className="flex items-center justify-between gap-3 text-sm"
-                >
-                  <span className="flex items-center gap-2 text-foreground">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "size-2.5 shrink-0 rounded-full",
-                        row.swatch,
-                      )}
-                    />
-                    {row.label}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {`${formatMoney(row.cents, year.currency)} · ${share(row.cents)}%`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>
-        )}
+        {givingMixContent}
       </Region>
     </div>
   );
@@ -410,6 +423,53 @@ export default function AnalyticsPage() {
     landing: pageHeading,
   });
 
+  let pageBody: React.ReactNode;
+
+  if (isWorkerRecordNotSetUpError(metrics.error)) {
+    pageBody = <WorkerRecordNotSetUp />;
+  } else if (loadRetry.error) {
+    pageBody = (
+      <Card ref={failureView}>
+        <CardContent className="flex flex-col items-start gap-3">
+          <p
+            key={loadRetry.failedRetries}
+            role="alert"
+            className="text-sm font-medium text-foreground"
+          >
+            We couldn’t load your giving history.
+          </p>
+          <Button
+            ref={loadRetryButton}
+            variant="outline"
+            size="sm"
+            disabled={loadRetry.retrying}
+            focusableWhenDisabled
+            onClick={loadRetry.retry}
+          >
+            {loadRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  } else if (loading || metrics.isLoading) {
+    pageBody = (
+      <div
+        role="status"
+        aria-label="Loading analytics"
+        className="@container/stats flex flex-col gap-6"
+      >
+        <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
+          {[0, 1, 2].map((key) => (
+            <Skeleton key={key} className="h-32 rounded-xl" />
+          ))}
+        </div>
+        <Skeleton className="h-96 rounded-xl" />
+      </div>
+    );
+  } else {
+    pageBody = <AnalyticsContent gifts={gifts} />;
+  }
+
   return (
     <div
       className={cn(
@@ -425,46 +485,7 @@ export default function AnalyticsPage() {
         description="How your support has changed over the last year."
       />
       {/* The error view stays up while Try again runs, keeping its focus. */}
-      {isWorkerRecordNotSetUpError(metrics.error) ? (
-        <WorkerRecordNotSetUp />
-      ) : loadRetry.error ? (
-        <Card ref={failureView}>
-          <CardContent className="flex flex-col items-start gap-3">
-            <p
-              key={loadRetry.failedRetries}
-              role="alert"
-              className="text-sm font-medium text-foreground"
-            >
-              We couldn’t load your giving history.
-            </p>
-            <Button
-              ref={loadRetryButton}
-              variant="outline"
-              size="sm"
-              disabled={loadRetry.retrying}
-              focusableWhenDisabled
-              onClick={loadRetry.retry}
-            >
-              {loadRetry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </CardContent>
-        </Card>
-      ) : loading || metrics.isLoading ? (
-        <div
-          role="status"
-          aria-label="Loading analytics"
-          className="@container/stats flex flex-col gap-6"
-        >
-          <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
-            {[0, 1, 2].map((key) => (
-              <Skeleton key={key} className="h-32 rounded-xl" />
-            ))}
-          </div>
-          <Skeleton className="h-96 rounded-xl" />
-        </div>
-      ) : (
-        <AnalyticsContent gifts={gifts} />
-      )}
+      {pageBody}
     </div>
   );
 }

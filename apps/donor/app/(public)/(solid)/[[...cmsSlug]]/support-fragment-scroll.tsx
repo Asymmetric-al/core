@@ -8,7 +8,7 @@ export function SupportFragmentScroll() {
 
     if (fragment === "#support-our-ministry" && window.scrollY === 0) {
       document
-        .getElementById(fragment.slice(1))
+        .querySelector("#support-our-ministry")
         ?.scrollIntoView({ block: "start" });
     }
   }, []);

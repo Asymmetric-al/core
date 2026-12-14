@@ -14,12 +14,20 @@ import { ownApiFetch } from "@asym/database/own-api";
  * `throw`-inside-`try` shapes the React Compiler cannot lower yet.
  */
 
+export type FetchJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly FetchJsonValue[]
+  | { readonly [key: string]: FetchJsonValue };
+
 export type FetchFailure =
   | {
       kind: "http";
       status: number;
       /** Parsed JSON error body, or `null` when the body was not JSON. */
-      payload: unknown;
+      payload: FetchJsonValue;
       message: string;
     }
   | { kind: "network"; cause: unknown; message: string }
@@ -33,19 +41,51 @@ export type FetchJsonResult<T> =
   | { ok: true; status: number; data: T }
   | { ok: false; error: FetchFailure };
 
+function isFetchJsonValue(value: unknown): value is FetchJsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isFetchJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isFetchJsonValue);
+  }
+
+  return false;
+}
+
+function isErrorPayloadObject(value: FetchJsonValue): value is {
+  readonly error?: FetchJsonValue;
+  readonly message?: FetchJsonValue;
+} {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isStringValue(value: FetchJsonValue | undefined): value is string {
+  return typeof value === "string";
+}
+
 /** Pull a human-readable message out of the API error conventions used here. */
-export function readErrorMessage(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") {
+export function readErrorMessage(payload: FetchJsonValue): string | null {
+  if (!isErrorPayloadObject(payload)) {
     return null;
   }
 
-  const { error, message } = payload as { error?: unknown; message?: unknown };
+  const { error, message } = payload;
 
-  if (typeof error === "string" && error.trim().length > 0) {
+  if (isStringValue(error) && error.trim().length > 0) {
     return error;
   }
 
-  if (typeof message === "string" && message.trim().length > 0) {
+  if (isStringValue(message) && message.trim().length > 0) {
     return message;
   }
 
@@ -109,7 +149,11 @@ export async function fetchResult(
   }
 
   if (!response.ok) {
-    const payload: unknown = await response.json().catch(() => null);
+    const rawPayload: unknown = await response.json().catch(() => null);
+
+    const payload: FetchJsonValue = isFetchJsonValue(rawPayload)
+      ? rawPayload
+      : null;
 
     return {
       ok: false,

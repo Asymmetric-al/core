@@ -151,16 +151,22 @@ export function unsettledNote(
   const count = (status: string) =>
     transactions.filter((t) => t.status === status).length;
 
-  const parts = [
+  const entries: readonly [string, number][] = [
     ["received, awaiting review", count("Received")],
     ["processing", count("Processing")],
     ["failed", count("Failed")],
     ["refunded", count("Refunded")],
     ["voided", count("Voided")],
     ["reversed", count("Reversed")],
-  ]
-    .filter(([, n]) => Number(n) > 0)
-    .map(([label, n]) => `${n} ${label}`);
+  ];
+
+  const parts: string[] = [];
+
+  for (const [label, n] of entries) {
+    if (n > 0) {
+      parts.push(`${n} ${label}`);
+    }
+  }
 
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -400,6 +406,22 @@ function YearSummaryCard({
 
   const chartName = `Paid gifts by month in ${year}${totals.length > 1 ? ` (${currency})` : ""}`;
 
+  let summaryDetail: React.ReactNode = null;
+
+  if (!complete) {
+    summaryDetail = (
+      <p className="text-muted-foreground">
+        Older gifts may be missing from the records shown for {year}.
+      </p>
+    );
+  } else if (totals.length <= 1) {
+    summaryDetail = (
+      <p className="text-foreground">
+        {yearSummary(transactions, year, currentYear)}
+      </p>
+    );
+  }
+
   return (
     <HistorySummaryFrame
       year={year}
@@ -419,17 +441,7 @@ function YearSummaryCard({
       ))}
       details={
         <>
-          {complete ? (
-            totals.length <= 1 ? (
-              <p className="text-foreground">
-                {yearSummary(transactions, year, currentYear)}
-              </p>
-            ) : null
-          ) : (
-            <p className="text-muted-foreground">
-              Older gifts may be missing from the records shown for {year}.
-            </p>
-          )}
+          {summaryDetail}
           {note ? (
             <p className="text-muted-foreground">Not counted: {note}.</p>
           ) : null}
@@ -440,7 +452,11 @@ function YearSummaryCard({
           <Button
             variant="outline"
             {...statementButtonProps}
-            onClick={() => void download(`/api/donor/statements/${year}`)}
+            onClick={() => {
+              Promise.resolve(download(`/api/donor/statements/${year}`)).catch(
+                () => undefined,
+              );
+            }}
           >
             <Download data-icon="inline-start" aria-hidden />
             Download {year} giving activity
@@ -565,11 +581,15 @@ export function HistoryTransactionsCard({
 }) {
   const count = filteredTransactions.length;
 
-  const emptyYear = complete
-    ? year
-      ? `No gifts in ${year} yet`
-      : "No gifts yet"
-    : `No ${year} gifts among the records shown`;
+  let emptyYear: string;
+
+  if (!complete) {
+    emptyYear = `No ${year} gifts among the records shown`;
+  } else if (year) {
+    emptyYear = `No gifts in ${year} yet`;
+  } else {
+    emptyYear = "No gifts yet";
+  }
 
   const matchText =
     count === 0
@@ -580,15 +600,19 @@ export function HistoryTransactionsCard({
   // count while filters narrow it, or why it is empty. The year and filter
   // names change its text when a new choice leaves the same count, so that
   // count is said again; search text is left out, so typing stays quiet.
-  const announcement = isLoading
-    ? ""
-    : filtersActive
-      ? `${matchText}${year ? ` in ${year}` : ""}${complete ? "" : " among the records shown"}${
-          filterSummary ? `: ${filterSummary}` : ""
-        }`
-      : count === 0
-        ? emptyYear
-        : "";
+  let announcement = "";
+
+  if (!isLoading) {
+    if (filtersActive) {
+      const yearSuffix = year ? ` in ${year}` : "";
+      const completenessSuffix = complete ? "" : " among the records shown";
+      const summarySuffix = filterSummary ? `: ${filterSummary}` : "";
+
+      announcement = `${matchText}${yearSuffix}${completenessSuffix}${summarySuffix}`;
+    } else if (count === 0) {
+      announcement = emptyYear;
+    }
+  }
 
   return (
     <>

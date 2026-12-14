@@ -190,20 +190,36 @@ export async function generateMetadata({
   const description = page.description ?? undefined;
   const url = pageAddress(host, path);
 
-  return {
-    title: { absolute: title },
-    ...(siteName ? { applicationName: siteName } : {}),
+  const openGraph: NonNullable<Metadata["openGraph"]> = {
+    type: "website",
+    title,
     description,
-    ...(url ? { alternates: { canonical: url } } : {}),
-    openGraph: {
-      type: "website",
-      ...(url ? { url } : {}),
-      title,
-      description,
-      ...(siteName ? { siteName } : {}),
-    },
+  };
+
+  if (url) {
+    openGraph.url = url;
+  }
+
+  if (siteName) {
+    openGraph.siteName = siteName;
+  }
+
+  const metadata: Metadata = {
+    title: { absolute: title },
+    description,
+    openGraph,
     twitter: { card: "summary", title, description },
   };
+
+  if (siteName) {
+    metadata.applicationName = siteName;
+  }
+
+  if (url) {
+    metadata.alternates = { canonical: url };
+  }
+
+  return metadata;
 }
 
 export default async function PublicReleasePageView({ params }: PageProps) {
@@ -223,12 +239,13 @@ export default async function PublicReleasePageView({ params }: PageProps) {
   const content = renderPublicCmsPageContent(page.content, "release-content");
   const frameProps = { host, path, releaseId, pageTitle: page.title };
 
-  const Frame =
-    page.family === "missionary"
-      ? WorkerFrame
-      : page.family === "project"
-        ? ProjectFrame
-        : null;
+  let Frame: typeof WorkerFrame | typeof ProjectFrame | null = null;
+
+  if (page.family === "missionary") {
+    Frame = WorkerFrame;
+  } else if (page.family === "project") {
+    Frame = ProjectFrame;
+  }
 
   return (
     <>

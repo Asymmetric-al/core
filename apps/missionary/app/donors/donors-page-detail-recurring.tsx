@@ -31,8 +31,6 @@ import {
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-import type { RecurringStatus } from "./donor-types";
-
 export function DonorsPageDetailRecurring() {
   const view = useDonorsPageViewFields();
   const { selected: selectedDonor } = view.donors;
@@ -125,9 +123,7 @@ export function DonorsPageDetailRecurring() {
                         <span className="text-sm font-medium text-muted-foreground">
                           / {recurring.frequency.toLowerCase()}
                         </span>
-                        {getRecurringStatusBadge(
-                          recurring.status as RecurringStatus,
-                        )}
+                        {getRecurringStatusBadge(recurring.status)}
                       </div>
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                         <span className="flex items-center gap-1">
