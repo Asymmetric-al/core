@@ -33,12 +33,8 @@ vi.mock("@asym/lib/motion", async () => {
   };
 
   return {
-    AnimatePresence: ({ children }: { children: React.ReactNode }) => (
-      <>{children}</>
-    ),
-    LayoutGroup: ({ children }: { children: React.ReactNode }) => (
-      <>{children}</>
-    ),
+    AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
+    LayoutGroup: ({ children }: { children: React.ReactNode }) => children,
     motion: {
       create:
         (Component: React.ComponentType<React.PropsWithChildren>) =>
@@ -51,11 +47,6 @@ vi.mock("@asym/lib/motion", async () => {
             omitMotionProps(props),
             children,
           ),
-      button: ({
-        children,
-        ...props
-      }: React.PropsWithChildren<Record<string, unknown>>) =>
-        ReactModule.createElement("button", omitMotionProps(props), children),
       div: ({
         children,
         ...props

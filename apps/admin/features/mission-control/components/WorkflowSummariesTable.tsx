@@ -196,7 +196,7 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
       {label}
     </Link>
   ) : (
-    <>{label}</>
+    label
   );
 }
 

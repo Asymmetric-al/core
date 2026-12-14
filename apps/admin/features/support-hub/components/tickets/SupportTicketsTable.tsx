@@ -50,6 +50,58 @@ function TicketTime({ value }: { value?: string }) {
   );
 }
 
+function ticketColumns(
+  trackLabel: (ticket: SupportTicket) => string,
+): DataGridColumnDef<SupportTicket>[] {
+  return [
+    {
+      accessorKey: "subject",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title="Ticket" />
+      ),
+      cell: ({ row }) => <TicketSubject ticket={row.original} />,
+      enableHiding: false,
+      size: 280,
+    },
+    {
+      id: "email",
+      accessorFn: (ticket) =>
+        ticket.contactEmail ??
+        ticket.contactEmailSnapshot ??
+        "No email recorded",
+      header: "Email",
+      size: 200,
+    },
+    { id: "track", accessorFn: trackLabel, header: "Track", size: 140 },
+    {
+      accessorKey: "status",
+      header: "Status",
+      cell: ({ row }) => SUPPORT_TICKET_STATUS_LABELS[row.original.status],
+      size: 100,
+    },
+    {
+      accessorKey: "priority",
+      header: "Priority",
+      cell: ({ row }) => CONVERSATION_PRIORITY_LABELS[row.original.priority],
+      size: 90,
+    },
+    {
+      accessorKey: "followUpAt",
+      header: "Follow-up",
+      cell: ({ row }) => <TicketTime value={row.original.followUpAt} />,
+      size: 160,
+    },
+    {
+      accessorKey: "updatedAt",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title="Updated" />
+      ),
+      cell: ({ row }) => <TicketTime value={row.original.updatedAt} />,
+      size: 160,
+    },
+  ];
+}
+
 export function SupportTicketsTable({
   tickets,
   queues,
@@ -75,56 +127,7 @@ export function SupportTicketsTable({
     [queues],
   );
 
-  const columns = React.useMemo<DataGridColumnDef<SupportTicket>[]>(
-    () => [
-      {
-        accessorKey: "subject",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Ticket" />
-        ),
-        cell: ({ row }) => <TicketSubject ticket={row.original} />,
-        enableHiding: false,
-        size: 280,
-      },
-      {
-        id: "email",
-        accessorFn: (ticket) =>
-          ticket.contactEmail ??
-          ticket.contactEmailSnapshot ??
-          "No email recorded",
-        header: "Email",
-        size: 200,
-      },
-      { id: "track", accessorFn: trackLabel, header: "Track", size: 140 },
-      {
-        accessorKey: "status",
-        header: "Status",
-        cell: ({ row }) => SUPPORT_TICKET_STATUS_LABELS[row.original.status],
-        size: 100,
-      },
-      {
-        accessorKey: "priority",
-        header: "Priority",
-        cell: ({ row }) => CONVERSATION_PRIORITY_LABELS[row.original.priority],
-        size: 90,
-      },
-      {
-        accessorKey: "followUpAt",
-        header: "Follow-up",
-        cell: ({ row }) => <TicketTime value={row.original.followUpAt} />,
-        size: 160,
-      },
-      {
-        accessorKey: "updatedAt",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Updated" />
-        ),
-        cell: ({ row }) => <TicketTime value={row.original.updatedAt} />,
-        size: 160,
-      },
-    ],
-    [trackLabel],
-  );
+  const columns = React.useMemo(() => ticketColumns(trackLabel), [trackLabel]);
 
   const table = useTable({
     features: dataGridFeatures,

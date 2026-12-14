@@ -690,24 +690,9 @@
     "count": 1
   },
   {
-    "rule": "jsx-a11y/anchor-has-content",
-    "task": "RS-accessibility",
-    "count": 22
-  },
-  {
     "rule": "jsx-a11y/click-events-have-key-events",
     "task": "RS-accessibility",
     "count": 4
-  },
-  {
-    "rule": "jsx-a11y/control-has-associated-label",
-    "task": "RS-accessibility",
-    "count": 21
-  },
-  {
-    "rule": "jsx-a11y/label-has-associated-control",
-    "task": "RS-accessibility",
-    "count": 17
   },
   {
     "rule": "jsx-a11y/no-noninteractive-element-interactions",
@@ -724,11 +709,6 @@
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
     "count": 1
-  },
-  {
-    "rule": "jsx-a11y/no-static-element-interactions",
-    "task": "RS-accessibility",
-    "count": 3
   },
   {
     "rule": "node/callback-return",
@@ -853,20 +833,10 @@
     "count": 48
   },
   {
-    "rule": "query/exhaustive-deps",
-    "task": "RS-tanstack-query",
-    "count": 5
-  },
-  {
     "rule": "query/no-unstable-deps",
     "workspace": "packages/database",
     "task": "RS-packages-database",
     "count": 3
-  },
-  {
-    "rule": "react/button-has-type",
-    "task": "RS-react",
-    "count": 29
   },
   {
     "rule": "react/capitalized-calls",
@@ -898,16 +868,6 @@
     "count": 1
   },
   {
-    "rule": "react/jsx-no-constructed-context-values",
-    "task": "RS-react",
-    "count": 8
-  },
-  {
-    "rule": "react/jsx-no-useless-fragment",
-    "task": "RS-react",
-    "count": 43
-  },
-  {
     "rule": "react/no-clone-element",
     "task": "RS-react",
     "count": 6
@@ -919,19 +879,9 @@
     "count": 3
   },
   {
-    "rule": "react/no-object-type-as-default-prop",
-    "task": "RS-react",
-    "count": 20
-  },
-  {
     "rule": "react/no-react-children",
     "task": "RS-react",
     "count": 3
-  },
-  {
-    "rule": "react/no-unstable-nested-components",
-    "task": "RS-react",
-    "count": 34
   },
   {
     "rule": "react/state-in-constructor",

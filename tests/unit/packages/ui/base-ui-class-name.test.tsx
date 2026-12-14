@@ -55,14 +55,15 @@ describe("Base UI className merging", () => {
           onClick={consumerClick}
           render={
             <button
+              type="button"
               ref={renderedRef}
               className="rendered"
               onClick={renderedClick}
-            />
+            >
+              Toggle content
+            </button>
           }
-        >
-          Toggle content
-        </CollapsibleTrigger>
+        />
         <CollapsibleContent>Revealed content</CollapsibleContent>
       </Collapsible>,
     );
@@ -90,10 +91,12 @@ describe("Base UI className merging", () => {
             state.open ? "expanded" : "collapsed",
           )}
           onClick={(event) => event.preventBaseUIHandler()}
-          render={<button onClick={renderedClick} />}
-        >
-          Keep closed
-        </CollapsibleTrigger>
+          render={
+            <button type="button" onClick={renderedClick}>
+              Keep closed
+            </button>
+          }
+        />
         <CollapsibleContent>Hidden content</CollapsibleContent>
       </Collapsible>,
     );

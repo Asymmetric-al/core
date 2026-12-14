@@ -57,6 +57,6 @@ export function useServerFunctions() {
   return serverFunctions;
 }
 
-export function Link(props: React.ComponentProps<"a">) {
-  return <a {...props} />;
+export function Link({ children, ...props }: React.ComponentProps<"a">) {
+  return <a {...props}>{children}</a>;
 }

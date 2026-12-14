@@ -51,10 +51,12 @@ describe("shared Base UI controls", () => {
         className={(state) =>
           state.disabled ? "button-disabled" : "button-enabled"
         }
-        render={<button ref={renderedRef} onClick={onClick} />}
-      >
-        Save
-      </Button>,
+        render={
+          <button type="button" ref={renderedRef} onClick={onClick}>
+            Save
+          </button>
+        }
+      />,
     );
 
     const button = screen.getByRole("button", { name: "Save" });

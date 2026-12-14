@@ -650,42 +650,40 @@ export default function CrmNotesPageClient() {
                 <CrmNoteMobileRow note={row.original} onOpen={setOpenNote} />
               )}
               toolbar={
-                <>
-                  {isMobile ? (
-                    // Phones keep Refresh beside the search as a named icon
-                    // button; the cards have no headers, so sorting follows.
-                    <>
-                      <div className="flex w-full min-w-0 items-center gap-2">
-                        {searchBox}
-                        <CrmRefreshButton
-                          compact
-                          refreshing={isLoading}
-                          onRefresh={onRefresh}
-                        />
-                      </div>
-                      <DataGridSortSelect
-                        label="Sort notes"
-                        options={CRM_NOTE_SORT_LABELS}
-                        fallback="updatedAt:desc"
-                        sorting={sorting}
-                        onSortingChange={onSortingChange}
-                      />
-                    </>
-                  ) : (
-                    <>
+                isMobile ? (
+                  // Phones keep Refresh beside the search as a named icon
+                  // button; the cards have no headers, so sorting follows.
+                  <>
+                    <div className="flex w-full min-w-0 items-center gap-2">
                       {searchBox}
-                      <DataGridToolbarSpacer />
-                      <div className="ms-auto flex items-center gap-2">
-                        <CrmRefreshButton
-                          refreshing={isLoading}
-                          onRefresh={onRefresh}
-                        />
-                        {/* Columns only exist in the table layout. */}
-                        <DataGridViewOptions table={table} />
-                      </div>
-                    </>
-                  )}
-                </>
+                      <CrmRefreshButton
+                        compact
+                        refreshing={isLoading}
+                        onRefresh={onRefresh}
+                      />
+                    </div>
+                    <DataGridSortSelect
+                      label="Sort notes"
+                      options={CRM_NOTE_SORT_LABELS}
+                      fallback="updatedAt:desc"
+                      sorting={sorting}
+                      onSortingChange={onSortingChange}
+                    />
+                  </>
+                ) : (
+                  <>
+                    {searchBox}
+                    <DataGridToolbarSpacer />
+                    <div className="ms-auto flex items-center gap-2">
+                      <CrmRefreshButton
+                        refreshing={isLoading}
+                        onRefresh={onRefresh}
+                      />
+                      {/* Columns only exist in the table layout. */}
+                      <DataGridViewOptions table={table} />
+                    </div>
+                  </>
+                )
               }
               // Only with something to say: an empty list ends at the card
               // edge rather than a blank footer band.

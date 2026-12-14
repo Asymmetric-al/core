@@ -102,13 +102,13 @@ describe("ToggleGroup", () => {
         <ToggleGroup aria-label="Question category" defaultValue={["giving"]}>
           <ToggleGroupItem
             value="all"
-            render={(props) => <button {...props} />}
+            render={(props) => <button type="button" {...props} />}
           >
             All
           </ToggleGroupItem>
           <ToggleGroupItem
             value="giving"
-            render={(props) => <button {...props} />}
+            render={(props) => <button type="button" {...props} />}
           >
             Giving
           </ToggleGroupItem>
