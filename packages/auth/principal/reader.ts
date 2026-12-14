@@ -55,25 +55,10 @@ export function createRpcAssignmentReader(
 ): AssignmentReader {
   return {
     async listActiveAssignments() {
-      if ("from" in client) {
-        const { data, error } = await client.rpc("current_user_assignments");
-
-        if (error) {
-          throw new AssignmentReaderError("current_user_assignments failed", {
-            cause: error,
-          });
-        }
-
-        if (!Array.isArray(data)) {
-          throw new AssignmentReaderError(
-            "current_user_assignments returned a non-array result",
-          );
-        }
-
-        return data;
-      }
-
-      const { data, error } = await client.rpc("current_user_assignments");
+      const { data, error } =
+        "from" in client
+          ? await client.rpc("current_user_assignments")
+          : await client.rpc("current_user_assignments");
 
       if (error) {
         throw new AssignmentReaderError("current_user_assignments failed", {

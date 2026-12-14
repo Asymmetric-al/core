@@ -105,34 +105,30 @@ const INVITATION_INVALID = {
   error: "Invitation is invalid or no longer available",
 } as const;
 
+function invokeAcceptInvitationRpc(
+  client: RequestSessionClient | AcceptRpcClient,
+  args: { p_selector: string; p_verifier: string },
+  nameTenantId: string | null,
+) {
+  const call =
+    "from" in client
+      ? client.rpc("accept_membership_invitation", args)
+      : client.rpc("accept_membership_invitation", args);
+
+  return nameTenantId ? call.setHeader(TENANT_HEADER, nameTenantId) : call;
+}
+
 export async function acceptMembershipInvitation(
   client: RequestSessionClient | AcceptRpcClient,
   selector: string,
   verifier: string,
   nameTenantId: string | null,
 ): Promise<AcceptOutcome> {
-  const { data, error } =
-    "from" in client
-      ? await (() => {
-          const call = client.rpc("accept_membership_invitation", {
-            p_selector: selector,
-            p_verifier: verifier,
-          });
-
-          return nameTenantId
-            ? call.setHeader(TENANT_HEADER, nameTenantId)
-            : call;
-        })()
-      : await (() => {
-          const call = client.rpc("accept_membership_invitation", {
-            p_selector: selector,
-            p_verifier: verifier,
-          });
-
-          return nameTenantId
-            ? call.setHeader(TENANT_HEADER, nameTenantId)
-            : call;
-        })();
+  const { data, error } = await invokeAcceptInvitationRpc(
+    client,
+    { p_selector: selector, p_verifier: verifier },
+    nameTenantId,
+  );
 
   if (!error && data) {
     const parsed = acceptInvitationRpcPayloadSchema.safeParse(data);

@@ -425,10 +425,14 @@ export const webStudioPublishEndpoint: Endpoint = {
         p_page_referenced_page_paths: serializedPage?.referencedPagePaths ?? [],
         p_navigation_referenced_page_paths:
           serializedNav?.referencedPagePaths ?? [],
-        p_page_body: serializedPage?.body ? toJson(serializedPage.body) : null,
-        p_navigation_body: serializedNav?.body
-          ? toJson(serializedNav.body)
-          : null,
+        p_page_body:
+          serializedPage?.body !== undefined && serializedPage.body !== null
+            ? toJson(serializedPage.body)
+            : null,
+        p_navigation_body:
+          serializedNav?.body !== undefined && serializedNav.body !== null
+            ? toJson(serializedNav.body)
+            : null,
       }),
     );
 

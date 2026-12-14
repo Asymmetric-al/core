@@ -2,6 +2,10 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
+import {
+  AssignmentReaderError,
+  createRpcAssignmentReader,
+} from "@asym/auth/principal";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs } from "@asym/database/types";
 import type { Database } from "@asym/database/types";
@@ -1046,20 +1050,27 @@ async function requireFinalizeLane(
       throw new ApiHttpError(404, "Media asset not found");
     }
 
-    const { data: live, error: readError } =
-      "from" in input.sessionClient
-        ? await input.sessionClient.rpc("current_user_assignments")
-        : await input.sessionClient.rpc("current_user_assignments", {});
+    let live;
 
-    if (readError) {
-      throw new ApiHttpError(500, "Failed to read the active donor assignment");
+    try {
+      live = await createRpcAssignmentReader(
+        input.sessionClient,
+      ).listActiveAssignments();
+    } catch (error) {
+      if (error instanceof AssignmentReaderError) {
+        throw new ApiHttpError(
+          500,
+          "Failed to read the active donor assignment",
+        );
+      }
+
+      throw error;
     }
 
     if (
-      !Array.isArray(live) ||
       !live.some(
         (row) =>
-          row?.id === assignment.assignmentId &&
+          row.id === assignment.assignmentId &&
           row.user_id === auth.userId &&
           row.tenant_id === tenantId &&
           row.role === "donor",
@@ -1090,23 +1101,27 @@ async function requireFinalizeLane(
     throw new ApiHttpError(404, "Media asset not found");
   }
 
-  const { data: live, error: readError } =
-    "from" in input.sessionClient
-      ? await input.sessionClient.rpc("current_user_assignments")
-      : await input.sessionClient.rpc("current_user_assignments", {});
+  let live;
 
-  if (readError) {
-    throw new ApiHttpError(
-      500,
-      "Failed to read the active missionary assignment",
-    );
+  try {
+    live = await createRpcAssignmentReader(
+      input.sessionClient,
+    ).listActiveAssignments();
+  } catch (error) {
+    if (error instanceof AssignmentReaderError) {
+      throw new ApiHttpError(
+        500,
+        "Failed to read the active missionary assignment",
+      );
+    }
+
+    throw error;
   }
 
   if (
-    !Array.isArray(live) ||
     !live.some(
       (row) =>
-        row?.id === assignment.assignmentId &&
+        row.id === assignment.assignmentId &&
         row.user_id === auth.userId &&
         row.tenant_id === tenantId &&
         row.role === "missionary",

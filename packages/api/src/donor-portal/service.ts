@@ -289,100 +289,132 @@ export async function resolveDonorPortalContext(
   return { profile, donor: lookup.donor, loginId };
 }
 
-const donorPortalWorkerSchema = z.object({
-  id: z.string(),
-  worker_public_name: z.string().nullable(),
-  worker_public_profile: z
-    .object({ photo_url: z.string().nullable() })
-    .nullable()
-    .optional(),
-});
+const nullableString = z
+  .string()
+  .nullish()
+  .transform((value) => value ?? null);
 
-const donorPortalFundSchema = z.object({
-  id: z.string(),
-  name: z.string().nullable(),
-});
+const nullableNumber = z
+  .number()
+  .nullish()
+  .transform((value) => value ?? null);
 
-const lineBasedGiftLineSchema = z.object({
-  donation_id: z.string(),
-  line_number: z.number(),
-  fund_id: z.string().nullable(),
-  fund_name: z.string().nullable(),
-  missionary_id: z.string().nullable(),
-  worker_public_name: z.string().nullable(),
-  is_fee_cover: z.boolean(),
-  amount: z.number(),
-});
+const nullableBoolean = z
+  .boolean()
+  .nullish()
+  .transform((value) => value ?? null);
 
-const donorPortalDonationRowSchema: z.ZodType<DonorPortalDonationRow> =
-  z.object({
+const donorPortalWorkerSchema = z
+  .object({
+    id: z.string(),
+    worker_public_name: nullableString,
+    worker_public_profile: z
+      .object({ photo_url: nullableString })
+      .loose()
+      .nullable()
+      .optional(),
+  })
+  .loose();
+
+const donorPortalFundSchema = z
+  .object({
+    id: z.string(),
+    name: nullableString,
+  })
+  .loose();
+
+const lineBasedGiftLineSchema = z
+  .object({
+    donation_id: z.string(),
+    line_number: z.number(),
+    fund_id: nullableString,
+    fund_name: nullableString,
+    missionary_id: nullableString,
+    worker_public_name: nullableString,
+    is_fee_cover: z.boolean(),
+    amount: z.number(),
+  })
+  .loose();
+
+const donorPortalDonationRowSchema: z.ZodType<DonorPortalDonationRow> = z
+  .object({
     id: z.string(),
     amount: z.number(),
     refund_amount: z.number().nullable().optional(),
-    currency: z.string().nullable(),
-    status: z.string().nullable(),
-    donation_type: z.string().nullable(),
-    payment_method: z.string().nullable(),
-    is_recurring: z.boolean().nullable(),
-    recurring_interval: z.string().nullable(),
-    gift_date: z.string().nullable(),
-    created_at: z.string().nullable(),
-    completed_at: z.string().nullable(),
-    processed_at: z.string().nullable(),
+    currency: nullableString,
+    status: nullableString,
+    donation_type: nullableString,
+    payment_method: nullableString,
+    is_recurring: nullableBoolean,
+    recurring_interval: nullableString,
+    gift_date: nullableString,
+    created_at: nullableString,
+    completed_at: nullableString,
+    processed_at: nullableString,
     stripe_payment_intent_id: z.string().nullable().optional(),
     stripe_charge_id: z.string().nullable().optional(),
-    fund: donorPortalFundSchema.nullable(),
-    missionary: donorPortalWorkerSchema.nullable(),
+    fund: donorPortalFundSchema.nullish().transform((value) => value ?? null),
+    missionary: donorPortalWorkerSchema
+      .nullish()
+      .transform((value) => value ?? null),
     intake_format: z.string().nullable().optional(),
     staged_gift: z
-      .object({ status: z.string().nullable() })
+      .object({ status: nullableString })
+      .loose()
       .nullable()
       .optional(),
     lines: z.array(lineBasedGiftLineSchema).optional(),
-  });
+  })
+  .loose();
 
-const donorPostedGiftLineSchema: z.ZodType<DonorPostedGiftLine> = z.object({
-  tenant_id: z.string(),
-  posted_gift_id: z.string(),
-  fund_id: z.string().nullable(),
-  missionary_id: z.string().nullable(),
-  legal_entity_id: z.string(),
-  donor_id: z.string(),
-  gift_date: z.string(),
-  currency: z.string(),
-  effective_amount_cents: z.number(),
-  recorded_outside_asym: z.boolean(),
-  donation_id: z.string().nullable(),
-  is_anonymous: z.boolean(),
-  fee_cover_amount_cents: z.number().optional(),
-  reversed_amount_cents: z.number().optional(),
-  posted_at: z.string(),
-  refundedAmountCents: z.number().optional(),
-  fund_name: z.string().nullable().optional(),
-  worker_public_name: z.string().nullable().optional(),
-});
+const donorPostedGiftLineSchema: z.ZodType<DonorPostedGiftLine> = z
+  .object({
+    tenant_id: z.string(),
+    posted_gift_id: z.string(),
+    fund_id: nullableString,
+    missionary_id: nullableString,
+    legal_entity_id: z.string().default(""),
+    donor_id: z.string(),
+    gift_date: z.string(),
+    currency: z.string(),
+    effective_amount_cents: z.number(),
+    recorded_outside_asym: z.boolean(),
+    donation_id: nullableString,
+    is_anonymous: z.boolean().default(false),
+    fee_cover_amount_cents: z.number().optional(),
+    reversed_amount_cents: z.number().optional(),
+    posted_at: z.string(),
+    refundedAmountCents: z.number().optional(),
+    fund_name: z.string().nullable().optional(),
+    worker_public_name: z.string().nullable().optional(),
+  })
+  .loose();
 
-const donorPortalPledgeRowSchema: z.ZodType<DonorPortalPledgeRow> = z.object({
-  id: z.string(),
-  amount: z.number(),
-  currency: z.string().nullable(),
-  frequency: z.string().nullable(),
-  status: z.string().nullable(),
-  start_date: z.string().nullable(),
-  end_date: z.string().nullable(),
-  next_payment_date: z.string().nullable(),
-  next_charge_at: z.string().nullable(),
-  stripe_subscription_id: z.string().nullable().optional(),
-  stripe_payment_method_id: z.string().nullable().optional(),
-  has_stripe_subscription: z.boolean().optional(),
-  payment_method: z.string().nullable(),
-  total_paid: z.number().nullable(),
-  total_expected: z.number().nullable(),
-  payments_completed: z.number().nullable(),
-  payments_remaining: z.number().nullable(),
-  fund: donorPortalFundSchema.nullable(),
-  missionary: donorPortalWorkerSchema.nullable(),
-});
+const donorPortalPledgeRowSchema: z.ZodType<DonorPortalPledgeRow> = z
+  .object({
+    id: z.string(),
+    amount: z.number(),
+    currency: nullableString,
+    frequency: nullableString,
+    status: nullableString,
+    start_date: nullableString,
+    end_date: nullableString,
+    next_payment_date: nullableString,
+    next_charge_at: nullableString,
+    stripe_subscription_id: z.string().nullable().optional(),
+    stripe_payment_method_id: z.string().nullable().optional(),
+    has_stripe_subscription: z.boolean().optional(),
+    payment_method: nullableString,
+    total_paid: nullableNumber,
+    total_expected: nullableNumber,
+    payments_completed: nullableNumber,
+    payments_remaining: nullableNumber,
+    fund: donorPortalFundSchema.nullish().transform((value) => value ?? null),
+    missionary: donorPortalWorkerSchema
+      .nullish()
+      .transform((value) => value ?? null),
+  })
+  .loose();
 
 async function readGiftHistory(client: RequestSessionClient) {
   const donations: DonorPortalDonationRow[] = [];

@@ -59,6 +59,92 @@ function canonicalTenantId(value: unknown): string {
   return value.toLowerCase();
 }
 
+function requireGuardedStringArg(
+  rpcName: GuardedRpcName,
+  args: Record<string, unknown>,
+  key: string,
+): string {
+  const value = args[key];
+
+  if (typeof value !== "string" || value.length === 0) {
+    throw new TenantGuardError(`${rpcName} requires a non-empty string ${key}`);
+  }
+
+  return value;
+}
+
+function assertAllowedGuardedKeys(
+  rpcName: GuardedRpcName,
+  args: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+): void {
+  for (const key of Object.keys(args)) {
+    if (!allowed.has(key)) {
+      throw new TenantGuardError(
+        `${rpcName} received unexpected argument ${key}`,
+      );
+    }
+  }
+}
+
+const ACQUIRE_CLAIM_ARGS = new Set([
+  "p_tenant_id",
+  "p_subject_type",
+  "p_subject_id",
+  "p_claimed_by",
+  "p_ttl_seconds",
+]);
+
+const RELEASE_CLAIM_ARGS = new Set(["p_tenant_id", "p_claim_id", "p_status"]);
+
+function invokeGuardedRpc(
+  resolveClient: () => AdminSupabaseClient,
+  name: GuardedRpcName,
+  args: Record<string, unknown>,
+  tenant: string,
+) {
+  if (name === "acquire_workflow_work_claim") {
+    assertAllowedGuardedKeys(name, args, ACQUIRE_CLAIM_ARGS);
+
+    const subjectType = requireGuardedStringArg(name, args, "p_subject_type");
+    const subjectId = requireGuardedStringArg(name, args, "p_subject_id");
+    const claimedBy = requireGuardedStringArg(name, args, "p_claimed_by");
+    const ttlSeconds = args.p_ttl_seconds;
+
+    if (
+      ttlSeconds !== undefined &&
+      (typeof ttlSeconds !== "number" || !Number.isFinite(ttlSeconds))
+    ) {
+      throw new TenantGuardError(
+        `${name} requires a finite number p_ttl_seconds`,
+      );
+    }
+
+    return resolveClient().rpc("acquire_workflow_work_claim", {
+      p_subject_type: subjectType,
+      p_subject_id: subjectId,
+      p_claimed_by: claimedBy,
+      ...(ttlSeconds === undefined ? {} : { p_ttl_seconds: ttlSeconds }),
+      p_tenant_id: tenant,
+    });
+  }
+
+  assertAllowedGuardedKeys(name, args, RELEASE_CLAIM_ARGS);
+
+  const claimId = requireGuardedStringArg(name, args, "p_claim_id");
+  const status = args.p_status;
+
+  if (status !== undefined && typeof status !== "string") {
+    throw new TenantGuardError(`${name} requires a string p_status`);
+  }
+
+  return resolveClient().rpc("release_workflow_work_claim", {
+    p_claim_id: claimId,
+    ...(status === undefined ? {} : { p_status: status }),
+    p_tenant_id: tenant,
+  });
+}
+
 function sameTenant(value: unknown, tenantId: string): boolean {
   return typeof value === "string" && value.toLowerCase() === tenantId;
 }
@@ -103,30 +189,12 @@ export async function withTenant<T>(
         throw new TenantGuardError(`${name} was given another tenant`);
       }
 
-      const { data, error } =
-        name === "acquire_workflow_work_claim"
-          ? await resolveClient().rpc("acquire_workflow_work_claim", {
-              p_subject_type:
-                typeof args.p_subject_type === "string"
-                  ? args.p_subject_type
-                  : "",
-              p_subject_id:
-                typeof args.p_subject_id === "string" ? args.p_subject_id : "",
-              p_claimed_by:
-                typeof args.p_claimed_by === "string" ? args.p_claimed_by : "",
-              ...(typeof args.p_ttl_seconds === "number"
-                ? { p_ttl_seconds: args.p_ttl_seconds }
-                : {}),
-              p_tenant_id: tenant,
-            })
-          : await resolveClient().rpc("release_workflow_work_claim", {
-              p_claim_id:
-                typeof args.p_claim_id === "string" ? args.p_claim_id : "",
-              ...(typeof args.p_status === "string"
-                ? { p_status: args.p_status }
-                : {}),
-              p_tenant_id: tenant,
-            });
+      const { data, error } = await invokeGuardedRpc(
+        resolveClient,
+        name,
+        args,
+        tenant,
+      );
 
       if (error) {
         throw new Error(error.message);

@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
@@ -11,7 +12,7 @@ export const POST = withOperation(
 
       const { data, error } = await sessionClient.rpc(
         "run_local_giving_reconciliation",
-        after ? { p_after: after } : {},
+        rpcArgs("run_local_giving_reconciliation", { p_after: after }),
       );
 
       if (error) {

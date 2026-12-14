@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -183,13 +184,16 @@ export async function upsertCareGoal(
 ) {
   const payload = careGoalSchema.parse(input);
 
-  const { data, error } = await sessionClient.rpc("upsert_care_goal", {
-    p_personnel_id: payload.personnelId,
-    p_title: payload.title,
-    p_status: payload.status,
-    p_target_date: payload.targetDate || undefined,
-    p_goal_id: payload.id ?? undefined,
-  });
+  const { data, error } = await sessionClient.rpc(
+    "upsert_care_goal",
+    rpcArgs("upsert_care_goal", {
+      p_personnel_id: payload.personnelId,
+      p_title: payload.title,
+      p_status: payload.status,
+      p_target_date: payload.targetDate || null,
+      p_goal_id: payload.id ?? null,
+    }),
+  );
 
   if (error) {
     throw createCareCommandError(error, "Failed to upsert care goal.");
@@ -229,13 +233,16 @@ export async function upsertCareRequirement(
 ) {
   const payload = careRequirementSchema.parse(input);
 
-  const { data, error } = await sessionClient.rpc("upsert_care_requirement", {
-    p_personnel_id: payload.personnelId,
-    p_activity_type: toDbActivityType(payload.activityType),
-    p_interval_days: payload.intervalDays,
-    p_notes: payload.notes ?? undefined,
-    p_requirement_id: payload.id ?? undefined,
-  });
+  const { data, error } = await sessionClient.rpc(
+    "upsert_care_requirement",
+    rpcArgs("upsert_care_requirement", {
+      p_personnel_id: payload.personnelId,
+      p_activity_type: toDbActivityType(payload.activityType),
+      p_interval_days: payload.intervalDays,
+      p_notes: payload.notes ?? null,
+      p_requirement_id: payload.id ?? null,
+    }),
+  );
 
   if (error) {
     throw createCareCommandError(error, "Failed to upsert care requirement.");

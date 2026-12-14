@@ -1,6 +1,3 @@
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -285,11 +282,7 @@ async function run() {
   console.table(summary);
 }
 
-const isMainEntry =
-  typeof process.argv[1] === "string" &&
-  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
-
-if (isMainEntry) {
+if (import.meta.main) {
   void run().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error(`[seed-demo-users] ${message}`);

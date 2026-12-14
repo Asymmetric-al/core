@@ -4,15 +4,22 @@ type PublicFunctions = Database["public"]["Functions"];
 
 export type RpcFunctionName = keyof PublicFunctions;
 
-export type NullableRpcArgs<FnName extends RpcFunctionName> = {
+export type NullableRpcArgs<
+  FnName extends RpcFunctionName,
+  BigintKeys extends keyof PublicFunctions[FnName]["Args"] = never,
+> = {
   [K in keyof PublicFunctions[FnName]["Args"]]:
     | PublicFunctions[FnName]["Args"][K]
-    | null;
+    | null
+    | (K extends BigintKeys ? string : never);
 };
 
-export function rpcArgs<FnName extends RpcFunctionName>(
+export function rpcArgs<
+  FnName extends RpcFunctionName,
+  BigintKeys extends keyof PublicFunctions[FnName]["Args"] = never,
+>(
   _fn: FnName,
-  args: NullableRpcArgs<FnName>,
+  args: NullableRpcArgs<FnName, BigintKeys>,
 ): PublicFunctions[FnName]["Args"] {
   return { ...args } as PublicFunctions[FnName]["Args"];
 }

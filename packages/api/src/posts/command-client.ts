@@ -10,7 +10,7 @@ export interface CommandRefusal {
 export interface CommandClient {
   rpc(
     fn: string,
-    args: Record<string, unknown>,
+    args?: Record<string, unknown>,
   ): PromiseLike<{ data: unknown; error: CommandRefusal | null }>;
 }
 

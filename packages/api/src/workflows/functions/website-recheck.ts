@@ -81,14 +81,25 @@ async function observe(binding: Binding) {
   };
 }
 
+const DECIMAL_BIGINT_RE = /^(?:0|[1-9][0-9]*)$/;
+
 export async function recheckPage(
   after: string,
   client: AdminSupabaseClient | Worker,
   inspect = observe,
 ) {
+  if (!DECIMAL_BIGINT_RE.test(after)) {
+    throw new Error("Invalid website recheck cursor");
+  }
+
   const { data, error } =
     "from" in client
-      ? await client.rpc("website_recheck_page", { p_after: Number(after) })
+      ? await client.rpc(
+          "website_recheck_page",
+          rpcArgs<"website_recheck_page", "p_after">("website_recheck_page", {
+            p_after: after,
+          }),
+        )
       : await client.rpc("website_recheck_page", { p_after: after });
 
   if (error) {
@@ -106,11 +117,14 @@ export async function recheckPage(
           "from" in client
             ? await client.rpc(
                 "record_website_recheck",
-                rpcArgs("record_website_recheck", {
-                  p_generation: Number(binding.generation),
-                  p_observed_at: binding.observed_at,
-                  ...result,
-                }),
+                rpcArgs<"record_website_recheck", "p_generation">(
+                  "record_website_recheck",
+                  {
+                    p_generation: binding.generation,
+                    p_observed_at: binding.observed_at,
+                    ...result,
+                  },
+                ),
               )
             : await client.rpc("record_website_recheck", {
                 p_generation: binding.generation,

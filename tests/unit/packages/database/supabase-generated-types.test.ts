@@ -28,6 +28,11 @@ import {
   parseWithdrawSiteReleaseResponse,
 } from "../../../../apps/admin/src/cms/publish-endpoints";
 import {
+  TenantGuardError,
+  withTenant,
+} from "../../../../packages/api/src/identity/tenant-guard";
+import { recheckPage } from "../../../../packages/api/src/workflows/functions/website-recheck";
+import {
   OrganizationNamesReadError,
   parseOrganizationNameRow,
   readOrganizationNames,
@@ -599,9 +604,9 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       );
 
       expect(
-        matching.length,
-        `Expected a TypeScript diagnostic inside ${fnName}`,
-      ).toBeGreaterThan(0);
+        matching.some((diag) => diag.code === 2322),
+        `Expected TS2322 diagnostic inside ${fnName}, got: ${JSON.stringify(matching)}`,
+      ).toBe(true);
     }
   }, 30_000);
 
@@ -894,6 +899,136 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       expect(seedEntries.every((site) => site.database === "generated")).toBe(
         true,
       );
+    });
+  });
+
+  describe("review regression guards", () => {
+    it("withTenant throws TenantGuardError on missing, wrong-typed, or unexpected RPC arguments", async () => {
+      const calls: { fn: string; args: unknown }[] = [];
+      const tenantId = "11111111-1111-4111-8111-111111111111";
+
+      const fakeAdmin = {
+        rpc: (fn: string, args: unknown) => {
+          calls.push({ fn, args });
+
+          return Promise.resolve({
+            data: { tenant_id: tenantId, claimed: true },
+            error: null,
+          });
+        },
+      } as unknown as AdminSupabaseClient;
+
+      await expect(
+        withTenant(
+          tenantId,
+          (guarded) =>
+            guarded.rpc("acquire_workflow_work_claim", {
+              p_subject_type: "donation",
+              p_subject_id: "sub-1",
+            }),
+          fakeAdmin,
+        ),
+      ).rejects.toThrow(TenantGuardError);
+
+      await expect(
+        withTenant(
+          tenantId,
+          (guarded) =>
+            guarded.rpc("acquire_workflow_work_claim", {
+              p_subject_type: "donation",
+              p_subject_id: "sub-1",
+              p_claimed_by: "worker-1",
+              p_ttl_seconds: "60",
+            }),
+          fakeAdmin,
+        ),
+      ).rejects.toThrow(TenantGuardError);
+
+      await expect(
+        withTenant(
+          tenantId,
+          (guarded) =>
+            guarded.rpc("release_workflow_work_claim", {
+              p_claim_id: "claim-1",
+              p_extra: "unexpected",
+            }),
+          fakeAdmin,
+        ),
+      ).rejects.toThrow(TenantGuardError);
+
+      expect(calls).toEqual([]);
+    });
+
+    it("recheckPage preserves bigint cursors and generations above 2^53 on a typed Supabase client", async () => {
+      const largeGeneration = "9007199254740993";
+      const rpcCalls: { fn: string; args: unknown }[] = [];
+
+      const typedLikeClient = {
+        from: () => {
+          throw new Error("not used");
+        },
+        rpc: (fn: string, args: unknown) => {
+          rpcCalls.push({ fn, args });
+
+          if (fn === "website_recheck_page") {
+            return Promise.resolve({
+              data: [
+                {
+                  generation: largeGeneration,
+                  host: "example.org",
+                  record_name: null,
+                  digest: null,
+                  observed_at: "2026-12-14T00:00:00Z",
+                },
+              ],
+              error: null,
+            });
+          }
+
+          return Promise.resolve({ data: true, error: null });
+        },
+      } as unknown as AdminSupabaseClient;
+
+      await recheckPage(largeGeneration, typedLikeClient, async () => ({
+        p_control: true,
+        p_https: true,
+        p_refusals: false,
+        p_registration: "active",
+        p_expires_at: null,
+      }));
+
+      expect(rpcCalls).toEqual([
+        { fn: "website_recheck_page", args: { p_after: largeGeneration } },
+        {
+          fn: "record_website_recheck",
+          args: {
+            p_generation: largeGeneration,
+            p_observed_at: "2026-12-14T00:00:00Z",
+            p_control: true,
+            p_https: true,
+            p_refusals: false,
+            p_registration: "active",
+            p_expires_at: null,
+          },
+        },
+      ]);
+    });
+
+    it("createRpcAssignmentReader validates rows on a typed Supabase client with from()", async () => {
+      const typedLikeClient = {
+        from: () => {
+          throw new Error("not used");
+        },
+        rpc: () =>
+          Promise.resolve({
+            data: [{ id: "a1", user_id: 123 }],
+            error: null,
+          }),
+      } as unknown as SupabaseClient<Database>;
+
+      await expect(
+        createRpcAssignmentReader(typedLikeClient).listActiveAssignments(),
+      ).rejects.toThrow(AssignmentReaderError);
     });
   });
 });
