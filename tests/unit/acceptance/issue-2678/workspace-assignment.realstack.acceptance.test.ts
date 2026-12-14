@@ -177,19 +177,19 @@ describe.skipIf(!ADMIN_URL)(
             (${q("TA")}, ${q("U6")}, ${q("pU6")}, 'invitation'),
             (${q("TA")}, ${q("S")}, ${q("pS")}, 'invitation'),
             (${q("TA")}, ${q("R")}, ${q("pR")}, 'invitation');
-          insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name) values
-            (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${q("X")}, ${q("wXA")}, 'Partner of X in A'),
-            (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${q("X")}, ${q("wXB")}, 'Partner of X in B'),
-            (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${q("Y")}, ${q("X")}, 'Partner of Y');
-          insert into public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title) values
-            (${q("tXA")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("dXA")}, 'X in A'),
-            (${q("tXB")}, ${q("TB")}, ${q("X")}, ${q("wXB")}, ${q("dXB")}, 'X in B'),
-            (${q("tY")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("dY")}, 'Y'),
-            (${q("tCross")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("dY")}, 'X naming Y''s partner');
-          insert into public.follower_requests (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, status) values
-            (${q("frXA")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("dXA")}, 'pending'),
-            (${q("frXB")}, ${q("TB")}, ${q("X")}, ${q("wXB")}, ${q("dXB")}, 'pending'),
-            (${q("frY")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("dY")}, 'pending');
+          insert into public.donors (id, tenant_id, party_id, ministry_assignment_id, name) values
+            (${q("dXA")}, ${q("TA")}, ${q("pdXA")}, ${q("wXA")}, 'Partner of X in A'),
+            (${q("dXB")}, ${q("TB")}, ${q("pdXB")}, ${q("wXB")}, 'Partner of X in B'),
+            (${q("dY")}, ${q("TA")}, ${q("pdY")}, ${q("X")}, 'Partner of Y');
+          insert into public.missionary_tasks (id, tenant_id, ministry_assignment_id, donor_id, title) values
+            (${q("tXA")}, ${q("TA")}, ${q("wXA")}, ${q("dXA")}, 'X in A'),
+            (${q("tXB")}, ${q("TB")}, ${q("wXB")}, ${q("dXB")}, 'X in B'),
+            (${q("tY")}, ${q("TA")}, ${q("X")}, ${q("dY")}, 'Y'),
+            (${q("tCross")}, ${q("TA")}, ${q("wXA")}, ${q("dY")}, 'X naming Y''s partner');
+          insert into public.follower_requests (id, tenant_id, ministry_assignment_id, donor_id, status) values
+            (${q("frXA")}, ${q("TA")}, ${q("wXA")}, ${q("dXA")}, 'pending'),
+            (${q("frXB")}, ${q("TB")}, ${q("wXB")}, ${q("dXB")}, 'pending'),
+            (${q("frY")}, ${q("TA")}, ${q("X")}, ${q("dY")}, 'pending');
           insert into public.donor_activities (id, tenant_id, donor_id, type, title) values
             (${q("aXA")}, ${q("TA")}, ${q("dXA")}, 'note', 'X in A'),
             (${q("aXB")}, ${q("TB")}, ${q("dXB")}, 'note', 'X in B'),
@@ -198,15 +198,15 @@ describe.skipIf(!ADMIN_URL)(
             (${q("pdXA2")}, ${q("TA")}, 'Shown partner of X', 'standard', null),
             (${q("pdXAanon")}, ${q("TA")}, 'Anonymous partner of X', 'standard', null),
             (${q("pdXAr")}, ${q("TA")}, 'Restricted partner of X', 'restricted', 'R. Partner');
-          insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name, giving_preferences) values
-            (${q("dXA2")}, ${q("TA")}, ${q("pdXA2")}, ${q("X")}, ${q("wXA")}, 'Shown partner of X', '{"defaultAnonymousToRecipient": false}'),
-            (${q("dXAanon")}, ${q("TA")}, ${q("pdXAanon")}, ${q("X")}, ${q("wXA")}, 'Anonymous partner of X', '{}'),
-            (${q("dXArestr")}, ${q("TA")}, ${q("pdXAr")}, ${q("X")}, ${q("wXA")}, 'Restricted partner of X', '{"defaultAnonymousToRecipient": false}');
-          insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status) values
-            (${q("postXA")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("X")}, 'X''s own', '<p>x</p>', 'draft'),
-            (${q("postXPred")}, ${q("TA")}, ${q("X")}, ${q("wXA")}, ${q("Y")}, 'A predecessor''s', '<p>p</p>', 'draft'),
-            (${q("postXOther")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("X")}, 'X''s under Y''s key', '<p>o</p>', 'draft'),
-            (${q("postY")}, ${q("TA")}, ${q("Y")}, ${q("X")}, ${q("Y")}, 'Y''s own', '<p>y</p>', 'draft');`);
+          insert into public.donors (id, tenant_id, party_id, ministry_assignment_id, name, giving_preferences) values
+            (${q("dXA2")}, ${q("TA")}, ${q("pdXA2")}, ${q("wXA")}, 'Shown partner of X', '{"defaultAnonymousToRecipient": false}'),
+            (${q("dXAanon")}, ${q("TA")}, ${q("pdXAanon")}, ${q("wXA")}, 'Anonymous partner of X', '{}'),
+            (${q("dXArestr")}, ${q("TA")}, ${q("pdXAr")}, ${q("wXA")}, 'Restricted partner of X', '{"defaultAnonymousToRecipient": false}');
+          insert into public.posts (id, tenant_id, ministry_assignment_id, author_user_id, title, content, status) values
+            (${q("postXA")}, ${q("TA")}, ${q("wXA")}, ${q("X")}, 'X''s own', '<p>x</p>', 'draft'),
+            (${q("postXPred")}, ${q("TA")}, ${q("wXA")}, ${q("Y")}, 'A predecessor''s', '<p>p</p>', 'draft'),
+            (${q("postXOther")}, ${q("TA")}, ${q("X")}, ${q("X")}, 'X''s under Y''s key', '<p>o</p>', 'draft'),
+            (${q("postY")}, ${q("TA")}, ${q("X")}, ${q("Y")}, 'Y''s own', '<p>y</p>', 'draft');`);
         await admin.query("set local session_replication_role = replica");
         await admin.query(
           "insert into public.missionary_tasks (id, tenant_id, missionary_id, title, ministry_assignment_id) values ($1, $2, $3, 'No key', null)",
@@ -422,15 +422,27 @@ describe.skipIf(!ADMIN_URL)(
       expect(ids(await record("TA", "mYA"))).toEqual([wY()]);
     });
 
-    it("the released handlers answer as before: missionary_owned_tasks still lists by profile, the row with no key included (working rule 1, guard)", async () => {
-      expect(
-        ids(
-          await asService<{ id: string }>(
-            "select id from public.missionary_owned_tasks($1, $2, $3)",
-            [id.X, id.TA, id.mXA],
+    it("the released handlers answer as before: missionary_owned_tasks still lists by profile, the row with no key included and another login's row excluded (working rule 1, guard)", async () => {
+      await admin.query(
+        "update public.missionary_tasks set missionary_id = case when id = $3 then $2::uuid else $1::uuid end where id = any($4::uuid[])",
+        [id.X, id.Y, id.tY, [id.tXA, id.tCross, id.tY]],
+      );
+
+      try {
+        expect(
+          ids(
+            await asService<{ id: string }>(
+              "select id from public.missionary_owned_tasks($1, $2, $3)",
+              [id.X, id.TA, id.mXA],
+            ),
           ),
-        ),
-      ).toEqual([id.tXA, id.tCross, id.tNull].sort());
+        ).toEqual([id.tXA, id.tCross, id.tNull].sort());
+      } finally {
+        await admin.query(
+          "update public.missionary_tasks set missionary_id = null where id = any($1::uuid[])",
+          [[id.tXA, id.tCross, id.tY]],
+        );
+      }
     });
 
     it("writes: a task X creates in B names X's login and carries X's key in B; Y cannot edit, delete or decide X's rows, nor log on X's partner; a key in a patch is ignored; the record write changes only the caller's worker (invariant 2, never-1)", async () => {
@@ -665,7 +677,7 @@ describe.skipIf(!ADMIN_URL)(
               phone: "555",
               tags: ["kept"],
               address: { city: "Kampala", country: "USA" },
-              missionary_id: id.X,
+              missionary_id: null,
               ministry_assignment_id: id.wXA,
               giving_preferences: { defaultAnonymousToRecipient: false },
               tenant_id: id.TA,

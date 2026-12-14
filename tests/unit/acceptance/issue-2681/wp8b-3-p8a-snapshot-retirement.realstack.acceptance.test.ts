@@ -32,11 +32,10 @@ import {
   setReceipt,
 } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
+import { executeContributionAction } from "../../../../packages/api/src/admin/contribution-operations/actions";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
-import { decideContributionCorrectionRequest } from "../../../../packages/api/src/admin/contribution-operations/correction-requests";
 import { createContributionActionDependencies } from "../../../../packages/api/src/admin/contribution-operations/dependencies";
 import * as contributionOperationsIndex from "../../../../packages/api/src/admin/contribution-operations/index";
-import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
 import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
 import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -488,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
       ["pdf", { choice: "pdf" }],
       ["defer", { choice: "defer", deferReason: "Wait until settled" }],
     ] as const)(
-      "replay carrying receiptDelivery=%s returns the same WP8c boundary answer with zero snapshots, zero mail rows, and zero provider calls",
+      "retired legacy correction carrying receiptDelivery=%s refuses with 410 and zero snapshots, zero mail rows, and zero provider calls",
       async (label, receiptDelivery) => {
         const s = await newLegacyGift(`Replay-${label}`);
         const mail = spyMail();
@@ -496,47 +495,31 @@ describe.skipIf(!ADMIN_URL)(
         const key = `p8a-replay-${label}-${randomUUID()}`;
 
         try {
-          const first = await applyContributionCorrection({
-            supabaseAdmin: client as never,
-            tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2000, receiptDelivery },
-            reason: "Corrected amount",
-            actorProfileId: null,
-            sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
-            idempotencyKey: key,
-          });
+          await expect(
+            executeContributionAction({
+              tenantId: s.tenant,
+              actorProfileId: null,
+              actorPermissions: ["finance:manage_contributions"],
+              actorCapabilities: [
+                "contributions.request_corrections",
+                "contributions.apply_corrections",
+                "contributions.manage_receipts",
+              ],
+              sourceSurface: "contribution_hub",
+              contributionId: s.donation,
+              command: {
+                type: "amount_correction",
+                payload: { amount: 2000, receiptDelivery },
+              },
+              reason: "Corrected amount",
+              confirmationToken: "confirm",
+              idempotencyKey: key,
+              dependencies: createContributionActionDependencies(
+                client as never,
+              ),
+            }),
+          ).rejects.toMatchObject({ status: 410 });
 
-          const expectedOutcome = {
-            status: "not_required",
-            reason: BOUNDARY_MESSAGE,
-            snapshotId: null,
-            affectedFields: ["amount"],
-            requested: null,
-            confirmed: null,
-          };
-
-          expect(first.idempotentReplay).toBe(false);
-          expect(first.receiptOutcome).toEqual(expectedOutcome);
-
-          const replayed = await applyContributionCorrection({
-            supabaseAdmin: client as never,
-            tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2000, receiptDelivery },
-            reason: "Corrected amount",
-            actorProfileId: null,
-            sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
-            idempotencyKey: key,
-          });
-
-          expect(replayed.idempotentReplay).toBe(true);
-          expect(replayed.adjustmentId).toBe(first.adjustmentId);
-          expect(replayed.receiptOutcome).toEqual(expectedOutcome);
           await expect(
             countRows("contribution_receipt_snapshots", s.tenant),
           ).resolves.toBe(0);
@@ -548,11 +531,11 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("replays a pre-existing historical adjustment carrying email, pdf, or defer with zero snapshots, zero mail rows, and zero provider calls", async () => {
+    it("refuses retired legacy correction replays on a pre-existing historical adjustment with 410 and zero snapshots, zero mail rows, and zero provider calls", async () => {
       const s = await newLegacyGift("HistoricalReplay");
       const key = `p8a-hist-${randomUUID()}`;
 
-      const seeded = await db.query<{ adjustment_id: string }>(
+      await db.query(
         `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked(
            $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":2100}'::jsonb,
            'Historical correction', NULL, 'contribution_hub', 'rev-hist',
@@ -561,7 +544,6 @@ describe.skipIf(!ADMIN_URL)(
         [s.tenant, s.donation, key],
       );
 
-      const adjustmentId = seeded.rows[0]!.adjustment_id;
       const mail = spyMail();
       const client = serviceClient(ADMIN_URL);
 
@@ -571,29 +553,30 @@ describe.skipIf(!ADMIN_URL)(
           { choice: "pdf" },
           { choice: "defer", deferReason: "Historical defer" },
         ]) {
-          const replayed = await applyContributionCorrection({
-            supabaseAdmin: client as never,
-            tenantId: s.tenant,
-            contributionId: s.donation,
-            actionType: "amount_correction",
-            payload: { amount: 2100, receiptDelivery },
-            reason: "Historical correction",
-            actorProfileId: null,
-            sourceSurface: "contribution_hub",
-            actorCapabilities: ["contributions.manage_receipts"],
-            idempotencyKey: key,
-          });
-
-          expect(replayed.idempotentReplay).toBe(true);
-          expect(replayed.adjustmentId).toBe(adjustmentId);
-          expect(replayed.receiptOutcome).toEqual({
-            status: "not_required",
-            reason: BOUNDARY_MESSAGE,
-            snapshotId: null,
-            affectedFields: ["amount"],
-            requested: null,
-            confirmed: null,
-          });
+          await expect(
+            executeContributionAction({
+              tenantId: s.tenant,
+              actorProfileId: null,
+              actorPermissions: ["finance:manage_contributions"],
+              actorCapabilities: [
+                "contributions.request_corrections",
+                "contributions.apply_corrections",
+                "contributions.manage_receipts",
+              ],
+              sourceSurface: "contribution_hub",
+              contributionId: s.donation,
+              command: {
+                type: "amount_correction",
+                payload: { amount: 2100, receiptDelivery },
+              },
+              reason: "Historical correction",
+              confirmationToken: "confirm",
+              idempotencyKey: key,
+              dependencies: createContributionActionDependencies(
+                client as never,
+              ),
+            }),
+          ).rejects.toMatchObject({ status: 410 });
         }
 
         await expect(
@@ -606,7 +589,19 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("correction request approval returns the WP8c boundary message without creating snapshots or sending mail, and replay never reads snapshots", async () => {
+    it("removes legacy correction decision exports and refuses approved legacy correction execution with 410 without reading snapshots or sending mail", async () => {
+      expect(
+        "POST_CORRECTION_REQUEST_DECISION" in contributionOperationsRoute,
+      ).toBe(false);
+      expect(
+        existsSync(
+          path.join(
+            ROOT,
+            "apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
+          ),
+        ),
+      ).toBe(false);
+
       const s = await newLegacyGift("ApprovalBoundary");
       const reqId = randomUUID();
       await db.query(
@@ -628,58 +623,30 @@ describe.skipIf(!ADMIN_URL)(
         },
       };
 
-      const deps = {
-        ...createContributionActionDependencies(tracked as never),
-        sendCorrectionNotification: async () => ({
-          decision: "not_required" as const,
-          taskIds: [],
-        }),
-      };
+      const deps = createContributionActionDependencies(tracked as never);
 
       try {
-        const approved = await decideContributionCorrectionRequest({
-          supabaseAdmin: tracked as never,
-          tenantId: s.tenant,
-          requestId: reqId,
-          decision: "approve",
-          reason: "Approved",
-          deciderProfileId: null,
-          deciderCapabilities: [
-            "contributions.apply_corrections",
-            "contributions.approve_corrections",
-            "contributions.manage_receipts",
-          ],
-          dependencies: deps,
-        });
+        await expect(
+          executeContributionAction({
+            tenantId: s.tenant,
+            actorProfileId: null,
+            actorPermissions: [],
+            actorCapabilities: [
+              "contributions.apply_corrections",
+              "contributions.approve_corrections",
+              "contributions.manage_receipts",
+            ],
+            sourceSurface: "contribution_hub",
+            contributionId: s.donation,
+            command: {
+              type: "amount_correction",
+              payload: { amount: 1900 },
+            },
+            reason: "Approved",
+            dependencies: deps,
+          }),
+        ).rejects.toMatchObject({ status: 410 });
 
-        expect(approved.request.status).toBe("approved");
-        expect(approved.result?.receiptOutcome).toEqual({
-          status: "not_required",
-          reason: BOUNDARY_MESSAGE,
-          snapshotId: null,
-          affectedFields: ["amount"],
-          requested: null,
-          confirmed: null,
-        });
-
-        queriedTables.length = 0;
-
-        const replayed = await decideContributionCorrectionRequest({
-          supabaseAdmin: tracked as never,
-          tenantId: s.tenant,
-          requestId: reqId,
-          decision: "approve",
-          reason: "Approved",
-          deciderProfileId: null,
-          deciderCapabilities: [
-            "contributions.apply_corrections",
-            "contributions.approve_corrections",
-            "contributions.manage_receipts",
-          ],
-          dependencies: deps,
-        });
-
-        expect(replayed.idempotentReplay).toBe(true);
         expect(queriedTables).not.toContain("contribution_receipt_snapshots");
         await expect(
           countRows("contribution_receipt_snapshots", s.tenant),
@@ -917,27 +884,14 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(opened.error).toBeNull();
 
-      const corrected = await applyContributionCorrection({
-        supabaseAdmin: client as never,
-        tenantId: s.tenant,
-        contributionId: s.donation,
-        actionType: "amount_correction",
-        payload: { amount: 20_000 },
-        reason: "Corrected from $250 to $200 before receipt went out",
-        actorProfileId: null,
-        sourceSurface: "contribution_hub",
-        actorCapabilities: ["contributions.manage_receipts"],
-        idempotencyKey: `p8a-pending-refuse-${randomUUID()}`,
-      });
-
-      expect(corrected.receiptOutcome).toEqual({
-        status: "not_required",
-        reason: BOUNDARY_MESSAGE,
-        snapshotId: null,
-        affectedFields: ["amount"],
-        requested: null,
-        confirmed: null,
-      });
+      await db.query(
+        `SELECT public.apply_contribution_adjustment_locked(
+           $1::uuid, $2::uuid, 'amount_correction', '{"amountCents":20000}'::jsonb,
+           'Corrected from $250 to $200 before receipt went out', NULL, 'contribution_hub', 'rev-pending-refuse',
+           $3::text, NULL, NULL, NULL, NULL
+         )`,
+        [s.tenant, s.donation, `p8a-pending-refuse-${randomUUID()}`],
+      );
 
       const sink = provider();
       const deps = mailDeps(ADMIN_URL, sink.send);

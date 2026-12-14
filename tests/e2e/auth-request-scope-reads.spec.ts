@@ -457,8 +457,13 @@ test.describe("the missionary workspace", () => {
 
       const expected = await ownerIds(
         stack,
-        "select id::text from public.donors where tenant_id = $1 and missionary_id = $2",
-        [tenant, person.userId],
+        "select id::text from public.donors where tenant_id = $1 and ministry_assignment_id = $2",
+        [
+          tenant,
+          tenant === DEMO
+            ? fixtures!.missionaryInDemo
+            : fixtures!.missionaryInSecond,
+        ],
       );
 
       expect(expected.length).toBeGreaterThan(0);
@@ -505,7 +510,7 @@ test.describe("the missionary workspace", () => {
 
     const own = await ownerIds(
       stack,
-      "select id::text from public.donors where tenant_id = $1 and missionary_id = $2",
+      "select id::text from public.donors where tenant_id = $1 and ministry_assignment_id = $2",
       [DEMO, SEEDED.owner.userId],
     );
 

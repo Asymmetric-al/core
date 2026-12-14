@@ -502,12 +502,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [realParty, TA],
       );
       await db.query(
-        "insert into public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, giving_preferences) values ($1, $2, $3, $4, (select id from public.missionaries where tenant_id = $2 and party_id = $7), 'Real donor', $5, $6)",
+        "insert into public.donors (id, tenant_id, party_id, ministry_assignment_id, name, email, giving_preferences) values ($1, $2, $3, (select id from public.missionaries where tenant_id = $2 and party_id = $6), 'Real donor', $4, $5)",
         [
           realDonor,
           TA,
           realParty,
-          user.adder,
           address,
           { defaultAnonymousToRecipient: false },
           workerParty.adder,

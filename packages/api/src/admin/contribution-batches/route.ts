@@ -71,8 +71,6 @@ export const batchRequestSchema = z
       "amount_correction",
       "designation_correction",
       "fund_correction",
-      "allocation_correction",
-      "payment_state_correction",
     ]),
     confirmationToken: z.string().min(1),
     reason: z.string().trim().min(1).optional(),

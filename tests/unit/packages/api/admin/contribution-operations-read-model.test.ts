@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  LEGACY_CORRECTION_ACTION_TYPES,
+  LEGACY_CORRECTION_RETIRED_REASON,
+  LEGACY_REFUND_RETIRED_REASON,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 
 type ContributionDetailInputForTest = Parameters<
@@ -421,9 +426,16 @@ describe("contribution operations detail read model", () => {
       }),
       expect.objectContaining({
         actionType: "refund",
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason: LEGACY_REFUND_RETIRED_REASON,
       }),
+      ...LEGACY_CORRECTION_ACTION_TYPES.map((actionType) =>
+        expect.objectContaining({
+          actionType,
+          available: false,
+          blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
+        }),
+      ),
     ]);
 
     expect(detail.shared).toEqual({
@@ -1156,7 +1168,7 @@ describe("contribution operations detail read model", () => {
       refundStatus: "partial_refund",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Partially Refunded",
-      refundAvailable: true,
+      refundBlockedReason: LEGACY_REFUND_RETIRED_REASON,
     },
     {
       scenario:
@@ -1166,7 +1178,7 @@ describe("contribution operations detail read model", () => {
       refundStatus: "partial_refund",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Partially Refunded",
-      refundAvailable: true,
+      refundBlockedReason: LEGACY_REFUND_RETIRED_REASON,
     },
     {
       scenario:
@@ -1176,16 +1188,16 @@ describe("contribution operations detail read model", () => {
       refundStatus: "refunded",
       sharedPaymentStatus: "refunded",
       donorVisibleStatus: "Refunded",
-      refundAvailable: false,
+      refundBlockedReason: "This gift is already fully refunded.",
     },
     {
-      scenario: "a corrected gift without refunds remains refundable",
+      scenario: "a corrected gift without refunds uses retired refund guidance",
       correctedAmountCents: 7500,
       refundedAmountCents: 0,
       refundStatus: "none",
       sharedPaymentStatus: "completed",
       donorVisibleStatus: "Succeeded",
-      refundAvailable: true,
+      refundBlockedReason: LEGACY_REFUND_RETIRED_REASON,
     },
   ])("uses the original charge for refund truth: $scenario", (testCase) => {
     const detail = buildContributionDetail({
@@ -1217,10 +1229,8 @@ describe("contribution operations detail read model", () => {
       testCase.refundedAmountCents,
     );
     expect(availabilityFor(detail, "refund")).toMatchObject({
-      available: testCase.refundAvailable,
-      blockedReason: testCase.refundAvailable
-        ? null
-        : "This gift is already fully refunded.",
+      available: false,
+      blockedReason: testCase.refundBlockedReason,
     });
     expect(detail.refund.status).toBe(testCase.refundStatus);
     expect(detail.shared.refundState).toBe(testCase.refundStatus);
@@ -1264,7 +1274,7 @@ describe("contribution operations detail read model", () => {
     });
   });
 
-  it("keeps PaymentIntent-only proof refundable now that execution is wired", () => {
+  it("marks legacy PaymentIntent-only gifts unavailable with retired refund guidance instead of missing-charge", () => {
     const detail = buildContributionDetail({
       donation: donationInput({
         stripePaymentIntentId: "pi_only",
@@ -1282,11 +1292,9 @@ describe("contribution operations detail read model", () => {
 
     expect(detail.payment.stripe.paymentIntentId).toBe("pi_only");
     expect(detail.payment.stripe.chargeId).toBeNull();
-    // The refund executor accepts a PaymentIntent as provider proof, so a
-    // PaymentIntent-only gift advertises refund (AL-265).
     expect(availabilityFor(detail, "refund")).toMatchObject({
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason: LEGACY_REFUND_RETIRED_REASON,
     });
   });
 

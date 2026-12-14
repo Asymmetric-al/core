@@ -1,18 +1,13 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  POST,
-  POST_CORRECTION_REQUEST_DECISION,
-} from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
 
 import type { ContributionActionResult } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const {
   executeContributionActionMock,
-  decideContributionCorrectionRequestMock,
-  loadContributionCorrectionRequestMock,
   loadCorrectionApprovalPolicyMock,
   getAuthContextMock,
   requireRoleMock,
@@ -20,8 +15,6 @@ const {
   revalidateTagMock,
 } = vi.hoisted(() => ({
   executeContributionActionMock: vi.fn(),
-  decideContributionCorrectionRequestMock: vi.fn(),
-  loadContributionCorrectionRequestMock: vi.fn(),
   loadCorrectionApprovalPolicyMock: vi.fn(),
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
@@ -56,11 +49,9 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/correction-requests",
-  () => ({
-    decideContributionCorrectionRequest:
-      decideContributionCorrectionRequestMock,
-    loadContributionCorrectionRequest: loadContributionCorrectionRequestMock,
+  "../../../../../packages/api/src/admin/contribution-operations/operations",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
   }),
 );
@@ -68,11 +59,6 @@ vi.mock(
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/dependencies",
   () => ({ createContributionActionDependencies: () => ({}) }),
-);
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/approval-notifications",
-  () => ({ recordCorrectionApprovalOutcome: vi.fn() }),
 );
 
 vi.mock(
@@ -139,23 +125,6 @@ function actionRequest(): NextRequest {
   );
 }
 
-function decisionRequest(decision = "approve"): NextRequest {
-  return new NextRequest(
-    "https://admin.example.test/api/admin/contribution-operations/correction-requests/request-1/decision",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decision, reason: "Reviewed correction" }),
-    },
-  );
-}
-
-function decide(decision = "approve") {
-  return POST_CORRECTION_REQUEST_DECISION(decisionRequest(decision), {
-    params: Promise.resolve({ requestId: "request-1" }),
-  });
-}
-
 function expectContributionInvalidation(tenantId: string) {
   expect(revalidateTagMock.mock.calls).toEqual([
     ["admin:contributions", "max"],
@@ -170,20 +139,13 @@ describe("contribution route cache invalidation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     getAuthContextMock.mockResolvedValue(auth());
-    loadContributionCorrectionRequestMock.mockResolvedValue({
-      actionType: "amount_correction",
-    });
     loadCorrectionApprovalPolicyMock.mockResolvedValue({});
     projectResultMock.mockReset();
     executeContributionActionMock.mockResolvedValue(appliedResult());
-    decideContributionCorrectionRequestMock.mockResolvedValue({
-      request: { id: "request-1", status: "approved" },
-      result: appliedResult(),
-    });
   });
 
   it.each(["tenant-1", "tenant-2"])(
-    "invalidates Contributions after an applied direct correction for %s",
+    "invalidates Contributions after an applied direct action for %s",
     async (tenantId) => {
       getAuthContextMock.mockResolvedValue(auth(tenantId));
 
@@ -198,31 +160,11 @@ describe("contribution route cache invalidation", () => {
     },
   );
 
-  it.each(["tenant-1", "tenant-2"])(
-    "invalidates Contributions after an applied approval for %s",
-    async (tenantId) => {
-      getAuthContextMock.mockResolvedValue(auth(tenantId));
-
-      const response = await decide();
-
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        request: { id: "request-1", status: "approved" },
-        result: appliedResult(),
-        idempotentReplay: false,
-      });
-      expect(decideContributionCorrectionRequestMock).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId }),
-      );
-      expectContributionInvalidation(tenantId);
-    },
-  );
-
   it.each([403, 409, 500])(
-    "does not invalidate when a direct correction fails with %s",
+    "does not invalidate when a direct action fails with %s",
     async (status) => {
       executeContributionActionMock.mockRejectedValue(
-        new ApiHttpError(status, "Correction was not applied"),
+        new ApiHttpError(status, "Action was not applied"),
       );
 
       const response = await POST(actionRequest());
@@ -232,21 +174,7 @@ describe("contribution route cache invalidation", () => {
     },
   );
 
-  it.each([403, 409, 500])(
-    "does not invalidate when an approval fails with %s",
-    async (status) => {
-      decideContributionCorrectionRequestMock.mockRejectedValue(
-        new ApiHttpError(status, "Approval was not applied"),
-      );
-
-      const response = await decide();
-
-      expect(response.status).toBe(status);
-      expect(revalidateTagMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not invalidate for a direct correction awaiting approval", async () => {
+  it("does not invalidate for a direct action awaiting approval", async () => {
     executeContributionActionMock.mockResolvedValue(
       appliedResult({
         approvalStatus: "pending_approval",
@@ -266,7 +194,7 @@ describe("contribution route cache invalidation", () => {
   });
 
   it.each([undefined, "applied"] as const)(
-    "does not invalidate for an idempotent direct correction replay with approval status %s",
+    "does not invalidate for an idempotent direct action replay with approval status %s",
     async (approvalStatus) => {
       executeContributionActionMock.mockResolvedValue(
         appliedResult({ approvalStatus, idempotentReplay: true }),
@@ -280,92 +208,26 @@ describe("contribution route cache invalidation", () => {
     },
   );
 
-  it("does not invalidate for an already-approved decision replay", async () => {
-    decideContributionCorrectionRequestMock.mockResolvedValue({
-      request: { id: "request-1", status: "approved" },
-      idempotentReplay: true,
+  it("does not invalidate for a role-denied direct request", async () => {
+    requireRoleMock.mockImplementation(() => {
+      throw new ApiHttpError(403, "Forbidden");
     });
-    loadCorrectionApprovalPolicyMock.mockRejectedValue(
-      new Error("Policy unavailable"),
-    );
 
-    const response = await decide();
+    const response = await POST(actionRequest());
 
-    expect(response.status).toBe(200);
-    expect((await response.json()).idempotentReplay).toBe(true);
-    expect(loadCorrectionApprovalPolicyMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(403);
+    expect(executeContributionActionMock).not.toHaveBeenCalled();
     expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 
-  it.each([undefined, "applied"] as const)(
-    "does not invalidate for an approval result replay with approval status %s",
-    async (approvalStatus) => {
-      decideContributionCorrectionRequestMock.mockResolvedValue({
-        request: { id: "request-1", status: "approved" },
-        result: appliedResult({ approvalStatus, idempotentReplay: true }),
-      });
-
-      const response = await decide();
-
-      expect(response.status).toBe(200);
-      expect(revalidateTagMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not invalidate when an approval outcome is an idempotent replay with a result", async () => {
-    decideContributionCorrectionRequestMock.mockResolvedValue({
-      request: { id: "request-1", status: "approved" },
-      result: appliedResult(),
-      idempotentReplay: true,
+  it("invalidates an applied direct write before a later projection failure", async () => {
+    projectResultMock.mockImplementationOnce(() => {
+      throw new Error("Projection unavailable");
     });
 
-    const response = await decide();
+    const response = await POST(actionRequest());
 
-    expect(response.status).toBe(200);
-    expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(500);
+    expectContributionInvalidation("tenant-1");
   });
-
-  it("does not invalidate for a rejected correction request", async () => {
-    decideContributionCorrectionRequestMock.mockResolvedValue({
-      request: { id: "request-1", status: "rejected" },
-    });
-
-    const response = await decide("reject");
-
-    expect(response.status).toBe(200);
-    expect((await response.json()).result).toBeNull();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
-  });
-
-  it.each(["direct", "approval"])(
-    "does not invalidate for a role-denied %s request",
-    async (route) => {
-      requireRoleMock.mockImplementation(() => {
-        throw new ApiHttpError(403, "Forbidden");
-      });
-
-      const response =
-        route === "direct" ? await POST(actionRequest()) : await decide();
-
-      expect(response.status).toBe(403);
-      expect(executeContributionActionMock).not.toHaveBeenCalled();
-      expect(decideContributionCorrectionRequestMock).not.toHaveBeenCalled();
-      expect(revalidateTagMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each(["direct", "approval"])(
-    "invalidates an applied %s write before a later projection failure",
-    async (route) => {
-      projectResultMock.mockImplementationOnce(() => {
-        throw new Error("Projection unavailable");
-      });
-
-      const response =
-        route === "direct" ? await POST(actionRequest()) : await decide();
-
-      expect(response.status).toBe(500);
-      expectContributionInvalidation("tenant-1");
-    },
-  );
 });

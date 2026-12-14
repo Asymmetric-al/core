@@ -604,11 +604,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await admin.query(
-          `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id, name, email, stripe_customer_id, giving_preferences)
-           VALUES ($1, $5, $8, $12, $19, $16, 'Named Donor A', 'named-a@w2a.test', 'cus_secret_a', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                  ($2, $6, $9, $13, $20, $17, 'Named Donor B', 'named-b@w2a.test', 'cus_secret_b', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                  ($3, $7, $10, $14, $21, $18, 'Named Donor S', 'named-s@w2a.test', 'cus_secret_s', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                  ($4, $5, $11, $15, $19, $16, 'Hidden Donor A', 'hidden-a@w2a.test', 'cus_secret_h', '{"defaultAnonymousToRecipient": true}'::jsonb)`,
+          `INSERT INTO public.donors (id, tenant_id, profile_id, party_id, ministry_assignment_id, name, email, stripe_customer_id, giving_preferences)
+           VALUES ($1, $5, $8, $12, $16, 'Named Donor A', 'named-a@w2a.test', 'cus_secret_a', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                  ($2, $6, $9, $13, $17, 'Named Donor B', 'named-b@w2a.test', 'cus_secret_b', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                  ($3, $7, $10, $14, $18, 'Named Donor S', 'named-s@w2a.test', 'cus_secret_s', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                  ($4, $5, $11, $15, $16, 'Hidden Donor A', 'hidden-a@w2a.test', 'cus_secret_h', '{"defaultAnonymousToRecipient": true}'::jsonb)`,
           [
             ids.donorA,
             ids.donorB,
@@ -628,9 +628,6 @@ describe.skipIf(!ADMIN_URL)(
             ids.workerA,
             ids.workerB,
             ids.workerS,
-            ids.userMissA,
-            ids.userMissB,
-            ids.userMissS,
           ],
         );
         await admin.query(
@@ -649,14 +646,14 @@ describe.skipIf(!ADMIN_URL)(
           [ids.donationA, ids.tenantA, ids.donorA, ids.workerA, ids.fundA],
         );
         await admin.query(
-          `INSERT INTO public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
-           VALUES ($1, $2, $3, $4, $5, 'Call Named A', 'call', 'pending', 'medium')`,
-          [ids.taskA, ids.tenantA, ids.userMissA, ids.workerA, ids.donorA],
+          `INSERT INTO public.missionary_tasks (id, tenant_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
+           VALUES ($1, $2, $3, $4, 'Call Named A', 'call', 'pending', 'medium')`,
+          [ids.taskA, ids.tenantA, ids.workerA, ids.donorA],
         );
         await admin.query(
-          `INSERT INTO public.follower_requests (id, tenant_id, donor_id, missionary_id, ministry_assignment_id, status, access_level)
-           VALUES ($1, $2, $3, $4, $5, 'pending', 'view')`,
-          [ids.requestA, ids.tenantA, ids.donorA, ids.userMissA, ids.workerA],
+          `INSERT INTO public.follower_requests (id, tenant_id, donor_id, ministry_assignment_id, status, access_level)
+           VALUES ($1, $2, $3, $4, 'pending', 'view')`,
+          [ids.requestA, ids.tenantA, ids.donorA, ids.workerA],
         );
         await admin.query(
           `INSERT INTO public.donor_activities (id, tenant_id, donor_id, type, title, description, date)
@@ -669,10 +666,10 @@ describe.skipIf(!ADMIN_URL)(
           [ids.tenantA, ids.workerA, ids.userMissA, ids.memMissA],
         );
         await admin.query(
-          `INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
-           VALUES ($1, $4, $7, $10, $7, 'Update A', 'Body A', 'published', 'public', 'approved'),
-                  ($2, $5, $8, $11, $8, 'Update B', 'Body B', 'published', 'public', 'approved'),
-                  ($3, $6, $9, $12, $9, 'Update S', 'Body S', 'published', 'public', 'approved')`,
+          `INSERT INTO public.posts (id, tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
+           VALUES ($1, $4, $10, $7, 'Update A', 'Body A', 'published', 'public', 'approved'),
+                  ($2, $5, $11, $8, 'Update B', 'Body B', 'published', 'public', 'approved'),
+                  ($3, $6, $12, $9, 'Update S', 'Body S', 'published', 'public', 'approved')`,
           [
             ids.postA,
             ids.postB,
@@ -929,23 +926,23 @@ describe.skipIf(!ADMIN_URL)(
       );
       await admin.query(
         `INSERT INTO public.donors (
-           id, tenant_id, party_id, missionary_id, ministry_assignment_id,
+           id, tenant_id, party_id, ministry_assignment_id,
            name, email, phone, mobile, work_phone, preferred_contact,
            avatar_url, location, address, website, organization, title,
            birthday, anniversary, spouse, notes, tags, total_given, giving_preferences
          )
          VALUES
-           ($1, $4, $5, $10, $8,
+           ($1, $4, $5, $8,
             'Default Anon Name', 'def-anon@b2.test', '555-0001', '555-0002', '555-0003', 'email',
             'https://cdn.example/def.png', 'Secret City 1', '{"street":"1 Secret Way"}'::jsonb,
             'https://def.example', 'Def Org', 'Director', '1980-01-01', '2010-01-01',
             'Spouse 1', 'Private note 1', ARRAY['vip'], 99999, '{}'::jsonb),
-           ($2, $4, $6, $10, $8,
+           ($2, $4, $6, $8,
             'Restricted Named', 'restricted@b2.test', '555-1001', '555-1002', '555-1003', 'phone',
             'https://cdn.example/res.png', 'Secret City 2', '{"street":"2 Secret Way"}'::jsonb,
             'https://res.example', 'Res Org', 'Elder', '1981-02-02', '2011-02-02',
             'Spouse 2', 'Private note 2', ARRAY['care'], 88888, '{"defaultAnonymousToRecipient": false, "extra": "leak"}'::jsonb),
-           ($3, $4, $7, $11, $9,
+           ($3, $4, $7, $9,
             'Other Worker Donor', 'other-worker@b2.test', '555-2001', '555-2002', '555-2003', 'email',
             'https://cdn.example/oth.png', 'Other City', '{"street":"3 Other Way"}'::jsonb,
             'https://oth.example', 'Other Org', 'Pastor', '1982-03-03', '2012-03-03',
@@ -960,8 +957,6 @@ describe.skipIf(!ADMIN_URL)(
           otherDonorParty,
           ids.workerA,
           otherMissWorker,
-          ids.userMissA,
-          otherMissUser,
         ],
       );
       await admin.query(
@@ -980,29 +975,27 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await admin.query(
-        `INSERT INTO public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
-         VALUES ($1, $3, $4, $5, $6, 'Follow up def anon', 'call', 'pending', 'medium'),
-                ($2, $3, $4, $5, $7, 'Follow up restricted', 'call', 'pending', 'medium')`,
+        `INSERT INTO public.missionary_tasks (id, tenant_id, ministry_assignment_id, donor_id, title, task_type, status, priority)
+         VALUES ($1, $3, $4, $5, 'Follow up def anon', 'call', 'pending', 'medium'),
+                ($2, $3, $4, $6, 'Follow up restricted', 'call', 'pending', 'medium')`,
         [
           defaultAnonTask,
           restrictedTask,
           ids.tenantA,
-          ids.userMissA,
           ids.workerA,
           defaultAnonDonor,
           restrictedDonor,
         ],
       );
       await admin.query(
-        `INSERT INTO public.follower_requests (id, tenant_id, donor_id, missionary_id, ministry_assignment_id, status, access_level)
-         VALUES ($1, $3, $4, $5, $6, 'pending', 'view'),
-                ($2, $3, $7, $5, $6, 'pending', 'view')`,
+        `INSERT INTO public.follower_requests (id, tenant_id, donor_id, ministry_assignment_id, status, access_level)
+         VALUES ($1, $3, $4, $5, 'pending', 'view'),
+                ($2, $3, $6, $5, 'pending', 'view')`,
         [
           defaultAnonReq,
           restrictedReq,
           ids.tenantA,
           defaultAnonDonor,
-          ids.userMissA,
           ids.workerA,
           restrictedDonor,
         ],
@@ -1344,8 +1337,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await admin.query("BEGIN");
       await admin.query(
-        `INSERT INTO public.posts (id, tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
-         VALUES ($1, $2, $3, $4, $3, 'Draft A', 'Secret draft', 'draft', 'public', 'draft')`,
+        `INSERT INTO public.posts (id, tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility, review_state)
+         VALUES ($1, $2, $4, $3, 'Draft A', 'Secret draft', 'draft', 'public', 'draft')`,
         [draftPostId, ids.tenantA, ids.userMissA, ids.workerA],
       );
       await admin.query(

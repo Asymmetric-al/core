@@ -65,14 +65,14 @@ describeLive("missionary portal reads stay inside their tenant", (stack) => {
     })) as unknown as RequestSessionClient;
     aDonorIds = (
       await db.query<{ id: string }>(
-        "select id::text from public.donors where tenant_id = $1 and missionary_id = $2",
+        "select id::text from public.donors where tenant_id = $1 and ministry_assignment_id = $2",
         [TENANT_A, SEED_USER_A],
       )
     ).rows.map((r) => r.id);
     aTaskIds = (
       await db.query<{ id: string }>(
-        "select id::text from public.missionary_tasks where missionary_id = $1",
-        [SEED_USER_A],
+        "select id::text from public.missionary_tasks where tenant_id = $1 and ministry_assignment_id = $2",
+        [TENANT_A, SEED_USER_A],
       )
     ).rows.map((r) => r.id);
   });

@@ -20,6 +20,7 @@ import {
   vi,
 } from "vitest";
 
+import { LEGACY_CORRECTION_RETIRED_REASON } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -269,7 +270,10 @@ const VIEWER_CAPABILITIES = [
  * (no provider ids) with a posted staged gift and a completed payment, built
  * through the real read model so every derived field matches production.
  */
-function buildServerDetail(donationId: string) {
+function buildServerDetail(
+  donationId: string,
+  options?: { stagedGiftStatus?: string },
+) {
   return buildContributionDetail({
     donation: {
       id: donationId,
@@ -313,7 +317,7 @@ function buildServerDetail(donationId: string) {
     fund: { id: "fund-1", name: "Clean Water Initiative" },
     stagedGift: {
       id: "staged-1",
-      status: "posted",
+      status: options?.stagedGiftStatus ?? "posted",
       receiptStatus: "sent",
       crmPostStatus: "posted",
       reviewReason: null,
@@ -322,37 +326,37 @@ function buildServerDetail(donationId: string) {
   });
 }
 
-/**
- * The GET detail contract exactly as the server emits it for this viewer —
- * the same read model plus viewer projection the route uses, so tests cannot
- * pass against fabricated availability entries the server never produces.
- */
-function contributionDetailPayloadFor(donationId: string) {
+function contributionDetailPayloadFor(
+  donationId: string,
+  options?: { stagedGiftStatus?: string; viewerCapabilities?: string[] },
+) {
   return {
     requestId: "req-crm",
     contribution: projectContributionDetailForViewer(
-      buildServerDetail(donationId),
-      VIEWER_CAPABILITIES,
+      buildServerDetail(donationId, options),
+      options?.viewerCapabilities ?? VIEWER_CAPABILITIES,
     ),
   };
 }
 
-/**
- * CRM inline actions computed by the same builder `buildCrmGiftHistoryRow`
- * uses, fed with the identical base availability the detail contract embeds.
- */
-function inlineActionsFor(donationId: string) {
+function inlineActionsFor(
+  donationId: string,
+  options?: { stagedGiftStatus?: string; viewerCapabilities?: string[] },
+) {
   return buildInlineContributionActions({
-    availability: buildServerDetail(donationId).actionAvailability,
+    availability: buildServerDetail(donationId, options).actionAvailability,
     providerPaymentIntentId: null,
     providerChargeId: null,
-    viewerCapabilities: VIEWER_CAPABILITIES,
+    viewerCapabilities: options?.viewerCapabilities ?? VIEWER_CAPABILITIES,
   });
 }
 
 const contributionDetailPayload = contributionDetailPayloadFor(DONATION_ID);
 
-function crmDonorDetailFor(donationId: string) {
+function crmDonorDetailFor(
+  donationId: string,
+  options?: { stagedGiftStatus?: string; viewerCapabilities?: string[] },
+) {
   return {
     ...crmDonorDetail,
     giftHistory: [
@@ -361,7 +365,7 @@ function crmDonorDetailFor(donationId: string) {
         id: donationId,
         donationId,
         shared: { ...sharedGiftFields, donationId },
-        inlineActions: inlineActionsFor(donationId),
+        inlineActions: inlineActionsFor(donationId, options),
       },
     ],
   };
@@ -1121,38 +1125,17 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     setTimeoutSpy.mockRestore();
   });
 
-  it("opens and submits an inline correction request through the real detail contract", async () => {
+  it("blocks retired legacy inline corrections in the menu without opening the operation shell", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00c";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
 
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (url: string, init?: RequestInit) => {
-        if (String(url).includes("/actions")) {
-          return {
-            ok: true,
-            init,
-            json: async () => ({
-              result: {
-                auditEventId: "audit-10",
-                approvalStatus: "pending_approval",
-                correctionRequestId: "req-1",
-                taskIds: [],
-                canonicalContribution: {},
-              },
-              requestId: "req-action",
-            }),
-          };
-        }
-
-        return {
-          ok: true,
-          json: async () => contributionDetailPayloadFor(donationId),
-        };
-      });
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => contributionDetailPayloadFor(donationId),
+    });
 
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
@@ -1168,64 +1151,39 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     fireEvent.click(
       await view.findByRole("button", { name: /^More actions for / }),
     );
-    fireEvent.click(await view.findByText("Correct gift amount"));
 
-    // The shell resolves availability from the projected GET contract; the
-    // correction entry must exist there or the shell fails closed (#270).
-    const shell = await view.findByTestId("contribution-operation-shell");
-    const amountInput = await within(shell).findByLabelText("Amount (USD)");
-    expect(
-      within(shell).queryByText(/not available for the current gift/i),
-    ).toBeNull();
-
-    fireEvent.change(amountInput, { target: { value: "200" } });
-    fireEvent.change(within(shell).getByLabelText("Reason"), {
-      target: { value: "Donor reported the wrong amount" },
-    });
-    fireEvent.click(within(shell).getByRole("checkbox"));
-
-    const submit = within(shell).getByRole("button", {
-      name: "Correct gift amount",
+    const amountOption = await view.findByRole("menuitem", {
+      name: /correct gift amount/i,
     });
 
-    await waitFor(() => {
-      expect(submit).toHaveProperty("disabled", false);
-    });
-    fireEvent.click(submit);
-
-    // The correction request lands through the shared operation contract.
-    await expect(
-      view.findByTestId("operation-result-panel"),
-    ).resolves.toBeTruthy();
-    expect(
-      view.getByText(/correction request submitted for approval/i),
-    ).toBeTruthy();
-    expect(view.getByText(/approval request: req-1/i)).toBeTruthy();
-
-    const actionCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).includes("/actions"),
+    expect(amountOption.getAttribute("aria-disabled")).toBe("true");
+    expect(amountOption.textContent).toContain(
+      LEGACY_CORRECTION_RETIRED_REASON,
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
-    expect(body).toMatchObject({
-      actionType: "amount_correction",
-      contributionId: donationId,
-      stagedGiftId: "staged-1",
-      sourceSurface: "donor_crm_record",
-      reason: "Donor reported the wrong amount",
-      expectedRevision:
-        contributionDetailPayloadFor(donationId).contribution.revision,
-      payload: { amount: 20_000 },
-    });
+    fireEvent.click(amountOption);
+    expect(view.queryByTestId("contribution-operation-shell")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
+    ).toBe(false);
   });
 
-  it("submits an inline correction through the projected detail contract", async () => {
+  it("submits an active inline approval through the projected detail contract", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00f";
+
+    const reviewOptions = {
+      stagedGiftStatus: "needs_review",
+      viewerCapabilities: [
+        ...VIEWER_CAPABILITIES,
+        "contributions.apply_corrections",
+      ],
+    };
+
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     const detailRefetch = vi.fn().mockResolvedValue({});
     useAdminCrmRecordDetailMock.mockReturnValue(
       mockQuery({
-        data: crmDonorDetailFor(donationId),
+        data: crmDonorDetailFor(donationId, reviewOptions),
         refetch: detailRefetch,
       }),
     );
@@ -1240,8 +1198,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
             json: async () => ({
               result: {
                 auditEventId: "audit-10",
-                approvalStatus: "pending_approval",
-                correctionRequestId: "request-10",
+                approvalStatus: "applied",
                 taskIds: [],
                 canonicalContribution: {},
               },
@@ -1252,7 +1209,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
         return {
           ok: true,
-          json: async () => contributionDetailPayloadFor(donationId),
+          json: async () =>
+            contributionDetailPayloadFor(donationId, reviewOptions),
         };
       });
 
@@ -1268,25 +1226,16 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
 
     fireEvent.click(
-      await view.findByRole("button", { name: /^More actions for / }),
+      await view.findByRole("button", { name: /approve and post gift/i }),
     );
-    fireEvent.click(await view.findByText("Correct gift amount"));
 
     const shell = await view.findByTestId("contribution-operation-shell");
     expect(
       within(shell).queryByText(/not available for the current gift/i),
     ).toBeNull();
 
-    fireEvent.change(await within(shell).findByLabelText("Amount (USD)"), {
-      target: { value: "200" },
-    });
-    fireEvent.change(within(shell).getByLabelText("Reason"), {
-      target: { value: "Donor reported the wrong amount" },
-    });
-    fireEvent.click(within(shell).getByRole("checkbox"));
-
-    const submit = within(shell).getByRole("button", {
-      name: "Correct gift amount",
+    const submit = await within(shell).findByRole("button", {
+      name: /approve and post gift/i,
     });
 
     await waitFor(() => {
@@ -1297,9 +1246,6 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     await expect(
       view.findByTestId("operation-result-panel"),
     ).resolves.toBeTruthy();
-    expect(
-      view.getByText(/correction request submitted for approval/i),
-    ).toBeTruthy();
     expect(routerPushMock).not.toHaveBeenCalled();
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
@@ -1308,14 +1254,12 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
     const body = JSON.parse((actionCall![1] as RequestInit).body as string);
     expect(body).toMatchObject({
-      actionType: "amount_correction",
+      actionType: "approve_staged_gift",
       contributionId: donationId,
       stagedGiftId: "staged-1",
       sourceSurface: "donor_crm_record",
-      reason: "Donor reported the wrong amount",
-      expectedRevision:
-        contributionDetailPayloadFor(donationId).contribution.revision,
-      payload: { amount: 20_000 },
+      expectedRevision: contributionDetailPayloadFor(donationId, reviewOptions)
+        .contribution.revision,
     });
     expect(detailRefetch).toHaveBeenCalled();
   });
@@ -1471,16 +1415,25 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("shows a valid pinned action as the row action", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d004";
+
+    const reviewOptions = {
+      stagedGiftStatus: "needs_review",
+      viewerCapabilities: [
+        ...VIEWER_CAPABILITIES,
+        "contributions.apply_corrections",
+      ],
+    };
+
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: crmDonorDetailFor(donationId) }),
+      mockQuery({ data: crmDonorDetailFor(donationId, reviewOptions) }),
     );
     useCrmTablePreferencesMock.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
           schemaVersion: 1,
-          user: { actionId: "amount_correction", schemaVersion: 1 },
+          user: { actionId: "resend_receipt", schemaVersion: 1 },
           tenantDefault: null,
         },
       }),
@@ -1489,7 +1442,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       configurable: true,
       value: vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => contributionDetailPayloadFor(donationId),
+        json: async () =>
+          contributionDetailPayloadFor(donationId, reviewOptions),
       }),
     });
 
@@ -1499,29 +1453,36 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       </QueryProvider>,
     );
 
-    // The pin replaces the system next-best (Send receipt) as the row action.
     await expect(
-      view.findByRole("button", { name: /correct gift amount/i }),
+      view.findByRole("button", { name: /^(re)?send receipt/i }),
     ).resolves.toBeTruthy();
     expect(
-      view.queryByRole("button", { name: /^(re)?send receipt$/i }),
+      view.queryByRole("button", { name: /approve and post gift/i }),
     ).toBeNull();
   });
 
   it("falls back from a blocked pin to the tenant default with explanation", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d005";
+
+    const reviewOptions = {
+      stagedGiftStatus: "needs_review",
+      viewerCapabilities: [
+        ...VIEWER_CAPABILITIES,
+        "contributions.apply_corrections",
+      ],
+    };
+
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: crmDonorDetailFor(donationId) }),
+      mockQuery({ data: crmDonorDetailFor(donationId, reviewOptions) }),
     );
     useCrmTablePreferencesMock.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
           schemaVersion: 1,
-          // The fixture's refund entry is blocked for this gift.
           user: { actionId: "refund", schemaVersion: 1 },
-          tenantDefault: { actionId: "fund_correction", schemaVersion: 1 },
+          tenantDefault: { actionId: "resend_receipt", schemaVersion: 1 },
         },
       }),
     );
@@ -1529,7 +1490,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       configurable: true,
       value: vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => contributionDetailPayloadFor(donationId),
+        json: async () =>
+          contributionDetailPayloadFor(donationId, reviewOptions),
       }),
     });
 
@@ -1540,9 +1502,11 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     );
 
     await expect(
-      view.findByRole("button", { name: /correct fund designation/i }),
+      view.findByRole("button", { name: /^(re)?send receipt/i }),
     ).resolves.toBeTruthy();
-    // The fallback is explained, never silent (#271).
+    expect(
+      view.queryByRole("button", { name: /approve and post gift/i }),
+    ).toBeNull();
     expect(view.getByRole("note").textContent).toMatch(
       /pinned action .* isn't available to you/i,
     );

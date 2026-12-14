@@ -67,6 +67,12 @@ const ADR_0227_ONE_ROW =
 const ADR_0227_NO_TENANT =
   'docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md :: "A request that names no tenant returns nothing."';
 
+const ADR_0001_TWENTY_RETIRED =
+  'docs/adr/0001-asym-postgres-owns-crm-truth-twenty-retired.md :: "Twenty CRM is retired as a product dependency. No product surface may read from, write to, or depend on Twenty."';
+
+const SPEC_NO_TWENTY_REPOST =
+  'openspec/specs/contribution-operations/spec.md § Contribution Operation Audit Is Canonical And Cross-Surface :: "no retired Twenty posting, repost or synchronization action is queued"';
+
 const SPEC_TENANT_ISOLATION =
   'openspec/specs/identity-and-access/spec.md § Tenant Isolation Is Enforced In Depth :: "Tenant isolation MUST be enforced so that no request reads or mutates data outside its own tenant and role scope."';
 
@@ -2449,6 +2455,101 @@ oracleProperty({
       history: { enumerated: "staff (no sub-role)" },
       corrupt: (trace) =>
         replaceAt(trace, "widening", { approvesWidening: true }),
+    },
+  ],
+});
+
+const RETIRED_CRM_POST = "contributions.retry_crm_post";
+
+type CrmPostOutcome =
+  | { readonly retriesCrmPost: boolean }
+  | { readonly refused: string };
+
+function crmPostOf(outcome: Outcome): CrmPostOutcome {
+  return "granted" in outcome
+    ? { retriesCrmPost: outcome.granted.includes(RETIRED_CRM_POST) }
+    : outcome;
+}
+
+const resolveCrmPost = (
+  history: AssignmentWithUnspecializedCase,
+  observe: (checkpoint: string, value: unknown) => void,
+) => {
+  const hat = assignmentHatAt(history.hat);
+  observe(
+    "crm post",
+    crmPostOf(
+      outcomeOf(() =>
+        resolveAssignmentCapabilities({
+          assignmentId: "assignment-1",
+          tenantId: TENANT_A,
+          membershipRole: hat.role,
+          staffRole: hat.staffRole,
+          isTenantAdmin: history.flagged,
+        }),
+      ),
+    ),
+  );
+};
+
+const owedNoCrmPost = (
+  history: AssignmentWithUnspecializedCase,
+): readonly CrmPostOutcome[] => {
+  const hat = assignmentHatAt(history.hat);
+
+  if (hat.role === "staff" && hat.staffRole === null)
+    return [{ retriesCrmPost: false }, REFUSED];
+
+  if (history.flagged && hat.role !== "staff")
+    return [{ retriesCrmPost: false }, REFUSED];
+
+  return [{ retriesCrmPost: false }];
+};
+
+const checkNoCrmPost = withinAllowed("crm post", "Twenty retired");
+
+oracleProperty({
+  id: "capabilities.crm-post.no-holder-after-twenty-retirement",
+  law: {
+    statement:
+      "For every assignment of a legal hat or an unspecialized staff row, with or without the tenant administrator flag, contributions.retry_crm_post, the authority to retry staged gifts and repost contributions to the retired CRM, is never granted.",
+    authority: [ADR_0001_TWENTY_RETIRED, SPEC_NO_TWENTY_REPOST].join("\n"),
+    limits:
+      "Every legal hat and unspecialized staff (staffRole: null) in one tenant, flag on and off. The expected answer is stated directly from the cited text and does not read the bundle table or the registry. The texts retire every Twenty posting, repost and synchronization action and every product dependency on Twenty; contributions.retry_crm_post named exactly those actions, so the law reads the retirement as leaving it with no holder. It does not say whether a retired capability keeps a registry entry, and it does not judge the route and batch refusals of the retired actions. For unspecialized staff, refusal is also allowed because no accepted text decides whether staffRole: null resolves or is refused; for a donor or missionary row that carries the flag, refusal is also allowed because the accepted text forbids the elevation and does not choose between refusing the row and ignoring the flag.",
+  },
+  owns: [
+    "capabilities/effective-capabilities.ts#resolveAssignmentCapabilities",
+  ],
+  histories: {
+    enumerated: assignmentWithUnspecializedCases,
+    states: [
+      FLAG_ON_STAFF,
+      FLAG_ON_MEMBER,
+      FLAG_ON_CARE,
+      UNSPECIALIZED_STAFF_STATE,
+    ],
+  },
+  label: labelCase,
+  model: owedNoCrmPost,
+  reached: assignmentWithUnspecializedStates,
+  driver: resolveCrmPost,
+  check: checkNoCrmPost,
+  calibrations: [
+    {
+      name: "finance staff who can still retry CRM posting",
+      law: "Twenty retired",
+      history: { enumerated: "staff:finance" },
+      corrupt: (trace) =>
+        replaceAt(trace, "crm post", { retriesCrmPost: true }),
+    },
+    {
+      name: "tenant administration that can still retry CRM posting",
+      law: "Twenty retired",
+      history: {
+        enumerated: "staff:development with the tenant administrator flag",
+      },
+      corrupt: (trace) =>
+        replaceAt(trace, "crm post", { retriesCrmPost: true }),
     },
   ],
 });

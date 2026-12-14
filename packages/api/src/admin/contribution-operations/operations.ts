@@ -1,24 +1,12 @@
-import {
-  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-} from "./action-availability";
-import { isCorrectionAction, stableSerialize } from "./action-runtime";
-import {
-  CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
-  correctionReplacesReceipt,
-  firstReceiptNotGone,
-  isCompletedContributionPaymentStatus,
-  giftTakesCorrectedReceipt,
-} from "./catalog";
-import { correctionEffectiveValues } from "./correction-effective-values";
-import {
-  correctionRequestReferenceIds,
-  describeCorrectionRequestChange,
-} from "./correction-request-change";
+import { resolveCorrectionApprovalPolicy } from "./approval-policy";
+import type {
+  CorrectionApprovalPolicy,
+  CorrectionApprovalPolicyRow,
+} from "./approval-policy";
+import { isCompletedContributionPaymentStatus } from "./catalog";
 import { mergeCrmPostLinksByAuthority } from "./crm-post-state";
 import { buildContributionDetail } from "./detail-read-model";
 import {
-  computeReceiptAffectedFields,
   parseReceiptDeliverySelection,
   resolveTenantReceiptDeliveryPolicy,
 } from "./receipt-delivery";
@@ -42,16 +30,7 @@ import { resolveContributionProfileLabel } from "../contribution-shared/profile-
 
 import type { CrmPostLinkInput } from "./crm-post-state";
 import type { ContributionDetail } from "./detail-read-model";
-import type {
-  ReceiptDeliveryOutcome,
-  ReceiptDeliverySelection,
-  TenantReceiptDeliveryPolicyRow,
-} from "./receipt-delivery";
-import type {
-  ContributionActionType,
-  ContributionSourceSurface,
-  CorrectionRequestApprovalContext,
-} from "./types";
+import type { TenantReceiptDeliveryPolicyRow } from "./receipt-delivery";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -137,12 +116,6 @@ function normalizeDonation(row: JsonRecord) {
   };
 }
 
-export function isActionBlockedOnPostedLineBasedGift(
-  actionType: ContributionActionType,
-): boolean {
-  return actionType === "refund" || isCorrectionAction(actionType);
-}
-
 export async function findPostedGiftId(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
@@ -170,53 +143,28 @@ export async function findPostedGiftId(input: {
   return id;
 }
 
-export async function assertNotPostedLineBasedGift(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  contributionId: string;
-  actionType?: ContributionActionType;
-}): Promise<void> {
-  const donationResult = await input.supabaseAdmin
-    .from("donations")
-    .select("intake_format")
-    .eq("tenant_id", input.tenantId)
-    .eq("id", input.contributionId)
+export async function loadCorrectionApprovalPolicy(
+  client: Pick<SupabaseAdmin, "from">,
+  tenantId: string,
+  purpose: "operations" | "crm" = "operations",
+): Promise<CorrectionApprovalPolicy> {
+  const { data, error } = await client
+    .from("contribution_approval_policies")
+    .select(
+      purpose === "crm"
+        ? "ownership_mode, suppressed_gates, stronger_approval_categories"
+        : "ownership_mode, suppressed_gates, stronger_approval_categories, reminder_hours, escalation_hours",
+    )
+    .eq("tenant_id", tenantId)
     .maybeSingle();
 
-  if (donationResult.error || !isRecord(donationResult.data)) {
-    return;
+  if (error) {
+    throw new Error(error.message);
   }
 
-  if (asString(donationResult.data.intake_format) !== "line_based") {
-    return;
-  }
-
-  const stagedResult = await input.supabaseAdmin
-    .from("staged_gifts")
-    .select("status")
-    .eq("tenant_id", input.tenantId)
-    .eq("donation_id", input.contributionId)
-    .maybeSingle();
-
-  assertNoError(stagedResult.error, "Failed to verify staged gift status.");
-
-  if (
-    isRecord(stagedResult.data) &&
-    asString(stagedResult.data.status) === "posted"
-  ) {
-    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
-  }
-
-  if (await findPostedGiftId(input)) {
-    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
-  }
-
-  if (input.actionType && isCorrectionAction(input.actionType)) {
-    throw new ApiHttpError(
-      409,
-      UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-    );
-  }
+  return resolveCorrectionApprovalPolicy(
+    (data as CorrectionApprovalPolicyRow | null) ?? null,
+  );
 }
 
 async function loadContributionAdjustments(input: {
@@ -415,24 +363,6 @@ function mapCrmLinks(rows: unknown): CrmPostLinkInput[] {
   return Array.from(new Map(links.map((link) => [link.id, link])).values());
 }
 
-/**
- * Which receipt fields a pending correction request would change (#263).
- * Stored payloads may be malformed or reference unadapted action types;
- * the detail payload degrades to "no receipt fields" instead of failing.
- */
-function correctionRequestReceiptAffectedFields(
-  actionType: string,
-  payload: Record<string, unknown>,
-): string[] {
-  try {
-    return computeReceiptAffectedFields(
-      correctionEffectiveValues(actionType as ContributionActionType, payload),
-    );
-  } catch {
-    return [];
-  }
-}
-
 async function loadContributionOperationDetail(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
@@ -560,14 +490,7 @@ async function loadContributionOperationDetail(input: {
   ).map((request) => ({
     row: request,
     actionType: asString(request.action_type) ?? "unknown",
-    payload: isRecord(request.payload) ? request.payload : {},
   }));
-
-  // Names for each request's proposed change and its requester, so an
-  // approver sees the change itself rather than only its reason.
-  const correctionReferences = correctionRequestReferenceIds(
-    correctionRequestRows,
-  );
 
   const requesterProfileIds = uniqueReferenceIds(
     correctionRequestRows.map((request) =>
@@ -595,30 +518,6 @@ async function loadContributionOperationDetail(input: {
   assertNoError(
     requesterProfilesResult.error,
     "Failed to load correction requesters.",
-  );
-  const relinkDonorIds = correctionReferences.donorIds.filter(isUuid);
-
-  const relinkDonorsResult =
-    relinkDonorIds.length > 0
-      ? await input.supabaseAdmin
-          .from("donors")
-          .select("id, name")
-          .eq("tenant_id", input.tenantId)
-          .in("id", relinkDonorIds)
-      : { data: [], error: null };
-
-  assertNoError(
-    relinkDonorsResult.error,
-    "Failed to load correction request donors.",
-  );
-
-  const relinkDonorNames = new Map(
-    ((relinkDonorsResult.data ?? []) as JsonRecord[]).flatMap((donor) => {
-      const id = asString(donor.id);
-      const name = asString(donor.name);
-
-      return id && name ? [[id, name] as const] : [];
-    }),
   );
 
   const requesterNames = new Map(
@@ -721,15 +620,10 @@ async function loadContributionOperationDetail(input: {
       tenantId: input.tenantId,
       stagedGiftId: stagedGift?.id ?? null,
       donationFundId: donation.fundId,
-      extraFundIds: [
-        ...effectiveReferences.fundIds,
-        pledgeFundId,
-        ...correctionReferences.fundIds,
-      ],
+      extraFundIds: [...effectiveReferences.fundIds, pledgeFundId],
       extraMissionaryIds: [
         ...effectiveReferences.missionaryIds,
         pledgeMissionaryId,
-        ...correctionReferences.missionaryIds,
       ],
     }),
     stagedGift?.id
@@ -820,44 +714,6 @@ async function loadContributionOperationDetail(input: {
       ) ?? null)
     : null;
 
-  const correctionNames = {
-    funds: new Map(
-      designationData.funds.flatMap((fund) =>
-        fund.name ? [[fund.id, fund.name] as const] : [],
-      ),
-    ),
-    missionaries: new Map(
-      designationData.missionaries.flatMap((missionary) =>
-        missionary.display_name
-          ? [[missionary.id, missionary.display_name] as const]
-          : [],
-      ),
-    ),
-    donors: relinkDonorNames,
-  };
-
-  const effectiveFundId = effectivePreview.effective.fundId ?? null;
-  const effectiveMissionaryId = effectivePreview.effective.missionaryId ?? null;
-
-  const correctionCurrent = {
-    amountCents: effectivePreview.effective.amountCents ?? donation.amount,
-    currencyCode: (donation.currency ?? "usd").toUpperCase(),
-    fundId: effectiveFundId,
-    fundName: effectiveFundId
-      ? (correctionNames.funds.get(effectiveFundId) ?? null)
-      : null,
-    missionaryId: effectiveMissionaryId,
-    missionaryName: effectiveMissionaryId
-      ? (correctionNames.missionaries.get(effectiveMissionaryId) ?? null)
-      : null,
-    paymentStatus: effectivePreview.effective.paymentStatus ?? null,
-    designationLineCount:
-      effectivePreview.effectiveDesignationLines?.length ??
-      designationData.allocations.length,
-    donorId: donation.donorId,
-    donorName: donorRow ? asString(donorRow.name) : null,
-  };
-
   return buildContributionDetail({
     postedLines,
     postedCorrectionState,
@@ -905,7 +761,7 @@ async function loadContributionOperationDetail(input: {
       }),
     ),
     correctionRequests: correctionRequestRows.map(
-      ({ row: request, actionType, payload }) => {
+      ({ row: request, actionType }) => {
         const requestedByProfileId = asString(request.requested_by_profile_id);
 
         return {
@@ -921,16 +777,8 @@ async function loadContributionOperationDetail(input: {
           receiptDeliveryProposal: parseReceiptDeliverySelection(
             request.receipt_delivery_proposal,
           ),
-          receiptAffectedFields: correctionRequestReceiptAffectedFields(
-            actionType,
-            payload,
-          ),
-          proposedChange: describeCorrectionRequestChange({
-            actionType,
-            payload,
-            current: correctionCurrent,
-            names: correctionNames,
-          }),
+          receiptAffectedFields: [],
+          proposedChange: null,
         };
       },
     ),
@@ -974,179 +822,6 @@ export async function loadContributionDetailFromSupabase(input: {
 
 function isUuid(value: string): boolean {
   return UUID_PATTERN.test(value);
-}
-
-function collectCorrectionReferenceIds(
-  effectiveValues: ContributionAdjustmentEffectiveValues,
-): {
-  fundIds: string[];
-  missionaryIds: string[];
-} {
-  const fundIds = new Set<string>();
-  const missionaryIds = new Set<string>();
-
-  const addFund = (value: unknown) => {
-    if (typeof value === "string" && value.length > 0) {
-      fundIds.add(value);
-    }
-  };
-
-  const addMissionary = (value: unknown) => {
-    if (typeof value === "string" && value.length > 0) {
-      missionaryIds.add(value);
-    }
-  };
-
-  addFund(effectiveValues.fundId);
-  addMissionary(effectiveValues.missionaryId);
-
-  const lines = effectiveValues.designationLines;
-
-  if (Array.isArray(lines)) {
-    for (const line of lines) {
-      addFund(line.fundId);
-      addMissionary(line.missionaryId);
-    }
-  }
-
-  return { fundIds: [...fundIds], missionaryIds: [...missionaryIds] };
-}
-
-async function findMissingReferenceIds(input: {
-  supabaseAdmin: SupabaseAdmin;
-  table: "funds" | "missionaries";
-  tenantId: string;
-  ids: string[];
-}): Promise<string[]> {
-  const queryableIds = input.ids.filter(isUuid);
-
-  if (!queryableIds.length) {
-    return input.ids;
-  }
-
-  const query = input.supabaseAdmin
-    .from(input.table)
-    .select("id")
-    .eq("tenant_id", input.tenantId)
-    .in("id", queryableIds);
-
-  const { data, error } = await (input.table === "funds"
-    ? query.is("system_purpose", null)
-    : query);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const found = new Set(
-    ((data ?? []) as { id: string }[]).map((row) => row.id),
-  );
-
-  return input.ids.filter((id) => !found.has(id));
-}
-
-async function findUnavailableNewFundIds(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  ids: string[];
-}): Promise<string[]> {
-  const ids = input.ids.filter(isUuid);
-
-  if (ids.length === 0) {
-    return [];
-  }
-
-  const { data, error } = await input.supabaseAdmin
-    .from("funds")
-    .select("id, is_active, public_visibility")
-    .eq("tenant_id", input.tenantId)
-    .in("id", ids);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return (
-    (data ?? []) as {
-      id: string;
-      is_active: boolean | null;
-      public_visibility: string | null;
-    }[]
-  )
-    .filter(
-      (fund) => fund.is_active === false || fund.public_visibility === "hidden",
-    )
-    .map((fund) => fund.id);
-}
-
-async function assertCorrectionReferencesExist(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  effectiveValues: ContributionAdjustmentEffectiveValues;
-  keptFundIds: ReadonlySet<string>;
-  fundWhenNoLines: string | null;
-}): Promise<void> {
-  const { fundIds, missionaryIds } = collectCorrectionReferenceIds(
-    input.effectiveValues,
-  );
-
-  if (fundIds.length > 0) {
-    const missing = await findMissingReferenceIds({
-      supabaseAdmin: input.supabaseAdmin,
-      table: "funds",
-      tenantId: input.tenantId,
-      ids: fundIds,
-    });
-
-    if (missing.length > 0) {
-      throw new ApiHttpError(
-        400,
-        `Unknown fund for this organization: ${missing.join(", ")}.`,
-      );
-    }
-  }
-
-  const unavailable = await findUnavailableNewFundIds({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    ids: uniqueReferenceIds([...fundIds, input.fundWhenNoLines]).filter(
-      (id) => !input.keptFundIds.has(id),
-    ),
-  });
-
-  if (unavailable.length > 0) {
-    throw new ApiHttpError(
-      400,
-      `A closed or hidden fund can't be chosen as a new destination: ${unavailable.join(", ")}. Keep the gift's own fund or choose an open one.`,
-    );
-  }
-
-  if (missionaryIds.length > 0) {
-    const missing = await findMissingReferenceIds({
-      supabaseAdmin: input.supabaseAdmin,
-      table: "missionaries",
-      tenantId: input.tenantId,
-      ids: missionaryIds,
-    });
-
-    if (missing.length > 0) {
-      throw new ApiHttpError(
-        400,
-        `Unknown missionary for this organization: ${missing.join(", ")}.`,
-      );
-    }
-  }
-}
-
-function summarizeEffectiveDetail(detail: ContributionDetail) {
-  return {
-    amount: detail.effective.amountCents,
-    donorId: detail.donor?.id ?? null,
-    fundId: detail.effective.fundId,
-    designationName: detail.shared.designationSummary.fundName,
-    missionaryId: detail.effective.missionaryId,
-    status: detail.effective.paymentStatus,
-  };
 }
 
 export async function loadReceiptDeliveryContext(input: {
@@ -1204,393 +879,4 @@ export function currentLegacyReceiptEligible(detail: ContributionDetail) {
         detail.shared.refundedAmountCents >= detail.original.amountCents
       ))
   );
-}
-
-type ReceiptDecision = "not_due" | "replace_first" | "follow_up";
-
-function storedReceiptDecision(value: unknown): ReceiptDecision | null {
-  return value === "not_due" ||
-    value === "replace_first" ||
-    value === "follow_up"
-    ? value
-    : null;
-}
-
-type StoredCorrection = {
-  receiptDecision: ReceiptDecision | null;
-  id: string;
-  donationId: string;
-  actionType: string;
-  effectiveValues: unknown;
-};
-
-async function findCorrectionByKey(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  idempotencyKey: string;
-}): Promise<StoredCorrection | null> {
-  const { data, error } = await input.supabaseAdmin
-    .from("contribution_adjustments")
-    .select(
-      "id, donation_id, adjustment_type, effective_values, receipt_decision",
-    )
-    .eq("tenant_id", input.tenantId)
-    .eq("idempotency_key", input.idempotencyKey)
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const row = data as Record<string, unknown> | null;
-
-  return row && typeof row.id === "string"
-    ? {
-        id: row.id,
-        donationId: String(row.donation_id ?? ""),
-        actionType: String(row.adjustment_type ?? ""),
-        effectiveValues: row.effective_values ?? null,
-        receiptDecision: storedReceiptDecision(row.receipt_decision),
-      }
-    : null;
-}
-
-function refuseKeyOfAnotherGift(): never {
-  throw new ApiHttpError(
-    409,
-    "This request key was already used for another gift. Start the correction again from this gift.",
-  );
-}
-
-function assertSameCorrection(
-  stored: StoredCorrection,
-  actionType: ContributionActionType,
-  effectiveValues: unknown,
-) {
-  if (
-    stored.actionType !== actionType ||
-    stableSerialize(stored.effectiveValues) !== stableSerialize(effectiveValues)
-  ) {
-    throw new ApiHttpError(
-      409,
-      "This request key was already used for a different correction of this gift. Reload the gift to see what was applied, then submit the change again.",
-    );
-  }
-}
-
-function retiredReceiptOutcome(
-  affectedFields: string[],
-): ReceiptDeliveryOutcome {
-  return {
-    status: "not_required",
-    reason: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
-    snapshotId: null,
-    affectedFields,
-    requested: null,
-    confirmed: null,
-  };
-}
-
-type ApplyAdjustmentLockedRow = {
-  adjustment_id: string;
-  reused: boolean;
-  existing_donation_id: string;
-  existing_adjustment_type: string;
-  existing_effective_values: unknown;
-  decision_recorded: boolean;
-  stored_receipt_decision: ReceiptDecision | null;
-};
-
-type LockedAdjustmentRpcClient = {
-  rpc(
-    fn: "apply_contribution_adjustment_locked",
-    args: {
-      p_tenant_id: string;
-      p_donation_id: string;
-      p_adjustment_type: string;
-      p_effective_values: unknown;
-      p_reason: string;
-      p_actor_profile_id: string | null;
-      p_source_surface: string;
-      p_base_revision: string;
-      p_idempotency_key: string | null;
-      p_correction_request_id: string | null;
-      p_decider_profile_id: string | null;
-      p_decision_reason: string | null;
-      p_confirmed_receipt_delivery: ReceiptDeliverySelection | null;
-      p_expected_receipt_decision: ReceiptDecision | null;
-    },
-  ): PromiseLike<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
-
-export async function applyContributionCorrection(input: {
-  supabaseAdmin: SupabaseAdmin;
-  tenantId: string;
-  contributionId: string;
-  actionType: ContributionActionType;
-  payload: Record<string, unknown>;
-  reason: string;
-  actorProfileId: string | null;
-  sourceSurface: ContributionSourceSurface;
-  actorCapabilities?: string[];
-  expectedRevision?: string | null;
-  idempotencyKey?: string | null;
-  correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-}) {
-  const detailInput = {
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
-    withHolds: false,
-  };
-
-  let keyed = input.idempotencyKey
-    ? await findCorrectionByKey({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: input.tenantId,
-        idempotencyKey: input.idempotencyKey,
-      })
-    : null;
-
-  if (keyed && keyed.donationId !== input.contributionId) {
-    refuseKeyOfAnotherGift();
-  }
-
-  const before = await loadContributionOperationDetail(detailInput);
-
-  if (before.isPostedLineBasedGift) {
-    throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
-  }
-
-  if (before.isLineBasedGift) {
-    throw new ApiHttpError(
-      409,
-      UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-    );
-  }
-
-  const revisionChanged = Boolean(
-    input.expectedRevision && input.expectedRevision !== before.revision,
-  );
-
-  if (
-    !keyed &&
-    input.idempotencyKey &&
-    (revisionChanged || before.adjustments.length > 0)
-  ) {
-    keyed = await findCorrectionByKey({
-      supabaseAdmin: input.supabaseAdmin,
-      tenantId: input.tenantId,
-      idempotencyKey: input.idempotencyKey,
-    });
-
-    if (keyed && keyed.donationId !== input.contributionId) {
-      refuseKeyOfAnotherGift();
-    }
-  }
-
-  if (!keyed && revisionChanged) {
-    throw new ApiHttpError(
-      409,
-      "This gift changed since you loaded it. Reload the latest detail, review the changes, and submit the correction again.",
-    );
-  }
-
-  const effectiveValues = correctionEffectiveValues(
-    input.actionType,
-    input.payload,
-  );
-
-  if (keyed) {
-    assertSameCorrection(keyed, input.actionType, effectiveValues);
-  }
-
-  await assertCorrectionReferencesExist({
-    supabaseAdmin: input.supabaseAdmin,
-    tenantId: input.tenantId,
-    effectiveValues,
-    keptFundIds: new Set(
-      uniqueReferenceIds(
-        before.designations.lines.length > 0
-          ? before.designations.lines.map((line) => line.fundId)
-          : [before.effective.fundId],
-      ),
-    ),
-    fundWhenNoLines:
-      effectiveValues.designationLines?.length === 0
-        ? before.effective.fundId
-        : null,
-  });
-
-  const affectedFields = computeReceiptAffectedFields(effectiveValues);
-
-  const dueBeforeAndAfter =
-    correctionReplacesReceipt(before.shared.receiptStatus) &&
-    giftTakesCorrectedReceipt(before) &&
-    giftTakesCorrectedReceipt(before, effectiveValues) &&
-    affectedFields.length > 0;
-
-  const decision: ReceiptDecision | null = keyed
-    ? keyed.receiptDecision
-    : dueBeforeAndAfter
-      ? firstReceiptNotGone(before.shared.receiptStatus)
-        ? "replace_first"
-        : "follow_up"
-      : "not_due";
-
-  const receiptAffected =
-    decision === "replace_first" || decision === "follow_up";
-
-  const replay = async (
-    adjustmentId: string,
-    current: ContributionDetail = before,
-    savedDecision: ReceiptDecision | null = decision,
-  ) => {
-    const detail = current.adjustments.some(
-      (adjustment) => adjustment.id === adjustmentId,
-    )
-      ? current
-      : await loadContributionOperationDetail(detailInput);
-
-    return {
-      before: summarizeEffectiveDetail(before),
-      after: summarizeEffectiveDetail(detail),
-      status: "applied" as const,
-      adjustmentId,
-      idempotentReplay: true,
-      receiptOutcome:
-        affectedFields.length > 0 && savedDecision !== "not_due"
-          ? retiredReceiptOutcome(affectedFields)
-          : null,
-    };
-  };
-
-  if (keyed && !input.correctionRequestApproval) {
-    return await replay(keyed.id);
-  }
-
-  const rpcResult = await (
-    input.supabaseAdmin as unknown as LockedAdjustmentRpcClient
-  ).rpc("apply_contribution_adjustment_locked", {
-    p_tenant_id: input.tenantId,
-    p_donation_id: input.contributionId,
-    p_adjustment_type: input.actionType,
-    p_effective_values: effectiveValues,
-    p_reason: input.reason,
-    p_actor_profile_id: input.actorProfileId,
-    p_source_surface: input.sourceSurface,
-    p_base_revision: before.revision,
-    p_idempotency_key: input.idempotencyKey ?? null,
-    p_correction_request_id: input.correctionRequestApproval?.requestId ?? null,
-    p_decider_profile_id:
-      input.correctionRequestApproval?.deciderProfileId ?? null,
-    p_decision_reason: input.correctionRequestApproval?.decisionReason ?? null,
-    p_confirmed_receipt_delivery: null,
-    p_expected_receipt_decision: decision,
-  });
-
-  if (rpcResult.error) {
-    const raw = (rpcResult.error.message ?? "").trim();
-
-    if (raw === "receipt_decision_changed") {
-      throw new ApiHttpError(
-        409,
-        "This gift's receipt changed since you loaded it. Reload the gift and review it again.",
-      );
-    }
-
-    if (raw === "posted_gift_mutation_refused") {
-      throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
-    }
-
-    if (raw === "line_based_unposted_correction_refused") {
-      throw new ApiHttpError(
-        409,
-        UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-      );
-    }
-
-    if (raw === "correction_request_already_decided") {
-      throw new ApiHttpError(
-        409,
-        "This correction request was decided concurrently. Reload to see the outcome.",
-      );
-    }
-
-    if (raw === "correction_request_mismatch") {
-      throw new ApiHttpError(
-        409,
-        "Approved correction request does not match this contribution action.",
-      );
-    }
-
-    if (raw === "correction_request_not_found") {
-      throw new ApiHttpError(404, "Correction request not found.");
-    }
-
-    if (raw === "contribution_not_found") {
-      throw new ApiHttpError(404, "Contribution not found.");
-    }
-
-    throw new Error(
-      rpcResult.error.message ?? "Failed to apply contribution adjustment.",
-    );
-  }
-
-  const lockedRow = (
-    Array.isArray(rpcResult.data) ? rpcResult.data[0] : rpcResult.data
-  ) as ApplyAdjustmentLockedRow | null | undefined;
-
-  if (
-    !lockedRow ||
-    !isRecord(lockedRow) ||
-    typeof lockedRow.adjustment_id !== "string"
-  ) {
-    throw new Error("Failed to apply contribution adjustment.");
-  }
-
-  const decisionRecorded = lockedRow.decision_recorded === true;
-
-  if (lockedRow.reused) {
-    const raced: StoredCorrection = {
-      id: lockedRow.adjustment_id,
-      donationId: String(lockedRow.existing_donation_id ?? ""),
-      actionType: String(lockedRow.existing_adjustment_type ?? ""),
-      effectiveValues: lockedRow.existing_effective_values ?? null,
-      receiptDecision: storedReceiptDecision(lockedRow.stored_receipt_decision),
-    };
-
-    if (raced.donationId !== input.contributionId) {
-      refuseKeyOfAnotherGift();
-    }
-
-    assertSameCorrection(raced, input.actionType, effectiveValues);
-    const current = await loadContributionOperationDetail(detailInput);
-    const replayed = await replay(raced.id, current, raced.receiptDecision);
-
-    return {
-      ...replayed,
-      ...(decisionRecorded ? { decisionRecorded: true } : {}),
-    };
-  }
-
-  const adjustmentId = lockedRow.adjustment_id;
-  const after = await loadContributionOperationDetail(detailInput);
-
-  const receiptOutcome: ReceiptDeliveryOutcome | null = receiptAffected
-    ? retiredReceiptOutcome(affectedFields)
-    : null;
-
-  return {
-    before: summarizeEffectiveDetail(before),
-    after: summarizeEffectiveDetail(after),
-    status: "applied" as const,
-    adjustmentId,
-    idempotentReplay: false,
-    ...(decisionRecorded ? { decisionRecorded: true } : {}),
-    receiptOutcome,
-  };
 }

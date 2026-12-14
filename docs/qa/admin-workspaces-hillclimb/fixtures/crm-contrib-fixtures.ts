@@ -26,7 +26,6 @@ import {
 } from "@asym/api/admin/crm/table-preferences";
 
 import { resolveCorrectionApprovalPolicy } from "../../../../packages/api/src/admin/contribution-operations/approval-policy";
-import { describeCorrectionRequestChange } from "../../../../packages/api/src/admin/contribution-operations/correction-request-change";
 import { buildContributionDetail } from "../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
   projectContributionDetailForViewer,
@@ -101,7 +100,6 @@ export const FIXTURE_VIEWER_CAPABILITIES: ContributionCapability[] = [
   "contributions.manage_table_preferences",
   "contributions.apply_corrections",
   "contributions.manage_receipts",
-  "contributions.retry_crm_post",
   "contributions.approve_corrections",
   "contributions.run_refunds",
   "contributions.use_provider_actions",
@@ -3021,42 +3019,7 @@ function buildContributionDetailBody(
           STAFF_NAME_BY_PROFILE_ID.get(request.requested_by_profile_id) ?? null,
         createdAt: request.created_at,
         receiptDeliveryProposal: request.receipt_delivery_proposal,
-        // The same describer the detail loader uses, over the request's own
-        // payload and the gift's current effective values.
-        proposedChange: describeCorrectionRequestChange({
-          actionType: request.action_type,
-          payload: request.payload,
-          current: {
-            amountCents: effective?.amountCents ?? donation.amount,
-            currencyCode: donation.currency.toUpperCase(),
-            fundId: effective?.fundId ?? donation.fund_id,
-            fundName:
-              FUND_NAME_BY_ID.get(
-                effective?.fundId ?? donation.fund_id ?? "",
-              ) ?? null,
-            missionaryId: effectiveMissionaryId,
-            missionaryName: effectiveMissionaryId
-              ? (MISSIONARY_NAME_BY_ID.get(effectiveMissionaryId) ?? null)
-              : null,
-            paymentStatus: effective?.paymentStatus ?? donation.status,
-            designationLineCount: staged
-              ? (ALLOCATIONS_BY_STAGED_GIFT_ID.get(staged.id) ?? []).length || 1
-              : 1,
-            donorId: donation.donor_id,
-            donorName: donor?.name ?? null,
-          },
-          names: {
-            funds: new Map<string, string>(FUND_NAME_BY_ID),
-            missionaries: new Map(
-              [...MISSIONARY_NAME_BY_ID].filter(
-                (entry): entry is [string, string] => Boolean(entry[1]),
-              ),
-            ),
-            donors: new Map(
-              DONORS.map((row) => [row.id, row.name] as [string, string]),
-            ),
-          },
-        }),
+        proposedChange: null,
         receiptAffectedFields:
           request.action_type === "amount_correction" ||
           request.action_type === "refund"
@@ -3113,11 +3076,7 @@ function buildContributionDetailBody(
   );
   const correctionRequests =
     projected.correctionRequests.length > 0
-      ? projectCorrectionRequestsForViewer(detail.correctionRequests, {
-          policy: APPROVAL_POLICY,
-          viewerProfileId: FIXTURE_VIEWER_PROFILE_ID,
-          viewerCapabilities: FIXTURE_VIEWER_CAPABILITIES,
-        })
+      ? projectCorrectionRequestsForViewer(detail.correctionRequests)
       : [];
   return {
     ...projected,

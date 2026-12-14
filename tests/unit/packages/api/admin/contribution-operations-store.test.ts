@@ -292,13 +292,10 @@ describe("contribution operations store", () => {
         contribution_adjustments: emptyRows,
         funds: (query) => {
           expectTenantScoped(query, tenantId);
-          expectIncludesIds(query, [currentFundId, proposedFundId]);
+          expectIncludesIds(query, [currentFundId]);
 
           return {
-            data: [
-              { id: currentFundId, name: "General Fund" },
-              { id: proposedFundId, name: "Clean Water Initiative" },
-            ],
+            data: [{ id: currentFundId, name: "General Fund" }],
             error: null,
           };
         },
@@ -356,13 +353,11 @@ describe("contribution operations store", () => {
 
     expect(byId.get("request_amount")).toMatchObject({
       requestedByName: "Joel Ramirez",
-      proposedChange: [{ label: "Amount", from: "$1,000.00", to: "$1,500.00" }],
+      proposedChange: null,
     });
     expect(byId.get("request_fund")).toMatchObject({
       requestedByName: "Joel Ramirez",
-      proposedChange: [
-        { label: "Fund", from: "General Fund", to: "Clean Water Initiative" },
-      ],
+      proposedChange: null,
     });
   });
 

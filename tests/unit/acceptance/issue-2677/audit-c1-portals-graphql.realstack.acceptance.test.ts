@@ -386,20 +386,20 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(
         `INSERT INTO public.donors (
-           id, tenant_id, profile_id, party_id, missionary_id, ministry_assignment_id,
+           id, tenant_id, profile_id, party_id, ministry_assignment_id,
            name, email, phone, address, has_active_pledge, giving_preferences
          )
          VALUES
-           ($1, $5, $7, $10, $14, $16, 'UK Partner A', 'uka@ac1.test', '555-0100',
+           ($1, $5, $7, $10, $14, 'UK Partner A', 'uka@ac1.test', '555-0100',
             '{"street":"10 Downing St","city":"London","state":"Greater London","zip":"SW1A 2AA","country":"United Kingdom","custom_zone":"W1"}'::jsonb,
             false, '{"defaultAnonymousToRecipient": false}'::jsonb),
-           ($2, $5, $8, $11, $14, $16, 'Inactive Pledge Partner A2', 'a2@ac1.test', '555-0200',
+           ($2, $5, $8, $11, $14, 'Inactive Pledge Partner A2', 'a2@ac1.test', '555-0200',
             '{}'::jsonb,
             true, '{"defaultAnonymousToRecipient": false}'::jsonb),
-           ($3, $5, NULL, $12, $14, $16, 'No Profile Donor', 'noprof@ac1.test', '555-0300',
+           ($3, $5, NULL, $12, $14, 'No Profile Donor', 'noprof@ac1.test', '555-0300',
             '{}'::jsonb,
             false, '{"defaultAnonymousToRecipient": false}'::jsonb),
-           ($4, $6, $9, $13, $15, $17, 'Tenant B Donor', 'b@ac1.test', '555-0400',
+           ($4, $6, $9, $13, $15, 'Tenant B Donor', 'b@ac1.test', '555-0400',
             '{}'::jsonb,
             false, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
@@ -416,8 +416,6 @@ describe.skipIf(!ADMIN_URL)(
           ids.partyDonorA2,
           ids.partyDonorNoProfile,
           ids.partyDonorB,
-          ids.userMissA,
-          ids.userMissB,
           ids.workerA,
           ids.workerB,
         ],

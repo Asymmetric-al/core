@@ -1,9 +1,4 @@
-import {
-  POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
-  POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
-  UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-} from "./action-availability";
+import { legacyCorrectionAvailability } from "./action-availability";
 import {
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
@@ -11,7 +6,6 @@ import {
   requiredCapabilitiesForContributionAction,
 } from "./action-capabilities";
 import { correctionRequiresApproval } from "./approval-policy";
-import { getContributionActionRiskLevel } from "./policy";
 
 import type { ContributionCapability } from "./action-capabilities";
 import type { CorrectionApprovalPolicy } from "./approval-policy";
@@ -70,33 +64,10 @@ function correctionAvailabilityEntry(
   actionType: CorrectionRequestActionType,
   options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry {
-  if (options?.isPostedLineBasedGift === true) {
-    return {
-      actionType,
-      available: false,
-      blockedReason: POSTED_GIFT_MUTATION_UNAVAILABLE_REASON,
-      nextStep: POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP,
-      riskLevel: getContributionActionRiskLevel(actionType),
-    };
-  }
-
-  if (options?.isLineBasedGift === true) {
-    return {
-      actionType,
-      available: false,
-      blockedReason: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON,
-      nextStep: UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP,
-      riskLevel: getContributionActionRiskLevel(actionType),
-    };
-  }
-
-  return {
+  return legacyCorrectionAvailability(
     actionType,
-    available: true,
-    blockedReason: null,
-    nextStep: null,
-    riskLevel: getContributionActionRiskLevel(actionType),
-  };
+    options,
+  ) as CrmGiftInlineActionEntry;
 }
 
 /**

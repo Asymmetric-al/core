@@ -7,8 +7,12 @@ import { repositoryGitEnvironment } from "../git/environment.mjs";
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const LEGACY_COLUMNS = Object.freeze({
-  donors: ["profile_id"],
+  donors: ["profile_id", "missionary_id"],
+  follower_requests: ["missionary_id"],
+  follows: ["missionary_id"],
   missionaries: ["profile_id"],
+  missionary_tasks: ["missionary_id"],
+  posts: ["missionary_id"],
   profiles: ["role", "tenant_id"],
 });
 
@@ -98,7 +102,7 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
       pinned(
         "sql-write",
         "donors",
-        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)",
+        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)",
         ["profile_id"],
       ),
     ],
@@ -108,15 +112,12 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
 ]);
 
 const FK_HINT =
-  /\b(donors_profile_id_fkey|missionaries_profile_id_fkey|profiles_tenant_id_fkey)\b/g;
+  /\b(donors_missionary_id_fkey|donors_profile_id_fkey|follower_requests_missionary_id_fkey|follows_missionary_id_fkey|missionaries_profile_id_fkey|missionary_tasks_missionary_id_fkey|posts_missionary_id_fkey|profiles_tenant_id_fkey)\b/g;
 
 const FK_COLUMN_HINT =
-  /\b(profiles|donors|missionaries)!(profile_id|tenant_id)\b/g;
+  /\b(profiles|donors|missionaries|posts|follows|follower_requests|missionary_tasks)!(profile_id|tenant_id|missionary_id)\b/g;
 
 const ANY_FROM = /\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
-
-const ROW_COLUMN =
-  /(?:\b(new|old)|\(\s*(new|old)\s*\))\s*\.\s*(profile_id|role|tenant_id)\b/gi;
 
 const QUOTED_NAME =
   /(?<![A-Za-z0-9_$\u0080-\uFFFF])[uU]&"((?:[^"]|"")*)"(?:\s*[uU][eE][sS][cC][aA][pP][eE]\s*'((?:[^']|'')*)')?|"([a-z_][a-z0-9_$]*)"/g;
@@ -211,10 +212,22 @@ const SET_OPERATOR = /\b(?:union|intersect|except)(?:\s+(?:all|distinct))?\b/gi;
 const ROOT_SCOPE = Object.freeze({ start: -1, end: Number.POSITIVE_INFINITY });
 
 const LIVE_ON_LEGACY_TABLE = Object.freeze({
-  tenant_id: ["donors", "missionaries"],
+  tenant_id: [
+    "donors",
+    "follower_requests",
+    "follows",
+    "missionaries",
+    "missionary_tasks",
+    "posts",
+  ],
 });
 
 const BARE_COLUMNS = [...new Set(Object.values(LEGACY_COLUMNS).flat())];
+
+const ROW_COLUMN = new RegExp(
+  `(?:\\b(new|old)|\\(\\s*(new|old)\\s*\\))\\s*\\.\\s*(${BARE_COLUMNS.join("|")})\\b`,
+  "gi",
+);
 
 const BARE_COLUMN = new RegExp(
   `(?<![\\w.$"])(?<!\\.\\s+)(?<!\\bas\\s+)(${BARE_COLUMNS.join("|")})(?![\\w$"])(?!\\s*(?:=>|:=))`,
@@ -320,10 +333,6 @@ const BODY_TARGET = new RegExp(
   `${SQL_GAP}(table|insert\\s+into|update|delete\\s+from)\\s+${RELATION}`,
   "iy",
 );
-
-function columnPattern(table) {
-  return new RegExp(`\\b(${LEGACY_COLUMNS[table].join("|")})\\b`);
-}
 
 function lineFinder(text) {
   const starts = [0];
@@ -902,15 +911,54 @@ function chainFrom(text, start) {
   return text.slice(start, i);
 }
 
-function legacyInChain(chain, table) {
-  const column = columnPattern(table);
-  const literals = chain.match(CHAIN_LITERAL) ?? [];
+const EMBED_HEADER =
+  /(?<![A-Za-z0-9_.])(?:[A-Za-z_]\w*\s*:\s*)?[A-Za-z_]\w*(?:\s*!\s*[A-Za-z_]\w*)*\s*$/;
 
-  const keyed = new RegExp(
-    `[{,]\\s*["']?(${LEGACY_COLUMNS[table].join("|")})["']?\\s*:`,
-  );
+const SELECT_EMBED_HEAD = new RegExp(
+  `(?<![A-Za-z0-9_!.])(${TABLES})(?:![A-Za-z_]\\w*)*\\s*\\(`,
+  "g",
+);
 
-  return literals.some((literal) => column.test(literal)) || keyed.test(chain);
+const HINTED_EMBED_HEAD = new RegExp(
+  `(?<![A-Za-z0-9_!.])(${TABLES})(?:![A-Za-z_]\\w*)+\\s*\\(`,
+  "g",
+);
+
+function stripSelectEmbeds(text) {
+  let out = "";
+  let i = 0;
+
+  while (i < text.length) {
+    if (text[i] !== "(") {
+      out += text[i];
+      i += 1;
+      continue;
+    }
+
+    let depth = 1;
+    let j = i + 1;
+
+    while (j < text.length && depth > 0) {
+      if (text[j] === "(") {
+        depth += 1;
+      } else if (text[j] === ")") {
+        depth -= 1;
+      }
+
+      j += 1;
+    }
+
+    const tail = out.slice(Math.max(0, out.length - 256));
+    const header = EMBED_HEADER.exec(tail);
+
+    if (header) {
+      out = `${out.slice(0, out.length - header[0].length)} `;
+    }
+
+    i = j;
+  }
+
+  return out;
 }
 
 function chainCalls(chain) {
@@ -966,7 +1014,10 @@ function chainUses(chain, table) {
     const found = new Set();
 
     for (const literal of call.match(CHAIN_LITERAL) ?? []) {
-      for (const match of literal.matchAll(column)) {
+      const inspected =
+        method === "select" ? stripSelectEmbeds(literal.slice(1, -1)) : literal;
+
+      for (const match of inspected.matchAll(column)) {
         found.add(match[1]);
       }
     }
@@ -981,6 +1032,109 @@ function chainUses(chain, table) {
   }
 
   return uses;
+}
+
+function legacyInChain(chain, table) {
+  return chainUses(chain, table).length > 0;
+}
+
+function jsLiterals(code) {
+  const literals = [];
+  let i = 0;
+
+  while (i < code.length) {
+    const quote = code[i];
+
+    if (quote !== "'" && quote !== '"' && quote !== "`") {
+      i += 1;
+      continue;
+    }
+
+    const inSelect = /\.select\s*\(\s*$/.test(
+      code.slice(Math.max(0, i - 32), i),
+    );
+
+    let content = "";
+    let j = i + 1;
+
+    while (j < code.length && code[j] !== quote) {
+      if (code[j] === "\\") {
+        content += "  ";
+        j += 2;
+      } else if (quote === "`" && code[j] === "$" && code[j + 1] === "{") {
+        let depth = 0;
+        let k = j + 1;
+
+        for (; k < code.length; k += 1) {
+          if (code[k] === "{") {
+            depth += 1;
+          }
+
+          if (code[k] === "}" && --depth === 0) {
+            break;
+          }
+        }
+
+        content += blank(code.slice(j, k + 1));
+        j = k + 1;
+      } else {
+        content += code[j];
+        j += 1;
+      }
+    }
+
+    literals.push({ content, inSelect, start: i });
+    i = j + 1;
+  }
+
+  return literals;
+}
+
+function embedFindings(code) {
+  const findings = [];
+
+  for (const literal of jsLiterals(code)) {
+    const pattern = literal.inSelect ? SELECT_EMBED_HEAD : HINTED_EMBED_HEAD;
+
+    for (const match of literal.content.matchAll(pattern)) {
+      const table = match[1];
+      const open = match.index + match[0].length - 1;
+      let depth = 1;
+      let close = open + 1;
+
+      while (close < literal.content.length && depth > 0) {
+        if (literal.content[close] === "(") {
+          depth += 1;
+        } else if (literal.content[close] === ")") {
+          depth -= 1;
+        }
+
+        close += 1;
+      }
+
+      const inner = stripSelectEmbeds(
+        literal.content.slice(open + 1, depth === 0 ? close - 1 : close),
+      );
+
+      const column = new RegExp(
+        `\\b(${LEGACY_COLUMNS[table].join("|")})\\b(?!\\s*:)`,
+        "g",
+      );
+
+      const uses = [...new Set([...inner.matchAll(column)].map((m) => m[1]))];
+
+      if (uses.length > 0) {
+        findings.push({
+          index: literal.start + 1 + match.index,
+          kind: "embed",
+          table,
+          uses,
+        });
+      }
+    }
+  }
+
+  return findings;
 }
 
 function helperRoots(text) {
@@ -2418,11 +2572,18 @@ function columnHintFindings(text) {
   for (const match of text.matchAll(FK_COLUMN_HINT)) {
     const [hint, target, column] = match;
 
-    if (target === "profiles" && column === "profile_id") {
+    if (
+      target === "profiles" &&
+      (column === "profile_id" || column === "missionary_id")
+    ) {
       const parent =
         embedParent(text, match.index) ?? chainTable(text, match.index);
 
-      if (parent === "donors" || parent === "missionaries") {
+      if (
+        parent &&
+        isLegacyTable(parent) &&
+        LEGACY_COLUMNS[parent].includes(column)
+      ) {
         findings.push({ index: match.index, kind: "fk-hint", table: parent });
       }
     } else if (LEGACY_COLUMNS[target].includes(column)) {
@@ -3433,11 +3594,11 @@ export function scanText(relativePath, text, options = {}) {
   }
 
   if (!sql) {
-    findings.push(...columnHintFindings(code));
-  }
-
-  if (!sql) {
-    findings.push(...chainFindings(code));
+    findings.push(
+      ...columnHintFindings(code),
+      ...chainFindings(code),
+      ...embedFindings(code),
+    );
   }
 
   findings.push(

@@ -44,15 +44,6 @@ export {
   type CrmPostLinkInput,
 } from "./crm-post-state";
 
-export {
-  createContributionCorrectionRequestInSupabase,
-  decideContributionCorrectionRequest,
-  loadContributionCorrectionRequest,
-  loadCorrectionApprovalPolicy,
-  type ContributionCorrectionRequest,
-  type CorrectionRequestStatus,
-} from "./correction-requests";
-
 export { buildContributionDetail } from "./detail-read-model";
 
 export {
@@ -94,7 +85,7 @@ export {
 } from "./notifications/templates";
 
 export {
-  applyContributionCorrection,
+  loadCorrectionApprovalPolicy,
   loadReceiptDeliveryContext,
 } from "./operations";
 

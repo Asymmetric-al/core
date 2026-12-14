@@ -149,10 +149,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [TA, ids.dDonor],
           )
         : fx.db!.query(
-            `insert into public.follows (tenant_id, donor_id, missionary_id, ministry_assignment_id, status)
-             values ($1, $2, $3, $4, $5)
-             on conflict (donor_id, missionary_id) do update set status = excluded.status, ministry_assignment_id = excluded.ministry_assignment_id`,
-            [TA, ids.dDonor, user.missionary, ids.mi, status],
+            `insert into public.follows (tenant_id, donor_id, ministry_assignment_id, status)
+             values ($1, $2, $3, $4)
+             on conflict (donor_id, ministry_assignment_id) do update set status = excluded.status`,
+            [TA, ids.dDonor, ids.mi, status],
           );
 
     const versionOf = async (post: string) =>
@@ -638,7 +638,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("7a: each comment reader's embed answers the same rows through the composite key as through the single-column key it replaces", async () => {
       const post = (
         await fx.db!.query(
-          "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
+          "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
           [TA, user.missionary, ids.mi],
         )
       ).rows[0]!.id as string;
@@ -714,10 +714,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("11: a reviewer who is not the author reads the organization's hidden and flagged updates through Mission Control's route and counts them, and reads no draft", async () => {
       const inserted = await fx.db!.query<{ id: string; status: string }>(
-        `insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, author_user_id, title, content, status, visibility)
-         values ($1, $2, $3, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
-                ($1, $2, $3, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
-                ($1, $2, $3, $2, 'Still a draft', 'Body', 'draft', 'public')
+        `insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility)
+         values ($1, $3, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
+                ($1, $3, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
+                ($1, $3, $2, 'Still a draft', 'Body', 'draft', 'public')
          returning id, status`,
         [TA, user.missionary, ids.mi],
       );
