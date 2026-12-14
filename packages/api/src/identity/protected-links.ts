@@ -1,4 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
+import type { NullableRpcArgs, RpcFunctionName } from "@asym/database/types";
 
 export class ProtectedLinksUnavailableError extends Error {
   constructor() {
@@ -33,9 +35,9 @@ const base64Bytes = (value: unknown): Buffer | null =>
 const text = (value: unknown): string | null =>
   typeof value === "string" && value !== "" ? value : null;
 
-async function callLinks(
-  name: string,
-  args: Record<string, unknown>,
+async function callLinks<FnName extends RpcFunctionName>(
+  name: FnName,
+  args: NullableRpcArgs<FnName>,
 ): Promise<unknown> {
   const { client } = getAdminClient();
 
@@ -44,7 +46,7 @@ async function callLinks(
   }
 
   try {
-    const { data, error } = await client.rpc(name, args);
+    const { data, error } = await client.rpc(name, rpcArgs(name, args));
 
     if (error) {
       throw new ProtectedLinksUnavailableError();
@@ -56,9 +58,9 @@ async function callLinks(
   }
 }
 
-async function answerOf(
-  name: string,
-  args: Record<string, unknown>,
+async function answerOf<FnName extends RpcFunctionName>(
+  name: FnName,
+  args: NullableRpcArgs<FnName>,
 ): Promise<Record<string, unknown>> {
   const data = await callLinks(name, args);
 
@@ -80,24 +82,27 @@ export async function issueProtectedLink(link: {
   sealedCredential: Buffer;
   lifetimeSeconds: number;
 }): Promise<{ host: string; expiresAt: string } | null> {
-  const answer = await answerOf(
+  const common = {
+    p_surface: link.surface,
+    p_kind: link.kind,
+    p_recipient_user_id: link.recipientUserId,
+    p_recipient_email: link.recipientEmail,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_lifetime_seconds: link.lifetimeSeconds,
+  };
+
+  const answer =
     "site" in link.anchor
-      ? "issue_site_protected_link"
-      : "issue_membership_protected_link",
-    {
-      ...("site" in link.anchor
-        ? { p_site_id: link.anchor.site }
-        : { p_membership_id: link.anchor.membership }),
-      p_surface: link.surface,
-      p_kind: link.kind,
-      p_recipient_user_id: link.recipientUserId,
-      p_recipient_email: link.recipientEmail,
-      p_selector: link.selector,
-      p_verifier_digest: bytea(link.verifierDigest),
-      p_sealed_credential: bytea(link.sealedCredential),
-      p_lifetime_seconds: link.lifetimeSeconds,
-    },
-  );
+      ? await answerOf("issue_site_protected_link", {
+          p_site_id: link.anchor.site,
+          ...common,
+        })
+      : await answerOf("issue_membership_protected_link", {
+          p_membership_id: link.anchor.membership,
+          ...common,
+        });
 
   if (answer.issued !== true) {
     return null;
@@ -618,19 +623,19 @@ export async function admitLinkRecipient(
           p_surface: surface,
           p_email: email,
         })
-      : await callLinks(
-          "site" in anchor
-            ? "admit_site_link_recipient"
-            : "admit_membership_link_recipient",
-          {
-            ...("site" in anchor
-              ? { p_site_id: anchor.site }
-              : { p_membership_id: anchor.membership }),
+      : "site" in anchor
+        ? await callLinks("admit_site_link_recipient", {
+            p_site_id: anchor.site,
             p_surface: surface,
             p_kind: kind,
             p_email: email,
-          },
-        );
+          })
+        : await callLinks("admit_membership_link_recipient", {
+            p_membership_id: anchor.membership,
+            p_surface: surface,
+            p_kind: kind,
+            p_email: email,
+          });
 
   return answer === true;
 }

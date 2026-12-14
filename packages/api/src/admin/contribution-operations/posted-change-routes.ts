@@ -1,4 +1,5 @@
 import { requireCapability } from "@asym/auth/context";
+import { toJsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -144,7 +145,7 @@ export const postedChangesPOST = withOperation(
             p_gift_id: body.giftId,
             p_command: body.key,
             p_action: body.action,
-            p_proposal: body.proposal,
+            p_proposal: toJsonObject(body.proposal),
             p_revision: body.revision,
             p_reason: body.reason,
             p_confirmed: body.confirmed,

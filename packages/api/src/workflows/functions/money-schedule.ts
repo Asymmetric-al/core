@@ -97,6 +97,16 @@ function objectId(value: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 
+function listedCreated(item: Record<string, unknown>): number {
+  if (typeof item.created !== "number") {
+    throw new Error(
+      `provider_listing_malformed ${String(item.object)} ${String(item.id)} has no creation time`,
+    );
+  }
+
+  return item.created;
+}
+
 function providerRefund(refund: Record<string, unknown>): ProviderRefund {
   return {
     id: String(refund.id),
@@ -105,7 +115,7 @@ function providerRefund(refund: Record<string, unknown>): ProviderRefund {
     amount: asListed(refund.amount),
     currency: String(refund.currency),
     payment_intent: objectId(refund.payment_intent),
-    created: asListed(refund.created),
+    created: listedCreated(refund),
   };
 }
 
@@ -118,7 +128,7 @@ function providerDispute(dispute: Record<string, unknown>): ProviderDispute {
     currency: String(dispute.currency),
     payment_intent: objectId(dispute.payment_intent),
     livemode: dispute.livemode as boolean,
-    created: asListed(dispute.created),
+    created: listedCreated(dispute),
   };
 }
 
@@ -206,27 +216,30 @@ export function scheduleRpc(): MoneyScheduleRpc {
   };
 }
 
-function scheduleRuntime() {
-  return {
-    rpc: scheduleRpc(),
-    paymentAdapter: () => createStripePaymentAdapter({ secretKey: testKey() }),
-  };
-}
+const createSchedulePaymentAdapter = () =>
+  createStripePaymentAdapter({ secretKey: testKey() });
 
 async function runWithAdminClient() {
   return await runMoneySchedule({
-    ...scheduleRuntime(),
+    rpc: scheduleRpc(),
+    paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
   });
 }
 
 export async function sendFirstPayment(operationId: string) {
-  return await sendOneOperation(scheduleRuntime(), operationId);
+  return await sendOneOperation(
+    { rpc: scheduleRpc(), paymentAdapter: createSchedulePaymentAdapter },
+    operationId,
+  );
 }
 
 export async function sendCancelPayment(operationId: string) {
-  await sendOneOperation(scheduleRuntime(), operationId);
+  await sendOneOperation(
+    { rpc: scheduleRpc(), paymentAdapter: createSchedulePaymentAdapter },
+    operationId,
+  );
 }
 
 export const REPEAT_READ_DEADLINE_MS = 5000;

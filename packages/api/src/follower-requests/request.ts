@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -36,14 +37,17 @@ function createDecisionHandler(operation: "update" | "delete") {
       const requestUuid = requireRouteUuid(requestId);
 
       const { data, error } = await sessionClient
-        .rpc("decide_follower_request", {
-          p_tenant_id: scope.tenantId,
-          p_operation: operation,
-          p_request_id: requestUuid,
-          p_status: input?.status ?? null,
-          p_access_level:
-            level === "comment" || level === "view" ? level : null,
-        })
+        .rpc(
+          "decide_follower_request",
+          rpcArgs("decide_follower_request", {
+            p_tenant_id: scope.tenantId,
+            p_operation: operation,
+            p_request_id: requestUuid,
+            p_status: input?.status ?? null,
+            p_access_level:
+              level === "comment" || level === "view" ? level : null,
+          }),
+        )
         .select(
           operation === "delete"
             ? "id"

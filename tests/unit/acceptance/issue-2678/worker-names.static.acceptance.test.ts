@@ -1078,6 +1078,7 @@ function sourceFiles(): string[] {
     .filter((file) => /\.[cm]?[jt]sx?$/.test(file))
     .filter((file) => !/(?:^|\/)(?:tests?|__tests__)\//.test(file))
     .filter((file) => !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file))
+    .filter((file) => file !== "packages/database/types/supabase.generated.ts")
     .filter((file) => !MISSION_CONTROL.some((re) => re.test(file)));
 }
 

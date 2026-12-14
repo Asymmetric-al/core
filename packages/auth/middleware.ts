@@ -7,6 +7,7 @@ import {
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import type { SupabasePublicConfig } from "@asym/database/supabase/config";
+import type { Database, UserRole } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -101,7 +102,6 @@ import {
 
 import type { AssignmentRpcClient } from "./principal/reader";
 import type { ActiveAssignment, RoleClass } from "./principal/types";
-import type { UserRole } from "@asym/database/types";
 
 export interface AuthMiddlewareOptions {
   publicRoutes?: string[];
@@ -721,7 +721,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       },
     });
 
-    const supabase = createServerClient(url, key, session.options);
+    const supabase = createServerClient<Database>(url, key, session.options);
 
     const {
       data: { user },

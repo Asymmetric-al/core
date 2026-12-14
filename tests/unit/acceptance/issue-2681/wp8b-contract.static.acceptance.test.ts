@@ -359,7 +359,13 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       }
     }
 
-    const found = files.split("\n").filter(Boolean);
+    const found = files
+      .split("\n")
+      .filter(
+        (file) =>
+          Boolean(file) &&
+          file !== "packages/database/types/supabase.generated.ts",
+      );
 
     const postingCommands = readFileSync(
       "packages/api/src/admin/contributions/posting-commands.ts",

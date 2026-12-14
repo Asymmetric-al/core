@@ -16,6 +16,7 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 function createMemoryAuditIdentity(auth: AuthenticatedContext) {
   return createAdminEveAuditIdentity(auth, {
@@ -28,9 +29,9 @@ function identityParams(auth: AuthenticatedContext) {
 
   return {
     p_actor_id: identity.actorId,
-    p_actor_profile_id: identity.actorProfileId,
-    p_actor_role: identity.actorRole,
-    p_tenant_id: identity.tenantId,
+    p_actor_profile_id: identity.actorProfileId ?? null,
+    p_actor_role: identity.actorRole ?? null,
+    p_tenant_id: identity.tenantId ?? null,
     p_initiator_type: identity.initiatorType,
     p_initiator_id: identity.initiatorId,
   };
@@ -177,15 +178,18 @@ export async function createEveAdminMemory(input: {
         },
       )
     : input.supabaseAdmin
-      ? await input.supabaseAdmin.rpc("create_eve_admin_memory", {
-          p_scope_type: "admin_private",
-          p_category: input.category,
-          p_title: input.title,
-          p_content: input.content,
-          p_source: input.source,
-          p_audit_id: crypto.randomUUID(),
-          ...identityParams(input.auth),
-        })
+      ? await input.supabaseAdmin.rpc(
+          "create_eve_admin_memory",
+          rpcArgs("create_eve_admin_memory", {
+            p_scope_type: "admin_private",
+            p_category: input.category,
+            p_title: input.title,
+            p_content: input.content,
+            p_source: input.source,
+            p_audit_id: crypto.randomUUID(),
+            ...identityParams(input.auth),
+          }),
+        )
       : {
           data: null,
           error: { message: "Eve admin memory store client is unavailable." },
@@ -251,15 +255,18 @@ export async function updateEveAdminMemory(input: {
         },
       )
     : input.supabaseAdmin
-      ? await input.supabaseAdmin.rpc("update_eve_admin_memory", {
-          p_entry_id: input.entryId,
-          p_expected_version: input.expectedVersion,
-          p_category: input.category,
-          p_title: input.title,
-          p_content: input.content,
-          p_audit_id: crypto.randomUUID(),
-          ...identityParams(input.auth),
-        })
+      ? await input.supabaseAdmin.rpc(
+          "update_eve_admin_memory",
+          rpcArgs("update_eve_admin_memory", {
+            p_entry_id: input.entryId,
+            p_expected_version: input.expectedVersion,
+            p_category: input.category,
+            p_title: input.title,
+            p_content: input.content,
+            p_audit_id: crypto.randomUUID(),
+            ...identityParams(input.auth),
+          }),
+        )
       : {
           data: null,
           error: { message: "Eve admin memory store client is unavailable." },
@@ -306,12 +313,15 @@ export async function deleteEveAdminMemory(input: {
         },
       )
     : input.supabaseAdmin
-      ? await input.supabaseAdmin.rpc("delete_eve_admin_memory", {
-          p_entry_id: input.entryId,
-          p_expected_version: input.expectedVersion,
-          p_audit_id: crypto.randomUUID(),
-          ...identityParams(input.auth),
-        })
+      ? await input.supabaseAdmin.rpc(
+          "delete_eve_admin_memory",
+          rpcArgs("delete_eve_admin_memory", {
+            p_entry_id: input.entryId,
+            p_expected_version: input.expectedVersion,
+            p_audit_id: crypto.randomUUID(),
+            ...identityParams(input.auth),
+          }),
+        )
       : { error: { message: "Eve admin memory store client is unavailable." } };
 
   if (error) {
@@ -337,12 +347,15 @@ export async function setEveAdminMemoryAutoSave(input: {
         },
       )
     : input.supabaseAdmin
-      ? await input.supabaseAdmin.rpc("set_eve_admin_memory_auto_save", {
-          p_category: input.category,
-          p_enabled: input.enabled,
-          p_audit_id: crypto.randomUUID(),
-          ...identityParams(input.auth),
-        })
+      ? await input.supabaseAdmin.rpc(
+          "set_eve_admin_memory_auto_save",
+          rpcArgs("set_eve_admin_memory_auto_save", {
+            p_category: input.category,
+            p_enabled: input.enabled,
+            p_audit_id: crypto.randomUUID(),
+            ...identityParams(input.auth),
+          }),
+        )
       : { error: { message: "Eve admin memory store client is unavailable." } };
 
   if (error) {

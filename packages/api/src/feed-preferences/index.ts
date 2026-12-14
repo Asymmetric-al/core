@@ -17,7 +17,7 @@ import {
 import { createRequestSessionClient } from "../shared/request-session-client";
 import type { RequestSessionClient } from "../shared/request-session-client";
 
-import type { DonorFeedPreferences } from "@asym/database/types";
+import type { DonorFeedPreferences, Tables } from "@asym/database/types";
 
 const feedPreferencesUpdateSchema = z.object({
   showOrgPosts: z.boolean().optional(),
@@ -182,7 +182,11 @@ function parseFeedPreferencesUpdate(body: unknown) {
 }
 
 function toFeedPreferencesResponse(
-  preferences: DonorFeedPreferences | null | undefined,
+  preferences:
+    | Tables<"donor_feed_preferences">
+    | DonorFeedPreferences
+    | null
+    | undefined,
 ) {
   return {
     showOrgPosts:

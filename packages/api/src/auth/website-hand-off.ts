@@ -9,6 +9,7 @@ import {
   organizationNameRefusalResponse,
 } from "@asym/auth/organization-name";
 import { createAnonymousClient } from "@asym/database/supabase/server";
+import { rpcArgs } from "@asym/database/types";
 import {
   isReservedPublicPageSlug,
   publicPageFirstSegment,
@@ -173,10 +174,13 @@ async function checkHandOff(
       return { kind: "unavailable" };
     }
 
-    const { data, error } = await client.rpc("check_website_hand_off", {
-      p_site_id: siteId,
-      p_host: host,
-    });
+    const { data, error } = await client.rpc(
+      "check_website_hand_off",
+      rpcArgs("check_website_hand_off", {
+        p_site_id: siteId,
+        p_host: host,
+      }),
+    );
 
     if (error || !Array.isArray(data)) {
       return { kind: "unavailable" };

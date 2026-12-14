@@ -10,6 +10,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { createServerClient } from "@supabase/ssr";
 
 import type { RequestScope } from "@asym/database/request-scope-headers";
+import type { Database } from "@asym/database/types";
 
 export type RequestSessionClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -83,7 +84,7 @@ export function createBearerSessionClient(
     );
   }
 
-  return createServerClient(url, key, {
+  return createServerClient<Database>(url, key, {
     ...sessionCookieClient(policy, { getAll: () => [] }).options,
     global: {
       headers: {

@@ -30,6 +30,7 @@ import {
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createAnonymousClient } from "@asym/database/supabase/server";
+import type { Database } from "@asym/database/types";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import { unstable_rethrow } from "next/navigation";
@@ -105,11 +106,11 @@ async function createMediaSessionClient(
       throw new ApiHttpError(503, "Media auth unavailable");
     }
 
-    return createServerClient(
+    return createServerClient<Database>(
       url,
       key,
       sessionCookieClient(policy, { getAll: () => requestCookies }).options,
-    ) as unknown as RequestSessionClient;
+    );
   }
 }
 

@@ -18,7 +18,7 @@ import {
 import type {
   MailDependencies,
   MailOutcome,
-  MailRpcClient,
+  MailClient,
 } from "../../../email/gateway";
 import { coreSurfaceOrigin } from "../../../shared/core-surface-origin";
 
@@ -84,7 +84,7 @@ export interface ContributionCorrectionNotificationInput {
   dependencies?: {
     sendEmail?: typeof sendEmail;
     mail?: {
-      client: MailRpcClient;
+      client: MailClient;
       evaluateConsent: MailDependencies["evaluateConsent"];
     };
     logNotificationEvent?: (
