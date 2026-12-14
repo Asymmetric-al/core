@@ -4343,6 +4343,12 @@ describe.skipIf(!ADMIN_URL)(
     const WP5_EXPAND_READERS_D18 =
       "D-18, AL-2681 G1 and AL-2678 WP5-Expand: unwind G1 and verify the WP5 donor list and search readers before restoring their WP8b-2b bodies.";
 
+    const EFFECTIVE_READERS_FILE =
+      "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";
+
+    const EFFECTIVE_READERS_D18 =
+      "D-18, AL-2681: verify the live keyed line reader, then unwind the keyed effective view and fee readers before checking the staff-action reader bodies.";
+
     const approveBody = (file: string) => {
       const s = readFileSync(resolve(process.cwd(), file), "utf-8");
 
@@ -4499,7 +4505,7 @@ describe.skipIf(!ADMIN_URL)(
       180_000,
     );
 
-    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18})`, () =>
+    it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${EFFECTIVE_READERS_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -4716,6 +4722,26 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimCheckDown).toHaveLength(1);
         await db.query(claimCheckDown[0]!);
+
+        const effectiveReadersDown = readFileSync(
+          resolve(process.cwd(), EFFECTIVE_READERS_FILE),
+          "utf-8",
+        )
+          .match(
+            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
+          )?.[1]
+          ?.replaceAll(/^-- ?/gm, "");
+
+        expect(effectiveReadersDown).toBeTruthy();
+
+        const liveLineReader = await fnState(
+          "public.line_based_gift_lines(uuid,uuid[])",
+        );
+
+        expect(liveLineReader.definition).toContain(
+          laterBody(EFFECTIVE_READERS_FILE, lineReader),
+        );
+        await db.query(effectiveReadersDown!);
         const signatures = [...addedFns, ...restored.map(({ sig }) => sig)];
 
         for (const [qualifiedName, expectedBody] of expectedReaders) {

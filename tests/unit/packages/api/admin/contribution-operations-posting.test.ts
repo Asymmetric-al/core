@@ -102,6 +102,7 @@ function makeAdminStub(options: {
 }) {
   const auditInserts: Record<string, unknown>[] = [];
   const correctionInserts: Record<string, unknown>[] = [];
+  const requestInserts: Record<string, unknown>[] = [];
 
   const stagedRow = {
     id: STAGED_GIFT_ID,
@@ -233,7 +234,18 @@ function makeAdminStub(options: {
           });
         }
 
-        return makeTableChain({ data: [], error: null });
+        const chain = makeTableChain({ data: [], error: null });
+
+        chain.insert = vi.fn((payload: Record<string, unknown>) => {
+          requestInserts.push(payload);
+
+          return makeTableChain({
+            data: { id: "request-1" },
+            error: null,
+          });
+        });
+
+        return chain;
       }
 
       if (table === "contribution_notification_policies") {
@@ -258,7 +270,7 @@ function makeAdminStub(options: {
     ),
   } as unknown as AdminSupabaseClient;
 
-  return { client, auditInserts, correctionInserts };
+  return { client, auditInserts, correctionInserts, requestInserts };
 }
 
 describe("WP8b PR 2b contribution operations posting and relink commands", () => {
@@ -555,6 +567,64 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_expected_updated_at: STAGED_UPDATED_AT,
       p_reason: "Merged duplicate donor",
     });
+  });
+
+  it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request", async () => {
+    const {
+      client: admin,
+      correctionInserts,
+      requestInserts,
+    } = makeAdminStub({
+      approvalMode: "separation_of_duties",
+    });
+
+    const rpc = vi.fn().mockResolvedValue({
+      data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
+      error: null,
+    });
+
+    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
+    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
+
+    const response = await POST(
+      new NextRequest(
+        "http://localhost/api/admin/contribution-operations/actions",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer caller-jwt",
+          },
+          body: JSON.stringify({
+            contributionId: DONATION_ID,
+            actionType: "donor_relink",
+            sourceSurface: "contribution_hub",
+            expectedStagedGiftUpdatedAt: STAGED_UPDATED_AT,
+            reason: "Merged duplicate donor",
+            confirmationToken: "confirm-relink-sod",
+            payload: { donorId: NEW_DONOR_ID },
+          }),
+        },
+      ),
+    );
+
+    const body = (await response.json()) as {
+      result?: { approvalStatus?: string; correctionRequestId?: string };
+    };
+
+    expect(response.status, JSON.stringify(body)).toBe(200);
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
+      p_tenant_id: TENANT_ID,
+      p_staged_gift_id: STAGED_GIFT_ID,
+      p_donor_id: NEW_DONOR_ID,
+      p_expected_updated_at: STAGED_UPDATED_AT,
+      p_reason: "Merged duplicate donor",
+    });
+    expect(requestInserts).toHaveLength(0);
+    expect(correctionInserts).toHaveLength(1);
+    expect(body.result?.correctionRequestId).toBeUndefined();
+    expect(body.result?.approvalStatus).not.toBe("pending_approval");
   });
 
   it.each([

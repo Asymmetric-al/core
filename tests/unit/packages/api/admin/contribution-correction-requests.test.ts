@@ -730,26 +730,11 @@ describe("decideContributionCorrectionRequest", () => {
     ).toBe(true);
   });
 
-  it("applies approved refund requests despite a stale stored revision (no 409)", async () => {
+  it("applies approved correction requests despite a stale stored revision (no 409)", async () => {
     const state: StubState = { request: pendingRequest(), auditInserts: [] };
-    state.request.action_type = "refund";
-    state.request.payload = { amount: 5000 };
-    state.request.reason = "Donor requested a refund";
-    // Stored at request time and stale by construction: creating the request
-    // inserts a request row and an audit event, both of which change the
-    // detail revision fingerprint before anyone can approve (#265).
     state.request.expected_revision = "revision-at-request-time";
 
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "succeeded",
-      referenceId: "re_1",
-    });
-
-    const dependencies = {
-      ...approverDependencies(state),
-      refundContribution,
-    };
+    const dependencies = approverDependencies(state);
 
     const outcome = await decideContributionCorrectionRequest({
       supabaseAdmin: createStub(state),
@@ -759,26 +744,60 @@ describe("decideContributionCorrectionRequest", () => {
       deciderProfileId: "approver-1",
       deciderCapabilities: [
         "contributions.approve_corrections",
-        "contributions.run_refunds",
+        "contributions.apply_corrections",
       ],
       dependencies,
     });
 
-    // The stale pre-request revision must NOT be replayed into the apply:
-    // the pending-status compare-and-set plus the approver's review are the
-    // concurrency control at apply time.
-    expect(refundContribution).toHaveBeenCalledWith(
+    expect(dependencies.applyCorrection).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId: TENANT_ID,
         contributionId: "donation-1",
-        amount: 5000,
         expectedRevision: null,
-        confirmationToken: `correction-request/${REQUEST_ID}`,
         idempotencyKey: `correction-request-apply/${TENANT_ID}/${REQUEST_ID}`,
       }),
     );
     expect(state.request.status).toBe("approved");
-    expect(outcome.result?.providerOutcome?.status).toBe("succeeded");
+    expect(outcome.result?.adjustmentId).toBe("adj-1");
+  });
+
+  it("refuses approving a stored legacy refund correction request with 410 without mutating status, while rejection still works", async () => {
+    const state: StubState = { request: pendingRequest(), auditInserts: [] };
+    state.request.action_type = "refund";
+    state.request.payload = { amount: 5000 };
+    state.request.reason = "Donor requested a refund";
+
+    const dependencies = approverDependencies(state);
+
+    await expect(
+      decideContributionCorrectionRequest({
+        supabaseAdmin: createStub(state),
+        tenantId: TENANT_ID,
+        requestId: REQUEST_ID,
+        decision: "approve",
+        deciderProfileId: "approver-1",
+        deciderCapabilities: [
+          "contributions.approve_corrections",
+          "contributions.run_refunds",
+        ],
+        dependencies,
+      }),
+    ).rejects.toMatchObject({ status: 410 });
+
+    expect(state.request.status).toBe("pending");
+
+    const rejected = await decideContributionCorrectionRequest({
+      supabaseAdmin: createStub(state),
+      tenantId: TENANT_ID,
+      requestId: REQUEST_ID,
+      decision: "reject",
+      reason: "Use posted gift requests instead",
+      deciderProfileId: "approver-1",
+      deciderCapabilities: ["contributions.approve_corrections"],
+      dependencies,
+    });
+
+    expect(rejected.request.status).toBe("rejected");
   });
 
   it("ignores legacy requester and approver receipt delivery choices on approval", async () => {
@@ -1173,12 +1192,7 @@ describe("decideContributionCorrectionRequest", () => {
       },
     } as unknown as AdminSupabaseClient;
 
-    const refundContribution = vi.fn();
-
-    const dependencies = {
-      ...approverDependencies(state),
-      refundContribution,
-    };
+    const dependencies = approverDependencies(state);
 
     await expect(
       decideContributionCorrectionRequest({
@@ -1197,7 +1211,6 @@ describe("decideContributionCorrectionRequest", () => {
       status: 409,
       message: expect.stringMatching(/in progress/i),
     });
-    expect(refundContribution).not.toHaveBeenCalled();
     expect(state.auditInserts).toEqual([]);
     attemptState = "finalized";
 
@@ -1214,7 +1227,6 @@ describe("decideContributionCorrectionRequest", () => {
       dependencies,
     });
 
-    expect(refundContribution).not.toHaveBeenCalled();
     expect(secondReplay.idempotentReplay).toBe(true);
   });
 

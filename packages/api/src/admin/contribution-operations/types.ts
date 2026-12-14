@@ -85,15 +85,6 @@ export type RefundRecordContext = Pick<
   "actorProfileId" | "sourceSurface" | "stagedGiftId" | "reason"
 >;
 
-export type ContributionRefundExecution = ContributionProviderOutcome & {
-  decisionRecorded?: boolean;
-  executionRecord?: {
-    correctionId: string;
-    auditEventId: string;
-    createdByHolder?: true;
-  };
-};
-
 export interface ContributionProviderOutcome {
   provider: "stripe" | "resend" | "twenty" | "platform";
   status: string;
@@ -249,27 +240,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
     decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
     taskIds?: string[];
   }>;
-  refundContribution?: (input: {
-    recordContext?: RefundRecordContext;
-    tenantId: string;
-    contributionId: string;
-    amount: number;
-    reason: string;
-    confirmationToken: string;
-    expectedRevision?: string | null;
-    idempotencyKey: string;
-    correctionRequestApproval?: CorrectionRequestApprovalContext | null;
-  }) => Promise<ContributionRefundExecution>;
-  /**
-   * Links a provider-accepted pending refund attempt to the correction that
-   * represents it, then immediately reconciles against authoritative provider
-   * state so a terminal transition cannot be missed between insert and link.
-   */
-  linkAndReconcilePendingRefundAttempt?: (input: {
-    tenantId: string;
-    providerReferenceId: string;
-    correctionId: string;
-  }) => Promise<void>;
   appendAuditEvent?: (
     input: ContributionOperationAuditEventInput,
   ) => Promise<string>;
