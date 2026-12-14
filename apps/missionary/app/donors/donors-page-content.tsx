@@ -17,6 +17,28 @@ import { DonorsPageStats } from "./donors-page-stats";
 import { OpenPartnerFromLink } from "./open-partner-from-link";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
+function DonorsPageView() {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.3 }}
+      className="flex flex-col gap-6"
+    >
+      <DonorsPageHeader />
+      <DonorsPageStats />
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </div>
+      <DonorsPageActivityDialogs />
+      <React.Suspense fallback={null}>
+        <OpenPartnerFromLink />
+      </React.Suspense>
+    </motion.div>
+  );
+}
+
 export function DonorsPageContent() {
   const { status } = useDonorsPageViewFields();
   const [rendered, setRendered] = React.useState(false);
@@ -60,27 +82,5 @@ export function DonorsPageContent() {
         </div>
       ) : null}
     </>
-  );
-}
-
-function DonorsPageView() {
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.3 }}
-      className="flex flex-col gap-6"
-    >
-      <DonorsPageHeader />
-      <DonorsPageStats />
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <DonorsPageRoster />
-        <DonorsPageDetail />
-      </div>
-      <DonorsPageActivityDialogs />
-      <React.Suspense fallback={null}>
-        <OpenPartnerFromLink />
-      </React.Suspense>
-    </motion.div>
   );
 }

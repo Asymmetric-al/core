@@ -68,6 +68,8 @@ function RegionCard({
   children: React.ReactNode;
 }) {
   const titleId = React.useId();
+  const hasDescription = Boolean(description);
+  const hasAction = Boolean(action);
 
   return (
     <Card role="region" aria-labelledby={titleId} className={className}>
@@ -75,8 +77,12 @@ function RegionCard({
         <CardTitle>
           <h2 id={titleId}>{title}</h2>
         </CardTitle>
-        {description ? <CardDescription>{description}</CardDescription> : null}
-        {action ? <CardAction className="-mt-1.5">{action}</CardAction> : null}
+        {hasDescription ? (
+          <CardDescription>{description}</CardDescription>
+        ) : null}
+        {hasAction ? (
+          <CardAction className="-mt-1.5">{action}</CardAction>
+        ) : null}
       </CardHeader>
       <CardContent className={contentClassName}>{children}</CardContent>
     </Card>
@@ -154,6 +160,27 @@ export function SupportCard({
       from?.closest('[role="region"]')?.querySelector<HTMLElement>("h2"),
   });
 
+  const goalProgressContent = hasGoal ? (
+    <>
+      <Meter
+        value={covered}
+        max={goalCents ?? 1}
+        aria-label="Monthly support toward your goal"
+        getAriaValueText={() => `${percent}% of your monthly goal`}
+      />
+      <p className="text-sm text-muted-foreground">
+        {stillNeeded === 0
+          ? "You’ve reached your monthly goal."
+          : `${percent}% of your goal · ${formatCents(stillNeeded, goalCurrency)} a month still needed`}
+      </p>
+    </>
+  ) : (
+    <p className="text-sm text-muted-foreground">
+      Goal comparison unavailable: the goal and commitments need the same known
+      currency.
+    </p>
+  );
+
   return (
     <RegionCard
       title="Monthly support"
@@ -178,26 +205,7 @@ export function SupportCard({
               </span>
             </p>
           )}
-          {noCommitments ? null : hasGoal ? (
-            <>
-              <Meter
-                value={covered}
-                max={goalCents ?? 1}
-                aria-label="Monthly support toward your goal"
-                getAriaValueText={() => `${percent}% of your monthly goal`}
-              />
-              <p className="text-sm text-muted-foreground">
-                {stillNeeded === 0
-                  ? "You’ve reached your monthly goal."
-                  : `${percent}% of your goal · ${formatCents(stillNeeded, goalCurrency)} a month still needed`}
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Goal comparison unavailable: the goal and commitments need the
-              same known currency.
-            </p>
-          )}
+          {noCommitments ? null : goalProgressContent}
         </div>
         {!metricsLoading && !metricsCurrency && !metricsFailed ? (
           <p className="text-sm text-muted-foreground">{MONEY_UNAVAILABLE}</p>

@@ -91,13 +91,27 @@ function moveOnce(columns: Columns, event: DragOverEvent): Columns {
   return next;
 }
 
+type DragItemId = NonNullable<DragStartEvent["operation"]["source"]>["id"];
+
+function isStringDragId(id: DragItemId | undefined): id is string {
+  return typeof id === "string";
+}
+
+const TASK_STATUSES: readonly TaskStatus[] = [
+  "not_started",
+  "in_progress",
+  "waiting",
+  "completed",
+  "deferred",
+];
+
 function boardAnnouncements(
   view: () => { tasks: Task[]; committed: Columns; draft: Columns | null },
 ): BoardAnnouncements {
-  const titleOf = (id: unknown) =>
+  const titleOf = (id: DragItemId | undefined) =>
     view().tasks.find((task) => task.id === id)?.title;
 
-  const placeOf = (columns: Columns, id: unknown) => {
+  const placeOf = (columns: Columns, id: DragItemId | undefined) => {
     for (const column of COLUMNS) {
       const list = columns[column.id];
       const index = list.findIndex((task) => task.id === id);
@@ -107,7 +121,7 @@ function boardAnnouncements(
       }
     }
 
-    return undefined;
+    return null;
   };
 
   return {
@@ -122,14 +136,18 @@ function boardAnnouncements(
       const { source, target } = event.operation;
       const { draft } = view();
 
-      if (!source || !target || source.id === target.id || !draft) {
-        return;
+      let announcement: string | undefined;
+
+      if (source && target && source.id !== target.id && draft) {
+        const title = titleOf(source.id);
+        const place = placeOf(moveOnce(draft, event), source.id);
+
+        if (title && place) {
+          announcement = `${title} is in ${place}.`;
+        }
       }
 
-      const title = titleOf(source.id);
-      const place = placeOf(moveOnce(draft, event), source.id);
-
-      return title && place ? `${title} is in ${place}.` : undefined;
+      return announcement;
     },
     dragend({ operation: { source, target }, canceled }) {
       const { committed, draft } = view();
@@ -200,6 +218,11 @@ const SHORT_DAY = new Intl.DateTimeFormat("en-US", {
   day: "numeric",
 });
 
+export interface TaskDueState {
+  label: string;
+  overdue: boolean;
+}
+
 /**
  * How a task's due date reads on the board. Dates are calendar days, so they
  * compare as YYYY-MM-DD strings in local time. Finished tasks are never late.
@@ -208,11 +231,11 @@ export function taskDueState(
   dueDate: string,
   status: string,
   today: Date = new Date(),
-): { label: string; overdue: boolean } {
+): TaskDueState {
   const day = dueDate.slice(0, 10);
   const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-  const [year, month, date] = day.split("-").map(Number);
-  const pretty = SHORT_DAY.format(new Date(year!, (month ?? 1) - 1, date ?? 1));
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const pretty = SHORT_DAY.format(new Date(year, month - 1, date));
   const open = status !== "completed" && status !== "deferred";
 
   if (open && day < todayKey) {
@@ -258,6 +281,298 @@ const COLUMNS: {
   },
 ];
 
+interface KanbanCardProps {
+  task: Task;
+  isOverlay?: boolean;
+  handleRef?: React.Ref<HTMLButtonElement>;
+  completeRef?: React.Ref<HTMLButtonElement>;
+  onEdit?: (task: Task) => void;
+  onComplete?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
+}
+
+function DueBadge({
+  dueDate,
+  status,
+}: {
+  dueDate: string;
+  status: TaskStatus;
+}) {
+  const due = taskDueState(dueDate, status);
+
+  return (
+    <Badge variant={due.overdue ? "destructive-subtle" : "outline"}>
+      <Calendar data-icon="inline-start" aria-hidden />
+      {due.label}
+    </Badge>
+  );
+}
+
+function KanbanCard({
+  task,
+  isOverlay,
+  handleRef,
+  completeRef,
+  onEdit,
+  onComplete,
+}: KanbanCardProps) {
+  return (
+    <div data-drag-overlay={isOverlay}>
+      <Card>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex items-start justify-between gap-2">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              type="button"
+              ref={handleRef}
+              disabled={isOverlay}
+              aria-label={`Move ${task.title}`}
+            >
+              <GripVertical className="size-4" />
+            </Button>
+            <div className="min-w-0 flex-1">
+              <h4
+                className={cn(
+                  "text-sm font-semibold leading-snug text-pretty",
+                  task.status === "completed" &&
+                    "text-muted-foreground line-through",
+                )}
+              >
+                {task.title}
+              </h4>
+            </div>
+            <div className="transition-opacity">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Edit ${task.title}`}
+                onClick={() => onEdit?.(task)}
+              >
+                <MoreHorizontal className="size-4 text-muted-foreground" />
+              </Button>
+            </div>
+          </div>
+
+          {task.description && (
+            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed font-medium">
+              {task.description}
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            {task.priority !== "none" && (
+              <Badge
+                variant={task.priority === "high" ? "destructive" : "secondary"}
+              >
+                {task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}
+              </Badge>
+            )}
+            {task.due_date ? (
+              <DueBadge dueDate={task.due_date} status={task.status} />
+            ) : null}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
+            {/* Long partner names take up to two lines rather than cutting
+                off after one, and the action keeps its full label beside them. */}
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              {task.donor && (
+                <>
+                  <Avatar className="size-5">
+                    <AvatarImage src={task.donor.avatar_url ?? undefined} />
+                    <AvatarFallback>{task.donor.name[0]}</AvatarFallback>
+                  </Avatar>
+                  <span
+                    title={task.donor.name}
+                    className="line-clamp-2 min-w-0 text-xs font-medium text-pretty wrap-break-word text-muted-foreground"
+                  >
+                    {task.donor.name}
+                  </span>
+                </>
+              )}
+            </div>
+
+            {/* Completing a finished task reopens it, so it says so. */}
+            <Button
+              ref={completeRef}
+              variant="ghost"
+              size="xs"
+              onClick={() => onComplete?.(task)}
+              aria-label={
+                task.status === "completed"
+                  ? `Reopen: ${task.title}`
+                  : `Mark done: ${task.title}`
+              }
+            >
+              {task.status === "completed" ? "Reopen" : "Mark done"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function SortableKanbanCard({
+  task,
+  index,
+  group,
+  transition,
+  registerHandle,
+  registerCompleteButton,
+  onEdit,
+  onComplete,
+  onDelete,
+}: KanbanCardProps & {
+  index: number;
+  group: TaskStatus;
+  transition: SortableTransition | null;
+  registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
+  registerCompleteButton: (
+    taskId: string,
+    element: HTMLButtonElement | null,
+  ) => void;
+}) {
+  const { ref, handleRef, isDragging } = useSortable({
+    id: task.id,
+    index,
+    group,
+    type: "task",
+    accept: "task",
+    transition,
+    plugins: controlledSortablePlugins,
+  });
+
+  const setHandle = React.useCallback(
+    (element: HTMLButtonElement | null) => {
+      handleRef(element);
+      registerHandle(task.id, element);
+    },
+    [handleRef, registerHandle, task.id],
+  );
+
+  const setCompleteButton = React.useCallback(
+    (element: HTMLButtonElement | null) =>
+      registerCompleteButton(task.id, element),
+    [registerCompleteButton, task.id],
+  );
+
+  return (
+    <div
+      ref={ref}
+      className={cn("group select-none", isDragging && "opacity-50")}
+    >
+      <KanbanCard
+        task={task}
+        handleRef={setHandle}
+        completeRef={setCompleteButton}
+        onEdit={onEdit}
+        onComplete={onComplete}
+        onDelete={onDelete}
+      />
+    </div>
+  );
+}
+
+interface KanbanColumnProps {
+  id: TaskStatus;
+  title: string;
+  icon: React.ElementType;
+  color: string;
+  tasks: Task[];
+  transition: SortableTransition | null;
+  registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
+  registerCompleteButton: (
+    taskId: string,
+    element: HTMLButtonElement | null,
+  ) => void;
+  onEditTask: (task: Task) => void;
+  onCompleteTask: (task: Task) => void;
+  onDeleteTask: (task: Task) => void;
+  onCreateTask?: (status: TaskStatus) => void;
+}
+
+function KanbanColumn({
+  id,
+  title,
+  icon: Icon,
+  color,
+  tasks,
+  transition,
+  registerHandle,
+  registerCompleteButton,
+  onEditTask,
+  onCompleteTask,
+  onDeleteTask,
+  onCreateTask,
+}: KanbanColumnProps) {
+  const { ref } = useDroppable({
+    id,
+    accept: "task",
+    collisionPriority: CollisionPriority.Low,
+  });
+
+  return (
+    <section
+      aria-label={title}
+      // From xl the four columns share the width so Done is not clipped at
+      // laptop widths; narrower screens keep fixed columns and scroll.
+      className="flex h-full w-80 max-w-full shrink-0 flex-col xl:w-auto xl:min-w-52 xl:flex-1"
+    >
+      <div className="flex items-center justify-between mb-4 px-2">
+        <div className="flex items-center gap-2">
+          <div className={cn("p-2 rounded-xl", color)}>
+            <Icon className="size-4" />
+          </div>
+          <h3
+            aria-label={`${title} ${tasks.length}`}
+            className="text-sm font-semibold text-foreground"
+          >
+            {title}
+            <span className="ml-2 text-muted-foreground font-semibold">
+              {tasks.length}
+            </span>
+          </h3>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Add task to ${title}`}
+          onClick={() => onCreateTask?.(id)}
+        >
+          <Plus className="size-4 text-muted-foreground" />
+        </Button>
+      </div>
+
+      <div
+        ref={ref}
+        className="group flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-muted/30 p-2"
+      >
+        {tasks.map((task, index) => (
+          <SortableKanbanCard
+            key={task.id}
+            task={task}
+            index={index}
+            group={id}
+            transition={transition}
+            registerHandle={registerHandle}
+            registerCompleteButton={registerCompleteButton}
+            onEdit={onEditTask}
+            onComplete={onCompleteTask}
+            onDelete={onDeleteTask}
+          />
+        ))}
+        {tasks.length === 0 && (
+          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+            Drop tasks here
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 interface TaskKanbanBoardProps {
   tasks: Task[];
   onMoveTask: (
@@ -266,9 +581,17 @@ interface TaskKanbanBoardProps {
     newIndex: number,
   ) => Promise<boolean>;
   onEditTask: (task: Task) => void;
-  onCompleteTask: (task: Task) => void | Promise<boolean>;
+  onCompleteTask: ((task: Task) => void) | ((task: Task) => Promise<boolean>);
   onDeleteTask: (task: Task) => void;
   onCreateTask?: (status: TaskStatus) => void;
+}
+
+function logTaskMoveError(cause: unknown) {
+  console.error("Failed to move task:", cause);
+}
+
+function logTaskCompleteError(cause: unknown) {
+  console.error("Failed to complete task:", cause);
 }
 
 export function TaskKanbanBoard({
@@ -344,7 +667,7 @@ export function TaskKanbanBoard({
       grouped[task.status]?.push(task);
     }
 
-    for (const status of Object.keys(grouped) as TaskStatus[]) {
+    for (const status of TASK_STATUSES) {
       grouped[status].sort((a, b) => a.sort_key - b.sort_key);
     }
 
@@ -508,7 +831,7 @@ export function TaskKanbanBoard({
       draft?.[column.id].some((task) => task.id === activeId),
     )?.id;
 
-    if (typeof activeId !== "string" || !activeTask || !draft || !status) {
+    if (!isStringDragId(activeId) || !activeTask || !draft || !status) {
       resetDraft();
 
       return;
@@ -546,6 +869,14 @@ export function TaskKanbanBoard({
     }
   }
 
+  function onBoardDragEnd(event: DragEndEvent) {
+    handleDragEnd(event).catch(logTaskMoveError);
+  }
+
+  function handleCompleteTask(task: Task) {
+    completeTask(task).catch(logTaskCompleteError);
+  }
+
   return (
     <DragDropProvider
       sensors={DRAG_SENSORS}
@@ -558,14 +889,13 @@ export function TaskKanbanBoard({
         const keyboard = event.nativeEvent instanceof KeyboardEvent;
         movedFocus.current = null;
         setKeyboardInteraction(keyboard);
+        const sourceId = event.operation.source?.id;
         keyboardSourceId.current =
-          keyboard && typeof event.operation.source?.id === "string"
-            ? event.operation.source.id
-            : null;
+          keyboard && isStringDragId(sourceId) ? sourceId : null;
         showDraft(tasksByStatus);
       }}
       onDragOver={handleDragOver}
-      onDragEnd={handleDragEnd}
+      onDragEnd={onBoardDragEnd}
     >
       <div className="task-board-height flex min-h-125 items-start gap-4 overflow-x-auto pb-4">
         {COLUMNS.map((column) => (
@@ -580,7 +910,7 @@ export function TaskKanbanBoard({
             registerHandle={registerHandle}
             registerCompleteButton={registerCompleteButton}
             onEditTask={onEditTask}
-            onCompleteTask={completeTask}
+            onCompleteTask={handleCompleteTask}
             onDeleteTask={onDeleteTask}
             onCreateTask={onCreateTask}
           />
@@ -597,301 +927,11 @@ export function TaskKanbanBoard({
               aria-hidden="true"
               className={cn("w-full", transition && "rotate-2 scale-105")}
             >
-              <KanbanCard
-                task={task}
-                isOverlay
-                onEdit={() => {}}
-                onComplete={() => {}}
-                onDelete={() => {}}
-              />
+              <KanbanCard task={task} isOverlay />
             </div>
           ) : null;
         }}
       </DragOverlay>
     </DragDropProvider>
-  );
-}
-
-interface KanbanColumnProps {
-  id: TaskStatus;
-  title: string;
-  icon: React.ElementType;
-  color: string;
-  tasks: Task[];
-  transition: SortableTransition | null;
-  registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
-  registerCompleteButton: (
-    taskId: string,
-    element: HTMLButtonElement | null,
-  ) => void;
-  onEditTask: (task: Task) => void;
-  onCompleteTask: (task: Task) => void;
-  onDeleteTask: (task: Task) => void;
-  onCreateTask?: (status: TaskStatus) => void;
-}
-
-function KanbanColumn({
-  id,
-  title,
-  icon: Icon,
-  color,
-  tasks,
-  transition,
-  registerHandle,
-  registerCompleteButton,
-  onEditTask,
-  onCompleteTask,
-  onDeleteTask,
-  onCreateTask,
-}: KanbanColumnProps) {
-  const { ref } = useDroppable({
-    id,
-    accept: "task",
-    collisionPriority: CollisionPriority.Low,
-  });
-
-  return (
-    <section
-      aria-label={title}
-      // From xl the four columns share the width so Done is not clipped at
-      // laptop widths; narrower screens keep fixed columns and scroll.
-      className="flex h-full w-80 max-w-full shrink-0 flex-col xl:w-auto xl:min-w-52 xl:flex-1"
-    >
-      <div className="flex items-center justify-between mb-4 px-2">
-        <div className="flex items-center gap-2">
-          <div className={cn("p-2 rounded-xl", color)}>
-            <Icon className="size-4" />
-          </div>
-          <h3
-            aria-label={`${title} ${tasks.length}`}
-            className="text-sm font-semibold text-foreground"
-          >
-            {title}
-            <span className="ml-2 text-muted-foreground font-semibold">
-              {tasks.length}
-            </span>
-          </h3>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Add task to ${title}`}
-          onClick={() => onCreateTask?.(id)}
-        >
-          <Plus className="size-4 text-muted-foreground" />
-        </Button>
-      </div>
-
-      <div
-        ref={ref}
-        className="group flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-muted/30 p-2"
-      >
-        {tasks.map((task, index) => (
-          <SortableKanbanCard
-            key={task.id}
-            task={task}
-            index={index}
-            group={id}
-            transition={transition}
-            registerHandle={registerHandle}
-            registerCompleteButton={registerCompleteButton}
-            onEdit={onEditTask}
-            onComplete={onCompleteTask}
-            onDelete={onDeleteTask}
-          />
-        ))}
-        {tasks.length === 0 && (
-          <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
-            Drop tasks here
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-interface KanbanCardProps {
-  task: Task;
-  isOverlay?: boolean;
-  handleRef?: React.Ref<HTMLButtonElement>;
-  completeRef?: React.Ref<HTMLButtonElement>;
-  onEdit: (task: Task) => void;
-  onComplete: (task: Task) => void;
-  onDelete: (task: Task) => void;
-}
-
-function SortableKanbanCard({
-  task,
-  index,
-  group,
-  transition,
-  registerHandle,
-  registerCompleteButton,
-  onEdit,
-  onComplete,
-  onDelete,
-}: KanbanCardProps & {
-  index: number;
-  group: TaskStatus;
-  transition: SortableTransition | null;
-  registerHandle: (taskId: string, element: HTMLButtonElement | null) => void;
-  registerCompleteButton: (
-    taskId: string,
-    element: HTMLButtonElement | null,
-  ) => void;
-}) {
-  const { ref, handleRef, isDragging } = useSortable({
-    id: task.id,
-    index,
-    group,
-    type: "task",
-    accept: "task",
-    transition,
-    plugins: controlledSortablePlugins,
-  });
-
-  const setHandle = React.useCallback(
-    (element: HTMLButtonElement | null) => {
-      handleRef(element);
-      registerHandle(task.id, element);
-    },
-    [handleRef, registerHandle, task.id],
-  );
-
-  const setCompleteButton = React.useCallback(
-    (element: HTMLButtonElement | null) =>
-      registerCompleteButton(task.id, element),
-    [registerCompleteButton, task.id],
-  );
-
-  return (
-    <div
-      ref={ref}
-      className={cn("group select-none", isDragging && "opacity-50")}
-    >
-      <KanbanCard
-        task={task}
-        handleRef={setHandle}
-        completeRef={setCompleteButton}
-        onEdit={onEdit}
-        onComplete={onComplete}
-        onDelete={onDelete}
-      />
-    </div>
-  );
-}
-
-function DueBadge({ task }: { task: Task }) {
-  const due = taskDueState(task.due_date!, task.status);
-
-  return (
-    <Badge variant={due.overdue ? "destructive-subtle" : "outline"}>
-      <Calendar data-icon="inline-start" aria-hidden />
-      {due.label}
-    </Badge>
-  );
-}
-
-function KanbanCard({
-  task,
-  isOverlay,
-  handleRef,
-  completeRef,
-  onEdit,
-  onComplete,
-}: KanbanCardProps) {
-  return (
-    <div data-drag-overlay={isOverlay}>
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-start justify-between gap-2">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              type="button"
-              ref={handleRef}
-              disabled={isOverlay}
-              aria-label={`Move ${task.title}`}
-            >
-              <GripVertical className="size-4" />
-            </Button>
-            <div className="min-w-0 flex-1">
-              <h4
-                className={cn(
-                  "text-sm font-semibold leading-snug text-pretty",
-                  task.status === "completed" &&
-                    "text-muted-foreground line-through",
-                )}
-              >
-                {task.title}
-              </h4>
-            </div>
-            <div className="transition-opacity">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Edit ${task.title}`}
-                onClick={() => onEdit(task)}
-              >
-                <MoreHorizontal className="size-4 text-muted-foreground" />
-              </Button>
-            </div>
-          </div>
-
-          {task.description && (
-            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed font-medium">
-              {task.description}
-            </p>
-          )}
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            {task.priority !== "none" && (
-              <Badge
-                variant={task.priority === "high" ? "destructive" : "secondary"}
-              >
-                {task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}
-              </Badge>
-            )}
-            {task.due_date ? <DueBadge task={task} /> : null}
-          </div>
-
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border">
-            {/* Long partner names take up to two lines rather than cutting
-                off after one, and the action keeps its full label beside them. */}
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              {task.donor && (
-                <>
-                  <Avatar className="size-5">
-                    <AvatarImage src={task.donor.avatar_url ?? undefined} />
-                    <AvatarFallback>{task.donor.name[0]}</AvatarFallback>
-                  </Avatar>
-                  <span
-                    title={task.donor.name}
-                    className="line-clamp-2 min-w-0 text-xs font-medium text-pretty wrap-break-word text-muted-foreground"
-                  >
-                    {task.donor.name}
-                  </span>
-                </>
-              )}
-            </div>
-
-            {/* Completing a finished task reopens it, so it says so. */}
-            <Button
-              ref={completeRef}
-              variant="ghost"
-              size="xs"
-              onClick={() => onComplete(task)}
-              aria-label={
-                task.status === "completed"
-                  ? `Reopen: ${task.title}`
-                  : `Mark done: ${task.title}`
-              }
-            >
-              {task.status === "completed" ? "Reopen" : "Mark done"}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
   );
 }

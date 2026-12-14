@@ -31,9 +31,9 @@ export function RouteSkeleton() {
   const route = useRoutePathname();
   const own = ROUTE_SKELETONS.get(route);
 
-  return own ? (
-    <WorkspaceSkeleton route={route}>{own}</WorkspaceSkeleton>
-  ) : (
-    <WorkspaceSkeleton />
-  );
+  if (own === undefined) {
+    return <WorkspaceSkeleton />;
+  }
+
+  return <WorkspaceSkeleton route={route}>{own}</WorkspaceSkeleton>;
 }

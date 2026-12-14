@@ -2,6 +2,7 @@
 
 import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
+import { z } from "zod";
 
 import { partnerIntent, toPartnerCommandBody } from "./add-partner-form-model";
 import type { PartnerFormValues } from "./add-partner-form-model";
@@ -12,17 +13,25 @@ export type AddedPartner = {
   duplicate: boolean;
 };
 
-export class AddPartnerRefused extends Error {
+export class AddPartnerRefusedError extends Error {
   readonly status: number;
   readonly code: string | undefined;
 
   constructor(status: number, code?: string) {
     super(`Add Partner was refused with status ${status}`);
-    this.name = "AddPartnerRefused";
+    this.name = "AddPartnerRefusedError";
     this.status = status;
     this.code = code;
   }
 }
+
+export { AddPartnerRefusedError as AddPartnerRefused };
+
+const AddedPartnerResponseSchema = z.object({
+  donorId: z.string().min(1),
+  partyId: z.string().min(1),
+  duplicate: z.unknown().optional(),
+});
 
 async function refusalCode(response: Response) {
   return (await readRouteRefusal(response, "")).code;
@@ -53,26 +62,24 @@ async function submit(
   }
 
   if (!response.ok) {
-    throw new AddPartnerRefused(response.status, await refusalCode(response));
+    throw new AddPartnerRefusedError(
+      response.status,
+      await refusalCode(response),
+    );
   }
 
-  const payload = (await response.json()) as Partial<AddedPartner> | null;
+  const parsed = AddedPartnerResponseSchema.safeParse(await response.json());
 
-  if (
-    typeof payload?.donorId !== "string" ||
-    typeof payload.partyId !== "string" ||
-    payload.donorId.length === 0 ||
-    payload.partyId.length === 0
-  ) {
+  if (!parsed.success) {
     throw new TypeError("Add Partner answered without the stored partner");
   }
 
   submissionKeys.delete(intent);
 
   return {
-    donorId: payload.donorId,
-    partyId: payload.partyId,
-    duplicate: payload.duplicate === true,
+    donorId: parsed.data.donorId,
+    partyId: parsed.data.partyId,
+    duplicate: parsed.data.duplicate === true,
   };
 }
 

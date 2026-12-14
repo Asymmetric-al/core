@@ -174,6 +174,12 @@ export function elapsed(
     : null;
 }
 
+export function isNonZero(value: number | null | undefined): value is number {
+  return (
+    value !== null && value !== undefined && value !== 0 && !Number.isNaN(value)
+  );
+}
+
 export function duration(milliseconds: number | null) {
   if (milliseconds === null) {
     return "Unavailable";
@@ -211,23 +217,86 @@ export function scrub(text: string): string {
     );
 }
 
-/** Recursively scrub every string in a JSON-compatible value. */
-export function scrubDeep<Value>(value: Value): Value {
-  if (typeof value === "string") {
-    return scrub(value) as Value;
+type JsonValue =
+  | string
+  | number
+  | bigint
+  | boolean
+  | null
+  | undefined
+  | JsonValue[]
+  | JsonRecord;
+
+type JsonRecord = { [key: string]: JsonValue };
+
+const JSON_LEAVES: ReadonlySet<string> = new Set([
+  "string",
+  "number",
+  "bigint",
+  "boolean",
+]);
+
+function isJsonValue(value: unknown): value is JsonValue {
+  if (value === null || value === undefined) {
+    return true;
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => scrubDeep(item)) as Value;
+    return value.every(isJsonValue);
   }
 
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, scrubDeep(item)]),
-    ) as Value;
+  if (typeof value === "object") {
+    return Object.values(value).every(isJsonValue);
+  }
+
+  return JSON_LEAVES.has(typeof value);
+}
+
+function holdsJson(input: {
+  readonly value: unknown;
+}): input is { value: JsonValue } {
+  return isJsonValue(input.value);
+}
+
+function isText(value: JsonValue): value is string {
+  return typeof value === "string";
+}
+
+function isRecordNode(value: JsonValue): value is JsonRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function scrubInPlace(value: JsonValue): JsonValue {
+  if (isText(value)) {
+    return scrub(value);
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      value[index] = scrubInPlace(item);
+    });
+  } else if (isRecordNode(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      value[key] = scrubInPlace(item);
+    }
   }
 
   return value;
+}
+
+/** Recursively scrub every string in a JSON-compatible value. */
+export function scrubDeep<Value>(value: Value): Value {
+  const input = { value };
+
+  if (!holdsJson(input)) {
+    throw new TypeError("Only JSON-compatible values can be scrubbed.");
+  }
+
+  const copy = structuredClone(input);
+
+  scrubInPlace(copy);
+
+  return copy.value;
 }
 
 /** Only https links to an allowed host become anchors; everything else is text. */

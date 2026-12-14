@@ -3,11 +3,27 @@ import { extractResendErrorDetails } from "./errors";
 import { asString, isJsonRecord } from "./json";
 import { createResendClientInstance } from "./sdk";
 
-import type { ResendWebhookEnvelope } from "../types";
+import type { EmailJsonValue, ResendWebhookEnvelope } from "../types";
 import type { VerifyWebhookOptions } from "./types";
+import type { Resend } from "resend";
+
+type VerifiedResendWebhookEvent = ReturnType<Resend["webhooks"]["verify"]>;
+
+export type ResendWebhookEnvelopeInput =
+  | EmailJsonValue
+  | VerifiedResendWebhookEvent
+  | null
+  | undefined;
+
+export interface VerifyResendWebhookSignatureResult {
+  success: boolean;
+  event?: ResendWebhookEnvelope;
+  error?: string;
+  errorCode?: string;
+}
 
 export function parseResendWebhookEnvelope(
-  value: unknown,
+  value: ResendWebhookEnvelopeInput,
 ): ResendWebhookEnvelope | null {
   if (!isJsonRecord(value)) {
     return null;
@@ -29,12 +45,9 @@ export function parseResendWebhookEnvelope(
   };
 }
 
-export function verifyResendWebhookSignature(options: VerifyWebhookOptions): {
-  success: boolean;
-  event?: ResendWebhookEnvelope;
-  error?: string;
-  errorCode?: string;
-} {
+export function verifyResendWebhookSignature(
+  options: VerifyWebhookOptions,
+): VerifyResendWebhookSignatureResult {
   if (!options.secret) {
     return {
       success: false,

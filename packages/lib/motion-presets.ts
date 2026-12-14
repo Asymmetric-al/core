@@ -109,16 +109,32 @@ function isReduced(reduceMotion: boolean | null): boolean {
   return reduceMotion === true;
 }
 
+export interface HeroEntranceMotionProps {
+  initial: { opacity: number; y: number };
+  animate: { opacity: number; y: number };
+  transition: Transition;
+}
+
+export interface FadeRiseInViewMotionProps {
+  initial: { opacity: number; y: number };
+  whileInView: { opacity: number; y: number };
+  viewport: { once: boolean };
+  transition: Transition;
+}
+
+export interface ScaleFadeInViewMotionProps {
+  initial: { opacity: number; scale: number };
+  whileInView: { opacity: number; scale: number };
+  viewport: { once: boolean };
+  transition: Transition;
+}
+
 /** Mount: fade + small rise. When reduced motion, no tween. */
 export function propsHeroEntrance(
   reduceMotion: boolean | null,
   delay = 0,
   y = 8,
-): {
-  initial: { opacity: number; y: number };
-  animate: { opacity: number; y: number };
-  transition: Transition;
-} {
+): HeroEntranceMotionProps {
   if (isReduced(reduceMotion)) {
     return {
       initial: { opacity: 1, y: 0 },
@@ -138,12 +154,7 @@ export function propsHeroEntrance(
 export function propsFadeRiseInView(
   reduceMotion: boolean | null,
   options?: { y?: number; delay?: number; duration?: number },
-): {
-  initial: { opacity: number; y: number };
-  whileInView: { opacity: number; y: number };
-  viewport: { once: boolean };
-  transition: Transition;
-} {
+): FadeRiseInViewMotionProps {
   const y = options?.y ?? 12;
   const delay = options?.delay ?? 0;
   const duration = options?.duration ?? DURATION_STANDARD;
@@ -169,12 +180,7 @@ export function propsFadeRiseInView(
 export function propsScaleFadeInView(
   reduceMotion: boolean | null,
   options?: { duration?: number },
-): {
-  initial: { opacity: number; scale: number };
-  whileInView: { opacity: number; scale: number };
-  viewport: { once: boolean };
-  transition: Transition;
-} {
+): ScaleFadeInViewMotionProps {
   const duration = options?.duration ?? DURATION_SLOW;
 
   if (isReduced(reduceMotion)) {

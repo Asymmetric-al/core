@@ -208,20 +208,6 @@ const emptyTaskTitles: Record<ViewFilter, string> = {
 
 type TaskCompletionOrigin = TaskCompletionControl | "board";
 
-type TasksPageState = {
-  viewFilter: ViewFilter;
-  /** Null until the missionary picks a view; until then it follows the screen. */
-  viewMode: ViewMode | null;
-  searchTerm: string;
-  taskDialogOpen: boolean;
-  editingTask: Task | null;
-  initialStatus: TaskStatus | undefined;
-  deleteDialogOpen: boolean;
-  taskToDelete: Task | null;
-  typeFilter: TaskType | "all";
-  priorityFilter: TaskPriority | "all";
-};
-
 type ActiveFilterChip = {
   label: string;
   onRemove: () => void;
@@ -294,7 +280,9 @@ function TasksPageActions({
         variant="outline"
         size="icon"
         aria-label="Refresh tasks"
-        onClick={refresh}
+        onClick={() => {
+          Promise.resolve(refresh()).catch(() => undefined);
+        }}
       >
         <RefreshCw className={cn("size-4", loading && "animate-spin")} />
       </Button>
@@ -310,7 +298,9 @@ function TasksPageActions({
             setInitialStatus(undefined);
           }
         }}
-        onSuccess={refresh}
+        onSuccess={() => {
+          Promise.resolve(refresh()).catch(() => undefined);
+        }}
         onNotSetUp={onNotSetUp}
         trigger={
           <Button ref={addTaskRef}>
@@ -369,7 +359,7 @@ function TasksFilterBar({
           {viewMode === "list" && (
             <Tabs
               value={viewFilter}
-              onValueChange={(v) => setViewFilter(v as ViewFilter)}
+              onValueChange={(value: ViewFilter) => setViewFilter(value)}
             >
               <TabsList aria-label="Show tasks">
                 <TabsTrigger value="active">Open</TabsTrigger>
@@ -457,10 +447,7 @@ type TasksContentProps = {
   refresh: () => void | Promise<void>;
   moveTask: React.ComponentProps<typeof TaskKanbanBoard>["onMoveTask"];
   handleEdit: (task: Task) => void;
-  handleComplete: (
-    task: Task,
-    from: TaskCompletionOrigin,
-  ) => void | Promise<boolean>;
+  handleComplete: (task: Task, from: TaskCompletionOrigin) => Promise<boolean>;
   handleDeleteClick: (task: Task) => void;
   rememberTaskAction: (event: React.SyntheticEvent<HTMLDivElement>) => void;
   listRef: React.RefObject<HTMLDivElement | null>;
@@ -525,139 +512,146 @@ function TasksContent({
     landing: pageHeading,
   });
 
-  return (
-    <AnimatePresence mode="wait">
-      {loadRetry.error ? (
-        <div
-          ref={failureView}
-          className="flex flex-col items-center gap-4 py-8"
+  let body: React.ReactNode;
+
+  if (loadRetry.error) {
+    body = (
+      <div ref={failureView} className="flex flex-col items-center gap-4 py-8">
+        <Alert key={loadRetry.failedRetries} variant="destructive" role="alert">
+          <AlertCircle aria-hidden />
+          <AlertTitle>We couldn’t load your tasks</AlertTitle>
+          <AlertDescription>{loadRetry.error}</AlertDescription>
+        </Alert>
+        <Button
+          ref={loadRetryButton}
+          onClick={loadRetry.retry}
+          variant="outline"
+          disabled={loadRetry.retrying}
+          focusableWhenDisabled
         >
-          <Alert
-            key={loadRetry.failedRetries}
-            variant="destructive"
-            role="alert"
-          >
-            <AlertCircle aria-hidden />
-            <AlertTitle>We couldn’t load your tasks</AlertTitle>
-            <AlertDescription>{loadRetry.error}</AlertDescription>
-          </Alert>
-          <Button
-            ref={loadRetryButton}
-            onClick={loadRetry.retry}
-            variant="outline"
-            disabled={loadRetry.retrying}
-            focusableWhenDisabled
-          >
-            <RefreshCw aria-hidden data-icon="inline-start" />
-            {loadRetry.retrying ? "Trying again…" : "Try again"}
+          <RefreshCw aria-hidden data-icon="inline-start" />
+          {loadRetry.retrying ? "Trying again…" : "Try again"}
+        </Button>
+      </div>
+    );
+  } else if (loading && displayedTasks.length === 0) {
+    body = (
+      <BoneyardSkeleton
+        name="missionary-tasks-list"
+        loading
+        fallback={<TaskListSkeleton />}
+        fixture={<MissionaryTasksListBoneyardFixture />}
+        snapshotConfig={{
+          excludeSelectors: ["[data-no-skeleton]", "svg.lucide", "svg"],
+          excludeTags: ["footer"],
+        }}
+      >
+        {/* Overlay uses captured bones + fixture; keep children minimal to avoid duplicating the full task list. */}
+        <div />
+      </BoneyardSkeleton>
+    );
+  } else if (displayedTasks.length === 0 && hasRefinements) {
+    body = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <ListFilter aria-hidden />
+          </EmptyMedia>
+          <EmptyTitle role="heading" aria-level={2}>
+            No matching tasks
+          </EmptyTitle>
+          <EmptyDescription>
+            Try a different search or clear your filters.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" onClick={clearRefinements}>
+            Clear search and filters
           </Button>
-        </div>
-      ) : loading && displayedTasks.length === 0 ? (
-        <BoneyardSkeleton
-          name="missionary-tasks-list"
-          loading
-          fallback={<TaskListSkeleton />}
-          fixture={<MissionaryTasksListBoneyardFixture />}
-          snapshotConfig={{
-            excludeSelectors: ["[data-no-skeleton]", "svg.lucide", "svg"],
-            excludeTags: ["footer"],
-          }}
-        >
-          {/* Overlay uses captured bones + fixture; keep children minimal to avoid duplicating the full task list. */}
-          <div />
-        </BoneyardSkeleton>
-      ) : displayedTasks.length === 0 && hasRefinements ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ListFilter aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={2}>
-              No matching tasks
-            </EmptyTitle>
-            <EmptyDescription>
-              Try a different search or clear your filters.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" onClick={clearRefinements}>
-              Clear search and filters
-            </Button>
-          </EmptyContent>
-        </Empty>
-      ) : viewMode === "board" ? (
-        <motion.div
-          key="board-view"
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={smoothTransition}
-        >
-          {/* Above the columns, so it is seen without scrolling past cards. */}
-          <DeferredTasksNote
-            count={
-              displayedTasks.filter((task) => task.status === "deferred").length
-            }
-            showDeferredInList={showDeferredInList}
+        </EmptyContent>
+      </Empty>
+    );
+  } else if (viewMode === "board") {
+    body = (
+      <motion.div
+        key="board-view"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -10 }}
+        transition={smoothTransition}
+      >
+        {/* Above the columns, so it is seen without scrolling past cards. */}
+        <DeferredTasksNote
+          count={
+            displayedTasks.filter((task) => task.status === "deferred").length
+          }
+          showDeferredInList={showDeferredInList}
+        />
+        <TaskKanbanBoard
+          tasks={displayedTasks}
+          onMoveTask={moveTask}
+          onEditTask={handleEdit}
+          onCompleteTask={(task) => handleComplete(task, "board")}
+          onDeleteTask={handleDeleteClick}
+          onCreateTask={handleCreateInStatus}
+        />
+      </motion.div>
+    );
+  } else if (displayedTasks.length > 0) {
+    body = (
+      <motion.div
+        key={`list-view-${viewFilter}`}
+        ref={listRef}
+        onClickCapture={rememberTaskAction}
+        onFocusCapture={rememberTaskAction}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        // One shrinkable column: long partner names truncate instead of
+        // widening every card past a phone screen.
+        className="grid grid-cols-1 gap-3"
+      >
+        {displayedTasks.map((task, index) => (
+          <TaskRow
+            key={task.id}
+            task={task}
+            onComplete={(control) => {
+              handleComplete(task, control).catch(() => undefined);
+            }}
+            onEdit={() => handleEdit(task)}
+            onDelete={() => handleDeleteClick(task)}
+            index={index}
           />
-          <TaskKanbanBoard
-            tasks={displayedTasks}
-            onMoveTask={moveTask}
-            onEditTask={handleEdit}
-            onCompleteTask={(task) => handleComplete(task, "board")}
-            onDeleteTask={handleDeleteClick}
-            onCreateTask={handleCreateInStatus}
-          />
-        </motion.div>
-      ) : displayedTasks.length > 0 ? (
-        <motion.div
-          key={`list-view-${viewFilter}`}
-          ref={listRef}
-          onClickCapture={rememberTaskAction}
-          onFocusCapture={rememberTaskAction}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          // One shrinkable column: long partner names truncate instead of
-          // widening every card past a phone screen.
-          className="grid grid-cols-1 gap-3"
-        >
-          {displayedTasks.map((task, index) => (
-            <TaskRow
-              key={task.id}
-              task={task}
-              onComplete={(control) => handleComplete(task, control)}
-              onEdit={() => handleEdit(task)}
-              onDelete={() => handleDeleteClick(task)}
-              index={index}
-            />
-          ))}
-        </motion.div>
-      ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CheckCircle2 aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={2}>
-              {hasTasks ? emptyTaskTitles[viewFilter] : emptyTaskTitles.all}
-            </EmptyTitle>
-            <EmptyDescription>
-              {!hasTasks || viewFilter === "all"
-                ? "Add a task to plan your next partner follow-up."
-                : "Choose All to see tasks in other views."}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => setTaskDialogOpen(true)}>
-              <Plus aria-hidden data-icon="inline-start" />
-              Add a task
-            </Button>
-          </EmptyContent>
-        </Empty>
-      )}
-    </AnimatePresence>
-  );
+        ))}
+      </motion.div>
+    );
+  } else {
+    body = (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CheckCircle2 aria-hidden />
+          </EmptyMedia>
+          <EmptyTitle role="heading" aria-level={2}>
+            {hasTasks ? emptyTaskTitles[viewFilter] : emptyTaskTitles.all}
+          </EmptyTitle>
+          <EmptyDescription>
+            {!hasTasks || viewFilter === "all"
+              ? "Add a task to plan your next partner follow-up."
+              : "Choose All to see tasks in other views."}
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={() => setTaskDialogOpen(true)}>
+            <Plus aria-hidden data-icon="inline-start" />
+            Add a task
+          </Button>
+        </EmptyContent>
+      </Empty>
+    );
+  }
+
+  return <AnimatePresence mode="wait">{body}</AnimatePresence>;
 }
 
 type DeleteTaskDialogProps = {
@@ -717,7 +711,7 @@ function DeleteTaskDialog({
             focusableWhenDisabled={deletePending}
             onClick={(event) => {
               event.currentTarget.focus();
-              void handleDeleteConfirm();
+              Promise.resolve(handleDeleteConfirm()).catch(() => undefined);
             }}
             variant="destructive"
           >
@@ -765,71 +759,40 @@ function useTasksPageController() {
     control: string;
   } | null>(null);
 
-  const [state, setState] = useState<TasksPageState>({
-    viewFilter: "active",
-    viewMode: null,
-    searchTerm: "",
-    taskDialogOpen: false,
-    editingTask: null,
-    initialStatus: undefined,
-    deleteDialogOpen: false,
-    taskToDelete: null,
-    typeFilter: "all",
-    priorityFilter: "all",
-  });
+  const [viewFilter, setViewFilter] = useState<ViewFilter>("active");
+  /** Null until the missionary picks a view; until then it follows the screen. */
+  const [chosenViewMode, setChosenViewMode] = useState<ViewMode | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
-  const {
-    viewFilter,
-    viewMode: chosenViewMode,
-    searchTerm,
-    taskDialogOpen,
-    editingTask,
-    initialStatus,
-    deleteDialogOpen,
-    taskToDelete,
-    typeFilter,
-    priorityFilter,
-  } = state;
+  const [initialStatus, setInitialStatus] = useState<TaskStatus | undefined>(
+    undefined,
+  );
+
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [typeFilter, setTypeFilter] = useState<TaskType | "all">("all");
+
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | "all">(
+    "all",
+  );
 
   // Phones open on the list: the board's columns would scroll sideways.
   const isPhone = useMediaQuery("(max-width: 767px)");
   const viewMode: ViewMode = chosenViewMode ?? (isPhone ? "list" : "board");
 
-  const setField = useCallback(
-    <K extends keyof TasksPageState>(
-      key: K,
-      value: React.SetStateAction<TasksPageState[K]>,
-    ) => {
-      setState((prev) => ({
-        ...prev,
-        [key]:
-          typeof value === "function"
-            ? (value as (prevValue: TasksPageState[K]) => TasksPageState[K])(
-                prev[key],
-              )
-            : value,
-      }));
-    },
-    [],
-  );
-
-  const setViewFilter = useCallback(
-    (value: React.SetStateAction<ViewFilter>) => setField("viewFilter", value),
-    [setField],
-  );
-
-  const setViewMode = useCallback(
-    (value: ViewMode) => setField("viewMode", value),
-    [setField],
-  );
+  const setViewMode = useCallback((value: ViewMode) => {
+    setChosenViewMode(value);
+  }, []);
 
   // The deferred note leaves with the board when the list opens, so focus
   // moves to the now-selected List view control instead of the page body.
   const showDeferredInList = useCallback(() => {
     focusListViewAfterSwitch.current = true;
-    setField("viewFilter", "deferred");
-    setField("viewMode", "list");
-  }, [setField]);
+    setViewFilter("deferred");
+    setChosenViewMode("list");
+  }, []);
 
   React.useEffect(() => {
     if (viewMode !== "list" || !focusListViewAfterSwitch.current) {
@@ -845,52 +808,6 @@ function useTasksPageController() {
 
   const summary: TasksSummary =
     (loading || error) && filteredTasks.length === 0 ? pendingSummary : stats;
-
-  const setSearchTerm = useCallback(
-    (value: React.SetStateAction<string>) => setField("searchTerm", value),
-    [setField],
-  );
-
-  const setTaskDialogOpen = useCallback(
-    (value: React.SetStateAction<boolean>) => setField("taskDialogOpen", value),
-    [setField],
-  );
-
-  const setEditingTask = useCallback(
-    (value: React.SetStateAction<Task | null>) =>
-      setField("editingTask", value),
-    [setField],
-  );
-
-  const setInitialStatus = useCallback(
-    (value: React.SetStateAction<TaskStatus | undefined>) =>
-      setField("initialStatus", value),
-    [setField],
-  );
-
-  const setDeleteDialogOpen = useCallback(
-    (value: React.SetStateAction<boolean>) =>
-      setField("deleteDialogOpen", value),
-    [setField],
-  );
-
-  const setTaskToDelete = useCallback(
-    (value: React.SetStateAction<Task | null>) =>
-      setField("taskToDelete", value),
-    [setField],
-  );
-
-  const setTypeFilter = useCallback(
-    (value: React.SetStateAction<TaskType | "all">) =>
-      setField("typeFilter", value),
-    [setField],
-  );
-
-  const setPriorityFilter = useCallback(
-    (value: React.SetStateAction<TaskPriority | "all">) =>
-      setField("priorityFilter", value),
-    [setField],
-  );
 
   const displayedTasks = useMemo(() => {
     let result = [...filteredTasks];
@@ -958,6 +875,15 @@ function useTasksPageController() {
             return isToday(new Date(t.due_date));
           });
           break;
+        }
+
+        case "all": {
+          break;
+        }
+
+        default: {
+          const exhaustive: never = viewFilter;
+          throw new Error(`Unhandled task view filter: ${String(exhaustive)}`);
         }
       }
 

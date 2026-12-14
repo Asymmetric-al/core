@@ -1,13 +1,19 @@
 import { createRequire } from "node:module";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import config from "../next.config";
 
 // Next's own matcher for a `headers()` source; it ships without types.
-const { pathToRegexp } = createRequire(import.meta.url)(
-  "next/dist/compiled/path-to-regexp",
-) as { pathToRegexp: (source: string) => RegExp };
+const { pathToRegexp } = z
+  .object({
+    pathToRegexp: z.function({
+      input: [z.string()],
+      output: z.instanceof(RegExp),
+    }),
+  })
+  .parse(createRequire(import.meta.url)("next/dist/compiled/path-to-regexp"));
 
 // Observed through the operator's tunnel on 12 November 2026 (about 13 KB/s):
 // every response, hashed assets included, was sent `no-store`, so each visit
@@ -22,13 +28,17 @@ describe("response caching", () => {
     }));
 
   // Next applies every matching rule in order; the last value for a key wins.
-  const header = async (pathname: string, key: string) =>
-    (await rules())
-      .filter((rule) => rule.matches(pathname))
-      .reduce<string | undefined>(
-        (value, rule) => rule.headers.get(key) ?? value,
-        undefined,
-      );
+  const header = async (pathname: string, key: string) => {
+    let value: string | undefined;
+
+    for (const rule of await rules()) {
+      if (rule.matches(pathname)) {
+        value = rule.headers.get(key) ?? value;
+      }
+    }
+
+    return value;
+  };
 
   it("never lets a page, the icon or an API answer be stored", async () => {
     for (const pathname of [

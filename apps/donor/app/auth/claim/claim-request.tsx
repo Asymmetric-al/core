@@ -43,7 +43,9 @@ export function ClaimRequest() {
       <div>
         <Button
           type="button"
-          onClick={ask}
+          onClick={() => {
+            ask().catch(() => undefined);
+          }}
           disabled={asked === "sending" || asked === "received"}
         >
           Email me a link

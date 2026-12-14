@@ -115,10 +115,21 @@ interface UseTasksReturn {
   refresh: () => Promise<void>;
 }
 
+interface TaskPatchPayload {
+  title?: string;
+  description?: string | null;
+  task_type?: TaskType;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  due_date?: string | null;
+  donor_id?: string | null;
+  sort_key?: number;
+}
+
 function taskPayloadFromFormData(
   data: Partial<TaskFormData | { sort_key: number }>,
-): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
+): TaskPatchPayload {
+  const payload: TaskPatchPayload = {};
 
   if ("title" in data) {
     payload.title = data.title;
@@ -140,10 +151,11 @@ function taskPayloadFromFormData(
     payload.priority = data.priority;
   }
 
-  if ("due_date" in data && data.due_date instanceof Date) {
-    payload.due_date = data.due_date.toISOString();
-  } else if ("due_date" in data) {
-    payload.due_date = data.due_date ?? null;
+  if ("due_date" in data) {
+    payload.due_date =
+      data.due_date instanceof Date
+        ? data.due_date.toISOString()
+        : (data.due_date ?? null);
   }
 
   if ("donor_id" in data) {
@@ -244,7 +256,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
   useEffect(() => {
     if (autoFetch && profile?.id && !initialFetchDone.current) {
-      fetchTasks();
+      fetchTasks().catch(() => undefined);
     } else if (!profile?.id && !initialFetchDone.current) {
       setLoading(false);
     }
@@ -300,23 +312,21 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
           }
         }
 
-        if (filters.due_date_range) {
-          if (task.due_date) {
-            const dueDate = new Date(task.due_date);
+        if (filters.due_date_range && task.due_date) {
+          const dueDate = new Date(task.due_date);
 
-            if (
-              filters.due_date_range.start &&
-              dueDate < filters.due_date_range.start
-            ) {
-              return false;
-            }
+          if (
+            filters.due_date_range.start &&
+            dueDate < filters.due_date_range.start
+          ) {
+            return false;
+          }
 
-            if (
-              filters.due_date_range.end &&
-              dueDate > filters.due_date_range.end
-            ) {
-              return false;
-            }
+          if (
+            filters.due_date_range.end &&
+            dueDate > filters.due_date_range.end
+          ) {
+            return false;
           }
         }
 
@@ -495,7 +505,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
         const firstTask = columnTasks[0];
         newSortKey = firstTask ? firstTask.sort_key - 100 : Date.now() / 1000;
       } else if (newIndex >= columnTasks.length) {
-        const lastTask = columnTasks[columnTasks.length - 1];
+        const lastTask = columnTasks.at(-1);
         newSortKey = lastTask ? lastTask.sort_key + 100 : Date.now() / 1000;
       } else {
         const prevTask = columnTasks[newIndex - 1];
@@ -619,7 +629,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
             t.id === id
               ? {
                   ...t,
-                  status: "completed" as TaskStatus,
+                  status: "completed",
                   completed_at: new Date().toISOString(),
                 }
               : t,
@@ -667,7 +677,7 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
             t.id === id
               ? {
                   ...t,
-                  status: "not_started" as TaskStatus,
+                  status: "not_started",
                   completed_at: null,
                 }
               : t,

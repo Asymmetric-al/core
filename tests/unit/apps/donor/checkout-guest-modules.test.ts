@@ -1846,4 +1846,25 @@ describe("AL-2671 N6 part 3f notes: a signed-in key stored by the build before o
     ).resolves.toEqual({ state: "unstorable", mayHavePayment: true });
     expect(JSON.parse(shared.getItem(name) ?? "null")).toEqual(stored);
   });
+
+  it("omits amount from checkoutPath when amountCents is null, 0, or NaN", () => {
+    const base = {
+      target: { kind: "fund" as const, id: FUND },
+      monthly: false,
+      coverFees: false,
+      sourceSiteId: null,
+      returnUrl: null,
+    };
+
+    expect(checkoutPath({ ...base, amountCents: null })).not.toContain(
+      "amount=",
+    );
+    expect(checkoutPath({ ...base, amountCents: 0 })).not.toContain("amount=");
+    expect(checkoutPath({ ...base, amountCents: Number.NaN })).not.toContain(
+      "amount=",
+    );
+    expect(checkoutPath({ ...base, amountCents: 2500 })).toContain(
+      "amount=25.00",
+    );
+  });
 });

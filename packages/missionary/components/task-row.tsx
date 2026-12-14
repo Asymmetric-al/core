@@ -206,6 +206,18 @@ function TaskRowTypeIcon({
   );
 }
 
+function priorityBadgeVariant(priority: Task["priority"]) {
+  if (priority === "high") {
+    return "destructive";
+  }
+
+  if (priority === "medium") {
+    return "warning";
+  }
+
+  return "info";
+}
+
 function TaskRowTitle({
   task,
   isCompleted,
@@ -230,15 +242,7 @@ function TaskRowTitle({
             {task.title}
           </p>
           {task.priority !== "none" && !isCompleted && (
-            <Badge
-              variant={
-                task.priority === "high"
-                  ? "destructive"
-                  : task.priority === "medium"
-                    ? "warning"
-                    : "info"
-              }
-            >
+            <Badge variant={priorityBadgeVariant(task.priority)}>
               {priorityConfig.label}
             </Badge>
           )}

@@ -161,7 +161,7 @@ function DashboardHomeContent({
   const followRequests = usePendingFollowRequestCount();
   const fetched = useDonationMetrics(missionaryId);
   const metrics = missionaryId ? fetched : { ...fetched, isLoading: true };
-  const { formatDate } = useLocaleFormat();
+  const localeFormat = useLocaleFormat();
   const snapshot = portalQuery.data;
   const name = firstName(snapshot?.profile?.displayName);
   const title = name ? `Welcome back, ${name}` : "Welcome back";
@@ -259,7 +259,9 @@ function DashboardHomeContent({
   const { support } = buildMissionaryDashboardView(snapshot);
   const committedCents = support?.monthlyCommittedCents ?? null;
   const committedCurrency = support?.monthlyCommittedCurrency ?? null;
-  const formatDay = (value: string) => formatDate(value, SHORT_DAY);
+
+  const formatDay = (value: string) =>
+    localeFormat.formatDate(value, SHORT_DAY);
 
   const needsYou = buildNeedsYou({
     snapshot,

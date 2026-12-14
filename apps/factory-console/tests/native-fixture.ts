@@ -6,14 +6,83 @@
 // Nothing here is used by the production build.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { z } from "zod";
 
 import { createEngine } from "./fixtures/engine-fixture";
 import { FixtureControl, createFixtureState } from "./fixtures/factory-fixture";
-import type { FireHook } from "./fixtures/factory-fixture";
+import type { FireHook, FixtureDocument } from "./fixtures/factory-fixture";
 import { seedScale } from "./fixtures/scale-fixture";
 
 const PORT = 39_994;
+
+const jsonList = z.array(z.json());
+
+const invocationSchema = z.object({
+  argv: z.array(z.string()).optional(),
+  env: z.record(z.string(), z.string()).optional(),
+});
+
+type Invocation = z.infer<typeof invocationSchema>;
+
+const scaleRequest = z.object({
+  issues: z.number().optional(),
+  history: z.number().optional(),
+});
+
+const failureRequest = z
+  .object({ reason: z.string().nullable().catch(null) })
+  .catch({ reason: null });
+
+const healthRequest = z
+  .object({ healthy: z.boolean().optional().catch(undefined) })
+  .catch({});
+
+function proposal(question: string) {
+  const hold = /hold\s*#?(\d+)/i.exec(question);
+
+  if (hold) {
+    return {
+      kind: "hold",
+      issue: Number(hold[1]),
+      issues: [],
+      endState: "unchanged",
+      reason: "Operator asked to hold it",
+      status: "proposed",
+    };
+  }
+
+  const priority = /priorit\w*\s*#?(\d+)/i.exec(question);
+
+  if (priority) {
+    return {
+      kind: "reprioritize",
+      issue: Number(priority[1]),
+      issues: [],
+      endState: "unchanged",
+      reason: "Operator asked to reprioritize",
+      status: "proposed",
+    };
+  }
+
+  if (/stop the factory/i.test(question)) {
+    return {
+      kind: "stop",
+      issue: 0,
+      issues: [],
+      endState: "unchanged",
+      reason: "Operator asked to stop",
+      status: "proposed",
+    };
+  }
+
+  return null;
+}
+
+function listed(document: FixtureDocument | null, key: string) {
+  return document ? jsonList.parse(document[key]) : [];
+}
 
 function build() {
   const engine = createEngine();
@@ -28,49 +97,14 @@ function build() {
       timers.push(
         setTimeout(() => {
           const name = `core/chat/${inputs.conversation}`;
-
-          const doc = state.value<{ messages: unknown[] }>(name) ?? {
-            messages: [],
-          };
-
+          const messages = listed(state.value(name), "messages");
           const question = inputs.question;
-          const hold = /hold\s*#?(\d+)/i.exec(question);
-          const priority = /priorit\w*\s*#?(\d+)/i.exec(question);
-
-          const operation = hold
-            ? {
-                kind: "hold",
-                issue: Number(hold[1]),
-                issues: [],
-                endState: "unchanged",
-                reason: "Operator asked to hold it",
-                status: "proposed",
-              }
-            : priority
-              ? {
-                  kind: "reprioritize",
-                  issue: Number(priority[1]),
-                  issues: [],
-                  endState: "unchanged",
-                  reason: "Operator asked to reprioritize",
-                  status: "proposed",
-                }
-              : /stop the factory/i.test(question)
-                ? {
-                    kind: "stop",
-                    issue: 0,
-                    issues: [],
-                    endState: "unchanged",
-                    reason: "Operator asked to stop",
-                    status: "proposed",
-                  }
-                : null;
-
+          const operation = proposal(question);
           const at = new Date().toISOString();
           state.set(name, {
             v: 1,
             messages: [
-              ...doc.messages,
+              ...messages,
               { role: "operator", text: question, request: inputs.request, at },
               {
                 role: "samson",
@@ -112,14 +146,12 @@ function build() {
             },
           });
 
-          const index = state.value<{ reports: unknown[] }>(
-            "core/analysis",
-          ) ?? { reports: [] };
+          const reports = listed(state.value("core/analysis"), "reports");
 
           state.set("core/analysis", {
             v: 1,
             reports: [
-              ...index.reports,
+              ...reports,
               {
                 run: runId,
                 scope: inputs.scope,
@@ -156,14 +188,16 @@ let world = build();
 function send(
   response: ServerResponse,
   status: number,
-  body: unknown,
+  body: string,
   type = "application/json",
 ) {
   response.writeHead(status, { "Content-Type": type });
-  response.end(typeof body === "string" ? body : JSON.stringify(body));
+  response.end(body);
 }
 
-type Invocation = { argv?: string[]; env?: Record<string, string | undefined> };
+function sendJson(response: ServerResponse, status: number, value: unknown) {
+  send(response, status, JSON.stringify(value));
+}
 
 /** The Console must pass the documented minimal environment and project. */
 function environmentProblem(env: Invocation["env"]) {
@@ -225,14 +259,14 @@ async function archonCli({ argv = [], env }: Invocation) {
   return { code: 64, stdout: "", stderr: "fixture: unsupported state command" };
 }
 
-async function controlCli({ argv = [], env }: Invocation) {
+function controlCli({ argv = [], env }: Invocation) {
   const problem = environmentProblem(env);
 
   if (problem) {
     return { code: 64, stdout: "", stderr: problem };
   }
 
-  const result = await world.control.run(argv);
+  const result = world.control.invoke(argv);
 
   return {
     code: result.exit ?? 1,
@@ -240,17 +274,22 @@ async function controlCli({ argv = [], env }: Invocation) {
   };
 }
 
-async function readJson(request: AsyncIterable<Buffer | string>) {
-  let body = "";
+async function readJson<T>(
+  request: AsyncIterable<Buffer>,
+  schema: z.ZodType<T>,
+) {
+  const chunks: Buffer[] = [];
 
   for await (const chunk of request) {
-    body += chunk;
+    chunks.push(chunk);
   }
 
-  return body ? (JSON.parse(body) as Record<string, unknown>) : {};
+  const body = Buffer.concat(chunks).toString();
+
+  return schema.parse(body ? JSON.parse(body) : {});
 }
 
-const server = createServer(async (request, response) => {
+async function respond(request: IncomingMessage, response: ServerResponse) {
   const url = request.url ?? "/";
   const path = new URL(url, `http://127.0.0.1:${PORT}`).pathname;
 
@@ -261,16 +300,17 @@ const server = createServer(async (request, response) => {
       }
 
       world = build();
+      sendJson(response, 200, { reset: true });
 
-      return send(response, 200, { reset: true });
+      return;
     }
 
     // TEST-ONLY: replace the factory state with the labeled synthetic scale
     // fixture (about 2,000 issues with long histories).
     if (path === "/fixture/scale" && request.method === "POST") {
-      const body = await readJson(request);
-      const issues = Math.min(5000, Math.max(1, Number(body.issues) || 2000));
-      const history = Math.min(40, Math.max(1, Number(body.history) || 40));
+      const body = await readJson(request, scaleRequest);
+      const issues = Math.min(5000, Math.max(1, body.issues ?? 2000));
+      const history = Math.min(40, Math.max(1, body.history ?? 40));
       world.state.docs.clear();
 
       for (const [name, value] of Object.entries(
@@ -279,59 +319,78 @@ const server = createServer(async (request, response) => {
         world.state.set(name, value);
       }
 
-      return send(response, 200, { issues, history });
+      sendJson(response, 200, { issues, history });
+
+      return;
     }
 
     if (path === "/fixture/state-failure" && request.method === "POST") {
-      const body = await readJson(request);
-      world.state.failure =
-        typeof body.reason === "string" ? body.reason : null;
+      const failure = await readJson(request, failureRequest);
+      world.state.failure = failure.reason;
+      sendJson(response, 200, { failure: world.state.failure });
 
-      return send(response, 200, { failure: world.state.failure });
+      return;
     }
 
     if (path === "/fixture/engine-health" && request.method === "POST") {
-      const body = await readJson(request);
-      world.engine.setHealthy(body.healthy !== false);
+      const { healthy: requested } = await readJson(request, healthRequest);
+      const healthy = requested !== false;
+      world.engine.setHealthy(healthy);
+      sendJson(response, 200, { healthy });
 
-      return send(response, 200, { healthy: body.healthy !== false });
+      return;
     }
 
     if (path === "/fixture/calls") {
-      return send(response, 200, { calls: world.control.calls });
+      sendJson(response, 200, { calls: world.control.calls });
+
+      return;
     }
 
     if (path === "/fixture/cli" && request.method === "POST") {
-      return send(
+      sendJson(
         response,
         200,
-        await archonCli((await readJson(request)) as Invocation),
+        await archonCli(await readJson(request, invocationSchema)),
       );
+
+      return;
     }
 
     if (path === "/fixture/control" && request.method === "POST") {
-      return send(
+      sendJson(
         response,
         200,
-        await controlCli((await readJson(request)) as Invocation),
+        controlCli(await readJson(request, invocationSchema)),
       );
+
+      return;
     }
 
     if (path.startsWith("/api/")) {
       const result = await world.engine.handle(request.method ?? "GET", url);
-
-      return send(
+      send(
         response,
         result.status,
         await result.text(),
         result.headers.get("content-type") ?? "text/plain",
       );
+
+      return;
     }
 
-    return send(response, 404, { error: "No test fixture endpoint" });
+    sendJson(response, 404, { error: "No test fixture endpoint" });
   } catch (error) {
-    return send(response, 500, { error: String(error) });
+    sendJson(response, 500, { error: String(error) });
   }
+}
+
+const server = createServer((request, response) => {
+  respond(request, response).catch((responseError: unknown) => {
+    response.destroy(
+      responseError instanceof Error ? responseError : undefined,
+    );
+  });
 });
 
 server.listen(PORT, "127.0.0.1");

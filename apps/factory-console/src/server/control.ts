@@ -5,6 +5,8 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
+import { z } from "zod";
+
 import { factoryEnvironment } from "./factory-config";
 import type { FactoryConfiguration } from "./factory-config";
 import { argvText, runProcess } from "./process";
@@ -13,31 +15,87 @@ import { scrub } from "../lib/contracts";
 import { REFUSAL_MESSAGES } from "../lib/factory";
 import type { ControlAction, ControlOutcome } from "../lib/factory";
 
+const CONTAINER_ID = /^[a-f0-9]{6,64}$/;
+
+const resultText = z.string().nullish().catch(null);
+
+const containerIds = z
+  .array(z.string().regex(CONTAINER_ID).nullable().catch(null))
+  .nullish()
+  .catch(null);
+
+const containersSchema = z
+  .union([
+    z.object({ removed: containerIds, remaining: containerIds }),
+    z.array(z.unknown()).transform(() => ({ removed: null, remaining: null })),
+  ])
+  .nullish()
+  .catch(null);
+
+const heldSchema = z
+  .object({
+    issue: z.number().int().positive(),
+    ok: z.boolean().nullish().catch(null),
+    code: resultText,
+  })
+  .nullish()
+  .catch(null);
+
+export const controlResultSchema = z.object({
+  ok: z.boolean().nullish().catch(null),
+  noop: z.unknown().transform(Boolean).optional(),
+  code: resultText,
+  message: resultText,
+  revision: z.number().int().nullish().catch(null),
+  runId: resultText,
+  status: z.number().refine(Number.isInteger).nullish().catch(null),
+  observed: resultText,
+  detail: resultText,
+  outcome: resultText,
+  receipt: resultText,
+  containers: containersSchema,
+  held: heldSchema,
+});
+
+export type ControlResult = z.infer<typeof controlResultSchema>;
+
 export type ControlRun = {
   exit: number | null;
   /** False when control.mjs never started, so nothing reached the factory. */
   started?: boolean;
-  json: Record<string, unknown> | null;
+  json: ControlResult | null;
   timedOut: boolean;
   overflow: boolean;
 };
 
 /** The mutation seam: every operator effect is one control.mjs invocation. */
 export interface ControlRunner {
-  run(args: readonly string[]): Promise<ControlRun>;
+  run: (args: readonly string[]) => Promise<ControlRun>;
 }
 
-function lastJsonLine(stdout: string): Record<string, unknown> | null {
+function resultLine(line: string) {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+
+  const result = controlResultSchema.safeParse(parsed);
+
+  return result.success ? result.data : null;
+}
+
+function lastJsonLine(stdout: string) {
   const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
 
   for (let index = lines.length - 1; index >= 0; index -= 1) {
-    try {
-      const parsed = JSON.parse(lines[index]) as unknown;
+    const result = resultLine(lines[index]);
 
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {}
+    if (result) {
+      return result;
+    }
   }
 
   return null;
@@ -153,6 +211,12 @@ export function controlArgs(
         requestId,
       ];
     }
+
+    default: {
+      const unhandled: never = action;
+
+      throw new Error(`Unhandled control action ${String(unhandled)}`);
+    }
   }
 }
 
@@ -183,8 +247,8 @@ export type Interpretation = {
 const UNKNOWN =
   "Its effect is unknown. Re-read the state; retrying reuses the same request id, which the pack treats as idempotent.";
 
-function str(value: unknown, maximum = 600) {
-  return typeof value === "string" ? scrub(value.slice(0, maximum)) : null;
+function str(value: string | null = null, maximum = 600) {
+  return value === null ? null : scrub(value.slice(0, maximum));
 }
 
 // Pack refusal codes are lower-case words joined by hyphens. A refusal is
@@ -196,7 +260,7 @@ const REFUSAL_CODE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 function refusal(
   base: Pick<Interpretation, "code" | "revision" | "runId">,
   code: string | null,
-  json: Record<string, unknown>,
+  json: ControlResult,
 ): Interpretation | null {
   if (!code || code === "error" || !REFUSAL_CODE.test(code)) {
     return null;
@@ -213,19 +277,18 @@ function refusal(
 }
 
 const ENDED_RUNS = new Set(["completed", "cancelled"]);
-const CONTAINER_ID = /^[a-f0-9]{6,64}$/;
 
-function containerList(value: unknown) {
-  if (!Array.isArray(value)) {
+type ContainerIds = z.infer<typeof containerIds>;
+
+function containerList(value: ContainerIds = null) {
+  if (value === null) {
     return null;
   }
 
   return {
     count: value.length,
     shown: value
-      .filter(
-        (id): id is string => typeof id === "string" && CONTAINER_ID.test(id),
-      )
+      .filter((id) => id !== null)
       .slice(0, 20)
       .map((id) => id.slice(0, 12)),
   };
@@ -235,14 +298,13 @@ function containerList(value: unknown) {
  * What cancel-run found of the run's labelled executor containers. The docker
  * error itself is process output and never forwarded.
  */
-function containerFacts(value: unknown) {
-  if (!value || typeof value !== "object") {
+function containerFacts(value: ControlResult["containers"] = null) {
+  if (value === null) {
     return { text: null, remaining: undefined };
   }
 
-  const record = value as Record<string, unknown>;
-  const removed = containerList(record.removed)?.count ?? 0;
-  const remaining = containerList(record.remaining);
+  const removed = containerList(value.removed)?.count ?? 0;
+  const remaining = containerList(value.remaining);
   const parts: string[] = [];
 
   if (removed) {
@@ -267,16 +329,12 @@ function containerFacts(value: unknown) {
 }
 
 /** cancel-run holds the run's issue first so the round is not requeued. */
-function heldFact(value: unknown) {
-  if (!value || typeof value !== "object") {
+function heldFact(value: ControlResult["held"] = null) {
+  if (value === null) {
     return null;
   }
 
-  const { issue, ok, code } = value as Record<string, unknown>;
-
-  if (typeof issue !== "number" || !Number.isSafeInteger(issue) || issue <= 0) {
-    return null;
-  }
+  const { issue, ok, code } = value;
 
   if (ok === true) {
     return `Issue #${issue} is held, so the cancelled round is not started again. Native, identity and cleanup safety holds still apply.`;
@@ -292,11 +350,11 @@ function heldFact(value: unknown) {
  * executor container remains; anything short of that says what is left.
  */
 function cancelInterpretation(
-  json: Record<string, unknown>,
+  json: ControlResult,
   base: Pick<Interpretation, "code" | "revision" | "runId">,
   code: string | null,
 ): Interpretation {
-  const status = Number.isInteger(json.status) ? (json.status as number) : null;
+  const status = json.status ?? null;
   const observed = str(json.observed, 40);
   const detail = str(json.detail, 300);
   const containers = containerFacts(json.containers);
@@ -357,7 +415,7 @@ function cancelInterpretation(
     };
   }
 
-  if (containers.remaining) {
+  if (containers.remaining !== undefined && containers.remaining > 0) {
     return {
       ...base,
       outcome: "incomplete",
@@ -406,7 +464,7 @@ export function interpret(
 
   const json = run.json;
 
-  if (!json || typeof json.ok !== "boolean") {
+  if (json === null || json.ok === undefined || json.ok === null) {
     return {
       ...base,
       outcome: "unknown",
@@ -416,9 +474,7 @@ export function interpret(
 
   const code = str(json.code, 80);
 
-  const revision = Number.isSafeInteger(json.revision)
-    ? (json.revision as number)
-    : null;
+  const revision = json.revision ?? null;
 
   const runId = str(json.runId, 200);
 
@@ -430,9 +486,7 @@ export function interpret(
     const outcome = str(json.outcome, 40);
     const receipt = str(json.receipt, 200);
 
-    const status = Number.isInteger(json.status)
-      ? (json.status as number)
-      : null;
+    const status = json.status ?? null;
 
     if (json.ok) {
       return {

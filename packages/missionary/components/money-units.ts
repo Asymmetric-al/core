@@ -25,7 +25,7 @@ export function summarizeMoney(
 
   for (const row of rows) {
     if (
-      row.amountCents == null ||
+      row.amountCents === null ||
       !Number.isSafeInteger(row.amountCents) ||
       row.amountCents < 0 ||
       moneyCurrency(row.currency) !== currency
@@ -54,8 +54,10 @@ export function moneyProgress(
   if (
     !currency ||
     currency !== moneyCurrency(goalCurrency) ||
-    committed == null ||
-    goal == null ||
+    committed === null ||
+    committed === undefined ||
+    goal === null ||
+    goal === undefined ||
     !Number.isSafeInteger(committed) ||
     !Number.isSafeInteger(goal) ||
     committed < 0 ||
@@ -78,7 +80,8 @@ export function formatCents(
   currency: string | null | undefined,
 ): string {
   if (
-    minorUnits == null ||
+    minorUnits === null ||
+    minorUnits === undefined ||
     !Number.isSafeInteger(minorUnits) ||
     !currency ||
     !isSupportedCurrency(currency)
@@ -95,7 +98,11 @@ export function formatCurrencyFromCents(
 ): string {
   const exact = formatCents(minorUnits, currency);
 
-  if (exact === "Unavailable" || minorUnits == null) {
+  if (
+    exact === "Unavailable" ||
+    minorUnits === null ||
+    minorUnits === undefined
+  ) {
     return exact;
   }
 

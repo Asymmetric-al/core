@@ -124,15 +124,36 @@ export async function admitOnOrganizationName(
 
   const siteChromeStamp = await signSiteChromeProof(host, pathname);
 
-  const response = await anonymousPassThrough(request, pathname, "donor", {
-    ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
-    ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
-    ...(admission.siteId ? { siteId: admission.siteId } : {}),
-    ...(admission.generation === null
-      ? {}
-      : { nameGeneration: admission.generation }),
-    ...(siteChromeStamp ? { siteChromeStamp } : {}),
-  });
+  const passThroughOptions: NonNullable<
+    Parameters<typeof anonymousPassThrough>[3]
+  > = {};
+
+  if (forwardNameTenant) {
+    passThroughOptions.nameTenantId = admission.tenantId;
+  }
+
+  if (admission.releaseId) {
+    passThroughOptions.releaseId = admission.releaseId;
+  }
+
+  if (admission.siteId) {
+    passThroughOptions.siteId = admission.siteId;
+  }
+
+  if (admission.generation !== null) {
+    passThroughOptions.nameGeneration = admission.generation;
+  }
+
+  if (siteChromeStamp) {
+    passThroughOptions.siteChromeStamp = siteChromeStamp;
+  }
+
+  const response = await anonymousPassThrough(
+    request,
+    pathname,
+    "donor",
+    passThroughOptions,
+  );
 
   if (admission.listed === false) {
     response.headers.set("X-Robots-Tag", "noindex");

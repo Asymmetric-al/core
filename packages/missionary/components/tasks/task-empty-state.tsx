@@ -12,6 +12,26 @@ interface EmptyStateProps {
   onCreateTask: () => void;
 }
 
+function emptyStateHeading(hasFilters: boolean | undefined, filter: string) {
+  if (hasFilters) {
+    return "No matching tasks";
+  }
+
+  return filter === "all" ? "No tasks yet" : "All clear!";
+}
+
+function emptyStateMessage(hasFilters: boolean | undefined, filter: string) {
+  if (hasFilters) {
+    return "We couldn't find any tasks matching your current filters. Try adjusting your search or clearing filters.";
+  }
+
+  if (filter === "all") {
+    return "Get started by creating your first task to track partner engagements and follow-ups.";
+  }
+
+  return `No tasks found in the ${filter.replace("_", " ")} view. Great job staying on top of your work!`;
+}
+
 export function EmptyState({
   filter,
   hasFilters,
@@ -34,19 +54,11 @@ export function EmptyState({
       </div>
 
       <h3 className="text-lg font-semibold text-foreground mb-2">
-        {hasFilters
-          ? "No matching tasks"
-          : filter === "all"
-            ? "No tasks yet"
-            : "All clear!"}
+        {emptyStateHeading(hasFilters, filter)}
       </h3>
 
       <p className="text-sm text-muted-foreground max-w-sm mb-6">
-        {hasFilters
-          ? "We couldn't find any tasks matching your current filters. Try adjusting your search or clearing filters."
-          : filter === "all"
-            ? "Get started by creating your first task to track partner engagements and follow-ups."
-            : `No tasks found in the ${filter.replace("_", " ")} view. Great job staying on top of your work!`}
+        {emptyStateMessage(hasFilters, filter)}
       </p>
 
       <div className="flex items-center gap-3">

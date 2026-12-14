@@ -6,6 +6,17 @@
 
 import type { EmailBuilderKind } from "./email-builder-types";
 
+export type EmailJsonPrimitive = string | number | boolean | null;
+
+export type EmailJsonValue =
+  | EmailJsonPrimitive
+  | EmailJsonObject
+  | EmailJsonValue[];
+
+export interface EmailJsonObject {
+  [key: string]: EmailJsonValue | undefined;
+}
+
 export type EmailMessageType = "transactional" | "marketing";
 
 export type EmailTemplateCategory = "transactional" | "campaign" | "system";
@@ -149,8 +160,8 @@ export interface EmailTemplate {
   // Provider-neutral builder document (source of truth).
   builder: EmailBuilderKind;
   builder_version: string | null;
-  design_json: Record<string, unknown>;
-  editor_metadata: Record<string, unknown>;
+  design_json: EmailJsonObject;
+  editor_metadata: EmailJsonObject;
   legacy_unlayer_project_id: number | null;
 
   // Exported content cache used for sending and previews.
@@ -179,8 +190,8 @@ export interface EmailTemplateInsert {
   category?: EmailTemplateCategory;
   builder: EmailBuilderKind;
   builder_version?: string | null;
-  design_json: Record<string, unknown>;
-  editor_metadata?: Record<string, unknown>;
+  design_json: EmailJsonObject;
+  editor_metadata?: EmailJsonObject;
   legacy_unlayer_project_id?: number | null;
   html_content?: string | null;
   default_subject?: string | null;
@@ -198,8 +209,8 @@ export interface EmailTemplateUpdate {
   category?: EmailTemplateCategory;
   builder?: EmailBuilderKind;
   builder_version?: string | null;
-  design_json?: Record<string, unknown>;
-  editor_metadata?: Record<string, unknown>;
+  design_json?: EmailJsonObject;
+  editor_metadata?: EmailJsonObject;
   legacy_unlayer_project_id?: number | null;
   html_content?: string | null;
   html_exported_at?: string | null;
@@ -224,7 +235,7 @@ export interface EmailCampaign {
   sender_profile_id: string | null;
 
   audience_type: CampaignAudienceType;
-  audience_query: Record<string, unknown> | null;
+  audience_query: EmailJsonObject | null;
   recipient_count: number | null;
 
   status: CampaignStatus;
@@ -256,7 +267,7 @@ export interface EmailCampaignInsert {
   preheader_text?: string | null;
   sender_profile_id?: string | null;
   audience_type: CampaignAudienceType;
-  audience_query?: Record<string, unknown> | null;
+  audience_query?: EmailJsonObject | null;
   recipient_count?: number | null;
   scheduled_at?: string | null;
   timezone?: string;
@@ -274,7 +285,7 @@ export interface EmailCampaignUpdate {
   preheader_text?: string | null;
   sender_profile_id?: string | null;
   audience_type?: CampaignAudienceType;
-  audience_query?: Record<string, unknown> | null;
+  audience_query?: EmailJsonObject | null;
   recipient_count?: number | null;
   status?: CampaignStatus;
   scheduled_at?: string | null;
@@ -301,7 +312,7 @@ export interface EmailCampaignRecipient {
   tenant_id: string;
   recipient_email: string;
   recipient_name: string | null;
-  personalization_data: Record<string, unknown> | null;
+  personalization_data: EmailJsonObject | null;
   status: EmailSendStatus;
   resend_message_id: string | null;
   sent_at: string | null;
@@ -314,7 +325,7 @@ export interface EmailCampaignRecipientInsert {
   tenant_id: string;
   recipient_email: string;
   recipient_name?: string | null;
-  personalization_data?: Record<string, unknown> | null;
+  personalization_data?: EmailJsonObject | null;
   batch_number?: number | null;
 }
 
@@ -371,7 +382,7 @@ export interface EmailEvent {
   user_agent: string | null;
   ip_address: string | null;
   campaign_id: string | null;
-  raw_event: Record<string, unknown> | null;
+  raw_event: EmailJsonObject | null;
   created_at: string;
 }
 
@@ -387,7 +398,7 @@ export interface EmailEventInsert {
   user_agent?: string | null;
   ip_address?: string | null;
   campaign_id?: string | null;
-  raw_event?: Record<string, unknown> | null;
+  raw_event?: EmailJsonObject | null;
 }
 
 export interface EmailSuppressionGroup {
@@ -537,7 +548,7 @@ export interface EmailRecipient {
   email: string;
   name?: string;
   mergeTags?: Record<string, string>;
-  metadata?: Record<string, unknown>;
+  metadata?: EmailJsonObject;
 }
 
 export interface EmailSendRequest {
@@ -546,7 +557,7 @@ export interface EmailSendRequest {
 
   // Content (one of these required)
   templateId?: string;
-  designJson?: Record<string, unknown>;
+  designJson?: EmailJsonObject;
   html?: string;
 
   subject: string;
@@ -729,7 +740,7 @@ export interface UpdatePreferencesRequest {
   globalUnsubscribe?: boolean;
 }
 
-export interface ResendWebhookEnvelope<TData = Record<string, unknown>> {
+export interface ResendWebhookEnvelope<TData = EmailJsonObject> {
   type: string;
   created_at: string;
   data: TData;
@@ -747,7 +758,7 @@ export interface ResendOutboundEventData {
   to?: string[];
   subject?: string;
   created_at?: string;
-  [key: string]: unknown;
+  [key: string]: EmailJsonValue | undefined;
 }
 
 export interface ResendInboundEventData {
@@ -762,7 +773,7 @@ export interface ResendInboundEventData {
     filename: string;
     content_type: string;
   }[];
-  [key: string]: unknown;
+  [key: string]: EmailJsonValue | undefined;
 }
 
 export interface ResendReceivedEmail {
@@ -776,7 +787,7 @@ export interface ResendReceivedEmail {
   text?: string | null;
   headers?: Record<string, string> | { name: string; value: string }[];
   created_at?: string;
-  [key: string]: unknown;
+  [key: string]: EmailJsonValue | undefined;
 }
 
 export interface ResendReceivedAttachment {
@@ -785,7 +796,7 @@ export interface ResendReceivedAttachment {
   content_type?: string;
   download_url: string;
   expires_at?: string;
-  [key: string]: unknown;
+  [key: string]: EmailJsonValue | undefined;
 }
 
 export interface RateLimitConfig {

@@ -2,24 +2,20 @@
 // them are built on the server from the factory's state documents; the
 // browser receives one page at a time.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { ENVIRONMENT, harness } from "./fixtures/harness";
+import { fixtureDocument } from "./fixtures/state-fixture";
+import { documentList, editDocument, storedDocument } from "./state-documents";
 import { dispatch } from "../src/server/api";
 
 import type { FixtureState } from "./fixtures/factory-fixture";
+import type { FixtureDocument } from "./fixtures/state-fixture";
 
 const BASE = Date.parse("2026-11-10T12:00:00Z");
 const SHA = (seed: string) => seed.repeat(40).slice(0, 40);
 const PR_URL = "https://github.com/Asymmetric-al/core/pull/9103";
-
-function edit(
-  state: FixtureState,
-  name: string,
-  change: (value: Record<string, unknown>) => Record<string, unknown>,
-) {
-  state.set(name, change(state.value(name) ?? {}));
-}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -148,9 +144,9 @@ describe("history and decisions", () => {
       throw new Error("expected history");
     }
 
-    expect(deliveries.events.map((event) => event.issue).sort()).toEqual([
-      103, 105,
-    ]);
+    const delivered = deliveries.events.map((event) => event.issue);
+    expect(delivered).toHaveLength(2);
+    expect(new Set(delivered)).toEqual(new Set([103, 105]));
     const all = await factory.ledger({ view: "history", offset: 0, limit: 3 });
     const next = await factory.ledger({ view: "history", offset: 3, limit: 3 });
 
@@ -168,10 +164,10 @@ describe("history and decisions", () => {
 describe("checks and reviews", () => {
   it("separates internal and external reviews, local and GitHub checks, current and superseded evidence", async () => {
     const { factory, state } = harness({ base: BASE });
-    edit(state, "core/issues/103/feedback", (value) => ({
+    editDocument(state, "core/issues/103/feedback", (value) => ({
       ...value,
       dispositions: {
-        ...(value.dispositions as Record<string, unknown>),
+        ...fixtureDocument.parse(value.dispositions),
         "check-555": {
           action: "rerun-flake",
           reason: "Unrelated network timeout in the e2e job",
@@ -253,7 +249,10 @@ describe("checks and reviews", () => {
 
   it("marks reviews and final acceptance of an earlier candidate as superseded", async () => {
     const { factory, state } = harness({ base: BASE });
-    edit(state, "core/issues/103", (value) => ({ ...value, head: SHA("9") }));
+    editDocument(state, "core/issues/103", (value) => ({
+      ...value,
+      head: SHA("9"),
+    }));
 
     const page = await factory.ledger({
       view: "evidence",
@@ -341,7 +340,7 @@ describe("checks and reviews", () => {
   it("records re-binding, fix state, reconciled rounds and merges outside the factory", async () => {
     const { factory, state } = harness({ base: BASE });
     const at = new Date(BASE - 5 * 60_000).toISOString();
-    edit(state, "core/issues/104", (value) => ({
+    editDocument(state, "core/issues/104", (value) => ({
       ...value,
       requests: [
         {
@@ -354,9 +353,8 @@ describe("checks and reviews", () => {
         },
       ],
     }));
-    edit(state, "core/issues/105", (value) => ({
-      ...value,
-      history: [
+    editDocument(state, "core/issues/105", (value) => {
+      const history: FixtureDocument[] = [
         {
           round: 1,
           run: RUN.blocked104,
@@ -367,15 +365,17 @@ describe("checks and reviews", () => {
           summary: "Run ended (cancelled) without recording its round",
         },
         {
-          ...(value.history as Record<string, unknown>[])[0],
+          ...documentList.parse(value.history)[0],
           external: true,
         },
-      ],
-    }));
-    edit(state, "core/issues/103/feedback", (value) => ({
+      ];
+
+      return { ...value, history };
+    });
+    editDocument(state, "core/issues/103/feedback", (value) => ({
       ...value,
       dispositions: {
-        ...(value.dispositions as Record<string, unknown>),
+        ...fixtureDocument.parse(value.dispositions),
         "thread-1": {
           action: "fix-implementation",
           reason: "Reviewer found a missing label",
@@ -450,16 +450,16 @@ describe("performance", () => {
     state: FixtureState,
     issue: number,
     hours: number,
-    extra: Record<string, unknown> = {},
+    extra: FixtureDocument = {},
   ) {
-    const source = state.value("core/issues/103")!;
+    const source = storedDocument(state, "core/issues/103");
     const assignedAt = new Date(BASE - (hours + 1) * 3_600_000).toISOString();
     const at = new Date(BASE - 3_600_000).toISOString();
     state.set(`core/issues/${issue}`, {
       ...source,
       issue,
       assignment: {
-        ...(source.assignment as Record<string, unknown>),
+        ...fixtureDocument.parse(source.assignment),
         assignedAt,
       },
       history: [
@@ -500,14 +500,15 @@ describe("performance", () => {
   it("says there is not enough history below the minimum sample instead of estimating", async () => {
     const { factory } = harness({ base: BASE });
     const view = await factory.performance();
-    expect(view.cycle.PR_READY).toEqual({
+    const { latestAt, ...cycle } = view.cycle.PR_READY;
+    expect(cycle).toEqual({
       n: 1,
       enough: false,
       median: null,
       low: null,
       high: null,
-      latestAt: expect.any(String),
     });
+    expect(latestAt).toBeTypeOf("string");
     expect(view.minSample).toBe(5);
   });
 
@@ -548,12 +549,12 @@ describe("performance", () => {
       unavailable:
         "Rounds do not record when they started, so time spent waiting cannot be measured across issues.",
     });
-    edit(state, "core/issues/103", (value) => ({
+    editDocument(state, "core/issues/103", (value) => ({
       ...value,
-      history: (value.history as Record<string, unknown>[]).map((entry) => ({
+      history: documentList.parse(value.history).map((entry) => ({
         ...entry,
         startedAt: new Date(
-          Date.parse(String(entry.at)) - 10 * 60_000,
+          Date.parse(z.string().parse(entry.at)) - 10 * 60_000,
         ).toISOString(),
       })),
     }));

@@ -3,6 +3,8 @@
 // It is labeled everywhere it appears (factory reason, scope note, every
 // summary) and is only ever loaded behind the native fixture's test-only
 // /fixture/scale endpoint. It makes no claim about any real factory.
+import type { FixtureDocument } from "./state-fixture";
+
 export const SCALE_LABEL =
   "SYNTHETIC SCALE FIXTURE: generated test data, not live factory state";
 
@@ -41,37 +43,37 @@ export function seedScale({
   issues?: number;
   history?: number;
   first?: number;
-} = {}): Record<string, unknown> {
+} = {}) {
   const minutes = (value: number) =>
     new Date(base - value * 60_000).toISOString();
 
   const numbers = Array.from({ length: issues }, (_, index) => first + index);
 
-  const seed: Record<string, unknown> = {
-    "core/factory": {
-      v: 1,
-      intake: "open",
-      mode: "run",
-      mergeHold: false,
-      reason: SCALE_LABEL,
-      updatedAt: minutes(1),
-      updatedBy: "fixture",
-      requests: [],
-    },
-    "core/scope": {
-      v: 1,
-      issues: numbers,
-      endState: "PR_READY",
-      owner: "conrad",
-      approvedBy: "fixture",
-      approvedAt: minutes(100_000),
-      note: SCALE_LABEL,
-      priorities: {},
-      requests: [],
-    },
-  };
+  const seed = new Map<string, FixtureDocument>();
 
-  const decisions: Record<string, unknown>[] = [];
+  seed.set("core/factory", {
+    v: 1,
+    intake: "open",
+    mode: "run",
+    mergeHold: false,
+    reason: SCALE_LABEL,
+    updatedAt: minutes(1),
+    updatedBy: "fixture",
+    requests: [],
+  });
+  seed.set("core/scope", {
+    v: 1,
+    issues: numbers,
+    endState: "PR_READY",
+    owner: "conrad",
+    approvedBy: "fixture",
+    approvedAt: minutes(100_000),
+    note: SCALE_LABEL,
+    priorities: {},
+    requests: [],
+  });
+
+  const decisions: FixtureDocument[] = [];
   numbers.forEach((issue, index) => {
     const status = index < 2 ? "waiting" : STATUSES[index % STATUSES.length];
     const rounds = 1 + ((index * 7) % history);
@@ -98,7 +100,24 @@ export function seedScale({
     });
 
     const clean = index % 10 !== 8;
-    seed[`core/issues/${issue}`] = {
+
+    const published = {
+      number: 50_000 + index,
+      url: `https://github.com/Asymmetric-al/core/pull/${50_000 + index}`,
+      head,
+      publishedAt: minutes(assigned - 45),
+    };
+
+    const pr =
+      status === "MERGED"
+        ? {
+            ...published,
+            mergedAt: entries.at(-1)?.at ?? minutes(1),
+            mergeCommit: sha(issue + 3),
+          }
+        : published;
+
+    seed.set(`core/issues/${issue}`, {
       v: 1,
       issue,
       assignment: {
@@ -163,21 +182,7 @@ export function seedScale({
               run: uuid(issue, 1),
             }
           : null,
-      pr:
-        status === "BLOCKED"
-          ? null
-          : {
-              number: 50_000 + index,
-              url: `https://github.com/Asymmetric-al/core/pull/${50_000 + index}`,
-              head,
-              publishedAt: minutes(assigned - 45),
-              ...(status === "MERGED"
-                ? {
-                    mergedAt: entries.at(-1)?.at ?? minutes(1),
-                    mergeCommit: sha(issue + 3),
-                  }
-                : {}),
-            },
+      pr: status === "BLOCKED" ? null : pr,
       brief: null,
       blocker:
         status === "BLOCKED"
@@ -192,10 +197,10 @@ export function seedScale({
       history: entries,
       requests: [],
       updatedAt: entries.at(-1)?.at ?? minutes(1),
-    };
+    });
 
     if (index % 5 === 0) {
-      seed[`core/issues/${issue}/feedback`] = {
+      seed.set(`core/issues/${issue}/feedback`, {
         v: 1,
         dispositions: {
           [`thread-${issue}`]: {
@@ -213,7 +218,7 @@ export function seedScale({
             run: uuid(issue, 2),
           },
         },
-      };
+      });
     }
 
     if (index % 10 === 0) {
@@ -230,7 +235,7 @@ export function seedScale({
       });
     }
   });
-  seed["core/selection"] = { v: 1, decisions: decisions.slice(-200) };
+  seed.set("core/selection", { v: 1, decisions: decisions.slice(-200) });
 
-  return seed;
+  return Object.fromEntries(seed);
 }

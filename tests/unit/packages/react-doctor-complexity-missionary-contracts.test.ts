@@ -19,21 +19,21 @@ describe("missionary package high-complexity extraction contracts", () => {
     expect(source).toContain("function stackedBarIsBottom(");
     expect(source).toContain("function stackedBarIsTop(");
     expect(source).toContain("function roundedStackedBarPath(");
-    expect(source).toContain("function createRoundedBarShape(");
+    expect(source).toContain("function createRoundedBarRenderer(");
     expect(source).toContain("function RoundedBar(");
     expect(source).toContain(
-      'const RecurringBarShape = createRoundedBarShape("recurring");',
+      'const RecurringBar = createRoundedBarRenderer("recurring");',
     );
     expect(source).toContain(
-      'const OneTimeBarShape = createRoundedBarShape("oneTime");',
+      'const OneTimeBar = createRoundedBarRenderer("oneTime");',
     );
     expect(source).toContain(
-      'const OfflineBarShape = createRoundedBarShape("offline");',
+      'const OfflineBar = createRoundedBarRenderer("offline");',
     );
 
     const roundedBar = source.slice(
       source.indexOf("function RoundedBar("),
-      source.indexOf("const RecurringBarShape = createRoundedBarShape"),
+      source.indexOf("const RecurringBar = createRoundedBarRenderer"),
     );
 
     expect(roundedBar).toContain("readRenderableBarGeometry(");

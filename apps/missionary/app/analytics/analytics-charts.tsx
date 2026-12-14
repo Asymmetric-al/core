@@ -13,6 +13,7 @@ import {
   ChartTooltipContent,
 } from "@asym/ui/components/shadcn/chart";
 import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
+import type { ComponentProps } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
 import { formatMoney, YEAR_OVER_YEAR_SERIES } from "./analytics-model";
@@ -33,6 +34,33 @@ const chartConfig = {
     color: "color-mix(in oklab, var(--muted-foreground) 40%, transparent)",
   },
 } satisfies ChartConfig;
+
+type TooltipFormatter = NonNullable<
+  ComponentProps<typeof ChartTooltipContent>["formatter"]
+>;
+
+function seriesLabelFor(name: string | number | undefined): string {
+  if (name === "thisYear") {
+    return chartConfig.thisYear.label;
+  }
+
+  if (name === "lastYear") {
+    return chartConfig.lastYear.label;
+  }
+
+  return String(name ?? "");
+}
+
+function createTooltipFormatter(currency: string): TooltipFormatter {
+  return (value, name) => (
+    <span className="flex items-center gap-2">
+      <span>{seriesLabelFor(name)}</span>
+      <span className="font-semibold tabular-nums">
+        {formatMoney(Number(value), currency)}
+      </span>
+    </span>
+  );
+}
 
 /**
  * Each of the last 12 months beside the same month a year earlier. The page
@@ -86,17 +114,7 @@ export default function YearOverYearChart({
           content={
             <ChartTooltipContent
               indicator="dot"
-              formatter={(value, name) => (
-                <span className="flex items-center gap-2">
-                  <span>
-                    {chartConfig[name as keyof typeof chartConfig]?.label ??
-                      name}
-                  </span>
-                  <span className="font-semibold tabular-nums">
-                    {formatMoney(Number(value), currency)}
-                  </span>
-                </span>
-              )}
+              formatter={createTooltipFormatter(currency)}
             />
           }
         />

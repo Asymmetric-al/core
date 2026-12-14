@@ -96,7 +96,7 @@ export async function verifyDesignSystemHealth({
       }
     }
 
-    async function lintProbe(name, source) {
+    const lintProbe = async (name, source) => {
       const filePath = consumerPath.replace(".tsx", `-${name}.tsx`);
       const [result] = await probes.lintText(source, { filePath });
 
@@ -110,7 +110,7 @@ export async function verifyDesignSystemHealth({
       return result.messages.filter((item) =>
         item.ruleId?.startsWith("shadcn/"),
       );
-    }
+    };
 
     const appearance = await lintProbe(
       "component",

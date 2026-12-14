@@ -1,5 +1,9 @@
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+function isDateString(value: string | number | Date): value is string {
+  return typeof value === "string";
+}
+
 /**
  * Parse a value for display in the user's local timezone.
  *
@@ -12,7 +16,7 @@ export function makeDisplayDate(value?: string | number | Date): Date {
     return new globalThis.Date();
   }
 
-  if (typeof value === "string") {
+  if (isDateString(value)) {
     const match = DATE_ONLY_PATTERN.exec(value);
 
     if (match) {

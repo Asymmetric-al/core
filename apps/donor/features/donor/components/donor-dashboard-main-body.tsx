@@ -80,7 +80,7 @@ function organizationGivingHref(
 function dateOnly(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
 
-  return new Date(year!, (month ?? 1) - 1, day ?? 1);
+  return new Date(year ?? Number.NaN, (month ?? 1) - 1, day ?? 1);
 }
 
 /** "today", "tomorrow" or "on November 20". */
@@ -198,6 +198,61 @@ function SupportedCard({
   const titleId = React.useId();
   const people = today === null ? [] : supportedMissionaries(snapshot, today);
 
+  let supportedContent: React.ReactNode;
+
+  if (loading) {
+    supportedContent = (
+      <div className="flex flex-col gap-3">
+        {[0, 1, 2].map((row) => (
+          <div
+            key={row}
+            className="flex h-8 items-center gap-3 pointer-coarse:h-11"
+          >
+            <Skeleton className="size-6 rounded-full" />
+            <Skeleton className="h-4 w-24" />
+          </div>
+        ))}
+        <Skeleton className="h-5 w-12" />
+      </div>
+    );
+  } else if (people.length === 0) {
+    supportedContent = (
+      <p className="text-sm text-muted-foreground">
+        Missionaries you give to will appear here.
+      </p>
+    );
+  } else {
+    supportedContent = (
+      <ul className="flex flex-col gap-3">
+        {people.slice(0, 3).map((person) => (
+          <li key={person.id} className="flex items-center gap-3">
+            <Avatar size="sm">
+              {person.avatarUrl ? (
+                <AvatarImage src={person.avatarUrl} alt="" />
+              ) : null}
+              <AvatarFallback>{initials(person.name)}</AvatarFallback>
+            </Avatar>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+              {person.name}
+            </span>
+            <Link
+              href={giveHref(person.id)}
+              aria-label={`Give to ${person.name}`}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Give
+            </Link>
+          </li>
+        ))}
+        {people.length > 3 ? (
+          <li className="text-sm tabular-nums text-muted-foreground">
+            and {people.length - 3} more
+          </li>
+        ) : null}
+      </ul>
+    );
+  }
+
   return (
     <Card
       role="region"
@@ -220,52 +275,7 @@ function SupportedCard({
       </CardHeader>
       <CardContent>
         <div className="min-h-38 pointer-coarse:min-h-47">
-          {loading ? (
-            <div className="flex flex-col gap-3">
-              {[0, 1, 2].map((row) => (
-                <div
-                  key={row}
-                  className="flex h-8 items-center gap-3 pointer-coarse:h-11"
-                >
-                  <Skeleton className="size-6 rounded-full" />
-                  <Skeleton className="h-4 w-24" />
-                </div>
-              ))}
-              <Skeleton className="h-5 w-12" />
-            </div>
-          ) : people.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Missionaries you give to will appear here.
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {people.slice(0, 3).map((person) => (
-                <li key={person.id} className="flex items-center gap-3">
-                  <Avatar size="sm">
-                    {person.avatarUrl ? (
-                      <AvatarImage src={person.avatarUrl} alt="" />
-                    ) : null}
-                    <AvatarFallback>{initials(person.name)}</AvatarFallback>
-                  </Avatar>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-                    {person.name}
-                  </span>
-                  <Link
-                    href={giveHref(person.id)}
-                    aria-label={`Give to ${person.name}`}
-                    className={buttonVariants({ variant: "ghost", size: "sm" })}
-                  >
-                    Give
-                  </Link>
-                </li>
-              ))}
-              {people.length > 3 ? (
-                <li className="text-sm tabular-nums text-muted-foreground">
-                  and {people.length - 3} more
-                </li>
-              ) : null}
-            </ul>
-          )}
+          {supportedContent}
         </div>
       </CardContent>
     </Card>
@@ -292,6 +302,75 @@ function RecentUpdatesCard({
     .slice(1, 5)
     .map((post) => mapToRecentUpdate(post));
 
+  let updatesContent: React.ReactNode;
+
+  if (loading && !retry.retrying) {
+    updatesContent = (
+      <div className="flex flex-col gap-4" aria-busy="true">
+        {[0, 1, 2].map((row) => (
+          <Skeleton key={row} className="h-12 w-full" />
+        ))}
+      </div>
+    );
+  } else if (feedQuery.error || retry.retrying) {
+    // The featured update's alert announces the failure for both. The
+    // key stops the skeleton reusing this view, so a recovery removes
+    // it and the focus hand-off sees focus leave.
+    updatesContent = (
+      <div
+        key="failed"
+        ref={errorView}
+        className="flex flex-col items-start gap-3"
+      >
+        <p className="text-sm text-muted-foreground">
+          Updates couldn’t load right now.
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={retry.retrying}
+          focusableWhenDisabled
+          onClick={retry.retry}
+        >
+          {retry.retrying ? "Trying again…" : "Try again"}
+        </Button>
+      </div>
+    );
+  } else if (updates.length === 0) {
+    updatesContent = (
+      <p className="text-sm text-muted-foreground">
+        New updates from the missionaries you support will show up here.
+      </p>
+    );
+  } else {
+    updatesContent = (
+      <ul className="flex flex-col gap-1">
+        {updates.map((update) => (
+          <li key={update.id}>
+            <Link
+              href={`/donor-dashboard/feed#update-${update.id}`}
+              className="-mx-2 flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted"
+            >
+              <UpdateRailThumbnail
+                image={update.image}
+                authorAvatar={update.authorAvatar}
+                initials={update.avatar}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-sm font-medium text-foreground">
+                  {update.title}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {update.author} · {update.time}
+                </p>
+              </div>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -314,66 +393,7 @@ function RecentUpdatesCard({
           )}
         </CardAction>
       </CardHeader>
-      <CardContent>
-        {loading && !retry.retrying ? (
-          <div className="flex flex-col gap-4" aria-busy="true">
-            {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 w-full" />
-            ))}
-          </div>
-        ) : feedQuery.error || retry.retrying ? (
-          // The featured update's alert announces the failure for both. The
-          // key stops the skeleton reusing this view, so a recovery removes
-          // it and the focus hand-off sees focus leave.
-          <div
-            key="failed"
-            ref={errorView}
-            className="flex flex-col items-start gap-3"
-          >
-            <p className="text-sm text-muted-foreground">
-              Updates couldn’t load right now.
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={retry.retrying}
-              focusableWhenDisabled
-              onClick={retry.retry}
-            >
-              {retry.retrying ? "Trying again…" : "Try again"}
-            </Button>
-          </div>
-        ) : updates.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            New updates from the missionaries you support will show up here.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {updates.map((update) => (
-              <li key={update.id}>
-                <Link
-                  href={`/donor-dashboard/feed#update-${update.id}`}
-                  className="-mx-2 flex items-start gap-3 rounded-lg p-2 transition-colors hover:bg-muted"
-                >
-                  <UpdateRailThumbnail
-                    image={update.image}
-                    authorAvatar={update.authorAvatar}
-                    initials={update.avatar}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-2 text-sm font-medium text-foreground">
-                      {update.title}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {update.author} · {update.time}
-                    </p>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
+      <CardContent>{updatesContent}</CardContent>
     </Card>
   );
 }
@@ -481,6 +501,66 @@ export function DonorDashboardMainBody() {
     landing: heading,
   });
 
+  const givingHref = organizationGivingHref(portal?.organizationWebsiteHost);
+
+  let primaryAction: React.ReactNode = null;
+
+  if (portalLoading) {
+    primaryAction = <Skeleton className="h-9 w-full pointer-coarse:h-11" />;
+  } else if (giveAgain) {
+    primaryAction = (
+      <Link href={giveHref(giveAgain.id)} className={buttonVariants()}>
+        <span
+          className="line-clamp-2 whitespace-normal text-xs leading-tight sm:line-clamp-1 sm:text-sm"
+          title={giveAgain.name}
+        >
+          {`Give to ${giveAgain.name} again`}
+        </span>
+      </Link>
+    );
+  } else if (givingHref) {
+    primaryAction = (
+      <a href={givingHref} className={buttonVariants()}>
+        Support our ministry
+      </a>
+    );
+  }
+
+  let statementAction: React.ReactNode = null;
+
+  if (showStatementSlot && portalLoading) {
+    statementAction = <Skeleton className="h-9 w-full pointer-coarse:h-11" />;
+  } else if (statementYear !== null && statementYear !== 0) {
+    statementAction = (
+      <Button
+        variant="outline"
+        {...statementButtonProps}
+        onClick={() => {
+          Promise.resolve(
+            download(`/api/donor/statements/${statementYear}`),
+          ).catch(() => undefined);
+        }}
+      >
+        <Download data-icon="inline-start" aria-hidden />
+        <span className="whitespace-normal text-xs leading-tight sm:text-sm">
+          {`Download ${statementYear} giving activity`}
+        </span>
+      </Button>
+    );
+  }
+
+  let yearPaidLabel = "";
+
+  if (year !== null) {
+    if (!year.complete) {
+      yearPaidLabel = `Your latest ${year.paidCount} gifts; see Giving history`;
+    } else if (year.paidCount === 1) {
+      yearPaidLabel = "1 gift";
+    } else {
+      yearPaidLabel = `${year.paidCount} gifts`;
+    }
+  }
+
   return (
     <div
       ref={pageRef}
@@ -498,43 +578,10 @@ export function DonorDashboardMainBody() {
       >
         <div className="flex max-w-full items-start gap-2">
           <div className="grid w-44 min-w-0 grid-cols-1 sm:w-52">
-            {portalLoading ? (
-              <Skeleton className="h-9 w-full pointer-coarse:h-11" />
-            ) : giveAgain ? (
-              <Link href={giveHref(giveAgain.id)} className={buttonVariants()}>
-                <span
-                  className="line-clamp-2 whitespace-normal text-xs leading-tight sm:line-clamp-1 sm:text-sm"
-                  title={giveAgain.name}
-                >
-                  {`Give to ${giveAgain.name} again`}
-                </span>
-              </Link>
-            ) : organizationGivingHref(portal?.organizationWebsiteHost) ? (
-              <a
-                href={organizationGivingHref(portal?.organizationWebsiteHost)!}
-                className={buttonVariants()}
-              >
-                Support our ministry
-              </a>
-            ) : null}
+            {primaryAction}
           </div>
           <div className="grid min-h-9 w-40 shrink-0 sm:w-64 pointer-coarse:min-h-11">
-            {showStatementSlot && portalLoading ? (
-              <Skeleton className="h-9 w-full pointer-coarse:h-11" />
-            ) : statementYear ? (
-              <Button
-                variant="outline"
-                {...statementButtonProps}
-                onClick={() =>
-                  void download(`/api/donor/statements/${statementYear}`)
-                }
-              >
-                <Download data-icon="inline-start" aria-hidden />
-                <span className="whitespace-normal text-xs leading-tight sm:text-sm">
-                  {`Download ${statementYear} giving activity`}
-                </span>
-              </Button>
-            ) : null}
+            {statementAction}
           </div>
         </div>
       </PageHeader>
@@ -583,11 +630,7 @@ export function DonorDashboardMainBody() {
             detail={
               year === null ? null : (
                 <>
-                  {year.complete
-                    ? year.paidCount === 1
-                      ? "1 gift"
-                      : `${year.paidCount} gifts`
-                    : `Your latest ${year.paidCount} gifts; see Giving history`}
+                  {yearPaidLabel}
                   {year.totals
                     .filter((total) => total.processingUnits > 0)
                     .map(({ currency, processingUnits }) => (

@@ -47,15 +47,31 @@ const OUTCOME_BADGE: Record<ControlReceipt["outcome"], string> = {
 /** The part of a control attempt a receipt needs (also satisfied by chat Apply). */
 export type ReceiptSource = Pick<Control, "state" | "canRetry" | "retry">;
 
-/** Requested → observed for one control attempt, announced politely. */
-export function ReceiptView({ control }: { control: ReceiptSource }) {
-  const { state } = control;
-
+function RetryButton({ control }: { control: ReceiptSource }) {
   return (
-    <div aria-live="polite" className="min-w-0">
-      <ReceiptBody state={state} control={control} />
+    <div>
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => {
+          control.retry().catch(globalThis.reportError);
+        }}
+      >
+        <RotateCcw aria-hidden="true" />
+        Retry with the same request id
+      </Button>
     </div>
   );
+}
+
+function recordedText(recorded: boolean | null) {
+  if (recorded === true) {
+    return " · the document records this request";
+  }
+
+  return recorded === false
+    ? " · the document does not record this request"
+    : "";
 }
 
 function ReceiptBody({
@@ -132,11 +148,7 @@ function ReceiptBody({
           {receipt.observed ? (
             <>
               {receipt.observed.summary}
-              {receipt.observed.recorded === true
-                ? " · the document records this request"
-                : receipt.observed.recorded === false
-                  ? " · the document does not record this request"
-                  : ""}{" "}
+              {recordedText(receipt.observed.recorded)}{" "}
               <span className="text-muted-foreground">
                 (<When value={receipt.observed.at} />)
               </span>
@@ -151,13 +163,13 @@ function ReceiptBody({
   );
 }
 
-function RetryButton({ control }: { control: ReceiptSource }) {
+/** Requested → observed for one control attempt, announced politely. */
+export function ReceiptView({ control }: { control: ReceiptSource }) {
+  const { state } = control;
+
   return (
-    <div>
-      <Button size="sm" variant="outline" onClick={() => void control.retry()}>
-        <RotateCcw aria-hidden="true" />
-        Retry with the same request id
-      </Button>
+    <div aria-live="polite" className="min-w-0">
+      <ReceiptBody state={state} control={control} />
     </div>
   );
 }
@@ -194,6 +206,22 @@ export function useAuthority() {
     global: !authority,
     reason: authority ? viewReason : authorityReason,
   };
+}
+
+function ControlStatus({ state }: { state: ControlState }) {
+  if (state.phase === "idle") {
+    return null;
+  }
+
+  if (state.phase === "running") {
+    return "Requested";
+  }
+
+  if (state.phase === "error") {
+    return "Not confirmed";
+  }
+
+  return OUTCOME_LABEL[state.receipt.outcome];
 }
 
 /**
@@ -296,7 +324,7 @@ export function ControlButton({
             if (destructive) {
               setConfirming(true);
             } else {
-              void go(false);
+              go(false).catch(globalThis.reportError);
             }
           }}
         >
@@ -307,9 +335,8 @@ export function ControlButton({
             >
               {running ? <Spinner /> : null}
             </span>
-          ) : running ? (
-            <Spinner aria-hidden="true" />
           ) : null}
+          {!detached && running ? <Spinner aria-hidden="true" /> : null}
           {text}
         </Button>
         {!detached || authority.global ? unavailable : null}
@@ -354,7 +381,7 @@ export function ControlButton({
                     return;
                   }
 
-                  void go(true);
+                  go(true).catch(globalThis.reportError);
                 }}
               >
                 {text}
@@ -365,20 +392,4 @@ export function ControlButton({
       ) : null}
     </div>
   );
-}
-
-function ControlStatus({ state }: { state: ControlState }) {
-  if (state.phase === "idle") {
-    return null;
-  }
-
-  if (state.phase === "running") {
-    return "Requested";
-  }
-
-  if (state.phase === "error") {
-    return "Not confirmed";
-  }
-
-  return OUTCOME_LABEL[state.receipt.outcome];
 }
