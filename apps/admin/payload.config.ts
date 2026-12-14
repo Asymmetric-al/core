@@ -1,5 +1,4 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { postgresAdapter } from "@payloadcms/db-postgres";
 import { lexicalEditor } from "@payloadcms/richtext-lexical";
@@ -31,8 +30,7 @@ import {
 } from "./src/cms/publish-endpoints";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
 
-const filename = fileURLToPath(import.meta.url);
-const dirname = path.dirname(filename);
+const dirname = import.meta.dirname;
 
 const payloadDatabaseConfig = resolvePayloadDatabaseConfig();
 

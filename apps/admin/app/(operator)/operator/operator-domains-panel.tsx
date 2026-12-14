@@ -38,6 +38,7 @@ import {
   isUnconfirmedWrite,
   useRereadAfterUnknown,
 } from "@/features/mission-control/use-reread-after-unknown";
+import { runDetached } from "@/lib/detached";
 
 const START = "start";
 
@@ -251,7 +252,7 @@ export function OperatorDomainsPanel() {
               if (tenantId.trim() === loadedTenantId) {
                 reread.readAgain();
               } else {
-                void loadTenant(tenantId);
+                runDetached(loadTenant(tenantId));
               }
             }}
           >
@@ -280,63 +281,75 @@ export function OperatorDomainsPanel() {
           />
         ) : null}
 
-        {state && loadedTenantId && tenantId.trim() === loadedTenantId ? (
-          state.onboarding_enabled ? (
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge variant="outline">Status: {state.tenant_status}</Badge>
-                <Badge variant="secondary">
-                  Home: {state.home_primary_domain ?? "Not designated"}
-                </Badge>
-              </div>
+        {state &&
+        loadedTenantId &&
+        tenantId.trim() === loadedTenantId &&
+        !state.onboarding_enabled ? (
+          <p className="text-sm text-muted-foreground">
+            Domain onboarding is not enabled for this organization yet.
+          </p>
+        ) : null}
 
-              {state.omitted_rows.domains + state.omitted_rows.attempts > 0 ? (
-                <Alert role="status">
-                  <AlertTitle>
-                    Some stored domain records could not be displayed.
-                  </AlertTitle>
-                  <AlertDescription>
-                    Unrecognized stored domain or attempt records were omitted
-                    from this list.
-                  </AlertDescription>
-                </Alert>
-              ) : null}
+        {state &&
+        loadedTenantId &&
+        tenantId.trim() === loadedTenantId &&
+        state.onboarding_enabled ? (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant="outline">Status: {state.tenant_status}</Badge>
+              <Badge variant="secondary">
+                Home: {state.home_primary_domain ?? "Not designated"}
+              </Badge>
+            </div>
 
-              {state.home_primary_domain === null &&
-              state.domains.length === 0 ? (
-                <div className="flex flex-col gap-3 rounded-lg border p-3">
-                  <p className="text-sm font-medium">
-                    Start first domain verification
-                  </p>
-                  <Field>
-                    <FieldLabel htmlFor={hostInputId}>First host</FieldLabel>
-                    <Input
-                      id={hostInputId}
-                      dir="ltr"
-                      value={firstHost}
-                      onChange={(event) => setFirstHost(event.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor={startReasonId}>Reason</FieldLabel>
-                    <Input
-                      id={startReasonId}
-                      value={startReason}
-                      onChange={(event) => setStartReason(event.target.value)}
-                    />
-                  </Field>
-                  <div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={
-                        busy ||
-                        reread.held(START) ||
-                        firstHost.trim().length === 0 ||
-                        startReason.trim().length === 0
-                      }
-                      onClick={() =>
-                        void act(START, async (tenant) => {
+            {state.omitted_rows.domains + state.omitted_rows.attempts > 0 ? (
+              <Alert role="status">
+                <AlertTitle>
+                  Some stored domain records could not be displayed.
+                </AlertTitle>
+                <AlertDescription>
+                  Unrecognized stored domain or attempt records were omitted
+                  from this list.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {state.home_primary_domain === null &&
+            state.domains.length === 0 ? (
+              <div className="flex flex-col gap-3 rounded-lg border p-3">
+                <p className="text-sm font-medium">
+                  Start first domain verification
+                </p>
+                <Field>
+                  <FieldLabel htmlFor={hostInputId}>First host</FieldLabel>
+                  <Input
+                    id={hostInputId}
+                    dir="ltr"
+                    value={firstHost}
+                    onChange={(event) => setFirstHost(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={startReasonId}>Reason</FieldLabel>
+                  <Input
+                    id={startReasonId}
+                    value={startReason}
+                    onChange={(event) => setStartReason(event.target.value)}
+                  />
+                </Field>
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      busy ||
+                      reread.held(START) ||
+                      firstHost.trim().length === 0 ||
+                      startReason.trim().length === 0
+                    }
+                    onClick={() => {
+                      runDetached(
+                        act(START, async (tenant) => {
                           const started = await startFirstChallenge({
                             tenantId: tenant,
                             host: firstHost.trim(),
@@ -350,206 +363,198 @@ export function OperatorDomainsPanel() {
                               ? "Resumed the pending first domain verification."
                               : "Started first domain verification.",
                           };
-                        })
-                      }
-                    >
-                      Start first challenge
-                    </Button>
-                  </div>
+                        }),
+                      );
+                    }}
+                  >
+                    Start first challenge
+                  </Button>
                 </div>
-              ) : null}
+              </div>
+            ) : null}
 
-              {state.attempts
-                .filter((item) => item.attempt_status === "pending")
-                .map((attempt) => {
-                  const checkHeld = reread.held(checkThing(attempt.host));
-
-                  return (
-                    <div
-                      key={attempt.id}
-                      className="flex flex-col gap-2 rounded-lg border p-3"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <code
-                          dir="ltr"
-                          className="font-mono text-sm font-semibold"
-                        >
-                          {attempt.host}
-                        </code>
-                        {checkHeld ? (
-                          <Badge variant="outline">{NOT_CONFIRMED}</Badge>
-                        ) : null}
-                      </div>
-                      <code dir="ltr" className="break-all font-mono text-xs">
-                        {attempt.challenge_record_name}
-                      </code>
-                      {attempt.challenge_token ? (
-                        <>
-                          <code
-                            dir="ltr"
-                            className="break-all font-mono text-xs"
-                          >
-                            {attempt.challenge_token}
-                          </code>
-                          <div>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={
-                                busy || checkHeld || !isWebsiteName(attempt)
-                              }
-                              onClick={() =>
-                                void act(
-                                  checkThing(attempt.host),
-                                  async (tenant) =>
-                                    checked(
-                                      await checkDomain({
-                                        tenantId: tenant,
-                                        attemptId: attempt.id,
-                                        host: attempt.host,
-                                      }),
-                                      `Checked TXT record for ${attempt.host}.`,
-                                    ),
-                                )
-                              }
-                            >
-                              Check TXT
-                            </Button>
-                          </div>
-                        </>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">
-                          Pending verification challenge; TXT value is hidden
-                          from platform operators.
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-
-              {state.domains.map((domain) => {
-                const attachHeld = reread.held(attachThing(domain.host));
-                const checkHeld = reread.held(checkThing(domain.host));
+            {state.attempts
+              .filter((item) => item.attempt_status === "pending")
+              .map((attempt) => {
+                const checkHeld = reread.held(checkThing(attempt.host));
 
                 return (
                   <div
-                    key={domain.host}
-                    className="flex flex-col gap-3 rounded-lg border p-3"
+                    key={attempt.id}
+                    className="flex flex-col gap-2 rounded-lg border p-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <code
                         dir="ltr"
                         className="font-mono text-sm font-semibold"
                       >
-                        {domain.host}
+                        {attempt.host}
                       </code>
-                      <div className="flex flex-wrap gap-1.5">
-                        {isWebsiteName(domain) ? null : (
-                          <Badge variant="outline">Read-only</Badge>
-                        )}
-                        <Badge variant={checkHeld ? "outline" : "secondary"}>
-                          {checkHeld ? NOT_CONFIRMED : domain.state}
-                        </Badge>
-                      </div>
+                      {checkHeld ? (
+                        <Badge variant="outline">{NOT_CONFIRMED}</Badge>
+                      ) : null}
                     </div>
-
-                    {isWebsiteName(domain) ? (
-                      domain.attached_at === null ? (
-                        <div className="flex flex-col gap-2">
-                          <p className="text-xs text-muted-foreground">
-                            {attachHeld
-                              ? `Attachment: ${NOT_CONFIRMED}`
-                              : "Awaiting manual attachment to the hosting project."}
-                          </p>
-                          <Field>
-                            <FieldLabel
-                              htmlFor={`${attachReasonId}-${domain.host}`}
-                            >
-                              Attachment reason
-                            </FieldLabel>
-                            <Input
-                              id={`${attachReasonId}-${domain.host}`}
-                              value={attachReason}
-                              onChange={(event) =>
-                                setAttachReason(event.target.value)
-                              }
-                            />
-                          </Field>
-                          <div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={
-                                busy ||
-                                attachHeld ||
-                                attachReason.trim().length === 0
-                              }
-                              onClick={() =>
-                                void act(
-                                  attachThing(domain.host),
-                                  async (tenant) => {
-                                    await recordAttachment({
+                    <code dir="ltr" className="break-all font-mono text-xs">
+                      {attempt.challenge_record_name}
+                    </code>
+                    {attempt.challenge_token ? (
+                      <>
+                        <code dir="ltr" className="break-all font-mono text-xs">
+                          {attempt.challenge_token}
+                        </code>
+                        <div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                              busy || checkHeld || !isWebsiteName(attempt)
+                            }
+                            onClick={() => {
+                              runDetached(
+                                act(checkThing(attempt.host), async (tenant) =>
+                                  checked(
+                                    await checkDomain({
                                       tenantId: tenant,
-                                      host: domain.host,
-                                      reason: attachReason,
-                                    });
-
-                                    return {
-                                      passed: true,
-                                      said: `Recorded manual attachment for ${domain.host}.`,
-                                    };
-                                  },
-                                )
-                              }
-                            >
-                              Record manual attachment
-                            </Button>
-                          </div>
+                                      attemptId: attempt.id,
+                                      host: attempt.host,
+                                    }),
+                                    `Checked TXT record for ${attempt.host}.`,
+                                  ),
+                                ),
+                              );
+                            }}
+                          >
+                            Check TXT
+                          </Button>
                         </div>
-                      ) : (
-                        <div className="flex flex-col gap-2">
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={busy || checkHeld}
-                              onClick={() =>
-                                void act(
-                                  checkThing(domain.host),
-                                  async (tenant) =>
-                                    checked(
-                                      await checkDomain({
-                                        tenantId: tenant,
-                                        host: domain.host,
-                                        generation: domain.generation,
-                                      }),
-                                      `Verified proofs for ${domain.host}.`,
-                                    ),
-                                )
-                              }
-                            >
-                              Check proofs
-                            </Button>
-                          </div>
-                        </div>
-                      )
+                      </>
                     ) : (
                       <p className="text-xs text-muted-foreground">
-                        Read-only here; Core now serves an organization&apos;s
-                        name only as its website.
+                        Pending verification challenge; TXT value is hidden from
+                        platform operators.
                       </p>
                     )}
                   </div>
                 );
               })}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Domain onboarding is not enabled for this organization yet.
-            </p>
-          )
+
+            {state.domains.map((domain) => {
+              const attachHeld = reread.held(attachThing(domain.host));
+              const checkHeld = reread.held(checkThing(domain.host));
+              const websiteName = isWebsiteName(domain);
+
+              return (
+                <div
+                  key={domain.host}
+                  className="flex flex-col gap-3 rounded-lg border p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <code dir="ltr" className="font-mono text-sm font-semibold">
+                      {domain.host}
+                    </code>
+                    <div className="flex flex-wrap gap-1.5">
+                      {websiteName ? null : (
+                        <Badge variant="outline">Read-only</Badge>
+                      )}
+                      <Badge variant={checkHeld ? "outline" : "secondary"}>
+                        {checkHeld ? NOT_CONFIRMED : domain.state}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  {websiteName && domain.attached_at === null ? (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        {attachHeld
+                          ? `Attachment: ${NOT_CONFIRMED}`
+                          : "Awaiting manual attachment to the hosting project."}
+                      </p>
+                      <Field>
+                        <FieldLabel
+                          htmlFor={`${attachReasonId}-${domain.host}`}
+                        >
+                          Attachment reason
+                        </FieldLabel>
+                        <Input
+                          id={`${attachReasonId}-${domain.host}`}
+                          value={attachReason}
+                          onChange={(event) =>
+                            setAttachReason(event.target.value)
+                          }
+                        />
+                      </Field>
+                      <div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={
+                            busy ||
+                            attachHeld ||
+                            attachReason.trim().length === 0
+                          }
+                          onClick={() => {
+                            runDetached(
+                              act(attachThing(domain.host), async (tenant) => {
+                                await recordAttachment({
+                                  tenantId: tenant,
+                                  host: domain.host,
+                                  reason: attachReason,
+                                });
+
+                                return {
+                                  passed: true,
+                                  said: `Recorded manual attachment for ${domain.host}.`,
+                                };
+                              }),
+                            );
+                          }}
+                        >
+                          Record manual attachment
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {websiteName && domain.attached_at !== null ? (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy || checkHeld}
+                          onClick={() => {
+                            runDetached(
+                              act(checkThing(domain.host), async (tenant) =>
+                                checked(
+                                  await checkDomain({
+                                    tenantId: tenant,
+                                    host: domain.host,
+                                    generation: domain.generation,
+                                  }),
+                                  `Verified proofs for ${domain.host}.`,
+                                ),
+                              ),
+                            );
+                          }}
+                        >
+                          Check proofs
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {websiteName ? null : (
+                    <p className="text-xs text-muted-foreground">
+                      Read-only here; Core now serves an organization&apos;s
+                      name only as its website.
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         ) : null}
       </CardContent>
     </Card>

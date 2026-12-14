@@ -16,12 +16,11 @@ export function useStudioDiscardGuard(dirty: boolean) {
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   useEffect(() => {
     if (!dirty) {
-      return;
+      return () => undefined;
     }
 
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = "";
     };
 
     window.addEventListener("beforeunload", warnBeforeUnload);

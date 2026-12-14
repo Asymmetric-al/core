@@ -15,6 +15,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { createPayloadRequest, executeAuthStrategies } from "payload";
+import { z } from "zod";
 
 import type { Metadata } from "next";
 
@@ -32,6 +33,119 @@ type PageProps = {
     collection: string;
     id: string;
   }>;
+};
+
+const optionalNonEmptyString = z
+  .string()
+  .transform((value) => (value.trim() ? value : null))
+  .catch(null);
+
+const previewMediaSchema = z.object({
+  alt: optionalNonEmptyString,
+  cardURL: optionalNonEmptyString,
+  thumbnailURL: optionalNonEmptyString,
+  url: optionalNonEmptyString,
+});
+
+function readPreviewMedia(
+  value: PublicBlockSurface["renderMedia"] extends (
+    input: infer Input,
+  ) => React.ReactNode
+    ? Input extends { media: infer Media }
+      ? Media
+      : never
+    : never,
+) {
+  const parsed = previewMediaSchema.safeParse(value);
+
+  if (!parsed.success) {
+    return null;
+  }
+
+  const url =
+    parsed.data.cardURL ?? parsed.data.thumbnailURL ?? parsed.data.url;
+
+  if (!url) {
+    return null;
+  }
+
+  return {
+    alt: parsed.data.alt ?? "",
+    url,
+  };
+}
+
+const previewDocStatusSchema = z.object({
+  _status: z.enum(["draft", "published"]).optional(),
+});
+
+function previewStatusLabel(
+  status: "draft" | "published" | undefined,
+): string | null {
+  if (status === "published") {
+    return "Published";
+  }
+
+  if (status === "draft") {
+    return "Draft";
+  }
+
+  return null;
+}
+
+/**
+ * How the private preview draws what a block hands its surface. Calls to
+ * action are inert: an editor can see and focus them, and the destination is
+ * written beside each one.
+ */
+const previewSurface: PublicBlockSurface = {
+  renderAction: ({ label, href, emphasis, openInNewTab }) => (
+    <div className="min-w-0 space-y-2">
+      <Button
+        type="button"
+        variant={emphasis === "secondary" ? "outline" : undefined}
+        disabled
+        focusableWhenDisabled
+      >
+        {label}
+      </Button>
+      <p className="break-words text-sm text-muted-foreground">
+        Links to {href}
+        {openInNewTab ? ", in a new tab" : null}
+      </p>
+    </div>
+  ),
+  renderMedia: ({ media, slot }) => {
+    const image = readPreviewMedia(media);
+
+    if (!image) {
+      return null;
+    }
+
+    return slot === "banner" ? (
+      <div className="relative h-64 w-full bg-muted">
+        <Image
+          alt={image.alt}
+          className="object-cover"
+          fill
+          sizes="(min-width: 1024px) 960px, 100vw"
+          src={image.url}
+          unoptimized
+        />
+      </div>
+    ) : (
+      <div className="relative aspect-video overflow-hidden rounded-md bg-muted">
+        <Image
+          alt={image.alt}
+          className="object-cover"
+          fill
+          sizes="(min-width: 1024px) 384px, 100vw"
+          src={image.url}
+          unoptimized
+        />
+      </div>
+    );
+  },
 };
 
 /**
@@ -110,13 +224,11 @@ export default async function WebStudioAuthenticatedPreviewPage({
   ) : null;
 
   const label = getWebStudioPreviewCollectionLabel(collection);
+  const parsedStatus = previewDocStatusSchema.safeParse(doc);
 
-  const status =
-    doc._status === "published"
-      ? "Published"
-      : doc._status === "draft"
-        ? "Draft"
-        : null;
+  const status = parsedStatus.success
+    ? previewStatusLabel(parsedStatus.data._status)
+    : null;
 
   return (
     <WebStudioPageScope scope={access.scope}>
@@ -185,85 +297,4 @@ export default async function WebStudioAuthenticatedPreviewPage({
       </main>
     </WebStudioPageScope>
   );
-}
-
-/**
- * How the private preview draws what a block hands its surface. Calls to
- * action are inert: an editor can see and focus them, and the destination is
- * written beside each one.
- */
-const previewSurface: PublicBlockSurface = {
-  renderAction: ({ label, href, emphasis, openInNewTab }) => (
-    <div className="min-w-0 space-y-2">
-      <Button
-        type="button"
-        variant={emphasis === "secondary" ? "outline" : undefined}
-        disabled
-        focusableWhenDisabled
-      >
-        {label}
-      </Button>
-      <p className="break-words text-sm text-muted-foreground">
-        Links to {href}
-        {openInNewTab ? ", in a new tab" : null}
-      </p>
-    </div>
-  ),
-  renderMedia: ({ media, slot }) => {
-    const image = readPreviewMedia(media);
-
-    if (!image) {
-      return null;
-    }
-
-    return slot === "banner" ? (
-      <div className="relative h-64 w-full bg-muted">
-        <Image
-          alt={image.alt}
-          className="object-cover"
-          fill
-          sizes="(min-width: 1024px) 960px, 100vw"
-          src={image.url}
-          unoptimized
-        />
-      </div>
-    ) : (
-      <div className="relative aspect-video overflow-hidden rounded-md bg-muted">
-        <Image
-          alt={image.alt}
-          className="object-cover"
-          fill
-          sizes="(min-width: 1024px) 384px, 100vw"
-          src={image.url}
-          unoptimized
-        />
-      </div>
-    );
-  },
-};
-
-function readPreviewMedia(value: unknown) {
-  if (!value || typeof value !== "object") {
-    return null;
-  }
-
-  const media = value as Record<string, unknown>;
-
-  const url =
-    readOptionalString(media.cardURL) ??
-    readOptionalString(media.thumbnailURL) ??
-    readOptionalString(media.url);
-
-  if (!url) {
-    return null;
-  }
-
-  return {
-    alt: readOptionalString(media.alt) ?? "",
-    url,
-  };
-}
-
-function readOptionalString(value: unknown) {
-  return typeof value === "string" && value.trim() ? value : null;
 }

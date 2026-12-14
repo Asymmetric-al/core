@@ -6,32 +6,33 @@ import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
 
+const navigationAdmin: NonNullable<CollectionConfig["admin"]> = {
+  defaultColumns: ["label", "updatedAt"],
+  useAsTitle: "label",
+  enableRichTextLink: false,
+  enableRichTextRelationship: false,
+};
+
+if (isNativeCollectionWebStudioEnabled("navigation")) {
+  navigationAdmin.components = {
+    views: {
+      list: {
+        Component:
+          "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView",
+      },
+      edit: studioDocumentEditViews(
+        "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView",
+      ),
+    },
+  };
+}
+
 export const Navigation: CollectionConfig = tenantScoped(
   {
     slug: "navigation",
     authorship: true,
     versions: false,
-    admin: {
-      defaultColumns: ["label", "updatedAt"],
-      useAsTitle: "label",
-      enableRichTextLink: false,
-      enableRichTextRelationship: false,
-      ...(isNativeCollectionWebStudioEnabled("navigation")
-        ? {
-            components: {
-              views: {
-                list: {
-                  Component:
-                    "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView",
-                },
-                edit: studioDocumentEditViews(
-                  "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView",
-                ),
-              },
-            },
-          }
-        : {}),
-    },
+    admin: navigationAdmin,
     fields: [
       {
         name: "site",

@@ -1,20 +1,66 @@
+import { z } from "zod";
+
+import type { JsonBodyValue } from "../../lib/value-guards";
+
 export type CmsPageFamily = "standard" | "missionary" | "project";
+
+export type CmsRichTextNode = {
+  type: JsonBodyValue;
+  version: number;
+  [key: string]: JsonBodyValue;
+};
 
 export type CmsRichTextDocument = {
   root: {
     type: string;
-    children: {
-      type: unknown;
-      version: number;
-      [key: string]: unknown;
-    }[];
+    children: CmsRichTextNode[];
     direction: "ltr" | "rtl" | null;
     format: "left" | "start" | "center" | "right" | "end" | "justify" | "";
     indent: number;
     version: number;
   };
-  [key: string]: unknown;
+  [key: string]: JsonBodyValue;
 };
+
+const cmsRichTextFieldValueSchema: z.ZodType<JsonBodyValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.undefined(),
+    z.array(cmsRichTextFieldValueSchema),
+    z.record(z.string(), cmsRichTextFieldValueSchema),
+  ]),
+);
+
+const cmsRichTextNodeSchema = z
+  .object({
+    type: cmsRichTextFieldValueSchema,
+    version: z.number(),
+  })
+  .catchall(cmsRichTextFieldValueSchema);
+
+export const cmsRichTextDocumentSchema: z.ZodType<CmsRichTextDocument> = z
+  .object({
+    root: z.object({
+      type: z.string(),
+      children: z.array(cmsRichTextNodeSchema),
+      direction: z.union([z.literal("ltr"), z.literal("rtl"), z.null()]),
+      format: z.union([
+        z.literal("left"),
+        z.literal("start"),
+        z.literal("center"),
+        z.literal("right"),
+        z.literal("end"),
+        z.literal("justify"),
+        z.literal(""),
+      ]),
+      indent: z.number(),
+      version: z.number(),
+    }),
+  })
+  .catchall(cmsRichTextFieldValueSchema);
 
 export type CmsLayoutBlock =
   | {

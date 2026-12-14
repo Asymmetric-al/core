@@ -41,8 +41,8 @@ function stopSecondPrompt(event: Event) {
   event.stopImmediatePropagation();
 }
 
-function askAgainWhenRestored(event: Event) {
-  if ((event as PageTransitionEvent).persisted) {
+function askAgainWhenRestored(event: PageTransitionEvent) {
+  if (event.persisted) {
     leaving = false;
   }
 }

@@ -92,10 +92,15 @@ export type PayloadDatabasePoolOptions = {
   onConnect?: (client: PayloadDatabaseSessionClient) => Promise<void>;
 };
 
+export type PayloadDatabaseSessionRoleRow = {
+  current_user?: string | null;
+  session_user?: string | null;
+};
+
 export type PayloadDatabaseSessionClient = {
-  query: (
-    text: string,
-  ) => Promise<{ rows: readonly Record<string, unknown>[] }>;
+  query: (text: string) => Promise<{
+    rows: readonly PayloadDatabaseSessionRoleRow[];
+  }>;
 };
 
 export class PayloadDatabaseConfigurationError extends Error {
@@ -158,9 +163,9 @@ const SESSION_ROLE_ISSUE_TEXT: readonly [
 ];
 
 export function payloadSessionRoleIssueCodeOf(
-  error: unknown,
+  cause: unknown,
 ): PayloadSessionRoleIssueCode | null {
-  let current = error;
+  let current = cause;
 
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     const { message } = current;
@@ -179,39 +184,57 @@ export function payloadSessionRoleIssueCodeOf(
   return null;
 }
 
-function namedSessionRole(value: unknown) {
-  return typeof value === "string" && NAMED_SESSION_ROLES.has(value)
+type SessionRoleQueryOutcome =
+  | { kind: "rows"; rows: readonly PayloadDatabaseSessionRoleRow[] }
+  | { kind: "failed" }
+  | { kind: "timeout" };
+
+function namedSessionRole(value: string | null | undefined) {
+  return value !== null && value !== undefined && NAMED_SESSION_ROLES.has(value)
     ? value
     : "another role";
 }
 
-function readSessionRoles(
+async function readSessionRoles(
   client: PayloadDatabaseSessionClient,
-): Promise<readonly Record<string, unknown>[]> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () =>
-        reject(
-          new PayloadDatabaseConfigurationError(SESSION_ROLE_QUERY_TIMEOUT),
-        ),
+): Promise<readonly PayloadDatabaseSessionRoleRow[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<SessionRoleQueryOutcome>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ kind: "timeout" }),
       PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS,
     );
-
-    Promise.resolve()
-      .then(() => client.query(PAYLOAD_SESSION_ROLE_QUERY))
-      .then(
-        (result) => {
-          clearTimeout(timer);
-          resolve(Array.isArray(result?.rows) ? result.rows : []);
-        },
-        () => {
-          clearTimeout(timer);
-          reject(
-            new PayloadDatabaseConfigurationError(SESSION_ROLE_QUERY_FAILED),
-          );
-        },
-      );
   });
+
+  const queryPromise: Promise<SessionRoleQueryOutcome> = (async () => {
+    try {
+      const result = await client.query(PAYLOAD_SESSION_ROLE_QUERY);
+
+      return {
+        kind: "rows",
+        rows: Array.isArray(result?.rows) ? result.rows : [],
+      };
+    } catch {
+      return { kind: "failed" };
+    }
+  })();
+
+  const outcome = await Promise.race([queryPromise, timeoutPromise]);
+
+  if (timer !== undefined) {
+    clearTimeout(timer);
+  }
+
+  if (outcome.kind === "timeout") {
+    throw new PayloadDatabaseConfigurationError(SESSION_ROLE_QUERY_TIMEOUT);
+  }
+
+  if (outcome.kind === "failed") {
+    throw new PayloadDatabaseConfigurationError(SESSION_ROLE_QUERY_FAILED);
+  }
+
+  return outcome.rows;
 }
 
 export async function requirePayloadRuntimeSession(
@@ -238,7 +261,7 @@ function firstNonEmptyEnv(env: PayloadDatabaseEnv) {
   for (const key of PAYLOAD_DATABASE_ENV_KEYS) {
     const value = env[key];
 
-    if (typeof value === "string" && value.trim().length > 0) {
+    if (value !== undefined && value.trim().length > 0) {
       return {
         key,
         value: value.trim(),
@@ -283,6 +306,14 @@ function getConnectionSslModes(connectionString: string | null): string[] {
   }
 }
 
+export function isDirectSupabaseDatabaseHost(hostname: string | null) {
+  return Boolean(hostname && DIRECT_SUPABASE_HOST_RE.test(hostname));
+}
+
+export function isSupavisorPoolerHost(hostname: string | null) {
+  return Boolean(hostname && SUPAVISOR_POOLER_HOST_RE.test(hostname));
+}
+
 /**
  * The role a connection logs in as. Supavisor pooler usernames carry the
  * project after a dot (`cms_runtime.<project-ref>`); that suffix is dropped.
@@ -306,14 +337,6 @@ export function getConnectionLoginRole(connectionString: string | null) {
   } catch {
     return null;
   }
-}
-
-export function isDirectSupabaseDatabaseHost(hostname: string | null) {
-  return Boolean(hostname && DIRECT_SUPABASE_HOST_RE.test(hostname));
-}
-
-export function isSupavisorPoolerHost(hostname: string | null) {
-  return Boolean(hostname && SUPAVISOR_POOLER_HOST_RE.test(hostname));
 }
 
 function parsePayloadDatabasePoolMax(value: string | undefined) {
@@ -445,16 +468,19 @@ function resolvePayloadDatabasePoolOptions(input: {
     return connection;
   }
 
-  return {
+  const options: PayloadDatabasePoolOptions = {
     ...connection,
     connectionTimeoutMillis:
       DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_CONNECTION_TIMEOUT_MS,
     idleTimeoutMillis: DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_IDLE_TIMEOUT_MS,
     max: configuredPoolMax ?? DEFAULT_HOSTED_PAYLOAD_DATABASE_POOL_MAX,
-    ...(input.isProtectedDeployment
-      ? { onConnect: requirePayloadRuntimeSession }
-      : {}),
   };
+
+  if (input.isProtectedDeployment) {
+    options.onConnect = requirePayloadRuntimeSession;
+  }
+
+  return options;
 }
 
 function combineWarnings(...warnings: (null | string)[]) {
@@ -594,7 +620,7 @@ export function resolvePayloadDatabaseConfig(
   const isDefaultLocal = !selectedEnv;
   const isDirectSupabaseHost = isDirectSupabaseDatabaseHost(host);
   const isLoopbackHost = isLoopbackDatabaseUrl(connectionString);
-  const isProtectedDeployment = isProtectedPayloadDeployment(env);
+  const protectedDeployment = isProtectedPayloadDeployment(env);
   const isSupavisorPoolerDatabaseHost = isSupavisorPoolerHost(host);
   const isVercelRuntime = isVercelPayloadRuntime(env);
   const loginRole = getConnectionLoginRole(connectionString);
@@ -609,7 +635,7 @@ export function resolvePayloadDatabaseConfig(
     isDefaultLocal,
     isDirectSupabaseHost,
     isLoopbackHost,
-    isProtectedDeployment,
+    isProtectedDeployment: protectedDeployment,
     source,
     hasVerifiedCa: Boolean(env.PAYLOAD_DATABASE_SSL_CA?.trim()),
     loginRole,
@@ -618,7 +644,7 @@ export function resolvePayloadDatabaseConfig(
   const pool = resolvePayloadDatabasePoolOptions({
     connectionString,
     env,
-    isProtectedDeployment,
+    isProtectedDeployment: protectedDeployment,
     isVercelRuntime,
   });
 
@@ -640,7 +666,7 @@ export function resolvePayloadDatabaseConfig(
     host,
     isDefaultLocal,
     isDirectSupabaseHost,
-    isProtectedDeployment,
+    isProtectedDeployment: protectedDeployment,
     isSupavisorPoolerHost: isSupavisorPoolerDatabaseHost,
     isVercelRuntime,
     issue,

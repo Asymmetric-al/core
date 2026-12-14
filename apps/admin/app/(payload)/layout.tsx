@@ -32,6 +32,7 @@ import { importMap } from "./web-studio/importMap";
 
 import type { PayloadRequest, ServerFunctionClient } from "payload";
 
+import { isPlainObject, isString } from "@/lib/value-guards";
 import {
   assertPayloadDatabaseConfiguration,
   PayloadDatabaseConfigurationError,
@@ -67,11 +68,8 @@ const serverFunction: ServerFunctionClient = async (args) => {
     );
   } catch (error: unknown) {
     const name =
-      typeof args === "object" &&
-      args !== null &&
-      "name" in args &&
-      typeof (args as { name: unknown }).name === "string"
-        ? (args as { name: string }).name
+      isPlainObject(args) && "name" in args && isString(args.name)
+        ? args.name
         : "unknown";
 
     // Payload UI catches server-function failures and does `console.error(_err)`.
@@ -79,6 +77,7 @@ const serverFunction: ServerFunctionClient = async (args) => {
     if (error === undefined) {
       throw new Error(
         `[Payload] Server function "${name}" failed: rejection was undefined (often dev-only: streaming / Turbopack / aborted RSC). Check the dev server terminal for the underlying stack.`,
+        { cause: error },
       );
     }
 
@@ -86,29 +85,96 @@ const serverFunction: ServerFunctionClient = async (args) => {
   }
 };
 
-/**
- * Block: the Payload admin resolves auth, access rules and nav preferences
- * before it can render `children` at all, so there is nothing to lift into a
- * static shell — a boundary here would only produce an empty one.
- */
-export const instant = false;
-
-/** The shell can never hold segment data here, so don't spend a prefetch on it. */
-export const prefetch = "force-disabled";
-
-export default async function PayloadLayout({ children }: Props) {
-  // Web Studio has no static shell; reach request time before rendering Payload.
-  await connection();
-
+function WebStudioDatabaseConfigurationError() {
   return (
-    <>
-      <PayloadEmbeddedLayout>{children}</PayloadEmbeddedLayout>
-      {/* Web Studio renders outside Mission Control's shell, so it mounts
-          its own agent bridge: one per document, granting only a move in the
-          View menu's column order. */}
-      <AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />
-    </>
+    <main className="flex min-h-dvh items-center justify-center bg-background p-6 text-foreground">
+      <Card className="w-full max-w-lg">
+        <CardHeader>
+          <p className="text-sm font-medium text-muted-foreground">
+            Web Studio
+          </p>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Web Studio can’t open right now
+          </h1>
+          <CardDescription>
+            Web Studio needs a setup change before it can open. Ask your
+            administrator to check the setup, then try again.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-3">
+          <Link className={buttonVariants()} href="/web-studio">
+            Try again
+          </Link>
+          <MissionControlLink
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Back to Mission Control
+          </MissionControlLink>
+        </CardContent>
+      </Card>
+    </main>
   );
+}
+
+function renderNestedPayloadProviders({
+  children,
+  permissions,
+  providers,
+  req,
+}: {
+  children: React.ReactNode;
+  permissions: Awaited<ReturnType<typeof getAccessResults>>;
+  providers: NonNullable<PayloadConfig["admin"]["components"]>["providers"];
+  req: PayloadRequest;
+}): React.ReactNode {
+  if (!providers || providers.length === 0) {
+    return children;
+  }
+
+  return RenderServerComponent({
+    clientProps: {
+      children:
+        providers.length > 1
+          ? renderNestedPayloadProviders({
+              children,
+              permissions,
+              providers: providers.slice(1),
+              req,
+            })
+          : children,
+    },
+    Component: providers[0],
+    importMap,
+    serverProps: {
+      i18n: req.i18n,
+      payload: req.payload,
+      permissions,
+      user: req.user,
+    },
+  });
+}
+
+function renderPayloadProviders({
+  children,
+  permissions,
+  req,
+}: {
+  children: React.ReactNode;
+  permissions: Awaited<ReturnType<typeof getAccessResults>>;
+  req: PayloadRequest;
+}) {
+  const providers = req.payload.config.admin.components?.providers;
+
+  if (!Array.isArray(providers) || providers.length === 0) {
+    return children;
+  }
+
+  return renderNestedPayloadProviders({
+    children,
+    permissions,
+    providers,
+    req,
+  });
 }
 
 async function PayloadEmbeddedLayout({ children }: Props) {
@@ -209,94 +275,27 @@ async function PayloadEmbeddedLayout({ children }: Props) {
   );
 }
 
-function WebStudioDatabaseConfigurationError() {
+/**
+ * Block: the Payload admin resolves auth, access rules and nav preferences
+ * before it can render `children` at all, so there is nothing to lift into a
+ * static shell — a boundary here would only produce an empty one.
+ */
+export const instant = false;
+
+/** The shell can never hold segment data here, so don't spend a prefetch on it. */
+export const prefetch = "force-disabled";
+
+export default async function PayloadLayout({ children }: Props) {
+  // Web Studio has no static shell; reach request time before rendering Payload.
+  await connection();
+
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-background p-6 text-foreground">
-      <Card className="w-full max-w-lg">
-        <CardHeader>
-          <p className="text-sm font-medium text-muted-foreground">
-            Web Studio
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Web Studio can’t open right now
-          </h1>
-          <CardDescription>
-            Web Studio needs a setup change before it can open. Ask your
-            administrator to check the setup, then try again.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-3">
-          <Link className={buttonVariants()} href="/web-studio">
-            Try again
-          </Link>
-          <MissionControlLink
-            className={buttonVariants({ variant: "outline" })}
-          >
-            Back to Mission Control
-          </MissionControlLink>
-        </CardContent>
-      </Card>
-    </main>
+    <>
+      <PayloadEmbeddedLayout>{children}</PayloadEmbeddedLayout>
+      {/* Web Studio renders outside Mission Control's shell, so it mounts
+          its own agent bridge: one per document, granting only a move in the
+          View menu's column order. */}
+      <AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />
+    </>
   );
-}
-
-function renderPayloadProviders({
-  children,
-  permissions,
-  req,
-}: {
-  children: React.ReactNode;
-  permissions: Awaited<ReturnType<typeof getAccessResults>>;
-  req: PayloadRequest;
-}) {
-  const providers = req.payload.config.admin.components?.providers;
-
-  if (!Array.isArray(providers) || providers.length === 0) {
-    return children;
-  }
-
-  return renderNestedPayloadProviders({
-    children,
-    permissions,
-    providers,
-    req,
-  });
-}
-
-function renderNestedPayloadProviders({
-  children,
-  permissions,
-  providers,
-  req,
-}: {
-  children: React.ReactNode;
-  permissions: Awaited<ReturnType<typeof getAccessResults>>;
-  providers: NonNullable<PayloadConfig["admin"]["components"]>["providers"];
-  req: PayloadRequest;
-}): React.ReactNode {
-  if (!providers?.length) {
-    return children;
-  }
-
-  return RenderServerComponent({
-    clientProps: {
-      children:
-        providers.length > 1
-          ? renderNestedPayloadProviders({
-              children,
-              permissions,
-              providers: providers.slice(1),
-              req,
-            })
-          : children,
-    },
-    Component: providers[0],
-    importMap,
-    serverProps: {
-      i18n: req.i18n,
-      payload: req.payload,
-      permissions,
-      user: req.user,
-    },
-  });
 }

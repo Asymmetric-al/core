@@ -66,11 +66,11 @@ export function DocumentPinToggle({
       ]),
   });
 
-  const hint = pins.isError
-    ? "Pins are unavailable right now"
-    : pinned
-      ? "Pinned to your Studio home"
-      : "Pin to your Studio home";
+  let hint = pinned ? "Pinned to your Studio home" : "Pin to your Studio home";
+
+  if (pins.isError) {
+    hint = "Pins are unavailable right now";
+  }
 
   return (
     <Tooltip>

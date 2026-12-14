@@ -1,13 +1,15 @@
-import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
 import { isAnotherOrganizationRefusal } from "./another-organization";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { parsePayloadJsonBody } from "./payload-request-json";
 import { requireEditingActor } from "./ports/actor-port";
 import { deleteMediaRecord, registerMediaRecord } from "./ports/service-port";
 import { openCoreSession, readMediaCustody } from "./tenancy/core-session";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
 import type { Endpoint, PayloadRequest } from "payload";
 
 const HEX_UUID =
@@ -39,7 +41,7 @@ const removeSchema = z.object({ assetId }).strict();
 const UNREADABLE_MESSAGE =
   "The media library could not read this file just now. Try again.";
 
-function json(body: unknown, status = 200) {
+function json(body: JsonBodyValue, status = 200) {
   return Response.json(body, { status });
 }
 
@@ -61,9 +63,7 @@ async function readBody<T>(
   schema: z.ZodType<T>,
 ): Promise<Parsed<T>> {
   try {
-    const raw = await ensureJsonBody(req as unknown as Request);
-
-    return { ok: true, value: schema.parse(raw) };
+    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 415) {
       return {
@@ -124,7 +124,7 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
         folder: body.value.folder,
       });
 
-      return json({ id: String(doc.id) });
+      return json({ id: doc.id });
     } catch (error) {
       if (isAnotherOrganizationRefusal(error)) {
         return json(

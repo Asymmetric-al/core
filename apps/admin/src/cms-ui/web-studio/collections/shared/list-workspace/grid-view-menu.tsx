@@ -75,7 +75,7 @@ export function GridViewMenu({
         checked={column.visible}
         disabled={!column.canHide}
         aria-describedby={lockedId}
-        onCheckedChange={(value) => onToggle(column.id, Boolean(value))}
+        onCheckedChange={(value) => onToggle(column.id, value)}
       />
       <span className="truncate">{column.label}</span>
     </label>
@@ -175,7 +175,9 @@ export function GridViewMenu({
                           aria-label={`Move ${column.label} up`}
                           disabled={position === 0}
                           focusableWhenDisabled
-                          onClick={() => move(id, position - 1)}
+                          onClick={() => {
+                            move(id, position - 1);
+                          }}
                         >
                           <ArrowUp aria-hidden="true" />
                         </Button>
@@ -185,7 +187,9 @@ export function GridViewMenu({
                           aria-label={`Move ${column.label} down`}
                           disabled={position === order.length - 1}
                           focusableWhenDisabled
-                          onClick={() => move(id, position + 1)}
+                          onClick={() => {
+                            move(id, position + 1);
+                          }}
                         >
                           <ArrowDown aria-hidden="true" />
                         </Button>

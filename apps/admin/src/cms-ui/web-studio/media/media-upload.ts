@@ -2,6 +2,8 @@ import { withAppBasePath } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
+import type { JsonBodyValue } from "../../../../lib/value-guards";
+
 const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -123,10 +125,16 @@ async function messageOf(response: Response, fallback: string) {
     return fallback;
   }
 
-  return "error" in answer ? answer.error : answer.errors[0]!.message;
+  if ("error" in answer) {
+    return answer.error;
+  }
+
+  const [firstError] = answer.errors;
+
+  return firstError?.message ?? fallback;
 }
 
-const jsonPost = (body: unknown): RequestInit => ({
+const jsonPost = (body: JsonBodyValue): RequestInit => ({
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify(body),

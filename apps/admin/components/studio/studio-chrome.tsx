@@ -90,8 +90,8 @@ export function StudioPreviewDeviceToggle({
       onValueChange={(groupValue) => {
         const next = groupValue[0];
 
-        if (next) {
-          onChange(next as StudioPreviewDevice);
+        if (next === "desktop" || next === "mobile") {
+          onChange(next);
         }
       }}
       disabled={disabled}

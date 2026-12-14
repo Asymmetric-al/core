@@ -97,18 +97,18 @@ function originOf(value: string | null): string | null {
 
 /** A local server answers to both loopback names: same protocol and port counts as one origin. */
 function isSameOrigin(
-  requestOrigin: string,
+  expectedOrigin: string,
   candidate: string | null,
 ): boolean {
   if (!candidate) {
     return false;
   }
 
-  if (candidate === requestOrigin) {
+  if (candidate === expectedOrigin) {
     return true;
   }
 
-  const a = new URL(requestOrigin);
+  const a = new URL(expectedOrigin);
   const b = new URL(candidate);
 
   return (

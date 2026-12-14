@@ -17,6 +17,7 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { connection } from "next/server";
 import { Suspense } from "react";
+import type { ComponentProps } from "react";
 
 import {
   chooseWebStudioOrganization,
@@ -30,27 +31,6 @@ export const metadata: Metadata = { title: "Choose an organization" };
 type WebStudioOrganizationPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
-
-/**
- * The organization choice inside Web Studio (plan 5.2, "One stated exception:
- * Web Studio"; AL-2675). The admin proxy and the Web Studio layout send a
- * person here when they hold staff rows in more than one place and no usable
- * choice is set, and the Studio chrome links here to switch. It sits outside
- * Payload's layout, which needs an organization to render, but under
- * `/web-studio`, where the cookie it sets belongs. Stream: the person's
- * memberships are request-time data.
- */
-export default function WebStudioOrganizationPage({
-  searchParams,
-}: WebStudioOrganizationPageProps) {
-  return (
-    <Suspense
-      fallback={<AuthScreenSkeleton label="Loading your organizations" />}
-    >
-      <Choices searchParams={searchParams} />
-    </Suspense>
-  );
-}
 
 function first(value: string | string[] | undefined): string | null {
   return (Array.isArray(value) ? value[0] : value) ?? null;
@@ -105,20 +85,51 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
     ? [cameFrom, ...choices.organizations.filter((o) => o !== cameFrom)]
     : choices.organizations;
 
+  // The action refused the last choice (council C11).
+  const refused = first(params[WEB_STUDIO_REFUSED_PARAM]) === "1";
+
+  const choose: NonNullable<
+    ComponentProps<typeof OrganizationChooser>["choose"]
+  > = isServeUnderPathsEnabled()
+    ? {
+        loadAction: chooseWebStudioOrganizationToLoad,
+        next,
+        refused,
+      }
+    : {
+        action: chooseWebStudioOrganization,
+        next,
+        refused,
+      };
+
+  if (cameFrom) {
+    choose.cameFrom = cameFrom.name;
+  }
+
   // Shown even with one option: a person whose earlier choice no longer
   // holds confirms the one that is left, so nothing is ever picked for them.
   return await bindSignedInDocument(
-    <OrganizationChooser
-      organizations={organizations}
-      choose={{
-        ...(isServeUnderPathsEnabled()
-          ? { loadAction: chooseWebStudioOrganizationToLoad }
-          : { action: chooseWebStudioOrganization }),
-        next,
-        // The action refused the last choice (council C11).
-        refused: first(params[WEB_STUDIO_REFUSED_PARAM]) === "1",
-        ...(cameFrom ? { cameFrom: cameFrom.name } : {}),
-      }}
-    />,
+    <OrganizationChooser organizations={organizations} choose={choose} />,
+  );
+}
+
+/**
+ * The organization choice inside Web Studio (plan 5.2, "One stated exception:
+ * Web Studio"; AL-2675). The admin proxy and the Web Studio layout send a
+ * person here when they hold staff rows in more than one place and no usable
+ * choice is set, and the Studio chrome links here to switch. It sits outside
+ * Payload's layout, which needs an organization to render, but under
+ * `/web-studio`, where the cookie it sets belongs. Stream: the person's
+ * memberships are request-time data.
+ */
+export default function WebStudioOrganizationPage({
+  searchParams,
+}: WebStudioOrganizationPageProps) {
+  return (
+    <Suspense
+      fallback={<AuthScreenSkeleton label="Loading your organizations" />}
+    >
+      <Choices searchParams={searchParams} />
+    </Suspense>
   );
 }

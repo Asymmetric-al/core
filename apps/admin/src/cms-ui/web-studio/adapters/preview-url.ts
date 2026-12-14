@@ -1,5 +1,7 @@
 import { withAppBasePath } from "@asym/database/document-reload";
 
+import { isNumber, isString } from "../../../../lib/value-guards";
+
 import type { GeneratePreviewURL } from "payload";
 
 export { resolveDonorOrigin } from "./resolve-donor-origin";
@@ -28,8 +30,8 @@ export function buildDonorPreviewPathForPageSlug(slug: string): string {
   return path ? `/${path}` : "/";
 }
 
-function readDocumentId(doc: Record<string, unknown>) {
-  if (typeof doc.id === "string" || typeof doc.id === "number") {
+function readDocumentId(doc: Parameters<GeneratePreviewURL>[0]) {
+  if (isString(doc.id) || isNumber(doc.id)) {
     return String(doc.id);
   }
 
@@ -54,7 +56,7 @@ export function createWebStudioAuthenticatedPreviewURL(
   collectionSlug: PreviewCollectionSlug,
 ): GeneratePreviewURL {
   return (doc) => {
-    const id = readDocumentId(doc as Record<string, unknown>);
+    const id = readDocumentId(doc);
 
     if (!id) {
       return withAppBasePath(

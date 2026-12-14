@@ -29,7 +29,7 @@
   {
     "file": "apps/admin/lib/admin-access.ts",
     "scope": "production",
-    "line": 187,
+    "line": 163,
     "column": 32,
     "kind": "call",
     "name": "createClient",
@@ -38,17 +38,35 @@
   {
     "file": "apps/admin/src/cms/auth/supabase-strategy.ts",
     "scope": "production",
-    "line": 383,
-    "column": 22,
+    "line": 72,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createDefaultSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "apps/admin/src/cms/auth/supabase-strategy.ts",
+    "scope": "production",
+    "line": 77,
+    "column": 10,
     "kind": "factory",
     "name": "createServerClient",
     "database": "generated",
     "generic": "Database"
   },
   {
+    "file": "apps/admin/src/cms/auth/supabase-strategy.ts",
+    "scope": "production",
+    "line": 395,
+    "column": 22,
+    "kind": "call",
+    "name": "createDefaultSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "apps/admin/src/cms/create-from-template-endpoint.ts",
     "scope": "production",
-    "line": 149,
+    "line": 154,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -57,7 +75,7 @@
   {
     "file": "apps/admin/src/cms/media-endpoints.ts",
     "scope": "production",
-    "line": 48,
+    "line": 50,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -66,7 +84,7 @@
   {
     "file": "apps/admin/src/cms/media-endpoints.ts",
     "scope": "production",
-    "line": 49,
+    "line": 51,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -93,7 +111,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 139,
+    "line": 143,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -102,7 +120,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 140,
+    "line": 144,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -111,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 333,
+    "line": 344,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -120,7 +138,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 585,
+    "line": 596,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -129,16 +147,44 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 644,
+    "line": 655,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
     "database": "generated"
   },
   {
+    "file": "apps/admin/src/cms/publish-endpoints.ts",
+    "scope": "production",
+    "line": 668,
+    "column": 32,
+    "kind": "call",
+    "name": "toPublishReadClient",
+    "database": "structural"
+  },
+  {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 56,
+    "line": 36,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "createDefaultCoreSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "apps/admin/src/cms/tenancy/core-session.ts",
+    "scope": "production",
+    "line": 41,
+    "column": 10,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "apps/admin/src/cms/tenancy/core-session.ts",
+    "scope": "production",
+    "line": 73,
     "column": 1,
     "kind": "wrapper",
     "name": "openCoreSession",
@@ -147,17 +193,25 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 84,
+    "line": 104,
     "column": 18,
-    "kind": "factory",
-    "name": "createServerClient",
-    "database": "generated",
-    "generic": "Database"
+    "kind": "call",
+    "name": "createDefaultCoreSessionClient",
+    "database": "generated"
+  },
+  {
+    "file": "apps/admin/src/cms/tenancy/core-session.ts",
+    "scope": "production",
+    "line": 329,
+    "column": 36,
+    "kind": "call",
+    "name": "toPublishReadClient",
+    "database": "structural"
   },
   {
     "file": "apps/admin/src/cms/tenancy/page-rules.ts",
     "scope": "production",
-    "line": 280,
+    "line": 329,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -166,7 +220,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/tenant-scoped.ts",
     "scope": "production",
-    "line": 224,
+    "line": 245,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",

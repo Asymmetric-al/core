@@ -291,12 +291,6 @@
     "count": 41
   },
   {
-    "rule": "eslint/func-name-matching",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
-  },
-  {
     "rule": "eslint/func-names",
     "task": "RS-javascript",
     "count": 18
@@ -869,12 +863,6 @@
     "count": 29
   },
   {
-    "rule": "react/capitalized-calls",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
-  },
-  {
     "rule": "react/exhaustive-effect-dependencies",
     "task": "RS-react",
     "count": 19
@@ -1244,11 +1232,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 730
-  },
-  {
-    "rule": "typescript/no-unsafe-enum-comparison",
-    "task": "RS-typescript",
-    "count": 4
   },
   {
     "rule": "typescript/no-unsafe-member-access",
@@ -1677,12 +1660,6 @@
     "count": 8
   },
   {
-    "rule": "unicorn/prefer-import-meta-properties",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 2
-  },
-  {
     "rule": "unicorn/prefer-logical-operator-over-ternary",
     "task": "RS-unicorn",
     "count": 10
@@ -1719,12 +1696,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2
-  },
-  {
-    "rule": "unicorn/prefer-response-static-json",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
   },
   {
     "rule": "unicorn/prefer-response-static-json",
