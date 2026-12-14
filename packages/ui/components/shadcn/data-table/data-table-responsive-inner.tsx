@@ -11,10 +11,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { dataTableFeatures, useTable } from "./tanstack";
 import type { ColumnDef, Row, RowData, Table } from "./tanstack";
 import { DataTableCardView } from "./data-table-card-view";
-import {
-  SelectAllPageRowsHeader,
-  SelectRowCell,
-} from "./data-table-select-cells";
+import { Checkbox } from "../checkbox";
 import { DataTableFloatingBar } from "./data-table-floating-bar";
 import { DataTablePagination } from "./data-table-pagination";
 import {
@@ -47,6 +44,49 @@ import type { UseDataTableKeyboardReturn } from "./hooks/use-data-table-keyboard
 
 import type { UseDataTableStateReturn } from "./hooks/use-data-table-state";
 import type { DataTableConfig } from "./types";
+
+interface PageRowSelection {
+  getIsAllPageRowsSelected: () => boolean;
+  getIsSomePageRowsSelected: () => boolean;
+  toggleAllPageRowsSelected: (value?: boolean) => void;
+}
+
+interface RowSelection {
+  getIsSelected: () => boolean;
+  toggleSelected: (value?: boolean) => void;
+}
+
+function SelectAllPageRowsHeader({ table }: { table: PageRowSelection }) {
+  return (
+    <Checkbox
+      checked={table.getIsAllPageRowsSelected()}
+      indeterminate={
+        table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()
+      }
+      onCheckedChange={(value) => {
+        table.toggleAllPageRowsSelected(value);
+      }}
+      aria-label="Select all"
+      className="translate-y-0.5"
+    />
+  );
+}
+
+function SelectRowCell({ row }: { row: RowSelection }) {
+  return (
+    <Checkbox
+      checked={row.getIsSelected()}
+      onCheckedChange={(value) => {
+        row.toggleSelected(value);
+      }}
+      aria-label="Select row"
+      className="translate-y-0.5"
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
 
 type DataTableResponsiveBodyProps<TData extends RowData> = Omit<
   DataTableResponsiveProps<TData>,

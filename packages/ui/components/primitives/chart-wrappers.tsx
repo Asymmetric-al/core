@@ -216,34 +216,34 @@ interface ChartTooltipProps {
   formatValue?: (value: number) => string;
 }
 
-function legendColorStyle(color: string | undefined): CssVariableStyle {
-  return { "--legend-color": color };
-}
-
 export function ChartLegend({ items, className }: ChartLegendProps) {
   return (
     <div
       className={cn("flex flex-wrap items-center gap-x-6 gap-y-2", className)}
     >
-      {items.map((item) => (
-        <div
-          key={`${item.label}-${item.color}-${item.value ?? "novalue"}`}
-          className="flex items-center gap-2 group"
-        >
+      {items.map((item) => {
+        const swatchStyle: CssVariableStyle = { "--legend-color": item.color };
+
+        return (
           <div
-            className="size-2 rounded-full shrink-0 bg-(--legend-color)"
-            style={legendColorStyle(item.color)}
-          />
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
-              {item.label}
-            </span>
-            {item.value !== undefined && (
-              <span className="text-xs font-semibold">{item.value}</span>
-            )}
+            key={`${item.label}-${item.color}-${item.value ?? "novalue"}`}
+            className="flex items-center gap-2 group"
+          >
+            <div
+              className="size-2 rounded-full shrink-0 bg-(--legend-color)"
+              style={swatchStyle}
+            />
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-foreground transition-colors">
+                {item.label}
+              </span>
+              {item.value !== undefined && (
+                <span className="text-xs font-semibold">{item.value}</span>
+              )}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -270,25 +270,31 @@ export function ChartTooltip({
         {label}
       </p>
       <div className="space-y-1.5">
-        {payload.map((item) => (
-          <div
-            key={`${item.name ?? "item"}-${item.color ?? item.fill ?? "nofill"}`}
-            className="flex items-center justify-between gap-4"
-          >
-            <div className="flex items-center gap-1.5">
-              <div
-                className="size-1.5 rounded-full bg-(--legend-color)"
-                style={legendColorStyle(item.color || item.fill)}
-              />
-              <span className="text-muted-foreground text-xs font-semibold uppercase tracking-tight">
-                {item.name}
+        {payload.map((item) => {
+          const swatchStyle: CssVariableStyle = {
+            "--legend-color": item.color || item.fill,
+          };
+
+          return (
+            <div
+              key={`${item.name ?? "item"}-${item.color ?? item.fill ?? "nofill"}`}
+              className="flex items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-1.5">
+                <div
+                  className="size-1.5 rounded-full bg-(--legend-color)"
+                  style={swatchStyle}
+                />
+                <span className="text-muted-foreground text-xs font-semibold uppercase tracking-tight">
+                  {item.name}
+                </span>
+              </div>
+              <span className="text-foreground tabular-nums text-xs font-semibold">
+                {isNumeric(item.value) ? formatValue(item.value) : item.value}
               </span>
             </div>
-            <span className="text-foreground tabular-nums text-xs font-semibold">
-              {isNumeric(item.value) ? formatValue(item.value) : item.value}
-            </span>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

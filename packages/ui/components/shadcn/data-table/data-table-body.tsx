@@ -21,10 +21,6 @@ import type {
   TableOptions,
 } from "./tanstack";
 import {
-  SelectAllPageRowsHeader,
-  SelectEligibleRowCell,
-} from "./data-table-select-cells";
-import {
   Table,
   TableBody,
   TableCell,
@@ -32,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "../table";
+import { Checkbox } from "../checkbox";
 import { DataTableActionBar } from "./data-table-action-bar";
 import { DataTablePagination } from "./data-table-pagination";
 import { DataTableRowActions } from "./data-table-row-actions";
@@ -55,6 +52,54 @@ import type {
   DataTableInteractiveRowAction,
   DataTableUrlStateConfig,
 } from "./types";
+
+interface PageRowSelection {
+  getIsAllPageRowsSelected: () => boolean;
+  getIsSomePageRowsSelected: () => boolean;
+  toggleAllPageRowsSelected: (value?: boolean) => void;
+}
+
+interface RowSelection {
+  getIsSelected: () => boolean;
+  toggleSelected: (value?: boolean) => void;
+}
+
+interface EligibleRowSelection extends RowSelection {
+  getCanSelect: () => boolean;
+}
+
+function SelectAllPageRowsHeader({ table }: { table: PageRowSelection }) {
+  return (
+    <Checkbox
+      checked={table.getIsAllPageRowsSelected()}
+      indeterminate={
+        table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()
+      }
+      onCheckedChange={(value) => {
+        table.toggleAllPageRowsSelected(value);
+      }}
+      aria-label="Select all"
+      className="translate-y-0.5"
+    />
+  );
+}
+
+function SelectEligibleRowCell({ row }: { row: EligibleRowSelection }) {
+  return (
+    <Checkbox
+      checked={row.getIsSelected()}
+      onCheckedChange={(value) => {
+        row.toggleSelected(value);
+      }}
+      aria-label="Select row"
+      className="translate-y-0.5"
+      disabled={!row.getCanSelect()}
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
 
 const EMPTY_DATA_TABLE_CONFIG: DataTableConfig = {};
 

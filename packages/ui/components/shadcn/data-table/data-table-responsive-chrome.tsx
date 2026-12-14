@@ -149,14 +149,6 @@ export function DataTableResponsiveToolbar<TData extends RowData>({
   );
 }
 
-function stickyRowTone(isSelected: boolean, isRowFocused: boolean): string {
-  if (isSelected) {
-    return "bg-muted/50";
-  }
-
-  return isRowFocused ? "bg-muted/30" : "bg-card group-hover:bg-muted/30";
-}
-
 function headerAriaSort(
   sortDirection: false | "asc" | "desc",
   canSort: boolean,
@@ -220,7 +212,9 @@ function ResponsiveTableDataRow<TData extends RowData>({
         const stickyStateClass = isSticky
           ? cn(
               "relative transition-colors",
-              stickyRowTone(isSelected, isRowFocused),
+              isSelected && "bg-muted/50",
+              !isSelected && isRowFocused && "bg-muted/30",
+              !isSelected && !isRowFocused && "bg-card group-hover:bg-muted/30",
               isSticky === "left" &&
                 "sticky left-0 z-10 shadow-[1px_0_0_0_var(--color-border)]",
               isSticky === "right" &&
