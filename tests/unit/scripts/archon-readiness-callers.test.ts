@@ -743,7 +743,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       run: "round-1",
       status: "queued",
     });
-    expect(entries.readiness?.blocked).toBeUndefined();
+    expect(present(entries.readiness).blocked).toBeUndefined();
     expect(workDocument().value.pr.mergedAt).toBeUndefined();
     // Queued is not an unconfirmed merge: no read-back of the merge outcome.
     // Reads: step 1, the step 4 observation and the merge lane's re-check.
@@ -769,7 +769,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     // GitHub refuses a direct merge while the queue is required.
     expect(output.reason).toContain("re-adds it with Merge when ready");
     expect(output.reason).not.toMatch(/or merges it/);
-    expect(entries.readiness?.blocked).toBeUndefined();
+    expect(present(entries.readiness).blocked).toBeUndefined();
     expect(github().merge).toHaveBeenCalledOnce();
     expect(workDocument().value.pr.mergeRequest?.status).toBe("queued");
     expect(stored("core/merge-lane").issue).toBeNull();
