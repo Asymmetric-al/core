@@ -107,8 +107,9 @@ export function ControlsContracts() {
           />
           Contract consent
         </label>
-        <label className="flex items-center gap-2">
+        <label htmlFor="contract-feature" className="flex items-center gap-2">
           <Switch
+            id="contract-feature"
             className={(state) =>
               state.checked ? "contract-on" : "contract-off"
             }
@@ -121,12 +122,18 @@ export function ControlsContracts() {
         defaultValue="email"
         className="flex flex-wrap gap-4"
       >
-        <label className="flex items-center gap-2">
-          <RadioGroupItem value="email" />
+        <label
+          htmlFor="contract-delivery-email"
+          className="flex items-center gap-2"
+        >
+          <RadioGroupItem id="contract-delivery-email" value="email" />
           Contract email
         </label>
-        <label className="flex items-center gap-2">
-          <RadioGroupItem value="paper" />
+        <label
+          htmlFor="contract-delivery-paper"
+          className="flex items-center gap-2"
+        >
+          <RadioGroupItem id="contract-delivery-paper" value="paper" />
           Contract paper
         </label>
       </RadioGroup>

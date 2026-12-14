@@ -7,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function SupportSettingsSignaturesPage() {
-  return (
-    <>
-      <SignatureList />
-    </>
-  );
+  return <SignatureList />;
 }

@@ -20,6 +20,7 @@ import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Activity, AlertTriangle, RotateCw } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import {
   automationFailureAttribution,
@@ -31,6 +32,11 @@ import { AutomationRulesGrid } from "./rules-grid";
 const numberFormatter = new Intl.NumberFormat("en-US");
 
 const ACTIVITY_LOG_WINDOW = "Last 24 hours, from the automation activity log";
+
+function focusHeading(heading: RefObject<HTMLHeadingElement | null>) {
+  heading.current?.focus({ preventScroll: true });
+  heading.current?.scrollIntoView?.({ block: "start" });
+}
 
 function formatCount(value: number): string {
   return numberFormatter.format(value);
@@ -198,8 +204,7 @@ export function AutomationsPageView({
   }, [automationRules, failingOnly, search]);
 
   const focusRulesHeading = () => {
-    rulesHeadingRef.current?.focus({ preventScroll: true });
-    rulesHeadingRef.current?.scrollIntoView?.({ block: "start" });
+    focusHeading(rulesHeadingRef);
   };
 
   const toggleFailingOnly = () => {
@@ -247,7 +252,7 @@ export function AutomationsPageView({
     const active = document.activeElement;
 
     if (!active || active === document.body) {
-      focusRulesHeading();
+      focusHeading(rulesHeadingRef);
     }
   }, [isError]);
 
