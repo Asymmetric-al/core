@@ -19,11 +19,21 @@ import { createGit } from "../../../scripts/archon-factory/pack/.shared/git.mjs"
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 import { settleRound } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
 
+import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error("Expected the fixture to be initialized");
+  }
+
+  return value;
+}
+
 const state = vi.hoisted(() => ({
-  round: null as any,
-  document: null as any,
-  build: null as any,
-  output: null as any,
+  round: null as Round | null,
+  document: null as WorkDocument | null,
+  build: null as Build | null,
+  output: null as Output | null,
   install: vi.fn(),
   execute: vi.fn(),
 }));
@@ -31,33 +41,108 @@ const state = vi.hoisted(() => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/round.mjs",
   async (original) => {
-    const actual = await original<Record<string, any>>();
+    const actual = await original<typeof RoundModule>();
 
     return {
       ...actual,
       openRound: () => state.round,
       input: () => state.build,
       workItem: async () => state.document,
-      writeWorkItem: async (_round: unknown, plan: any) => {
+      writeWorkItem: async (
+        _round: unknown,
+        plan: { value: WorkDocument["value"] },
+      ) => {
+        const document = present(state.document);
+
         state.document = {
-          ...state.document,
+          ...document,
           value: plan.value,
-          revision: state.document.revision + 1,
+          revision: document.revision + 1,
         };
       },
       ensureInstall: (...args: unknown[]) => state.install(...args),
-      runInIssueRepo: (round: unknown, options: unknown) =>
-        actual.runInIssueRepo(round, options, { execute: state.execute }),
-      emit: (output: unknown) => {
+      runInIssueRepo: (
+        round: unknown,
+        options: Parameters<typeof RoundModule.runInIssueRepo>[1],
+      ) => actual.runInIssueRepo(round, options, { execute: state.execute }),
+      emit: (output: Output) => {
         state.output = output;
       },
     };
   },
 );
 
-const actualRound = await vi.importActual<Record<string, any>>(
+const actualRound = await vi.importActual<typeof RoundModule>(
   "../../../scripts/archon-factory/pack/.shared/round.mjs",
 );
+
+type LedgerEntry = {
+  taken?: boolean;
+  route?: string;
+  cleanup?: object;
+  blocked?: { code: string };
+  review?: boolean;
+  prepared?: boolean;
+  candidate?: string;
+  repair?: object;
+  reason?: string;
+};
+
+type Output = {
+  review?: string;
+  micaiah_assignment?: string;
+  luke_assignment?: string;
+};
+
+type WorkDocument = {
+  revision: number;
+  value: ReturnType<typeof createAssignment>;
+  lease: { runId: string } | null;
+};
+
+type Build = {
+  task_status: string;
+  oracle_requests: object[];
+  gaps: object[];
+  checks_run: object[];
+};
+
+type Round = {
+  where: { root: string; repo: string; trust: string };
+  runId: string;
+  runDir: string;
+  assignment: string;
+  issue: number;
+  git: ReturnType<typeof createGit>;
+  config: {
+    executor: { docker: string; image: string };
+    git: { authorName: string; authorEmail: string };
+  };
+  paths: {
+    root: string;
+    locks: string;
+    mirror: string;
+    cache: string;
+    views: string;
+  };
+  ledger: {
+    read: (name: string) => LedgerEntry | null;
+    write: (name: string, entry: LedgerEntry) => void;
+  };
+  now: () => string;
+};
+
+type StoredDocument = {
+  revision: number;
+  value: {
+    v: number;
+    areas?: object;
+    intake?: string;
+    mode?: string;
+    mergeHold?: boolean;
+  };
+  lease: { runId?: string; live: boolean } | null;
+};
 
 const RUN = "run-0123456789abcdef";
 const roots: string[] = [];
@@ -170,7 +255,7 @@ function fixture(route = "review") {
   });
   state.document = { revision: 2, value, lease: { runId: RUN } };
 
-  const entries: Record<string, any> = {
+  const entries: Record<string, LedgerEntry> = {
     "claim-lease": { taken: true },
     claim: { route },
   };
@@ -198,14 +283,15 @@ function fixture(route = "review") {
     },
     ledger: {
       read: (name: string) => entries[name] ?? null,
-      write: (name: string, entry: unknown) => {
+      write: (name: string, entry: LedgerEntry) => {
         entries[name] = entry;
       },
     },
     now: () => now,
   };
-  state.install.mockImplementation((round, options) =>
-    actualRound.ensureInstall(round, { ...options, execute: state.execute }),
+  state.install.mockImplementation(
+    (round: Round, options: Parameters<typeof RoundModule.ensureInstall>[1]) =>
+      actualRound.ensureInstall(round, { ...options, execute: state.execute }),
   );
 
   const receipt = {
@@ -263,7 +349,7 @@ describe("freeze caller cleanup boundary", () => {
 
       await runFreeze();
 
-      expect(entries.freeze.cleanup).toEqual({
+      expect(entries.freeze?.cleanup).toEqual({
         step: "install",
         runId: RUN,
         assignment: "A-7",
@@ -275,11 +361,11 @@ describe("freeze caller cleanup boundary", () => {
         },
         receipt,
       });
-      expect(entries.freeze.blocked.code).toBe("cleanup-unconfirmed");
-      expect(entries.freeze.review).toBe(true);
-      expect(entries.freeze.prepared).toBe(false);
-      expect(entries.freeze.candidate).toBe(head);
-      expect(entries.freeze.repair).toBeUndefined();
+      expect(entries.freeze?.blocked?.code).toBe("cleanup-unconfirmed");
+      expect(entries.freeze?.review).toBe(true);
+      expect(entries.freeze?.prepared).toBe(false);
+      expect(entries.freeze?.candidate).toBe(head);
+      expect(entries.freeze?.repair).toBeUndefined();
       expect(state.output).toMatchObject({
         review: "no",
         micaiah_assignment: "",
@@ -331,16 +417,16 @@ describe("freeze caller cleanup boundary", () => {
 
       await runFreeze();
 
-      expect(entries.freeze.cleanup).toMatchObject({
+      expect(entries.freeze?.cleanup).toMatchObject({
         step,
         runId: RUN,
         assignment: "A-7",
         issue: 7,
         receipt,
       });
-      expect(entries.freeze.blocked.code).toBe("cleanup-unconfirmed");
-      expect(entries.freeze.review).toBe(false);
-      expect(entries.freeze.repair).toBeUndefined();
+      expect(entries.freeze?.blocked?.code).toBe("cleanup-unconfirmed");
+      expect(entries.freeze?.review).toBe(false);
+      expect(entries.freeze?.repair).toBeUndefined();
       expect(state.execute).toHaveBeenCalledTimes(step === "hooks-add" ? 1 : 2);
     },
   );
@@ -353,11 +439,11 @@ describe("freeze caller cleanup boundary", () => {
       await runFreeze();
       const issueName = "core/issues/7";
 
-      const documents = new Map<string, any>([
+      const documents = new Map<string, StoredDocument>([
         [
           issueName,
           {
-            ...structuredClone(state.document),
+            ...structuredClone(present(state.document)),
             lease: { runId: RUN, live: true },
           },
         ],
@@ -383,10 +469,10 @@ describe("freeze caller cleanup boundary", () => {
         put: vi.fn(
           async (
             name: string,
-            value: unknown,
+            value: StoredDocument["value"],
             options: { ifRevision: number; lease?: string },
           ) => {
-            const document = documents.get(name);
+            const document = present(documents.get(name));
 
             if (document.revision !== options.ifRevision) {
               throw new StateConflict("conflict", null);
@@ -431,21 +517,21 @@ describe("freeze caller cleanup boundary", () => {
               },
             ]
           : [],
-        now: state.round.now(),
+        now: present(state.round).now(),
         limits: { maxRounds: 8, maxFeedbackRounds: 12, noProgressRepeats: 2 },
         fire,
       });
 
       expect(result).toMatchObject({ next: "", reservations: "kept" });
       expect(fire).not.toHaveBeenCalled();
-      expect(documents.get(issueName).lease).toEqual({
+      expect(documents.get(issueName)?.lease).toEqual({
         runId: RUN,
         live: true,
       });
-      expect(documents.get("core/reservations").value.areas).toEqual({
+      expect(documents.get("core/reservations")?.value.areas).toEqual({
         lockfile: 7,
       });
-      expect(JSON.stringify(documents.get(issueName).value)).toContain(
+      expect(JSON.stringify(documents.get(issueName)?.value)).toContain(
         JSON.stringify(receipt),
       );
     },
@@ -538,7 +624,7 @@ describe("freeze caller hook dependencies", () => {
     expect(dependenciesAtHook).toEqual([false]);
     expect(hookSharedCacheMounts).toEqual([false]);
     expect(hookCacheDirectories).toEqual(["/tmp/bun-install-cache"]);
-    expect(entries.freeze.reason).toBe("Normal commit hooks failed");
+    expect(entries.freeze?.reason).toBe("Normal commit hooks failed");
   });
 
   it("does not start hooks when cleaning their dependencies leaves an owned workload unconfirmed", async () => {
@@ -560,11 +646,11 @@ describe("freeze caller hook dependencies", () => {
 
     await runFreeze();
 
-    expect(entries.freeze.cleanup).toMatchObject({
+    expect(entries.freeze?.cleanup).toMatchObject({
       step: "hook-dependencies",
       receipt,
     });
-    expect(entries.freeze.blocked.code).toBe("cleanup-unconfirmed");
+    expect(entries.freeze?.blocked?.code).toBe("cleanup-unconfirmed");
     expect(state.execute).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,17 @@ import {
   planSweep,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+type Recovered = {
+  value: {
+    status: string;
+    route: string | null;
+    run: { id: string } | null;
+    blocker: { code: string } | null;
+    history: { outcome?: string; next?: string; summary?: string }[];
+    requests: { id: string; action: string }[];
+  };
+};
+
 const NOW = "2026-11-12T09:00:00.000Z";
 const POLICY = "c".repeat(64);
 const RUN = "run-native-original";
@@ -392,7 +403,7 @@ describe("recover-native", () => {
   };
 
   it("clears the hold and waits on the interrupted route once the run has ended and its effects were read back", () => {
-    const plan = recover(held()) as { value: Record<string, any> };
+    const plan = recover(held()) as Recovered;
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
@@ -462,14 +473,14 @@ describe("recover-native", () => {
     const plan = recover(
       held({ pr: { number: 7, head: "a".repeat(40) } } as never),
       { effects: { ok: false, unrecorded: outside, detail: "moved" } },
-    ) as { value: Record<string, any> };
+    ) as Recovered;
 
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),
       status: plan.value.status,
       route: plan.value.route,
-      next: plan.value.history.at(-1).next,
-      summary: plan.value.history.at(-1).summary,
+      next: plan.value.history.at(-1)?.next,
+      summary: plan.value.history.at(-1)?.summary,
     }).toEqual({
       held: false,
       status: "waiting",
@@ -549,9 +560,7 @@ describe("recover-native", () => {
   });
 
   it("blocks an issue whose rounds keep ending in a native fault", () => {
-    const plan = recover(held({ repeats: { "native-fault": 2 } })) as {
-      value: Record<string, any>;
-    };
+    const plan = recover(held({ repeats: { "native-fault": 2 } })) as Recovered;
 
     expect({
       status: plan.value.status,
@@ -562,9 +571,10 @@ describe("recover-native", () => {
   it("clears a hold left on an issue no run owns, leaving its state as it was", () => {
     const settled = held({ status: "BLOCKED", run: null, route: null });
 
-    const plan = recover({ ...settled, lease: null }, { runStatus: null }) as {
-      value: Record<string, any>;
-    };
+    const plan = recover(
+      { ...settled, lease: null },
+      { runStatus: null },
+    ) as Recovered;
 
     expect({
       held: Object.hasOwn(plan.value, "nativeFaults"),

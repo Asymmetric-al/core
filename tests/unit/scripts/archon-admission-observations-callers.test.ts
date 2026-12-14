@@ -4,11 +4,16 @@ import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.share
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
 import type * as FileSystem from "node:fs";
+import type { Mock } from "vitest";
+import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import type * as GitHubModule from "../../../scripts/archon-factory/pack/.shared/github.mjs";
+import type * as IntakeLogic from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
 
 const state = vi.hoisted(() => ({
-  config: null as any,
-  archon: null as any,
-  github: null as any,
+  config: null as FactoryConfig | null,
+  archon: null as FakeArchon | null,
+  github: null as FakeGitHub | RealGitHub | null,
   writes: new Map<string, string>(),
   events: [] as string[],
 }));
@@ -23,7 +28,7 @@ vi.mock("node:fs", async (original) => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ConfigModule>()),
     loadConfig: () => state.config,
     factoryPaths: () => ({
       runs: "/factory/runs",
@@ -35,7 +40,7 @@ vi.mock(
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ArchonModule>()),
     createArchon: () => state.archon,
   }),
 );
@@ -64,7 +69,7 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/runctx.mjs", () => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof IntakeLogic>()),
     releaseStaleReservations: async () => [],
     sweepItems: async () => [],
   }),
@@ -72,17 +77,103 @@ vi.mock(
 
 const EXIT = new Error("selector fixture exited");
 const MERGE = "2".repeat(40);
-let scope: any;
-let documents: Map<string, any>;
-let issues: Map<number, any>;
-let timelines: Map<number, any[]>;
-let comments: Map<number, any[]>;
-let dependencies: Map<number, any[]>;
-let pulls: Map<number, any>;
-let openPulls: any[];
+let scope: Scope;
+let documents: Map<string, StoredDocument>;
+let issues: Map<number, IssueFixture>;
+let timelines: Map<number, TimelineEvent[]>;
+let comments: Map<number, IssueComment[]>;
+let dependencies: Map<number, { number: number }[]>;
+let pulls: Map<number, ReturnType<typeof mergedPull>>;
+let openPulls: ReturnType<typeof mergedPull>[];
 let sources: Map<string, string>;
-let listing: any[] | null;
+let listing: ({ name: string } & StoredDocument)[] | null;
 let output: string;
+let fakeGitHub: FakeGitHub;
+
+type FactoryConfig = {
+  repository: { slug: string; targetBranch: string };
+  github: { executable: string; configDir: string };
+  git: { executable: string };
+  limits: { admittedIssues: number };
+};
+
+type Scope = {
+  v: number;
+  issues: number[];
+  owner: string;
+  approvedBy: string;
+  approvedAt: string;
+  endState: string;
+  priorities: { 12?: number; 14?: number };
+};
+
+type StoredValue =
+  | { v: number; intake: string; mode: string; mergeHold: boolean }
+  | Scope
+  | { v: number; areas: { "shared-ui"?: number; migrations?: number } }
+  | ReturnType<typeof assigned>;
+
+type StoredDocument = {
+  value: StoredValue;
+  revision: number;
+  lease?: { live: boolean };
+};
+
+type TimelineEvent = {
+  event: string;
+  commit_id?: string;
+  source?: {
+    issue: {
+      number: number;
+      html_url: string;
+      pull_request: { merged_at: string };
+    };
+  };
+};
+
+type IssueFixture = ReturnType<typeof issue> & {
+  pull_request?: { merged_at: string | null };
+};
+
+type IssueComment = { id: number; body: string; html_url?: string };
+
+type SourceFile = {
+  data: { type: string; encoding: string; sha: string; content: string };
+};
+
+type FakeArchon = { get: Mock; list: Mock };
+
+type FakeGitHub = Record<
+  | "issue"
+  | "issueComments"
+  | "blockedBy"
+  | "openPulls"
+  | "paginate"
+  | "pull"
+  | "compare",
+  Mock
+> & {
+  request: Mock<(method: string, route: string) => Promise<SourceFile>>;
+};
+
+type RealGitHub = ReturnType<typeof GitHubModule.createGitHub>;
+
+type GitHubFactory = {
+  createGitHub: (options: {
+    token: string;
+    repo: string;
+    retries: number;
+    fetchImpl: (address: string, options: RequestInit) => Promise<Response>;
+  }) => RealGitHub;
+};
+
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error("Expected the fixture to be initialized");
+  }
+
+  return value;
+}
 
 function issue(number: number, body = "", extra: Record<string, unknown> = {}) {
   return {
@@ -166,7 +257,7 @@ beforeEach(() => {
     endState: "PR_READY",
     priorities: {},
   };
-  documents = new Map([
+  documents = new Map<string, StoredDocument>([
     [
       "core/factory",
       {
@@ -206,7 +297,7 @@ beforeEach(() => {
       };
     }),
   };
-  state.github = {
+  fakeGitHub = {
     issue: vi.fn(async (number: number) => {
       if (!issues.has(number)) {
         throw Object.assign(new Error("Not found"), { status: 404 });
@@ -255,15 +346,16 @@ beforeEach(() => {
       };
     }),
   };
+  state.github = fakeGitHub;
   vi.stubEnv("WORKFLOW_ID", "select-observations");
   vi.stubEnv("ARTIFACTS_DIR", "/factory/artifacts");
-  vi.spyOn(process, "stdout", "get").mockReturnValue({
-    write: (text: string) => {
-      output += text;
+  vi.spyOn(process.stdout, "write").mockImplementation(
+    (text: string | Uint8Array) => {
+      output += String(text);
 
       return true;
     },
-  } as any);
+  );
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw EXIT;
   });
@@ -417,7 +509,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(50, issue(50));
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
-    expect(state.github.request).toHaveBeenCalledWith(
+    expect(fakeGitHub.request).toHaveBeenCalledWith(
       "GET",
       expect.stringContaining(
         "/contents/openspec/specs/fixture/spec.md?ref=develop",
@@ -479,7 +571,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(12, issue(12, "Depends on #50"));
     issues.set(50, issue(50, "", { state: "closed" }));
     linkPull(50);
-    state.github.compare.mockResolvedValue({
+    fakeGitHub.compare.mockResolvedValue({
       status: "diverged",
       merge_base_commit: { sha: "3".repeat(40) },
     });
@@ -491,7 +583,7 @@ describe("selector admission observations through facts.ts", () => {
     issues.set(50, issue(50, "", { state: "closed" }));
     linkPull(50);
     expect((await facts()).frontier).toEqual(["#12", "#14"]);
-    expect(state.github.compare).toHaveBeenCalledWith(MERGE, "develop");
+    expect(fakeGitHub.compare).toHaveBeenCalledWith(MERGE, "develop");
   });
 
   it("does not waive a live foreign PR because its branch looks factory-owned", async () => {
@@ -516,7 +608,7 @@ describe("selector admission observations through facts.ts", () => {
       value: assigned(50, { status: "active" }),
       revision: 5,
     });
-    state.config.limits.admittedIssues = 1;
+    present(state.config).limits.admittedIssues = 1;
     expect((await facts()).frontier).toEqual([]);
   });
 
@@ -557,13 +649,13 @@ describe("selector admission observations through facts.ts", () => {
   });
 
   it("does not interpret an unavailable native dependency endpoint as no dependencies", async () => {
-    const actual = state.github.paginate.getMockImplementation();
-    state.github.paginate.mockImplementation(async (route: string) => {
+    const actual = fakeGitHub.paginate.getMockImplementation();
+    fakeGitHub.paginate.mockImplementation(async (route: string) => {
       if (route.includes("/12/dependencies/blocked_by")) {
         throw Object.assign(new Error("Endpoint unavailable"), { status: 404 });
       }
 
-      return actual(route);
+      return present(actual)(route);
     });
     const ledger = await facts();
     expect(ledger.frontier).toEqual(["#14"]);
@@ -608,7 +700,7 @@ describe("selector admission observations through facts.ts", () => {
       );
       expect(ledger.summaries[0].dependencyProblems).toContainEqual(
         expect.objectContaining({
-          source: issues.get(12).html_url,
+          source: present(issues.get(12)).html_url,
           code: "unresolved-foreign-dependency",
           targetIds: ["other/project#51"],
         }),
@@ -626,7 +718,7 @@ describe("selector admission observations through facts.ts", () => {
     async (kind) => {
       issues.set(12, issue(12, `${kind}: other/project#51`));
       expect((await facts()).frontier).toEqual(["#12", "#14"]);
-      expect(state.github.issue).not.toHaveBeenCalledWith(51);
+      expect(fakeGitHub.issue).not.toHaveBeenCalledWith(51);
     },
   );
 
@@ -665,7 +757,7 @@ describe("fresh admission observation contract", () => {
   it.each([false, true])(
     "uses paginated REST adapter responses without network (native unavailable: %s)",
     async (unavailableNative) => {
-      const { createGitHub } = await vi.importActual<Record<string, any>>(
+      const { createGitHub } = await vi.importActual<GitHubFactory>(
         "../../../scripts/archon-factory/pack/.shared/github.mjs",
       );
 
@@ -721,7 +813,7 @@ describe("fresh admission observation contract", () => {
               {
                 id: 3,
                 body: "Governing contract: openspec/contracts/fixture.md",
-                html_url: `${issues.get(12).html_url}#issuecomment-3`,
+                html_url: `${present(issues.get(12)).html_url}#issuecomment-3`,
               },
             ],
           },
@@ -815,7 +907,7 @@ describe("fresh admission observation contract", () => {
       });
       const fresh = await observe();
       expect(
-        evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+        evaluateEligibility(fresh.input).eligible.map((item) => item.id),
       ).toEqual(unavailableNative ? [] : ["#12"]);
       expect(fresh.input.items["#12"].status).toBe(
         unavailableNative ? "unavailable" : "found",
@@ -849,17 +941,17 @@ describe("fresh admission observation contract", () => {
   it("rechecks live PR and dependency changes between ranking and final admission", async () => {
     const ranked = await observe();
     expect(
-      evaluateEligibility(ranked.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(ranked.input).eligible.map((item) => item.id),
     ).toEqual(["#12", "#14"]);
     issues.set(12, issue(12, "Prerequisites:\n- #50"));
     issues.set(50, issue(50));
     openPulls.push({ ...mergedPull(14), state: "open", merged: false });
     const fresh = await observe();
-    expect(evaluateEligibility(fresh.input as any).eligible).toEqual([]);
+    expect(evaluateEligibility(fresh.input).eligible).toEqual([]);
     expect(fresh.input.items["#12"].value.contextRevision).not.toBe(
       ranked.input.items["#12"].value.contextRevision,
     );
-    expect(state.github.openPulls).toHaveBeenCalledTimes(2);
+    expect(fakeGitHub.openPulls).toHaveBeenCalledTimes(2);
   });
 
   it("rereads reservation-only holders and current capacity without writes", async () => {
@@ -882,7 +974,7 @@ describe("fresh admission observation contract", () => {
       "conflict",
     );
     expect(
-      evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
     expect(state.writes.size).toBe(0);
   });
@@ -893,10 +985,10 @@ describe("fresh admission observation contract", () => {
       revision: 5,
       lease: { live: true },
     });
-    state.config.limits.admittedIssues = 1;
+    present(state.config).limits.admittedIssues = 1;
     const fresh = await observe();
     expect(fresh.capacity).toBe(0);
-    expect(evaluateEligibility(fresh.input as any).eligible).toEqual([]);
+    expect(evaluateEligibility(fresh.input).eligible).toEqual([]);
   });
 
   it("fails closed on missing reservation holders and failed open-PR reads", async () => {
@@ -904,14 +996,14 @@ describe("fresh admission observation contract", () => {
       value: { v: 1, areas: { migrations: 50 } },
       revision: 4,
     });
-    state.github.openPulls.mockRejectedValue(new Error("Unavailable"));
+    fakeGitHub.openPulls.mockRejectedValue(new Error("Unavailable"));
     const fresh = await observe();
     expect(fresh.input.items["#12"].value.admission).toMatchObject({
       owner: "unavailable",
       resources: "unavailable",
       sharedArea: "unavailable",
     });
-    expect(evaluateEligibility(fresh.input as any).eligible).toEqual([]);
+    expect(evaluateEligibility(fresh.input).eligible).toEqual([]);
   });
 
   it("binds comments and complete owning source content to the context revision", async () => {
@@ -940,7 +1032,7 @@ describe("fresh admission observation contract", () => {
       ranked.input.items["#12"].value.contextRevision,
     );
     expect(
-      evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
     expect(
       fresh.summaries
@@ -955,20 +1047,18 @@ describe("fresh admission observation contract", () => {
     issues.set(12, issue(12, "Depends on #50"));
     const missing = await observe();
     expect(missing.input.items["#50"].status).toBe("missing");
-    const original = state.github.issue.getMockImplementation();
-    state.github.issue.mockImplementation(async (target: number) => {
+    const original = fakeGitHub.issue.getMockImplementation();
+    fakeGitHub.issue.mockImplementation(async (target: number) => {
       if (target === 50) {
         throw new Error("API unavailable");
       }
 
-      return original(target);
+      return present(original)(target);
     });
     const unavailable = await observe();
     expect(unavailable.input.items["#50"].status).toBe("unavailable");
     expect(
-      evaluateEligibility(unavailable.input as any).eligible.map(
-        (item) => item.id,
-      ),
+      evaluateEligibility(unavailable.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
   });
 
@@ -984,7 +1074,7 @@ describe("fresh admission observation contract", () => {
     const fresh = await observe();
     expect(fresh.input.items["#12"].value.dependenciesReconciled).toBe(false);
     expect(
-      evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
     expect(fresh.summaries[0].dependencyProblems).toContainEqual(
       expect.objectContaining({
@@ -999,7 +1089,7 @@ describe("fresh admission observation contract", () => {
     issues.set(50, issue(50, "", { state: "closed" }));
     linkPull(50);
     expect(
-      evaluateEligibility((await observe()).input as any).eligible.map(
+      evaluateEligibility((await observe()).input).eligible.map(
         (item) => item.id,
       ),
     ).toEqual(["#14"]);
@@ -1008,7 +1098,7 @@ describe("fresh admission observation contract", () => {
   it("blocks a hard cycle between authorized issues", async () => {
     issues.set(12, issue(12, "Depends on #14"));
     issues.set(14, issue(14, "Depends on #12"));
-    const result = evaluateEligibility((await observe()).input as any);
+    const result = evaluateEligibility((await observe()).input);
     expect(result.eligible).toEqual([]);
     expect(result.blocked[0]?.reasons).toContainEqual(
       expect.objectContaining({ code: "cyclic-dependency" }),
@@ -1018,7 +1108,7 @@ describe("fresh admission observation contract", () => {
   it("blocks on an unmerged prerequisite outside the scope whatever its own text says", async () => {
     issues.set(12, issue(12, "Depends on #50"));
     issues.set(50, issue(50, "Depends on #12"));
-    const result = evaluateEligibility((await observe()).input as any);
+    const result = evaluateEligibility((await observe()).input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#14"]);
     expect(result.blocked[0]?.reasons).toEqual([
       { issueId: "#12", code: "unsatisfied-dependency", dependencyId: "#50" },
@@ -1036,7 +1126,7 @@ describe("fresh admission observation contract", () => {
     const fresh = await observe();
     expect(fresh.input.items["#1050"].status).toBe("found");
     expect(
-      evaluateEligibility(fresh.input as any)
+      evaluateEligibility(fresh.input)
         .eligible.map((item) => item.id)
         .sort(),
     ).toEqual(["#12", "#14"]);
@@ -1052,7 +1142,7 @@ describe("fresh admission observation contract", () => {
       1050,
       mergedPull(50, { state: "open", merged: false, merged_at: null }),
     );
-    const result = evaluateEligibility((await observe()).input as any);
+    const result = evaluateEligibility((await observe()).input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#14"]);
     expect(result.blocked[0]?.reasons).toEqual([
       { issueId: "#12", code: "unsatisfied-dependency", dependencyId: "#1050" },
@@ -1071,7 +1161,7 @@ describe("fresh admission observation contract", () => {
         base: { ref: "production", repo: { full_name: "Asymmetric-al/core" } },
       }),
     );
-    const result = evaluateEligibility((await observe()).input as any);
+    const result = evaluateEligibility((await observe()).input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#14"]);
   });
 
@@ -1082,7 +1172,7 @@ describe("fresh admission observation contract", () => {
       50,
       mergedPull(50, { state: "open", merged: false, merged_at: null }),
     );
-    const result = evaluateEligibility((await observe()).input as any);
+    const result = evaluateEligibility((await observe()).input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#14"]);
   });
 
@@ -1097,7 +1187,7 @@ describe("fresh admission observation contract", () => {
     );
     const fresh = await observe();
     expect(
-      evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
     expect(fresh.summaries[0].dependencyProblems).toContainEqual(
       expect.objectContaining({
@@ -1119,14 +1209,14 @@ describe("fresh admission observation contract", () => {
     sources.set("openspec/contracts/fixture.md", "No dependencies");
     const fresh = await observe();
     expect(
-      evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#14"]);
     expect(fresh.summaries[0].dependencyProblems).toContainEqual(
       expect.objectContaining({
         code: "foreign-or-unresolved-governing-source",
       }),
     );
-    expect(state.github.request).not.toHaveBeenCalledWith(
+    expect(fakeGitHub.request).not.toHaveBeenCalledWith(
       "GET",
       expect.stringContaining("/contents/openspec/contracts/fixture.md"),
     );
@@ -1145,14 +1235,14 @@ describe("bounded admission observation", () => {
     linkPull(50);
     const fresh = await observe();
     expect(
-      evaluateEligibility(fresh.input as any).eligible.map((item) => item.id),
+      evaluateEligibility(fresh.input).eligible.map((item) => item.id),
     ).toEqual(["#12", "#14"]);
     expect(fresh.input.items["#50"].value.evidence).toContainEqual(
       expect.objectContaining({ condition: "integrated", revision: MERGE }),
     );
     expect(fresh.input.items["#60"]).toBeUndefined();
-    expect(state.github.issue).not.toHaveBeenCalledWith(60);
-    expect(state.github.issueComments).not.toHaveBeenCalledWith(50);
+    expect(fakeGitHub.issue).not.toHaveBeenCalledWith(60);
+    expect(fakeGitHub.issueComments).not.toHaveBeenCalledWith(50);
   });
 
   it("observes an unmerged direct prerequisite and nothing beyond it", async () => {
@@ -1162,9 +1252,9 @@ describe("bounded admission observation", () => {
     const fresh = await observe();
     expect(fresh.input.items["#50"].value.dependencies).toEqual([]);
     expect(fresh.input.items["#60"]).toBeUndefined();
-    expect(state.github.issue).not.toHaveBeenCalledWith(60);
-    expect(state.github.issueComments).not.toHaveBeenCalledWith(50);
-    const result = evaluateEligibility(fresh.input as any);
+    expect(fakeGitHub.issue).not.toHaveBeenCalledWith(60);
+    expect(fakeGitHub.issueComments).not.toHaveBeenCalledWith(50);
+    const result = evaluateEligibility(fresh.input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#14"]);
     // The one reason is the real one; nothing unread is reported unavailable.
     expect(result.blocked[0]?.reasons).toEqual([
@@ -1189,11 +1279,11 @@ describe("bounded admission observation", () => {
     issues.set(14, issue(14, "Governing source: docs/shared.md"));
     sources.set("docs/shared.md", "Shared rules.");
     const fresh = await observe();
+    expect(fresh.summaries.map((item) => item.governingSources.length)).toEqual(
+      [1, 1],
+    );
     expect(
-      fresh.summaries.map((item: any) => item.governingSources.length),
-    ).toEqual([1, 1]);
-    expect(
-      state.github.request.mock.calls.filter(([, route]: [string, string]) =>
+      fakeGitHub.request.mock.calls.filter(([, route]: [string, string]) =>
         route.includes("/contents/docs/shared.md"),
       ),
     ).toHaveLength(1);
@@ -1201,17 +1291,17 @@ describe("bounded admission observation", () => {
 
   it("stops observing at its time budget without hiding work already observed", async () => {
     let now = 0;
-    const original = state.github.issue.getMockImplementation();
-    state.github.issue.mockImplementation(async (target: number) => {
+    const original = fakeGitHub.issue.getMockImplementation();
+    fakeGitHub.issue.mockImplementation(async (target: number) => {
       now += 100;
 
-      return original(target);
+      return present(original)(target);
     });
     const fresh = await observe({}, { budgetMs: 50, clock: () => now });
     expect(fresh.input.items["#12"].status).toBe("found");
     expect(fresh.input.items["#14"].status).toBe("unavailable");
     expect(fresh.budgetExceeded).toBe(true);
-    const result = evaluateEligibility(fresh.input as any);
+    const result = evaluateEligibility(fresh.input);
     expect(result.eligible.map((item) => item.id)).toEqual(["#12"]);
     expect(result.blocked[0]?.reasons[0]?.code).toBe("api-unavailable");
   });

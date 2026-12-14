@@ -237,17 +237,51 @@ describe("admissionCheck", () => {
   });
 });
 
-type Doc = {
+type WorkItemValue = {
+  assignment: { id: string };
+  status: string;
+  route: string | null;
+  round: number;
+  repeats: Record<string, number>;
+  pr: { number: number; url: string } | null;
+  parked: {
+    areas: string[];
+    holders: Record<string, number>;
+    at: string;
+  } | null;
+  nativeFaults?: { schema: string };
+  history: {
+    round: number;
+    run: string;
+    route: string | null;
+    outcome: string;
+    next: string | null;
+    at: string;
+  }[];
+  updatedAt: string;
+};
+
+type ReservationsValue = { v: number; areas: Record<string, number> };
+
+type StoredValue = WorkItemValue | ReservationsValue | null;
+
+type Doc<Value extends StoredValue = WorkItemValue> = {
   revision: number;
-  value: any;
+  value: Value;
   lease: { runId: string; live: boolean } | null;
 };
 
-function store(seed: Record<string, Doc>) {
+function store(seed: Record<string, Doc<StoredValue>>) {
   const docs = new Map(Object.entries(structuredClone(seed)));
 
+  function read(name: "core/reservations"): Doc<ReservationsValue> | undefined;
+  function read(name: string): Doc | undefined;
+  function read(name: string) {
+    return docs.get(name);
+  }
+
   return {
-    doc: (name: string) => docs.get(name),
+    doc: read,
     archon: {
       get: vi.fn(async (name: string) => {
         const doc = docs.get(name);
@@ -259,7 +293,7 @@ function store(seed: Record<string, Doc>) {
       put: vi.fn(
         async (
           name: string,
-          value: unknown,
+          value: StoredValue,
           options: { ifRevision: number },
         ) => {
           const doc = docs.get(name) ?? {
@@ -293,7 +327,7 @@ function abandoned(): Doc {
   const waiting = { ...assign(), status: "waiting", route: "repair", round: 2 };
 
   const plan = planClaim(
-    { name: "core/issues/12", revision: 6, value: waiting, lease: null } as any,
+    { name: "core/issues/12", revision: 6, value: waiting, lease: null },
     {
       runId: "run-3",
       assignmentId: ASSIGNMENT,
@@ -310,7 +344,7 @@ function abandoned(): Doc {
 }
 
 async function sweep(
-  seed: Record<string, Doc>,
+  seed: Record<string, Doc<StoredValue>>,
   { factory = RUNNING, reservations = {} } = {},
   setup?: (state: ReturnType<typeof store>) => void,
 ) {
@@ -318,7 +352,7 @@ async function sweep(
   setup?.(state);
 
   const fire = vi.fn(
-    async ({ value, revision }: { value: any; revision: number }) => ({
+    async ({ value, revision }: Pick<Doc, "value" | "revision">) => ({
       ok: true,
       deliveryId: `${value.assignment.id}:r${value.round + 1}:v${revision}`,
     }),
@@ -497,7 +531,7 @@ describe("releaseStaleReservations", () => {
 
     const released = await releaseStaleReservations({
       archon: state.archon,
-      items: new Map<number, any>([
+      items: new Map([
         [12, { ...assign(12), status: "waiting" }],
         [20, { ...assign(20), status: "PR_READY" }],
         [31, { ...assign(31), status: "active" }],
@@ -605,10 +639,10 @@ describe("observeMerges", () => {
     const value = state.doc("core/issues/12")?.value;
     expect({
       results,
-      status: value.status,
-      route: value.route,
-      pr: value.pr,
-      last: value.history.at(-1),
+      status: value?.status,
+      route: value?.route,
+      pr: value?.pr,
+      last: value?.history.at(-1),
     }).toEqual({
       results: [{ issue: 12, action: "merged", pr: 712 }],
       status: "MERGED",

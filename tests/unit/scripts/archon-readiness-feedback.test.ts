@@ -25,7 +25,9 @@ const comment = (number: number, body = `Old comment ${number}`) => ({
   url: `https://example.test/comment/${number}`,
 });
 
-const thread = (nodes: any[], recent?: any[]) => ({
+type ThreadComment = { id: string; body?: string | null };
+
+const thread = (nodes: ThreadComment[], recent?: ThreadComment[]) => ({
   id: "T1",
   isResolved: false,
   comments: { nodes },
