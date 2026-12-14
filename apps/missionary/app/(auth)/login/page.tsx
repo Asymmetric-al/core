@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <LoginScreen
       appId="missionary"
       nextPath={nextPath}
-      demoOnly={serverEnv.DEMO_ONLY_LOGIN}
+      demoOnly={Object.is(serverEnv.DEMO_ONLY_LOGIN, true)}
       title="Sign In"
       subtitle="Access the missionary portal"
       forgotPasswordHref="/forgot-password"

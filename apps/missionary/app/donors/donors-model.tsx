@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 
 import type { TaskType } from "@asym/lib/hooks/use-tasks";
-import type { ActivityType, RecurringStatus } from "./donor-types";
 import type { ElementType } from "react";
 
 export { formatCents as formatCurrency } from "@asym/missionary/components/money-units";
@@ -126,18 +125,22 @@ export function getStatusBadge(status: string) {
   );
 }
 
-export function getRecurringStatusBadge(status: RecurringStatus) {
-  const variants: Record<RecurringStatus, StatusBadgeVariant> = {
-    active: "success",
-    completed: "info",
-    paused: "warning",
-    cancelled: "secondary",
-  };
+const RECURRING_STATUS_BADGE_VARIANTS = new Map<string, StatusBadgeVariant>([
+  ["active", "success"],
+  ["completed", "info"],
+  ["paused", "warning"],
+  ["cancelled", "secondary"],
+]);
 
-  return <Badge variant={variants[status]}>{status}</Badge>;
+export function getRecurringStatusBadge(status: string) {
+  return (
+    <Badge variant={RECURRING_STATUS_BADGE_VARIANTS.get(status)}>
+      {status}
+    </Badge>
+  );
 }
 
-export function getActivityIcon(type: ActivityType) {
+export function getActivityIcon(type: string) {
   switch (type) {
     case "gift": {
       return <Heart className="size-3.5" />;
@@ -173,7 +176,7 @@ export function getActivityIcon(type: ActivityType) {
   }
 }
 
-export function getActivityBg(type: ActivityType) {
+export function getActivityBg(type: string) {
   switch (type) {
     case "gift": {
       return "bg-info text-info-foreground";

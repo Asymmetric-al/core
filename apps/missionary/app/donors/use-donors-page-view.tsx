@@ -28,95 +28,15 @@ import type {
   DonorsStatFilterType,
 } from "./donors-page-model";
 
-import type {
-  Address,
-  Activity,
-  ActivityType,
-  Donor,
-  GiftType,
-  RecurringDonation,
-  RecurringStatus,
-} from "./donor-types";
+import type { Address, Donor } from "./donor-types";
 import type { SessionProfile } from "@asym/auth/session-profile";
 
-type MissionaryDonorRow = NonNullable<
-  ReturnType<typeof useMissionaryDonorRows>["data"]
->[number];
-
-function isActivityType(value: string): value is ActivityType {
-  switch (value) {
-    case "gift":
-    case "note":
-    case "call":
-    case "email":
-    case "meeting":
-    case "pledge_started":
-    case "pledge_completed": {
-      return true;
-    }
-
-    default: {
-      return false;
-    }
+async function writeClipboardText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (error) {
+    globalThis.reportError(error);
   }
-}
-
-function isGiftType(value: string): value is GiftType {
-  switch (value) {
-    case "Online":
-    case "Check":
-    case "Cash":
-    case "Bank Transfer":
-    case "Stock":
-    case "In-Kind": {
-      return true;
-    }
-
-    default: {
-      return false;
-    }
-  }
-}
-
-function isRecurringStatus(value: string): value is RecurringStatus {
-  switch (value) {
-    case "active":
-    case "completed":
-    case "paused":
-    case "cancelled": {
-      return true;
-    }
-
-    default: {
-      return false;
-    }
-  }
-}
-
-function toDonor(row: MissionaryDonorRow): Donor {
-  const activities: Activity[] = row.activities.map((activity) => ({
-    ...activity,
-    type: isActivityType(activity.type) ? activity.type : "note",
-    gift_type:
-      activity.gift_type !== undefined && isGiftType(activity.gift_type)
-        ? activity.gift_type
-        : undefined,
-  }));
-
-  const recurring_donations: RecurringDonation[] = row.recurring_donations.map(
-    (recurring) => ({
-      ...recurring,
-      status: isRecurringStatus(recurring.status)
-        ? recurring.status
-        : "cancelled",
-    }),
-  );
-
-  return {
-    ...row,
-    activities,
-    recurring_donations,
-  };
 }
 
 type DonorsPageViewModel = {
@@ -251,8 +171,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   useAskAgainWhile(notSetUp, donorsQuery.refetchInBackground);
 
   const donors = React.useMemo(
-    () =>
-      (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(toDonor(row))),
+    () => (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row)),
     [donorsQuery.data],
   );
 
@@ -326,7 +245,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     noteSession && isOpenFor(noteSession.donorId) ? noteSession : null;
 
   const copyToClipboard = React.useCallback((text: string, label: string) => {
-    navigator.clipboard.writeText(text).catch(() => undefined);
+    writeClipboardText(text).catch(() => undefined);
     toast.success(`${label} copied to clipboard`);
   }, []);
 

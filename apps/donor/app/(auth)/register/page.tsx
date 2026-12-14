@@ -16,7 +16,7 @@ export default async function RegisterPage() {
   return (
     <RegisterScreen
       appId="donor"
-      enabled={!serverEnv.DEMO_ONLY_LOGIN}
+      enabled={!Object.is(serverEnv.DEMO_ONLY_LOGIN, true)}
       title="Create Donor Account"
       subtitle="Create your donor account to access the portal"
       loginHref="/login"

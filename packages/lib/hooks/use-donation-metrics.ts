@@ -32,8 +32,8 @@ export interface MetricsGift {
   currency: string | null;
   date: string;
   donorId: string | null;
-  type: DonationType;
-  status: string;
+  type: string | null;
+  status: string | null;
 }
 
 export interface DonationMetrics {
@@ -68,12 +68,12 @@ function localDayKey(date: Date): string {
 interface RawDonation {
   id: string;
   amount: number;
-  currency: string | null;
-  donation_type: DonationType;
+  currency?: string | null;
+  donation_type?: string | null;
   created_at: string;
   /** The day the gift was given (SQL DATE); entry time is the fallback. */
   gift_date?: string | null;
-  status: string;
+  status?: string | null;
   donor_id?: string | null;
 }
 
@@ -119,10 +119,6 @@ function isNumberValue(value: unknown): value is number {
   return typeof value === "number";
 }
 
-function isDonationType(value: unknown): value is DonationType {
-  return value === "recurring" || value === "one_time" || value === "offline";
-}
-
 function isRawDonationCandidate(value: unknown): value is {
   id?: unknown;
   amount?: unknown;
@@ -141,13 +137,19 @@ function isRawDonation(value: unknown): value is RawDonation {
     isRawDonationCandidate(value) &&
     isStringValue(value.id) &&
     isNumberValue(value.amount) &&
-    (value.currency === null || isStringValue(value.currency)) &&
-    isDonationType(value.donation_type) &&
+    (value.currency === undefined ||
+      value.currency === null ||
+      isStringValue(value.currency)) &&
+    (value.donation_type === undefined ||
+      value.donation_type === null ||
+      isStringValue(value.donation_type)) &&
     isStringValue(value.created_at) &&
     (value.gift_date === undefined ||
       value.gift_date === null ||
       isStringValue(value.gift_date)) &&
-    isStringValue(value.status) &&
+    (value.status === undefined ||
+      value.status === null ||
+      isStringValue(value.status)) &&
     (value.donor_id === undefined ||
       value.donor_id === null ||
       isStringValue(value.donor_id))
@@ -317,25 +319,12 @@ function aggregateByMonth(
     if (entry) {
       const amount = d.amount;
 
-      switch (d.donation_type) {
-        case "recurring": {
-          entry.recurring += amount;
-          break;
-        }
-
-        case "one_time": {
-          entry.oneTime += amount;
-          break;
-        }
-
-        case "offline": {
-          entry.offline += amount;
-          break;
-        }
-
-        default: {
-          break;
-        }
+      if (d.donation_type === "recurring") {
+        entry.recurring += amount;
+      } else if (d.donation_type === "one_time") {
+        entry.oneTime += amount;
+      } else if (d.donation_type === "offline") {
+        entry.offline += amount;
       }
     }
   });
@@ -526,8 +515,8 @@ export function useDonationMetrics(
       currency: donation.currency ?? null,
       date: giftTime(donation).toISOString(),
       donorId: donation.donor_id ?? null,
-      type: donation.donation_type,
-      status: donation.status,
+      type: donation.donation_type ?? null,
+      status: donation.status ?? null,
     }));
 
     const qualified =

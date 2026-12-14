@@ -13,8 +13,8 @@ export type AnalyticsGift = {
   date: string;
   /** Null for gifts that can't be tied to a partner. */
   donorId: string | null;
-  type: "recurring" | "one_time" | "offline";
-  status: string;
+  type: string | null;
+  status: string | null;
 };
 
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short" });
@@ -218,7 +218,7 @@ export function givingMix(gifts: AnalyticsGift[], now: Date) {
   const last = between(completed(gifts), lastStart, end);
   const { currency } = summarizeMoney(last);
 
-  const byType = (type: AnalyticsGift["type"]) =>
+  const byType = (type: "recurring" | "one_time" | "offline") =>
     currency ? sum(last.filter((gift) => gift.type === type)) : null;
 
   return {

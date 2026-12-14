@@ -148,11 +148,10 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
                   {media[index]?.type === "video" ? (
                     <video
                       src={preview}
+                      muted
                       className="size-full object-cover"
                       aria-label={`Video preview ${index + 1}`}
-                    >
-                      <track kind="captions" />
-                    </video>
+                    />
                   ) : (
                     <Image
                       src={preview}
