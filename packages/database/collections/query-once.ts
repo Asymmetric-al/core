@@ -96,7 +96,7 @@ interface SupabaseReadResult {
 }
 
 interface SupabaseReadQuery extends PromiseLike<SupabaseReadResult> {
-  eq(column: string, value: NonNullable<unknown>): SupabaseReadQuery;
+  eq(column: string, value: unknown): SupabaseReadQuery;
   neq(column: string, value: unknown): SupabaseReadQuery;
   gt(column: string, value: unknown): SupabaseReadQuery;
   gte(column: string, value: unknown): SupabaseReadQuery;
