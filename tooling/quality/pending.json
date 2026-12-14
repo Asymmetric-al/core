@@ -1969,11 +1969,6 @@
     "count": 2
   },
   {
-    "rule": "unicorn/prefer-includes",
-    "task": "RS-unicorn",
-    "count": 2
-  },
-  {
     "rule": "unicorn/prefer-logical-operator-over-ternary",
     "task": "RS-unicorn",
     "count": 10

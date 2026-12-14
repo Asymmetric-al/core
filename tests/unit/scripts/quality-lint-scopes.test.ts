@@ -1065,7 +1065,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces all 5 rules RS-scripts cleared from pending.json, in a script (VR-4)",
+    "enforces all 6 rules RS-scripts cleared from pending.json, in a script (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1095,6 +1095,13 @@ describe("lint scopes through the real root config", () => {
           fail: "/**\n * @param {number} limit The bound, excluded.\n */\nexport function* below(limit) {\n  for (let index = 0; index < limit; index += 1) {\n    yield index;\n  }\n}\n",
           clean:
             "/**\n * @param {number} limit The bound, excluded.\n * @yields {number} Each whole number below the bound.\n */\nexport function* below(limit) {\n  for (let index = 0; index < limit; index += 1) {\n    yield index;\n  }\n}\n",
+        },
+        {
+          rule: "unicorn/prefer-includes",
+          file: "scripts/probe/prefer-includes.mjs",
+          fail: "export function has(list, value) {\n  return list.indexOf(value) !== -1;\n}\n",
+          clean:
+            "export function has(list, value) {\n  return list.includes(value);\n}\n",
         },
         {
           rule: "unicorn/prefer-single-call",
