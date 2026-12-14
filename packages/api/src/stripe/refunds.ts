@@ -17,6 +17,7 @@ import type { ContributionRefundAttempt } from "../admin/contribution-operations
 import { markStagedGiftRefunded } from "../giving/staged-gifts";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { TablesUpdate } from "@asym/database/types";
 import type Stripe from "stripe";
 
 export { getStripeObjectId } from "./charge-refund-evidence";
@@ -78,7 +79,7 @@ async function updateDonation(
   supabaseAdmin: AdminSupabaseClient,
   tenantId: string,
   donationId: string,
-  values: Record<string, unknown>,
+  values: TablesUpdate<"donations">,
 ) {
   const { error } = await supabaseAdmin
     .from("donations")

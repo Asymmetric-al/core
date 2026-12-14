@@ -596,7 +596,7 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const recorded = await client . rpc ( OUTCOME_COMMAND , { p_request_id : request . id , p_dispatched : result . dispatched , p_event_ids : result . dispatched ? result . eventIds : null , p_error_code : result . dispatched ? null : DISPATCH_FAILED_CODE , p_error_message : result . dispatched ? null : result . error , p_retry_backoff_seconds : result . dispatched ? null : RETRY_BACKOFF_SECONDS , p_attempt_already_counted : attemptCounted , } ) ;~7",
+      "key": "src/workflows/ledger.ts#recordDispatchOutcome:field-drop:const recorded = await client . rpc ( OUTCOME_COMMAND , rpcArgs ( OUTCOME_COMMAND , { p_request_id : request . id , p_dispatched : result . dispatched , p_event_ids : result . dispatched ? result . eventIds : null , p_error_code : result . dispatched ? null : DISPATCH_FAILED_CODE , p_error_message : result . dispatched ? null : result . error , p_retry_backoff_seconds : result . dispatched ? null : RETRY_BACKOFF_SECONDS , p_attempt_already_counted : attemptCounted , } ) , ) ;~7",
       "operator": "field-drop",
       "original": "p_attempt_already_counted: attemptCounted",
       "replacement": "",

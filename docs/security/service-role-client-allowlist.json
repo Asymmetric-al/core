@@ -277,7 +277,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        305
+        312
       ],
       "path_ref": "P media storage (plan 6.6, 7.2; W6-R3 amended)",
       "reason": "Single platform-lane media storage and Sharp sanitization module (plan 6.6, 7.2; coordinator ruling W6-R3 amended, 23 November 2026); every request-reachable export derives tenantId from admitted AuthenticatedContext.",

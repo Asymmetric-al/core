@@ -890,7 +890,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const paged = {
         rpc: (fn: string, args: Record<string, unknown>) => {
-          const query = workers.rpc(fn, args);
+          const query = client.rpc(fn, args);
           const range = query.range.bind(query);
 
           return Object.assign(query, {

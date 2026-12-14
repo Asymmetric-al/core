@@ -89,7 +89,7 @@ type ConfigRow = z.infer<typeof configRowSchema>;
 
 export type GivingTarget = { fund_id: string } | { missionary_id: string };
 
-export type OpenGiving = { publishableKey: string; rpc: GivingConfigRpc };
+export type OpenGiving = { publishableKey: string; call: GivingConfigRpc };
 
 export type GivingConfig = {
   publishableKey: string;
@@ -131,7 +131,7 @@ export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
     return null;
   }
 
-  return { publishableKey, rpc };
+  return { publishableKey, call: rpc };
 }
 
 export async function askGivingConfig(
@@ -155,8 +155,8 @@ export async function askGivingConfig(
 
   try {
     answer = await (question.signal
-      ? open.rpc("checkout_giving_config", args, question.signal)
-      : open.rpc("checkout_giving_config", args));
+      ? open.call("checkout_giving_config", args, question.signal)
+      : open.call("checkout_giving_config", args));
   } catch {
     return null;
   }
@@ -259,7 +259,7 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
 
     const step = async (name: string) => {
       try {
-        return await open.rpc(wrapper, {
+        return await open.call(wrapper, {
           ...anchor,
           p_step: name,
           p_request: {

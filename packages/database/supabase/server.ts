@@ -12,7 +12,12 @@ import {
 import type { SessionCookiePolicy } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
+import type { Database } from "../types/supabase.generated";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 export type { RequestScope } from "../request-scope-headers";
+
+export type ServerSupabaseClient = SupabaseClient<Database>;
 
 /**
  * Create a Supabase server client bound to the current request cookie store.
@@ -76,7 +81,7 @@ export async function createClient(
     },
   });
 
-  return createServerClient(url, key, {
+  return createServerClient<Database>(url, key, {
     ...session.options,
     global: {
       headers: requestScopeHeaders(scope),
@@ -108,7 +113,7 @@ export function createAnonymousClient(
     return null;
   }
 
-  return createSessionlessClient(url, key, {
+  return createSessionlessClient<Database>(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
     ...(transport.fetch ? { global: { fetch: transport.fetch } } : {}),
   });

@@ -10,10 +10,7 @@ import { linkedLoginsByParty } from "../../shared/queries";
 
 import type { AdminCrmListResponse } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
-import type {
-  AdminSupabaseFluentFilterBuilder,
-  SupabaseColumn,
-} from "../shared/supabase-filter-builder";
+import type { SupabaseColumn } from "../shared/supabase-filter-builder";
 import type { Donor } from "@asym/database/types";
 
 type DonorRow = Parameters<typeof buildCrmGridRow>[0];
@@ -38,10 +35,20 @@ function normalizeIds(ids: Iterable<string>) {
   return Array.from(new Set(ids)).filter(Boolean);
 }
 
-type DonorQueryBuilder<TQuery> = AdminSupabaseFluentFilterBuilder<
-  Donor,
-  TQuery
->;
+interface DonorQueryBuilder<TSelf> {
+  in(column: "type" | "status", values: readonly string[]): TSelf;
+  overlaps(column: "tags", value: readonly string[]): TSelf;
+  not(column: "profile_id", operator: "is", value: null): TSelf;
+  is(column: DonorColumn | "profile_id", value: null): TSelf;
+  order(
+    column: DonorColumn,
+    options?: { ascending?: boolean; nullsFirst?: boolean },
+  ): TSelf;
+  or(filters: string): TSelf;
+  gt(column: "id", value: string): TSelf;
+  lt(column: "id", value: string): TSelf;
+  limit(count: number): TSelf;
+}
 
 function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
   query: TQuery,

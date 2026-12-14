@@ -2,7 +2,14 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
+import {
+  AssignmentReaderError,
+  createRpcAssignmentReader,
+} from "@asym/auth/principal";
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import type { Metadata, Sharp } from "sharp";
 
@@ -958,9 +965,14 @@ function parseFinalizeRpcResult(data: unknown): FinalizeRpcResult {
 
 export type MediaFinalizeLane = "cms" | "ministry" | "care" | "donor_avatar";
 
+type MediaSessionClient = SupabaseClient<Database> | CommandClient;
+
 type FinalizeInput = { assetId: string; signal?: AbortSignal } & (
   | { lane?: "cms" }
-  | { lane: "ministry" | "care" | "donor_avatar"; sessionClient: CommandClient }
+  | {
+      lane: "ministry" | "care" | "donor_avatar";
+      sessionClient: MediaSessionClient;
+    }
 );
 
 async function requireFinalizeLane(
@@ -971,10 +983,14 @@ async function requireFinalizeLane(
   input: FinalizeInput,
 ): Promise<void> {
   if (input.lane === "care") {
-    const { data, error } = await input.sessionClient.rpc(
-      "admit_care_media_finalize",
-      { p_asset_id: assetId },
-    );
+    const { data, error } =
+      "from" in input.sessionClient
+        ? await input.sessionClient.rpc("admit_care_media_finalize", {
+            p_asset_id: assetId,
+          })
+        : await input.sessionClient.rpc("admit_care_media_finalize", {
+            p_asset_id: assetId,
+          });
 
     if (error || data !== true) {
       throw new ApiHttpError(
@@ -1034,20 +1050,27 @@ async function requireFinalizeLane(
       throw new ApiHttpError(404, "Media asset not found");
     }
 
-    const { data: live, error: readError } = await input.sessionClient.rpc(
-      "current_user_assignments",
-      {},
-    );
+    let live;
 
-    if (readError) {
-      throw new ApiHttpError(500, "Failed to read the active donor assignment");
+    try {
+      live = await createRpcAssignmentReader(
+        input.sessionClient,
+      ).listActiveAssignments();
+    } catch (error) {
+      if (error instanceof AssignmentReaderError) {
+        throw new ApiHttpError(
+          500,
+          "Failed to read the active donor assignment",
+        );
+      }
+
+      throw error;
     }
 
     if (
-      !Array.isArray(live) ||
       !live.some(
         (row) =>
-          row?.id === assignment.assignmentId &&
+          row.id === assignment.assignmentId &&
           row.user_id === auth.userId &&
           row.tenant_id === tenantId &&
           row.role === "donor",
@@ -1078,23 +1101,27 @@ async function requireFinalizeLane(
     throw new ApiHttpError(404, "Media asset not found");
   }
 
-  const { data: live, error: readError } = await input.sessionClient.rpc(
-    "current_user_assignments",
-    {},
-  );
+  let live;
 
-  if (readError) {
-    throw new ApiHttpError(
-      500,
-      "Failed to read the active missionary assignment",
-    );
+  try {
+    live = await createRpcAssignmentReader(
+      input.sessionClient,
+    ).listActiveAssignments();
+  } catch (error) {
+    if (error instanceof AssignmentReaderError) {
+      throw new ApiHttpError(
+        500,
+        "Failed to read the active missionary assignment",
+      );
+    }
+
+    throw error;
   }
 
   if (
-    !Array.isArray(live) ||
     !live.some(
       (row) =>
-        row?.id === assignment.assignmentId &&
+        row.id === assignment.assignmentId &&
         row.user_id === auth.userId &&
         row.tenant_id === tenantId &&
         row.role === "missionary",
@@ -1552,11 +1579,14 @@ interface ReadVariantInput {
 }
 
 async function askMediaAccess(
-  sessionClient: CommandClient,
+  sessionClient: MediaSessionClient,
   fn: "resolve_signed_in_media_access" | "resolve_staff_media_access",
   assetId: string,
 ): Promise<unknown> {
-  const { data, error } = await sessionClient.rpc(fn, { p_asset_id: assetId });
+  const { data, error } =
+    "from" in sessionClient
+      ? await sessionClient.rpc(fn, { p_asset_id: assetId })
+      : await sessionClient.rpc(fn, { p_asset_id: assetId });
 
   if (error) {
     throw new ApiHttpError(503, "Media authorization unavailable");
@@ -1569,7 +1599,7 @@ async function requireReadableMedia(
   auth: AuthenticatedContext,
   tenantId: string,
   assetId: string,
-  sessionClient: CommandClient,
+  sessionClient: MediaSessionClient,
 ): Promise<void> {
   if (
     (await askMediaAccess(
@@ -1607,7 +1637,7 @@ async function requireReadableMedia(
 
 export async function readMediaVariant(
   auth: AuthenticatedContext,
-  input: ReadVariantInput & { sessionClient: CommandClient },
+  input: ReadVariantInput & { sessionClient: MediaSessionClient },
 ): Promise<ReadMediaVariantResult> {
   const tenantId = requireAdmittedTenantId(auth);
   const assetId = requireValidUuid(input.assetId);
@@ -1955,11 +1985,11 @@ async function executeMediaPurgeAndSweep(options: {
 
     const { data: genClaimData, error: genClaimError } = await admin.rpc(
       "claim_media_generation_purges",
-      {
+      rpcArgs("claim_media_generation_purges", {
         p_fencing_token: fencingToken,
         p_limit: limit,
         p_disposable_tenant_id: options.disposableTenantId,
-      },
+      }),
     );
 
     if (genClaimError) {
@@ -1993,12 +2023,12 @@ async function executeMediaPurgeAndSweep(options: {
 
       const { error: completeError } = await admin.rpc(
         "complete_media_purge_claim",
-        {
+        rpcArgs("complete_media_purge_claim", {
           p_fencing_token: fencingToken,
           p_claim_id: claim.claim_id,
           p_outcome: outcome.ok ? "purged" : "failed",
           p_failure_code: outcome.failureCode,
-        },
+        }),
       );
 
       if (completeError) {
@@ -2015,11 +2045,14 @@ async function executeMediaPurgeAndSweep(options: {
     }
 
     const { data: stagingClaimData, error: stagingClaimError } =
-      await admin.rpc("claim_media_staging_sweeps", {
-        p_fencing_token: fencingToken,
-        p_limit: limit,
-        p_disposable_tenant_id: options.disposableTenantId,
-      });
+      await admin.rpc(
+        "claim_media_staging_sweeps",
+        rpcArgs("claim_media_staging_sweeps", {
+          p_fencing_token: fencingToken,
+          p_limit: limit,
+          p_disposable_tenant_id: options.disposableTenantId,
+        }),
+      );
 
     if (stagingClaimError) {
       throw new ApiHttpError(
@@ -2049,12 +2082,12 @@ async function executeMediaPurgeAndSweep(options: {
 
       const { error: completeError } = await admin.rpc(
         "complete_media_purge_claim",
-        {
+        rpcArgs("complete_media_purge_claim", {
           p_fencing_token: fencingToken,
           p_claim_id: claim.claim_id,
           p_outcome: outcome.ok ? "swept" : "failed",
           p_failure_code: outcome.failureCode,
-        },
+        }),
       );
 
       if (completeError) {
@@ -2069,12 +2102,15 @@ async function executeMediaPurgeAndSweep(options: {
       }
     }
 
-    const { error: finishError } = await admin.rpc("finish_media_purge_run", {
-      p_fencing_token: fencingToken,
-      p_status: "completed",
-      p_counts: counts,
-      p_failure_code: null,
-    });
+    const { error: finishError } = await admin.rpc(
+      "finish_media_purge_run",
+      rpcArgs("finish_media_purge_run", {
+        p_fencing_token: fencingToken,
+        p_status: "completed",
+        p_counts: counts,
+        p_failure_code: null,
+      }),
+    );
 
     if (finishError) {
       if (finishError.code === "40001") {

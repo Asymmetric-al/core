@@ -1,5 +1,6 @@
 import { visitorAddress } from "@asym/auth/visitor-address";
 import { createAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJson } from "@asym/database/types";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 
@@ -78,16 +79,19 @@ export function createAuditLogger(
         throw new Error(EXPORT_AUDIT_FAILED);
       }
 
-      const { error } = await supabaseAdmin.rpc("record_export_audit", {
-        p_membership_id: membershipId,
-        p_actor_user_id: context.userId,
-        p_action: action,
-        p_resource_type: resourceType,
-        p_resource_id: resourceId ?? null,
-        p_details: details ?? {},
-        p_ip_address: ipAddress,
-        p_user_agent: userAgent,
-      });
+      const { error } = await supabaseAdmin.rpc(
+        "record_export_audit",
+        rpcArgs("record_export_audit", {
+          p_membership_id: membershipId,
+          p_actor_user_id: context.userId,
+          p_action: action,
+          p_resource_type: resourceType,
+          p_resource_id: resourceId ?? null,
+          p_details: toJson(details ?? {}),
+          p_ip_address: ipAddress,
+          p_user_agent: userAgent,
+        }),
+      );
 
       if (error) {
         throw new Error(EXPORT_AUDIT_FAILED);

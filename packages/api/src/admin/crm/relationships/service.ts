@@ -5,6 +5,7 @@ import { ApiHttpError } from "../../../shared/api-http-error";
 
 import type { ActorContext } from "../../../crm/types";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
+import { rpcArgs } from "@asym/database/types";
 import type {
   AdminCrmRelationshipsListResponse,
   CrmRelationshipReport,
@@ -57,16 +58,19 @@ export async function listMissionControlCrmRelationships(options: {
   const { actor, supabase, params } = options;
   const offset = params.cursor?.offset ?? 0;
 
-  const { data, error } = await supabase.rpc("crm_relationships_page", {
-    p_tenant_id: actor.tenantId,
-    p_search: params.search,
-    p_domains: params.domains,
-    p_sort: params.sort.field,
-    p_descending: params.sort.direction !== "asc",
-    p_offset: offset,
-    p_limit: params.limit,
-    p_now: options.now ?? new Date().toISOString(),
-  });
+  const { data, error } = await supabase.rpc(
+    "crm_relationships_page",
+    rpcArgs("crm_relationships_page", {
+      p_tenant_id: actor.tenantId,
+      p_search: params.search,
+      p_domains: params.domains,
+      p_sort: params.sort.field,
+      p_descending: params.sort.direction !== "asc",
+      p_offset: offset,
+      p_limit: params.limit,
+      p_now: options.now ?? new Date().toISOString(),
+    }),
+  );
 
   if (error) {
     throw new ApiHttpError(

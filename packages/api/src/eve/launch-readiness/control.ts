@@ -24,6 +24,8 @@ import type {
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
+import type { Database, RpcFunctionName } from "@asym/database/types";
 
 const reviewResultSchema = z.object({
   createdAt: z.string(),
@@ -43,10 +45,10 @@ const stateVersionResultSchema = z.object({
   stateVersion: z.number().int().positive(),
 });
 
-async function command(
+async function command<FnName extends RpcFunctionName>(
   sessionClient: RequestSessionClient,
-  fn: string,
-  args: Record<string, unknown>,
+  fn: FnName,
+  args: Database["public"]["Functions"][FnName]["Args"],
 ): Promise<unknown> {
   const { data, error } = await commandClient(sessionClient).rpc(fn, args);
 
@@ -186,7 +188,7 @@ export async function activateEveLaunchManifest(input: {
       p_tenant_id: input.auth.tenantId,
       p_manifest_id: input.manifestId,
       p_operator_id: input.auth.userId,
-      p_target: runtimeTarget,
+      p_target: toJsonObject(runtimeTarget),
     },
   );
 

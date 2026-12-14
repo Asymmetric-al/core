@@ -7,22 +7,26 @@ import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
 import type { ActorContext } from "../../../crm/types";
+import { rpcArgs } from "@asym/database/types";
 import type {
   AdminCrmNoteCreateResponse,
   AdminCrmNotesListResponse,
 } from "@asym/database/types";
+import type { RequestSessionClient } from "../../../shared/request-session-client";
 
 type JsonRecord = Record<string, unknown>;
 
-export type NotesClient = {
-  rpc: (
-    fn: "crm_notes_page",
-    args: NotesPageArgs,
-  ) => PromiseLike<{
-    data: unknown;
-    error: { message?: string; code?: string } | null;
-  }>;
-};
+export type NotesClient =
+  | RequestSessionClient
+  | {
+      rpc: (
+        fn: "crm_notes_page",
+        args: NotesPageArgs,
+      ) => PromiseLike<{
+        data: unknown;
+        error: { message?: string; code?: string } | null;
+      }>;
+    };
 
 type NotesPageArgs = {
   p_tenant_id: string;
@@ -33,15 +37,17 @@ type NotesPageArgs = {
   p_limit: number;
 };
 
-export type NoteCommandClient = {
-  rpc: (
-    fn: "create_crm_note",
-    args: CreateCrmNoteCommandArgs,
-  ) => PromiseLike<{
-    data: unknown;
-    error: { message?: string; code?: string } | null;
-  }>;
-};
+export type NoteCommandClient =
+  | RequestSessionClient
+  | {
+      rpc: (
+        fn: "create_crm_note",
+        args: CreateCrmNoteCommandArgs,
+      ) => PromiseLike<{
+        data: unknown;
+        error: { message?: string; code?: string } | null;
+      }>;
+    };
 
 export type CreateCrmNoteCommandArgs = {
   p_tenant_id: string;
@@ -161,7 +167,9 @@ async function loadNotesPage(
   supabase: NotesClient,
   args: NotesPageArgs,
 ): Promise<{ totalCount: number; rows: JsonRecord[] }> {
-  const { data, error } = await supabase.rpc("crm_notes_page", args);
+  const { data, error } = await ("from" in supabase
+    ? supabase.rpc("crm_notes_page", rpcArgs("crm_notes_page", args))
+    : supabase.rpc("crm_notes_page", args));
 
   if (error) {
     throw new Error(error.message ?? "Failed to load CRM notes.");
@@ -238,7 +246,7 @@ export async function createMissionControlCrmNote(
     throw new ApiHttpError(400, "Note title and body are required.");
   }
 
-  const { data, error } = await options.supabase.rpc("create_crm_note", {
+  const createArgs: CreateCrmNoteCommandArgs = {
     p_body: body,
     p_idempotency_key: options.idempotencyKey,
     p_linked_record_id: linkedRecordId,
@@ -248,7 +256,14 @@ export async function createMissionControlCrmNote(
     p_tenant_id: options.actor.tenantId,
     p_title: title,
     p_visibility: visibility,
-  });
+  };
+
+  const { data, error } = await ("from" in options.supabase
+    ? options.supabase.rpc(
+        "create_crm_note",
+        rpcArgs("create_crm_note", createArgs),
+      )
+    : options.supabase.rpc("create_crm_note", createArgs));
 
   if (error) {
     throw commandRefusal(error);

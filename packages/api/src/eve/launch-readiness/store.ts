@@ -18,6 +18,7 @@ import type {
 } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 const reviewRowSchema = z.object({
   created_at: z.string(),
@@ -286,7 +287,7 @@ export async function createEveLaunchManifestRecord(input: {
     "create_eve_launch_manifest",
     {
       p_content_hash: input.contentHash,
-      p_document: input.document,
+      p_document: toJsonObject(input.document),
       p_manifest_id: crypto.randomUUID(),
     },
   );

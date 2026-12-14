@@ -22,7 +22,7 @@ import { NextResponse } from "next/server";
 import { refuseUnlessCoreName } from "./core-name-only";
 import { ApiHttpError, ensureJsonBody } from "../shared/http-errors";
 
-import type { UserRole } from "@asym/database/types";
+import type { Database, UserRole } from "@asym/database/types";
 
 type DemoAvailability = Record<AppRole, boolean>;
 
@@ -196,7 +196,7 @@ function createAuthClient(request: Request) {
     },
   });
 
-  const supabase = createServerClient(url, key, session.options);
+  const supabase = createServerClient<Database>(url, key, session.options);
 
   return { supabase, pendingCookies, pendingHeaders };
 }

@@ -10,6 +10,9 @@ import {
   sessionCookieClears,
 } from "@asym/database/session-cookie";
 import type { SessionCookiePolicy } from "@asym/database/session-cookie";
+import { rpcArgs } from "@asym/database/types";
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
@@ -22,6 +25,8 @@ interface Rpc {
     args: { p_tenant_id: string | null; p_touch?: boolean },
   ): PromiseLike<{ data: unknown; error: unknown }>;
 }
+
+type StaffSessionClient = SupabaseClient<Database> | Rpc;
 
 export type ActiveStaffSession = {
   state: "active";
@@ -63,15 +68,23 @@ export function isActivitySignal(request: Request, pathname: string): boolean {
 }
 
 export async function readStaffSession(
-  client: Rpc,
+  client: StaffSessionClient,
   tenantId: string | null,
   touch = false,
 ): Promise<StaffSessionState> {
   try {
-    const { data, error } = await client.rpc("check_staff_session", {
-      p_tenant_id: tenantId,
-      p_touch: touch,
-    });
+    const { data, error } = await ("from" in client
+      ? client.rpc(
+          "check_staff_session",
+          rpcArgs("check_staff_session", {
+            p_tenant_id: tenantId,
+            p_touch: touch,
+          }),
+        )
+      : client.rpc("check_staff_session", {
+          p_tenant_id: tenantId,
+          p_touch: touch,
+        }));
 
     if (!error && data && typeof data === "object" && "state" in data) {
       if (
@@ -143,7 +156,7 @@ export function sessionUnavailable(): NextResponse {
 
 export async function staffSessionRefusal(
   request: NextRequest,
-  client: Rpc,
+  client: StaffSessionClient,
   options: {
     api: boolean;
     policy: SessionCookiePolicy;

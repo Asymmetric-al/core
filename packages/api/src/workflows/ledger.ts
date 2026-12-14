@@ -12,6 +12,7 @@ import { isInboundTenantActive } from "../email/inbound-tenant";
 import { isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 type WorkflowLedgerClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -233,15 +234,18 @@ async function recordDispatchOutcome(
   client: WorkflowLedgerClient,
   { request, result, attemptCounted = false }: RecordOutcomeInput,
 ): Promise<WorkflowDispatchRequest> {
-  const recorded = await client.rpc(OUTCOME_COMMAND, {
-    p_request_id: request.id,
-    p_dispatched: result.dispatched,
-    p_event_ids: result.dispatched ? result.eventIds : null,
-    p_error_code: result.dispatched ? null : DISPATCH_FAILED_CODE,
-    p_error_message: result.dispatched ? null : result.error,
-    p_retry_backoff_seconds: result.dispatched ? null : RETRY_BACKOFF_SECONDS,
-    p_attempt_already_counted: attemptCounted,
-  });
+  const recorded = await client.rpc(
+    OUTCOME_COMMAND,
+    rpcArgs(OUTCOME_COMMAND, {
+      p_request_id: request.id,
+      p_dispatched: result.dispatched,
+      p_event_ids: result.dispatched ? result.eventIds : null,
+      p_error_code: result.dispatched ? null : DISPATCH_FAILED_CODE,
+      p_error_message: result.dispatched ? null : result.error,
+      p_retry_backoff_seconds: result.dispatched ? null : RETRY_BACKOFF_SECONDS,
+      p_attempt_already_counted: attemptCounted,
+    }),
+  );
 
   if (recorded.error) {
     throw outcomeFailure(recorded.error.message);

@@ -138,6 +138,7 @@ describe("#2254 migration text", () => {
       (f) =>
         f !== own &&
         f !== "packages/database/types/database.ts" &&
+        f !== "packages/database/types/supabase.generated.ts" &&
         read(f).includes("email_verified_at"),
     );
 

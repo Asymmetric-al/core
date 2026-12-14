@@ -8,6 +8,8 @@ import {
 } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
+import type { Database } from "../types/supabase.generated";
+
 /**
  * @deprecated This helper is legacy-only.
  *
@@ -56,7 +58,7 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const supabase = createServerClient(url, key, session.options);
+  const supabase = createServerClient<Database>(url, key, session.options);
 
   await supabase.auth.getSession();
   await session.settle();

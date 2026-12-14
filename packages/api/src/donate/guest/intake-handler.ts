@@ -323,14 +323,14 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
 
     const ready = await settled(async () => ({
       secret: deps.challengeSecret()?.trim(),
-      rpc: deps.rpc(),
+      invoke: deps.rpc(),
     }));
 
-    if (!ready?.secret || !ready.rpc) {
+    if (!ready?.secret || !ready.invoke) {
       return unavailable();
     }
 
-    const { secret, rpc } = ready;
+    const { secret, invoke: rpc } = ready;
     const rawHost = request.headers.get("host");
     const expectedHost = normalizeRequestHost(rawHost);
 

@@ -1,6 +1,7 @@
 import { isRecord } from "../shared/json-coerce";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 
 type SupabaseAdminClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -256,7 +257,7 @@ export async function recordGiftReceipt(
       status: snapshot.status,
       payment_method: snapshot.paymentMethod,
       snapshot_version: snapshot.snapshotVersion,
-      snapshot,
+      snapshot: toJsonObject(snapshot),
       is_test: snapshot.isTest,
     })
     .select("id")

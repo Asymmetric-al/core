@@ -22,6 +22,7 @@ import {
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
 
 const channelRowSchema = z.object({
   tenant_id: z.guid(),
@@ -437,14 +438,14 @@ export async function updateEveNotificationChannel(input: {
 }): Promise<void> {
   const { error } = await commandClient(input.sessionClient).rpc(
     "set_eve_notification_channel",
-    {
+    rpcArgs("set_eve_notification_channel", {
       p_channel: input.channel,
       p_enabled: input.enabled ?? null,
       p_paused: input.paused ?? null,
       p_minimum_severity: input.minimumSeverity ?? null,
       p_rich_detail_enabled: input.richDetailEnabled ?? null,
       p_request_id: input.requestId,
-    },
+    }),
   );
 
   if (error) {
@@ -514,16 +515,16 @@ export async function enqueueEveNotificationRecord(input: {
 }): Promise<{ created: boolean; notificationId: string }> {
   const { data, error } = await input.supabaseAdmin.rpc(
     "enqueue_eve_notification_record",
-    {
+    rpcArgs("enqueue_eve_notification_record", {
       p_finding_id: input.findingId,
       p_channel: input.channel,
       p_destination_class: input.destinationClass,
       p_recipient_profile_id: input.recipientProfileId ?? null,
-      p_envelope: input.envelope,
+      p_envelope: toJsonObject(input.envelope),
       p_dedupe_key: input.dedupeKey,
       p_idempotency_key: input.idempotencyKey,
       p_delivery_seconds: input.deliverySeconds,
-    },
+    }),
   );
 
   if (error) {
@@ -984,7 +985,7 @@ export async function completeEveNotificationAttempt(input: {
 
   const { data, error } = await input.supabaseAdmin.rpc(
     "complete_eve_notification_attempt",
-    {
+    rpcArgs("complete_eve_notification_attempt", {
       p_notification_id: input.record.id,
       p_lease_token: input.record.leaseToken,
       p_status: input.status,
@@ -992,7 +993,7 @@ export async function completeEveNotificationAttempt(input: {
       p_provider_response_class: input.providerResponseClass,
       p_error_code: input.errorCode ?? null,
       p_retry_delay_seconds: input.retryDelaySeconds ?? null,
-    },
+    }),
   );
 
   if (error?.code === STALE_LEASE_SQLSTATE) {

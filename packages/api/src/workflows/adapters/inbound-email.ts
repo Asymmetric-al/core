@@ -13,6 +13,7 @@ import { getHeaderValue } from "../../email/webhooks/resend";
 import { isInboundResumeKey, isInitialInboundKey } from "../ledger";
 
 import type { getAdminClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 type InboundWorkflowClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
@@ -318,18 +319,21 @@ export async function retrieveInboundBody(
       "inbound_body_provider_error",
     );
 
-    await client.rpc("inbound_email_record_body", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: "attempt_failed",
-      p_attempts: attempts,
-      p_parsed_text: null,
-      p_parsed_html: null,
-      p_message_id_header: null,
-      p_in_reply_to_header: null,
-      p_references_headers: null,
-      p_error: errorCode,
-    });
+    await client.rpc(
+      "inbound_email_record_body",
+      rpcArgs("inbound_email_record_body", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: "attempt_failed",
+        p_attempts: attempts,
+        p_parsed_text: null,
+        p_parsed_html: null,
+        p_message_id_header: null,
+        p_in_reply_to_header: null,
+        p_references_headers: null,
+        p_error: errorCode,
+      }),
+    );
 
     throw new Error(`inbound_body_retrieval_failed: ${errorCode}`);
   }
@@ -338,18 +342,21 @@ export async function retrieveInboundBody(
   const parsedHtml = received.data.html?.trim() ?? null;
 
   if (!parsedText && !parsedHtml) {
-    await client.rpc("inbound_email_record_body", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: "attempt_failed",
-      p_attempts: attempts,
-      p_parsed_text: null,
-      p_parsed_html: null,
-      p_message_id_header: null,
-      p_in_reply_to_header: null,
-      p_references_headers: null,
-      p_error: "provider returned empty body",
-    });
+    await client.rpc(
+      "inbound_email_record_body",
+      rpcArgs("inbound_email_record_body", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: "attempt_failed",
+        p_attempts: attempts,
+        p_parsed_text: null,
+        p_parsed_html: null,
+        p_message_id_header: null,
+        p_in_reply_to_header: null,
+        p_references_headers: null,
+        p_error: "provider returned empty body",
+      }),
+    );
 
     throw new Error(
       "inbound_body_retrieval_failed: provider returned empty body",
@@ -372,18 +379,21 @@ export async function retrieveInboundBody(
     ? referencesHeader.split(/\s+/).filter(Boolean)
     : row.references_headers;
 
-  const updated = await client.rpc("inbound_email_record_body", {
-    p_expected_tenant_id: row.tenant_id,
-    p_inbound_email_id: row.id,
-    p_status: "available",
-    p_attempts: attempts,
-    p_parsed_text: parsedText,
-    p_parsed_html: parsedHtml,
-    p_message_id_header: messageIdHeader,
-    p_in_reply_to_header: inReplyToHeader,
-    p_references_headers: referencesHeaders,
-    p_error: null,
-  });
+  const updated = await client.rpc(
+    "inbound_email_record_body",
+    rpcArgs("inbound_email_record_body", {
+      p_expected_tenant_id: row.tenant_id,
+      p_inbound_email_id: row.id,
+      p_status: "available",
+      p_attempts: attempts,
+      p_parsed_text: parsedText,
+      p_parsed_html: parsedHtml,
+      p_message_id_header: messageIdHeader,
+      p_in_reply_to_header: inReplyToHeader,
+      p_references_headers: referencesHeaders,
+      p_error: null,
+    }),
+  );
 
   if (updated.error) {
     throw new Error(`inbound_body_persist_failed: ${updated.error.message}`);
@@ -436,28 +446,34 @@ export async function listInboundAttachments(
       "inbound_attachments_provider_error",
     );
 
-    await client.rpc("inbound_email_record_attachments", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_status: "failed",
-      p_attempts: attempts,
-      p_count: null,
-      p_error: errorCode,
-    });
+    await client.rpc(
+      "inbound_email_record_attachments",
+      rpcArgs("inbound_email_record_attachments", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_status: "failed",
+        p_attempts: attempts,
+        p_count: null,
+        p_error: errorCode,
+      }),
+    );
 
     return { status: "failed", count: row.attachment_count ?? 0 };
   }
 
   const count = listed.data.length;
 
-  await client.rpc("inbound_email_record_attachments", {
-    p_expected_tenant_id: row.tenant_id,
-    p_inbound_email_id: row.id,
-    p_status: count > 0 ? "available" : "none",
-    p_attempts: attempts,
-    p_count: count,
-    p_error: null,
-  });
+  await client.rpc(
+    "inbound_email_record_attachments",
+    rpcArgs("inbound_email_record_attachments", {
+      p_expected_tenant_id: row.tenant_id,
+      p_inbound_email_id: row.id,
+      p_status: count > 0 ? "available" : "none",
+      p_attempts: attempts,
+      p_count: count,
+      p_error: null,
+    }),
+  );
 
   return { status: count > 0 ? "available" : "none", count };
 }
@@ -534,12 +550,15 @@ export async function routeReadyInboundEmail(
 
     const recoveredMessageId = String(existingRow.id);
 
-    const recovered = await client.rpc("inbound_email_link_support_message", {
-      p_expected_tenant_id: row.tenant_id,
-      p_inbound_email_id: row.id,
-      p_conversation_id: recoveredConversationId,
-      p_support_message_id: recoveredMessageId,
-    });
+    const recovered = await client.rpc(
+      "inbound_email_link_support_message",
+      rpcArgs("inbound_email_link_support_message", {
+        p_expected_tenant_id: row.tenant_id,
+        p_inbound_email_id: row.id,
+        p_conversation_id: recoveredConversationId,
+        p_support_message_id: recoveredMessageId,
+      }),
+    );
 
     if (recovered.error) {
       throw new Error(
@@ -682,18 +701,21 @@ export async function markInboundBodyRetrievalFailed(
   client: InboundWorkflowClient,
   input: { tenantId: string; inboundEmailRowId: string },
 ): Promise<void> {
-  await client.rpc("inbound_email_record_body", {
-    p_expected_tenant_id: input.tenantId,
-    p_inbound_email_id: input.inboundEmailRowId,
-    p_status: "failed",
-    p_attempts: null,
-    p_parsed_text: null,
-    p_parsed_html: null,
-    p_message_id_header: null,
-    p_in_reply_to_header: null,
-    p_references_headers: null,
-    p_error: null,
-  });
+  await client.rpc(
+    "inbound_email_record_body",
+    rpcArgs("inbound_email_record_body", {
+      p_expected_tenant_id: input.tenantId,
+      p_inbound_email_id: input.inboundEmailRowId,
+      p_status: "failed",
+      p_attempts: null,
+      p_parsed_text: null,
+      p_parsed_html: null,
+      p_message_id_header: null,
+      p_in_reply_to_header: null,
+      p_references_headers: null,
+      p_error: null,
+    }),
+  );
 }
 
 export async function recordInboundProcessingFailure(

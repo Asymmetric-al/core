@@ -511,17 +511,8 @@ export interface WorkersRpcClient {
   ): WorkersRpcQuery;
 }
 
-export function rpcClient(client: RequestSessionClient): WorkersRpcClient {
-  return {
-    rpc: (fn, args, options) =>
-      (options === undefined
-        ? client.rpc(fn as never, args as never)
-        : client.rpc(
-            fn as never,
-            args as never,
-            options,
-          )) as unknown as WorkersRpcQuery,
-  };
+export function rpcClient(client: RequestSessionClient): RequestSessionClient {
+  return client;
 }
 
 type WorkerRowsRead =
@@ -529,7 +520,7 @@ type WorkerRowsRead =
   | { ok: false; error: RpcError | null };
 
 async function readDirectory(
-  client: WorkersRpcClient,
+  client: RequestSessionClient | WorkersRpcClient,
   pageSize: number,
 ): Promise<WorkerRowsRead> {
   const failed: { error: RpcError | null } = { error: null };
@@ -537,11 +528,17 @@ async function readDirectory(
 
   try {
     data = await readAllPages<unknown>(async (from, to) => {
-      const page = await client
-        .rpc("worker_records", {})
-        .order("display_name")
-        .order("assignment_id")
-        .range(from, to);
+      const page = await ("from" in client
+        ? client
+            .rpc("worker_records", {})
+            .order("display_name")
+            .order("assignment_id")
+            .range(from, to)
+        : client
+            .rpc("worker_records", {})
+            .order("display_name")
+            .order("assignment_id")
+            .range(from, to));
 
       if (page.error || !Array.isArray(page.data)) {
         failed.error = page.error;
@@ -571,7 +568,7 @@ async function readDirectory(
 }
 
 export async function readWorkerRows(
-  client: WorkersRpcClient,
+  client: RequestSessionClient | WorkersRpcClient,
   assignmentId: string | null,
   pageSize = READ_ALL_PAGE_SIZE,
 ): Promise<WorkerRowsRead> {
@@ -579,9 +576,13 @@ export async function readWorkerRows(
     return await readDirectory(client, pageSize);
   }
 
-  const { data, error } = await client.rpc("worker_records", {
-    p_assignment_id: assignmentId,
-  });
+  const { data, error } = await ("from" in client
+    ? client.rpc("worker_records", {
+        p_assignment_id: assignmentId,
+      })
+    : client.rpc("worker_records", {
+        p_assignment_id: assignmentId,
+      }));
 
   if (error) {
     return { ok: false, error };
