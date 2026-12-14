@@ -17,9 +17,9 @@ export const DEMO_AVAILABILITY_FALLBACK: Readonly<DemoAvailability> =
   });
 
 const demoRoleFlagsSchema = z.object({
-  admin: z.coerce.boolean(),
-  missionary: z.coerce.boolean(),
-  donor: z.coerce.boolean(),
+  admin: z.coerce.boolean().default(false),
+  missionary: z.coerce.boolean().default(false),
+  donor: z.coerce.boolean().default(false),
 }) satisfies z.ZodType<DemoAvailability>;
 
 const demoAccountStatusSchema = z.object({

@@ -15,15 +15,25 @@ type Submission = { key: string; payload: string };
 export type CrmNoteInput = {
   body: string;
   title: string;
-  linkedRecordId?: string;
-  linkedRecordType?: "donor_profile";
+  linkedRecordId?: string | null;
+  linkedRecordLabel?: string | null;
+  linkedRecordType?:
+    | "donor_profile"
+    | "missionary_profile"
+    | "organization"
+    | null;
   visibility?: "standard" | "restricted";
+};
+
+type ExactCrmNoteInput<Input extends CrmNoteInput> = Input & {
+  [Key in Exclude<keyof Input, keyof CrmNoteInput>]: never;
 };
 
 function canonicalPayload(input: CrmNoteInput): string {
   return JSON.stringify({
     body: input.body,
     linkedRecordId: input.linkedRecordId,
+    linkedRecordLabel: input.linkedRecordLabel,
     linkedRecordType: input.linkedRecordType,
     title: input.title,
     visibility: input.visibility,
@@ -57,15 +67,23 @@ async function postCrmNote(
   return (await response.json()) as AdminCrmNoteCreateResponse;
 }
 
-export function useCrmNoteSubmission<Input extends CrmNoteInput>(
+export function useCrmNoteSubmission<Input extends CrmNoteInput = CrmNoteInput>(
   options: Omit<
-    UseMutationOptions<AdminCrmNoteCreateResponse, Error, Input>,
+    UseMutationOptions<
+      AdminCrmNoteCreateResponse,
+      Error,
+      ExactCrmNoteInput<Input>
+    >,
     "mutationFn"
   > = {},
 ) {
   const pending = React.useRef<Submission | null>(null);
 
-  return useMutation<AdminCrmNoteCreateResponse, Error, Input>({
+  return useMutation<
+    AdminCrmNoteCreateResponse,
+    Error,
+    ExactCrmNoteInput<Input>
+  >({
     ...options,
     mutationFn: (input) => {
       const payload = canonicalPayload(input);

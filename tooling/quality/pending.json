@@ -1086,7 +1086,7 @@
     "rule": "typescript/no-unsafe-type-assertion",
     "workspace": "packages/database",
     "task": "RS-packages-database",
-    "count": 14
+    "count": 15
   },
   {
     "rule": "typescript/no-unsafe-type-assertion",

@@ -266,7 +266,7 @@ export function applyCommittedDonorPortalPatch(
     donor,
   }: Partial<Pick<DonorPortalSnapshot, "profile" | "donor">> = snapshot;
 
-  if (profile !== undefined) {
+  if (profile !== undefined && profile !== null) {
     const derivedDisplayName =
       personalNameChanged && !donor?.name && !explicitDisplayName
         ? [firstName, lastName].filter(Boolean).join(" ") || profile.displayName
@@ -287,7 +287,7 @@ export function applyCommittedDonorPortalPatch(
     }
   }
 
-  if (donor !== undefined) {
+  if (donor !== undefined && donor !== null) {
     next.donor = {
       ...donor,
       preferredContact: patch.preferredContact ?? donor.preferredContact,

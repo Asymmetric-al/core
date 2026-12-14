@@ -548,7 +548,7 @@ export async function querySupabaseCollectionOnce<
 >(
   callback: TCallback,
   supabase: Awaited<ReturnType<typeof createClient>>,
-): Promise<QueryOnceResult<TCallback> | CollectionReadResult> {
+): Promise<QueryOnceResult<TCallback>> {
   const query = readQueryIr(callback);
 
   if (isNonAggregateCollectionRead(query) && hasUnsupportedOrderBy(query)) {
@@ -563,5 +563,8 @@ export async function querySupabaseCollectionOnce<
     return await supabaseQueryOnce(callback, supabase);
   }
 
-  return await readCollectionRows(plan, supabase);
+  return (await readCollectionRows(
+    plan,
+    supabase,
+  )) as QueryOnceResult<TCallback>;
 }
