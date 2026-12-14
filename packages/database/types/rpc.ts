@@ -23,3 +23,10 @@ export function rpcArgs<
 ): PublicFunctions[FnName]["Args"] {
   return { ...args } as PublicFunctions[FnName]["Args"];
 }
+
+export function partialRpcArgs<FnName extends RpcFunctionName>(
+  _fn: FnName,
+  args: Partial<NullableRpcArgs<FnName>>,
+): PublicFunctions[FnName]["Args"] {
+  return { ...args } as PublicFunctions[FnName]["Args"];
+}

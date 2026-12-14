@@ -903,7 +903,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
   });
 
   describe("review regression guards", () => {
-    it("withTenant throws TenantGuardError on missing, wrong-typed, or unexpected RPC arguments", async () => {
+    it("withTenant throws TenantGuardError on empty, wrong-typed, or unexpected RPC arguments without fabricating empty strings", async () => {
       const calls: { fn: string; args: unknown }[] = [];
       const tenantId = "11111111-1111-4111-8111-111111111111";
 
@@ -923,8 +923,7 @@ export async function negSeedDemoUsersTenantsWrongProjection(
           tenantId,
           (guarded) =>
             guarded.rpc("acquire_workflow_work_claim", {
-              p_subject_type: "donation",
-              p_subject_id: "sub-1",
+              p_subject_type: "",
             }),
           fakeAdmin,
         ),
@@ -957,6 +956,22 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       ).rejects.toThrow(TenantGuardError);
 
       expect(calls).toEqual([]);
+
+      await withTenant(
+        tenantId,
+        (guarded) =>
+          guarded.rpc("acquire_workflow_work_claim", {
+            p_subject_type: "donation",
+          }),
+        fakeAdmin,
+      );
+
+      expect(calls).toEqual([
+        {
+          fn: "acquire_workflow_work_claim",
+          args: { p_tenant_id: tenantId, p_subject_type: "donation" },
+        },
+      ]);
     });
 
     it("recheckPage preserves bigint cursors and generations above 2^53 on a typed Supabase client", async () => {

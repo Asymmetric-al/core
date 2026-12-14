@@ -1,5 +1,6 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { partialRpcArgs } from "@asym/database/types";
 
 import { isRecord } from "../shared/json-coerce";
 
@@ -59,12 +60,16 @@ function canonicalTenantId(value: unknown): string {
   return value.toLowerCase();
 }
 
-function requireGuardedStringArg(
+function optionalGuardedStringArg(
   rpcName: GuardedRpcName,
   args: Record<string, unknown>,
   key: string,
-): string {
+): string | undefined {
   const value = args[key];
+
+  if (value === undefined) {
+    return undefined;
+  }
 
   if (typeof value !== "string" || value.length === 0) {
     throw new TenantGuardError(`${rpcName} requires a non-empty string ${key}`);
@@ -106,9 +111,9 @@ function invokeGuardedRpc(
   if (name === "acquire_workflow_work_claim") {
     assertAllowedGuardedKeys(name, args, ACQUIRE_CLAIM_ARGS);
 
-    const subjectType = requireGuardedStringArg(name, args, "p_subject_type");
-    const subjectId = requireGuardedStringArg(name, args, "p_subject_id");
-    const claimedBy = requireGuardedStringArg(name, args, "p_claimed_by");
+    const subjectType = optionalGuardedStringArg(name, args, "p_subject_type");
+    const subjectId = optionalGuardedStringArg(name, args, "p_subject_id");
+    const claimedBy = optionalGuardedStringArg(name, args, "p_claimed_by");
     const ttlSeconds = args.p_ttl_seconds;
 
     if (
@@ -120,29 +125,63 @@ function invokeGuardedRpc(
       );
     }
 
-    return resolveClient().rpc("acquire_workflow_work_claim", {
-      p_subject_type: subjectType,
-      p_subject_id: subjectId,
-      p_claimed_by: claimedBy,
-      ...(ttlSeconds === undefined ? {} : { p_ttl_seconds: ttlSeconds }),
-      p_tenant_id: tenant,
-    });
+    const payload: Partial<{
+      p_subject_type: string;
+      p_subject_id: string;
+      p_claimed_by: string;
+      p_ttl_seconds: number;
+      p_tenant_id: string;
+    }> = { p_tenant_id: tenant };
+
+    if (subjectType !== undefined) {
+      payload.p_subject_type = subjectType;
+    }
+
+    if (subjectId !== undefined) {
+      payload.p_subject_id = subjectId;
+    }
+
+    if (claimedBy !== undefined) {
+      payload.p_claimed_by = claimedBy;
+    }
+
+    if (ttlSeconds !== undefined) {
+      payload.p_ttl_seconds = ttlSeconds;
+    }
+
+    return resolveClient().rpc(
+      "acquire_workflow_work_claim",
+      partialRpcArgs("acquire_workflow_work_claim", payload),
+    );
   }
 
   assertAllowedGuardedKeys(name, args, RELEASE_CLAIM_ARGS);
 
-  const claimId = requireGuardedStringArg(name, args, "p_claim_id");
+  const claimId = optionalGuardedStringArg(name, args, "p_claim_id");
   const status = args.p_status;
 
   if (status !== undefined && typeof status !== "string") {
     throw new TenantGuardError(`${name} requires a string p_status`);
   }
 
-  return resolveClient().rpc("release_workflow_work_claim", {
-    p_claim_id: claimId,
-    ...(status === undefined ? {} : { p_status: status }),
-    p_tenant_id: tenant,
-  });
+  const payload: Partial<{
+    p_claim_id: string;
+    p_status: string;
+    p_tenant_id: string;
+  }> = { p_tenant_id: tenant };
+
+  if (claimId !== undefined) {
+    payload.p_claim_id = claimId;
+  }
+
+  if (status !== undefined) {
+    payload.p_status = status;
+  }
+
+  return resolveClient().rpc(
+    "release_workflow_work_claim",
+    partialRpcArgs("release_workflow_work_claim", payload),
+  );
 }
 
 function sameTenant(value: unknown, tenantId: string): boolean {

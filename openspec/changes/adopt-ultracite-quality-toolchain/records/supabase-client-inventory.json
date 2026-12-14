@@ -2873,7 +2873,7 @@
   {
     "file": "packages/api/src/identity/tenant-guard.ts",
     "scope": "production",
-    "line": 165,
+    "line": 204,
     "column": 25,
     "kind": "wrapper",
     "name": "resolveClient",
@@ -2882,7 +2882,7 @@
   {
     "file": "packages/api/src/identity/tenant-guard.ts",
     "scope": "production",
-    "line": 170,
+    "line": 209,
     "column": 19,
     "kind": "call",
     "name": "getAdminClient",
