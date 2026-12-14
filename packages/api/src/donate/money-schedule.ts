@@ -49,6 +49,29 @@ export type ProviderPayment = {
   paid_at?: number | null;
 };
 
+export type ProviderRefund = {
+  id: string;
+  object: "refund";
+  status: string;
+  amount: number | null;
+  currency: string;
+  payment_intent: string | null;
+  created: number | null;
+};
+
+export type ProviderDispute = {
+  id: string;
+  object: "dispute";
+  status: string;
+  amount: number | null;
+  currency: string;
+  payment_intent: string | null;
+  livemode: boolean;
+  created: number | null;
+};
+
+type ListPage = { startingAfter?: string; createdGte: number };
+
 export type PaymentReader = {
   retrieve?(
     accountId: string,
@@ -56,8 +79,16 @@ export type PaymentReader = {
   ): Promise<ProviderPayment>;
   list(
     accountId: string,
-    page: { startingAfter?: string; createdGte: number },
+    page: ListPage,
   ): Promise<{ payments: ProviderPayment[]; hasMore: boolean }>;
+  listRefunds?: (
+    accountId: string,
+    page: ListPage,
+  ) => Promise<{ items: ProviderRefund[]; hasMore: boolean }>;
+  listDisputes?: (
+    accountId: string,
+    page: ListPage,
+  ) => Promise<{ items: ProviderDispute[]; hasMore: boolean }>;
 };
 
 export type MoneyScheduleDeps = {
@@ -99,6 +130,12 @@ export const ACCOUNT_READ_DEADLINE_MS = 10_000;
 export const DATABASE_CALL_DEADLINE_MS = 5000;
 const EVENT_CALLS = 3;
 export const PAYMENT_COMPARISON_WINDOW_SECONDS = 30 * 24 * 60 * 60;
+
+export const PROVIDER_REVERSAL_WINDOW_SECONDS = 120 * 24 * 60 * 60;
+
+const REVERSAL_KINDS = ["refund", "dispute"] as const;
+
+type ReversalKind = (typeof REVERSAL_KINDS)[number];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -194,6 +231,42 @@ const comparisonAnswer = z.union([
     payments_cursor: paymentsCursor,
   }),
 ]);
+
+const reversalCursor = z
+  .string()
+  .regex(/^(re|dp|du)_[A-Za-z0-9]+$/)
+  .nullable();
+
+const unboundReversal = [
+  z.object({ outcome: z.literal("no_binding") }),
+  z.object({ outcome: z.literal("unknown_anchor") }),
+] as const;
+
+const reversalPosition = z.union([
+  ...unboundReversal,
+  z.object({
+    outcome: z.literal("position"),
+    kind: z.enum(REVERSAL_KINDS),
+    cursor: reversalCursor,
+    created_gte: z.number().int().nonnegative().nullable(),
+  }),
+]);
+
+const reversalAnswer = z.union([
+  ...unboundReversal,
+  z.object({
+    outcome: z.literal("compared"),
+    kind: z.enum(REVERSAL_KINDS),
+    complete: z.boolean(),
+    cursor: reversalCursor,
+  }),
+]);
+
+function refusedComparison(error: { code?: string; message: string }) {
+  return new Error(
+    `comparison_refused ${error.code ?? "no_code"} ${error.message}`,
+  );
+}
 
 function readReconcileAnswer(data: unknown): ReconcileAnswer {
   const parsed = reconcileAnswer.safeParse(data);
@@ -413,11 +486,31 @@ export async function runMoneySchedule(
     ? () => (payments ??= deps.paymentReader!())
     : null;
 
+  async function flagLostAccess(
+    accountRow: string,
+    account: string,
+  ): Promise<StepResult> {
+    if (!withinBudget(databaseReserve)) {
+      return "deferred";
+    }
+
+    const flagged = await bounded("reconcile_payment_account", {
+      p_account_id: accountRow,
+      p_snapshot: { id: account, livemode: false, access_lost: true },
+    });
+
+    if (flagged.error) {
+      return false;
+    }
+
+    return flaggedAccount(readReconcileAnswer(flagged.data));
+  }
+
   async function compareAccountPayments(
     accountRow: string,
     account: string,
     reconciled: ReconciledAccount,
-  ): Promise<StepResult> {
+  ): Promise<StepResult | "complete"> {
     if (!paymentReader) {
       return true;
     }
@@ -444,20 +537,7 @@ export async function runMoneySchedule(
           throw error;
         }
 
-        if (!withinBudget(databaseReserve)) {
-          return "deferred";
-        }
-
-        const flagged = await bounded("reconcile_payment_account", {
-          p_account_id: accountRow,
-          p_snapshot: { id: account, livemode: false, access_lost: true },
-        });
-
-        if (flagged.error) {
-          return false;
-        }
-
-        return flaggedAccount(readReconcileAnswer(flagged.data));
+        return await flagLostAccess(accountRow, account);
       }
 
       if (!withinBudget(databaseReserve)) {
@@ -483,9 +563,7 @@ export async function runMoneySchedule(
       });
 
       if (compared.error) {
-        throw new Error(
-          `comparison_refused ${compared.error.code ?? "no_code"} ${compared.error.message}`,
-        );
+        throw refusedComparison(compared.error);
       }
 
       const parsed = comparisonAnswer.safeParse(compared.data);
@@ -514,7 +592,7 @@ export async function runMoneySchedule(
           }
 
           if (answer.complete) {
-            return true;
+            return "complete";
           }
 
           cursor = answer.payments_cursor;
@@ -523,6 +601,168 @@ export async function runMoneySchedule(
     }
 
     return "deferred";
+  }
+
+  async function compareAccountReversals(
+    accountRow: string,
+    account: string,
+    reconciled: ReconciledAccount,
+    kind: ReversalKind,
+  ): Promise<StepResult> {
+    const reader = paymentReader?.();
+    const list = kind === "refund" ? reader?.listRefunds : reader?.listDisputes;
+
+    if (!reader || !list) {
+      return true;
+    }
+
+    if (!withinBudget(databaseReserve + pageReserve)) {
+      return "deferred";
+    }
+
+    const binding = reconciled.binding_id
+      ? { binding_id: reconciled.binding_id }
+      : {};
+
+    const probed = await bounded("compare_provider_reversals", {
+      p_account_id: accountRow,
+      p_page: { kind, position: true, ...binding },
+    });
+
+    if (probed.error) {
+      throw refusedComparison(probed.error);
+    }
+
+    const position = reversalPosition.safeParse(probed.data);
+
+    if (!position.success) {
+      throw new Error("comparison_refused unrecognized_answer");
+    }
+
+    if (position.data.outcome === "no_binding") {
+      return true;
+    }
+
+    if (position.data.outcome === "unknown_anchor") {
+      throw new Error("comparison_unfinished unknown_anchor");
+    }
+
+    if (position.data.kind !== kind) {
+      throw new Error("comparison_refused unrecognized_answer");
+    }
+
+    let cursor = position.data.cursor;
+
+    const createdGte =
+      cursor !== null && position.data.created_gte !== null
+        ? position.data.created_gte
+        : Math.floor(Date.now() / 1000) - PROVIDER_REVERSAL_WINDOW_SECONDS;
+
+    while (withinBudget(pageReserve)) {
+      let page: { items: { id: string }[]; hasMore: boolean };
+      const listedAt = Date.now() / 1000;
+
+      try {
+        page = await list(account, {
+          ...(cursor ? { startingAfter: cursor } : {}),
+          createdGte,
+        });
+      } catch (error) {
+        if (classifyProviderReadFailure(error) !== "access_lost") {
+          throw error;
+        }
+
+        return await flagLostAccess(accountRow, account);
+      }
+
+      if (!withinBudget(databaseReserve)) {
+        return "deferred";
+      }
+
+      const last = page.items.at(-1)?.id ?? null;
+      const complete = !page.hasMore || last === null;
+
+      const compared = await bounded("compare_provider_reversals", {
+        p_account_id: accountRow,
+        p_page: {
+          kind,
+          items: page.items,
+          complete,
+          next_cursor: complete ? null : last,
+          listed_at: listedAt,
+          ...binding,
+          created_gte: createdGte,
+          starting_after: cursor,
+        },
+      });
+
+      if (compared.error) {
+        throw refusedComparison(compared.error);
+      }
+
+      const parsed = reversalAnswer.safeParse(compared.data);
+
+      if (!parsed.success) {
+        throw new Error("comparison_refused unrecognized_answer");
+      }
+
+      const answer = parsed.data;
+
+      if (answer.outcome === "no_binding") {
+        return true;
+      }
+
+      if (answer.outcome === "unknown_anchor") {
+        throw new Error("comparison_unfinished unknown_anchor");
+      }
+
+      if (
+        answer.kind !== kind ||
+        answer.complete !== complete ||
+        answer.cursor !== (complete ? null : last)
+      ) {
+        throw new Error("comparison_refused unrecognized_answer");
+      }
+
+      if (answer.complete) {
+        return true;
+      }
+
+      cursor = answer.cursor;
+    }
+
+    return "deferred";
+  }
+
+  async function compareAccount(
+    accountRow: string,
+    account: string,
+    reconciled: ReconciledAccount,
+  ): Promise<StepResult> {
+    const payments = await compareAccountPayments(
+      accountRow,
+      account,
+      reconciled,
+    );
+
+    if (payments !== "complete") {
+      return payments;
+    }
+
+    for (const kind of REVERSAL_KINDS) {
+      const step = await compareAccountReversals(
+        accountRow,
+        account,
+        reconciled,
+        kind,
+      );
+
+      if (step !== true) {
+        return step;
+      }
+    }
+
+    return true;
   }
 
   async function compareEndedBinding(bindingId: string): Promise<StepResult> {
@@ -1023,11 +1263,7 @@ export async function runMoneySchedule(
           return true;
         }
 
-        return await compareAccountPayments(
-          row.id,
-          row.detail ?? "",
-          reconciled,
-        );
+        return await compareAccount(row.id, row.detail ?? "", reconciled);
       },
       undefined,
       (row) =>

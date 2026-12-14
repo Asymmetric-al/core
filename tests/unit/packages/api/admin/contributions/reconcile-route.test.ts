@@ -40,7 +40,14 @@ describe("staff reconciliation POST", () => {
 
   it("requires gift management and passes only the continuation cursor to the session RPC", async () => {
     expect(gate).toEqual([{ capability: "admin.gifts.manage" }]);
-    const page = { status: "succeeded", nextCursor: null, findings: [] };
+
+    const page = {
+      runId: "20000000-0000-4000-8000-000000000002",
+      status: "succeeded",
+      nextCursor: null,
+      findings: [],
+    };
+
     rpc.mockResolvedValue({ data: page, error: null });
 
     for (const cursor of [null, "10000000-0000-4000-8000-000000000001"]) {
@@ -58,6 +65,30 @@ describe("staff reconciliation POST", () => {
       });
     }
   });
+
+  it.each([
+    ["no run id", { status: "succeeded", nextCursor: null, findings: [] }],
+    [
+      "a null run id",
+      { runId: null, status: "succeeded", nextCursor: null, findings: [] },
+    ],
+    [
+      "a malformed run id",
+      { runId: "run-1", status: "succeeded", nextCursor: null, findings: [] },
+    ],
+    ["no page", null],
+  ])(
+    "refuses a reconciliation answer with %s, because every run is recorded",
+    async (_label, data) => {
+      rpc.mockResolvedValue({ data, error: null });
+
+      const response = await run();
+      expect(response.status).toBe(500);
+      const body = await response.json();
+      expect(body).toMatchObject({ error: "Internal error" });
+      expect(body).not.toHaveProperty("reconciliation");
+    },
+  );
 
   it("asks the caller to sign in again when the session expires before the database check", async () => {
     rpc.mockResolvedValue({

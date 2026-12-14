@@ -525,7 +525,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    it("reports both unstaged payments, counts the staged and the posted gift, and leaves every row of the organization in every schema byte-for-byte as it was, private posted commands and refund reservations included", () =>
+    it("reports both unstaged payments, counts the staged and the posted gift, records that one run, and leaves every other row of the organization in every schema byte-for-byte as it was, private posted commands and refund reservations included", () =>
       inTx(db, async () => {
         const session = await createProviderSession(
           db,
@@ -533,20 +533,38 @@ describe.skipIf(!ADMIN_URL)(
           fx.A.tenant,
         );
 
+        const runs = "public.giving_reconciliation_runs";
         const before = await moneyDigest(fx.A.tenant);
+        expect(before[runs]).toMatch(/^0:/);
         const page = await readPageSignedIn(finance, session);
         expect(page.ok, page.message).toBe(true);
         const unstaged = [ids.planted, ids.afterAbandon].sort();
+        const checkedCounts = { intakes: 4, paid: 4, staged: 2, posted: 1 };
         expect(page.rows[0]!.page).toMatchObject({
           status: "failed",
           nextCursor: null,
-          checkedCounts: { intakes: 4, paid: 4, staged: 2, posted: 1 },
+          checkedCounts,
           findings: unstaged.map((donationId) => ({
             donationId,
             reason: "paid_not_staged",
           })),
         });
-        await expect(moneyDigest(fx.A.tenant)).resolves.toEqual(before);
+        const after = await moneyDigest(fx.A.tenant);
+        expect(after[runs]).toMatch(/^1:/);
+        expect({ ...after, [runs]: before[runs] }).toEqual(before);
+
+        const recorded = await db.query(
+          "SELECT id, status, checked_counts FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
+          [fx.A.tenant],
+        );
+
+        expect(recorded.rows).toEqual([
+          {
+            id: (page.rows[0]!.page as { runId: string }).runId,
+            status: "failed",
+            checked_counts: checkedCounts,
+          },
+        ]);
       }));
   },
 );

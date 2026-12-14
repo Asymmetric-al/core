@@ -334,13 +334,31 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         });
         await expect(openTasks(A)).resolves.toHaveLength(1);
         await expect(due(ids)).resolves.toEqual([]);
-        await expect(amounts(A)).resolves.toEqual({
+        await expect(
+          amounts(A),
+          "D-18 AL-2681 net initial posting: pre-post partial refund emits one net initial v1 fact and deductible basis with no gross predecessor",
+        ).resolves.toEqual({
           refunded: 7000,
           posted: 10_000,
           entries: ["refund_reversal:-7000"],
-          facts: [10_000, 3000],
-          deductible: [10_000, 3000],
+          facts: [3000],
+          deductible: [3000],
         });
+        expect(
+          (
+            await db.query(
+              "select facts_version, fact_reason, total_amount_cents::int total, tax_deductible_amount_cents::int deductible from public.gift_receipt_facts where tenant_id=$1 order by facts_version",
+              [A.tenant],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            facts_version: 1,
+            fact_reason: "initial",
+            total: 3000,
+            deductible: 3000,
+          },
+        ]);
       }),
   );
 
