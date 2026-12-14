@@ -468,7 +468,7 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const field = await member(A, "missionary");
 
-        for (const [sql, columns] of [
+        for (const [sql] of [
           ["SELECT * FROM public.missionary_own_partners()", PARTNER_RESULT],
           [
             "SELECT * FROM public.missionary_own_partners(p_donor_ids => NULL, p_limit => 10, p_offset => 0)",
