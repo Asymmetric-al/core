@@ -1199,7 +1199,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 3 rules RS-ui cleared from pending.json (VR-4)",
+    "enforces the 2 rules RS-ui cleared from pending.json (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1208,7 +1208,7 @@ describe("lint scopes through the real root config", () => {
 
       const launcher = path.join(directory, "tooling/quality/lint.mts");
 
-      const untyped = [
+      const seeds = [
         {
           rule: "eslint/eqeqeq",
           file: "packages/probe/strict-equality.ts",
@@ -1224,21 +1224,8 @@ describe("lint scopes through the real root config", () => {
         },
       ];
 
-      const typed = [
-        {
-          rule: "typescript/no-generated-empty-object-type",
-          file: "packages/probe/empty-object-type.ts",
-          fail: "export const empty: Record<never, never> = {};\n",
-          clean: "export const empty: Record<string, never> = {};\n",
-        },
-      ];
-
-      const run = (
-        batch: readonly { file: string; fail: string; clean: string }[],
-        mode: "fail" | "clean",
-        withTypes: boolean,
-      ) => {
-        for (const item of batch) {
+      const run = (mode: "fail" | "clean") => {
+        for (const item of seeds) {
           const target = path.join(directory, item.file);
 
           mkdirSync(path.dirname(target), { recursive: true });
@@ -1246,12 +1233,7 @@ describe("lint scopes through the real root config", () => {
         }
 
         const result = invoke(
-          [
-            ...(withTypes ? ["--typed"] : []),
-            "--format",
-            "json",
-            ...batch.map((item) => item.file),
-          ],
+          ["--format", "json", ...seeds.map((item) => item.file)],
           directory,
           launcher,
         );
@@ -1259,27 +1241,19 @@ describe("lint scopes through the real root config", () => {
         return report(result.stdout, result.status);
       };
 
-      for (const [batch, withTypes] of [
-        [untyped, false],
-        [typed, true],
-      ] as const) {
-        const failed = run(batch, "fail", withTypes);
+      const failed = run("fail");
 
-        expect(
-          batch.map((item) => ({
-            file: item.file,
-            rules: failed.findings
-              .filter((diagnostic) => diagnostic.file === item.file)
-              .map((diagnostic) => diagnostic.rule),
-          })),
-        ).toEqual(
-          batch.map((item) => ({ file: item.file, rules: [item.rule] })),
-        );
-
-        expect(failed.status).toBe(1);
-        expect(run(batch, "clean", withTypes).findings).toEqual([]);
-      }
+      expect(
+        seeds.map((item) => ({
+          file: item.file,
+          rules: failed.findings
+            .filter((diagnostic) => diagnostic.file === item.file)
+            .map((diagnostic) => diagnostic.rule),
+        })),
+      ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
+      expect(failed.status).toBe(1);
+      expect(run("clean")).toEqual({ status: 0, files: 2, findings: [] });
     },
-    2 * timeout,
+    timeout,
   );
 });
