@@ -1014,11 +1014,26 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         expect(
           (
             await db.query(
-              "select f.fact_reason,f.total_amount_cents::int cents from private.refund_receipt_corrections c join public.gift_receipt_facts f on f.id=c.facts_id and f.tenant_id=c.tenant_id where c.delivery_id=$1",
+              "select count(*)::int n from private.refund_receipt_corrections where delivery_id=$1",
               [before.id],
             )
+          ).rows[0].n,
+        ).toBe(0);
+        expect(
+          (
+            await db.query(
+              "select f.fact_reason,f.total_amount_cents::int cents,q.mail_reason,q.mail_disposition from private.receipt_reissues q join public.gift_receipt_facts f on f.id=q.successor_facts_id and f.tenant_id=q.tenant_id where q.tenant_id=$1 and q.previous_facts_id is null and f.fact_reason='dispute'",
+              [f.A.tenant],
+            )
           ).rows,
-        ).toEqual([{ fact_reason: "dispute", cents: 7000 }]);
+        ).toEqual([
+          {
+            fact_reason: "dispute",
+            cents: 7000,
+            mail_reason: "money",
+            mail_disposition: "held",
+          },
+        ]);
         expect(fake.calls).toHaveLength(1);
       } finally {
         resume.resolve();

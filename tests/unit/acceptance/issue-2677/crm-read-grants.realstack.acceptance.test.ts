@@ -11,7 +11,7 @@ const readColumns = {
   staged_gifts:
     "created_at crm_post_status donation_id fund_id id missionary_id posted_at receipt_status review_reason status tenant_id twenty_record_id updated_at",
   staged_gift_allocations:
-    "amount created_at fund_id id memo missionary_id staged_gift_id tenant_id",
+    "amount created_at fund_id id is_fee_cover memo missionary_id staged_gift_id tenant_id",
   donation_crm_links:
     "allocation_id created_at donation_id id last_error link_status scope staged_gift_id tenant_id twenty_record_id updated_at",
   missionaries:
@@ -35,7 +35,7 @@ const readColumns = {
 };
 
 it.skipIf(!ADMIN_URL)(
-  "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests)",
+  "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests; AL-2681 / AL-2671: 20270193010000 grants staged_gift_allocations.is_fee_cover, so a staff session names a fee-cover line whose reserved fund row it cannot read)",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();

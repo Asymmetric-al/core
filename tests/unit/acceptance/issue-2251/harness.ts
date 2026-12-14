@@ -113,16 +113,6 @@ const words = (s: string) => s.split(/\s+/).filter(Boolean);
  * #2260, which gives it own-row policies: S 68 -> 67, F 57 -> 58).
  */
 const S_PATHS: Record<string, string> = {
-  contribution_approval_notification_preferences:
-    "admin/contribution-operations/approval-notifications.ts",
-  contribution_approval_notification_settings:
-    "admin/contribution-operations/approval-notifications.ts",
-  contribution_approval_notifications:
-    "admin/contribution-operations/approval-notifications.ts",
-  contribution_notification_events:
-    "admin/contribution-operations/notifications/store.ts",
-  contribution_notification_settings:
-    "admin/contribution-operations/notifications/store.ts",
   email_suppressions: "email/consent.ts",
   gift_receipt_records: "giving/receipt-record.ts",
   mission_control_queues: "admin/mission-control-tasks/store.ts",
@@ -135,6 +125,11 @@ export const S = Object.fromEntries(
 
 // AL-2674 (D09) drops backup_notification_queue_orphans_20260214 with its exception entry.
 export const D = words(`
+  contribution_approval_notification_preferences
+  contribution_approval_notification_settings
+  contribution_approval_notifications
+  contribution_notification_events
+  contribution_notification_settings
   contribution_operation_prompt_settings
   contribution_operation_user_preferences crm_table_preference_audit_events
   currency_rate_snapshots donor_merge_audit

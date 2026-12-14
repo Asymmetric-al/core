@@ -913,7 +913,7 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
                 s.created_at > r.completed_at as retried_after_reissue
            from public.contribution_receipt_snapshots s
            join public.contribution_adjustments a on a.tenant_id=s.tenant_id and a.id=s.adjustment_id
-           join private.receipt_reissues r on r.tenant_id=s.tenant_id and r.posted_gift_id=$3
+           join private.receipt_reissues r on r.tenant_id=s.tenant_id and r.posted_gift_id=$3 and r.previous_facts_id is not null
           where s.tenant_id=$1 and s.id=$2`,
             [A.tenant, originalSnapshot.snapshot_id, postedId],
           )

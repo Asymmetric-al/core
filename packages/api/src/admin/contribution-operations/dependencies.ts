@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { describePostingCommandRefusal } from "./catalog";
-import { sendContributionCorrectionNotificationFromSupabase } from "./notifications/store";
 import {
   appendContributionOperationAuditEvent,
   createContributionCorrectionRecord,
@@ -223,27 +222,6 @@ export function createContributionActionDependencies(
       appendContributionOperationAuditEvent({ supabaseAdmin, event }),
     createCorrectionRecord: (correction) =>
       createContributionCorrectionRecord({ supabaseAdmin, correction }),
-    sendCorrectionNotification: async (notificationInput) => {
-      const detail = await loadContributionDetailFromSupabase({
-        supabaseAdmin,
-        tenantId: notificationInput.tenantId,
-        contributionId: notificationInput.contributionId,
-      });
-
-      return await sendContributionCorrectionNotificationFromSupabase({
-        supabaseAdmin,
-        tenantId: notificationInput.tenantId,
-        actionType: notificationInput.actionType,
-        contributionId: notificationInput.contributionId,
-        correctionId: notificationInput.correctionId,
-        auditEventId: notificationInput.auditEventId,
-        actorProfileId: notificationInput.actorProfileId,
-        providerOutcome: notificationInput.providerOutcome,
-        detail,
-        beforeSummary: notificationInput.beforeSummary ?? null,
-        afterSummary: notificationInput.afterSummary ?? null,
-      });
-    },
     loadContributionDetail: ({ contributionId, tenantId }) =>
       loadContributionDetailFromSupabase({
         supabaseAdmin,
