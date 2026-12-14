@@ -584,7 +584,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ reason: "Reviewed twice" }]);
 
-        for (const [label, name] of [
+        for (const [, name] of [
           ["a trailing line break", "'Cedar' || chr(10)"],
           ["a trailing no-break space", "'Cedar' || chr(160)"],
           ["a zero-width space inside", "'Ced' || chr(8203) || 'ar'"],

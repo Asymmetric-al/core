@@ -129,43 +129,41 @@ describe("Eve governance admin route", () => {
     });
     createAuditLoggerMock.mockReturnValue({});
     operatorSession = AN_OPERATOR;
-    operatorRpcMock.mockImplementation(
-      async (fn: string, args?: { p_tenant_id?: string }) => {
-        if (fn === "read_eve_governance_view_for_operator") {
-          return {
-            data: {
-              governance: {
-                release_enabled: false,
-                emergency_off: false,
-                kill_switch_state: {
-                  all_automation: false,
-                  active_runs: false,
-                  github_actions: false,
-                  production_writes: false,
-                  sandbox_networking: false,
-                  dynamic_workflows: false,
-                  model_policy_changes: false,
-                  force_approval: false,
-                },
-                policy_status: "not_configured",
-                policy_summary: null,
-                state_version: 1,
-                updated_at: "2026-07-17T00:00:00.000Z",
+    operatorRpcMock.mockImplementation(async (fn: string) => {
+      if (fn === "read_eve_governance_view_for_operator") {
+        return {
+          data: {
+            governance: {
+              release_enabled: false,
+              emergency_off: false,
+              kill_switch_state: {
+                all_automation: false,
+                active_runs: false,
+                github_actions: false,
+                production_writes: false,
+                sandbox_networking: false,
+                dynamic_workflows: false,
+                model_policy_changes: false,
+                force_approval: false,
               },
-              recentRuns: [],
-              auditHistory: [],
+              policy_status: "not_configured",
+              policy_summary: null,
+              state_version: 1,
+              updated_at: "2026-07-17T00:00:00.000Z",
             },
-            error: null,
-          };
-        }
+            recentRuns: [],
+            auditHistory: [],
+          },
+          error: null,
+        };
+      }
 
-        if (fn === "platform_operator_session") {
-          return operatorSession;
-        }
+      if (fn === "platform_operator_session") {
+        return operatorSession;
+      }
 
-        return NOT_AN_OPERATOR;
-      },
-    );
+      return NOT_AN_OPERATOR;
+    });
     createAdminEveAuditIdentityMock.mockReturnValue({
       verified: true,
       tenantId: "tenant_1",

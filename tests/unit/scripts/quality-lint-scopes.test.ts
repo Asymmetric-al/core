@@ -1326,4 +1326,70 @@ describe("lint scopes through the real root config", () => {
     },
     timeout,
   );
+
+  it(
+    "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      type Seed = {
+        rule: string;
+        file: string;
+        fail: string;
+        clean: string;
+      };
+
+      const seeds: readonly Seed[] = [
+        {
+          rule: "typescript/no-explicit-any",
+          file: "tests/support/policy-scope/no-explicit-any.ts",
+          fail: "export const value: any = 1;\n",
+          clean: "export const value = 1;\n",
+        },
+        {
+          rule: "eslint/no-unused-vars",
+          file: "tests/support/policy-scope/no-unused-vars.ts",
+          fail: "const unused = 1;\n\nexport const used = 2;\n",
+          clean: "export const used = 2;\n",
+        },
+      ];
+
+      const run = (mode: "fail" | "clean") => {
+        for (const item of seeds) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          ["--format", "json", ...seeds.map((item) => item.file)],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const failing = run("fail");
+
+      expect(failing.status).toBe(1);
+      expect(
+        seeds.map((item) =>
+          failing.findings
+            .filter((entry) => entry.file === item.file)
+            .map((entry) => entry.rule),
+        ),
+      ).toEqual(seeds.map((item) => [item.rule]));
+
+      const passing = run("clean");
+
+      expect(passing).toMatchObject({ status: 0, findings: [] });
+    },
+    timeout,
+  );
 });

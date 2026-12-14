@@ -34,22 +34,6 @@ function ledgerRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function chain(result: { data: unknown; error: unknown }) {
-  const target: Record<string, unknown> = {};
-
-  const proxy: Record<string, unknown> = new Proxy(target, {
-    get(_t, prop) {
-      if (prop === "then") {
-        return (resolve: (value: unknown) => unknown) => resolve(result);
-      }
-
-      return () => proxy;
-    },
-  });
-
-  return proxy;
-}
-
 function createSummariesClientMock(options: {
   ledgerRows: unknown[];
   sagaRows?: unknown[];

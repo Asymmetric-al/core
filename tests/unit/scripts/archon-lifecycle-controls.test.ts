@@ -11,10 +11,14 @@ import {
 
 type Lease = { runId: string; live: boolean } | null;
 
+type WorkItemValue = Record<string, unknown> & {
+  assignment: { profileDigest: string; policyRevision: string };
+};
+
 type Doc = {
   name: string;
   revision: number;
-  value: Record<string, any>;
+  value: WorkItemValue;
   lease: Lease;
 };
 
@@ -40,7 +44,7 @@ function assign() {
 }
 
 const observed = (
-  value: Record<string, any>,
+  value: WorkItemValue,
   revision = 1,
   lease: Lease = null,
 ): Doc => ({
@@ -84,7 +88,7 @@ const act = (
     ...extra,
   });
 
-function claimCode(value: Record<string, any>, policyRevision: string) {
+function claimCode(value: WorkItemValue, policyRevision: string) {
   try {
     planClaim(observed(value, 9, { runId: "run-1", live: false }), {
       runId: "run-2",

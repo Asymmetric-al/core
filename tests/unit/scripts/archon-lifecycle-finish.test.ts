@@ -15,10 +15,15 @@ import {
 
 type Lease = { runId: string; live: boolean } | null;
 
+type WorkItemValue = Record<string, unknown> & {
+  blocker: { code: string } | null;
+  history: { route?: string }[];
+};
+
 type Doc = {
   name: string;
   revision: number;
-  value: Record<string, any>;
+  value: WorkItemValue;
   lease: Lease;
 };
 
@@ -47,7 +52,7 @@ function assign(overrides: Args = {}) {
 }
 
 const observed = (
-  value: Record<string, any>,
+  value: WorkItemValue,
   revision = 1,
   lease: Lease = null,
 ): Doc => ({ name: "core/issues/12", revision, value, lease });
@@ -626,7 +631,7 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
     });
     expect({
       status: document.value.status,
-      ran: document.value.history.at(-1).route,
+      ran: document.value.history.at(-1)?.route,
     }).toEqual({ status: "BLOCKED", ran: "feedback" });
     expect(control(document, "retry", "req-retry-0001").value.route).toBe(
       "repair",

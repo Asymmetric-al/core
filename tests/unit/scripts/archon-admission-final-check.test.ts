@@ -1,8 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as FileSystem from "node:fs";
+import type {
+  AdmissionGate,
+  EligibilityInput,
+  WorkItem,
+} from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import type * as ConfigModule from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import type * as IdentityModule from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
+import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+
+type Ledger = {
+  frontier: string[];
+  scopeRevision: string;
+  scopeDocumentRevision: number;
+  input?: EligibilityInput;
+};
+
+type Fresh = {
+  scopeRevision: string;
+  scopeDocumentRevision: number;
+  capacity: number;
+  input: EligibilityInput | null;
+};
+
 const state = vi.hoisted(() => ({
-  ledger: null as any,
-  fresh: null as any,
+  ledger: null as Ledger | null,
   config: {
     root: "/factory",
     repository: { slug: "Asymmetric-al/core" },
@@ -17,7 +40,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("node:fs", async (original) => ({
-  ...(await original<Record<string, any>>()),
+  ...(await original<typeof FileSystem>()),
   readFileSync: () => JSON.stringify(state.ledger),
   writeFileSync: (...args: unknown[]) => state.write(...args),
 }));
@@ -25,7 +48,7 @@ vi.mock("node:fs", async (original) => ({
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ConfigModule>()),
     loadConfig: () => state.config,
   }),
 );
@@ -33,7 +56,7 @@ vi.mock(
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof IdentityModule>()),
     readRunIdentity: () => ({ owner: "conrad", profileDigest: "a".repeat(64) }),
     verifyNativeIdentity: (...args: unknown[]) => state.verify(...args),
   }),
@@ -42,7 +65,7 @@ vi.mock(
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
-    ...(await original<Record<string, any>>()),
+    ...(await original<typeof ArchonModule>()),
     createArchon: () => ({
       get: async (name: string) => ({
         value: name === "core/issues/12" ? null : { owner: "conrad" },
@@ -80,13 +103,17 @@ vi.mock(
 );
 
 const stopped = new Error("final admission fixture stopped");
+let ledger: Ledger;
+let fresh: Fresh;
+let freshItems: EligibilityInput["items"];
+let freshCandidate: WorkItem;
 
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   vi.stubEnv("WORKFLOW_ID", "select-final-check");
 
-  const candidate = {
+  const candidate: WorkItem = {
     id: "#12",
     contextRevision: "context-v1",
     eligibleSinceMs: 1,
@@ -101,24 +128,27 @@ beforeEach(() => {
     },
   };
 
-  const input = {
+  const input: EligibilityInput = {
     scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
     items: { "#12": { status: "found", value: candidate } },
   };
 
-  state.ledger = {
+  ledger = {
     frontier: ["#12"],
     scopeRevision: "b".repeat(64),
     scopeDocumentRevision: 1,
     input,
   };
-  state.fresh = {
+  freshCandidate = structuredClone(candidate);
+  freshItems = { "#12": { status: "found", value: freshCandidate } };
+  fresh = {
     scopeRevision: "b".repeat(64),
     scopeDocumentRevision: 1,
     capacity: 1,
-    input: structuredClone(input),
+    input: { scope: structuredClone(input.scope), items: freshItems },
   };
-  state.observe.mockImplementation(async () => state.fresh);
+  state.ledger = ledger;
+  state.observe.mockImplementation(async () => fresh);
   state.verify.mockResolvedValue({ profileDigest: "a".repeat(64) });
   state.storage.mockResolvedValue({ ok: true, code: "STORAGE_READY" });
   state.put.mockRejectedValue(stopped);
@@ -139,10 +169,10 @@ const run = async () =>
   ).rejects.toThrow(stopped);
 
 describe("final admission fresh observation barrier", () => {
-  it.each(["owner", "sharedArea", "resources", "hold"])(
+  it.each<AdmissionGate>(["owner", "sharedArea", "resources", "hold"])(
     "refuses a fresh %s conflict despite the earlier frontier",
     async (gate) => {
-      state.fresh.input.items["#12"].value.admission[gate] = "conflict";
+      freshCandidate.admission[gate] = "conflict";
       await run();
       expect(state.put).not.toHaveBeenCalled();
       expect(state.write).toHaveBeenCalledWith(
@@ -153,22 +183,22 @@ describe("final admission fresh observation barrier", () => {
   );
 
   it("refuses newly unsatisfied integration dependencies", async () => {
-    state.fresh.input.items["#12"].value.dependencies = [
+    freshCandidate.dependencies = [
       { kind: "implementation", targetId: "#50", requires: "integrated" },
     ];
-    state.fresh.input.items["#50"] = { status: "missing" };
+    freshItems["#50"] = { status: "missing" };
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
 
   it("refuses material context drift even when the selected issue remains eligible", async () => {
-    state.fresh.input.items["#12"].value.contextRevision = "context-v2";
+    freshCandidate.contextRevision = "context-v2";
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
 
   it("refuses a full capacity observation", async () => {
-    state.fresh.capacity = 0;
+    fresh.capacity = 0;
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
@@ -182,20 +212,22 @@ describe("final admission fresh observation barrier", () => {
   it.each(["scopeRevision", "scopeDocumentRevision"])(
     "refuses changed %s",
     async (field) => {
-      state.fresh[field] = field === "scopeRevision" ? "d".repeat(64) : 2;
+      Object.assign(fresh, {
+        [field]: field === "scopeRevision" ? "d".repeat(64) : 2,
+      });
       await run();
       expect(state.put).not.toHaveBeenCalled();
     },
   );
 
   it("refuses a missing historical context baseline", async () => {
-    delete state.ledger.input;
+    delete ledger.input;
     await run();
     expect(state.put).not.toHaveBeenCalled();
   });
 
   it("durably refuses malformed fresh input", async () => {
-    state.fresh.input = null;
+    fresh.input = null;
     await run();
     expect(state.put).not.toHaveBeenCalled();
     expect(state.write).toHaveBeenCalledWith(
