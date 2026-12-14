@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { z } from "zod";
 
-import { FIXTURE } from "./helpers";
+import { FIXTURE, gate } from "./helpers";
 
 test.beforeEach(async ({ page, request }) => {
   await request.post(`${FIXTURE}/fixture/reset`);
@@ -17,8 +18,8 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function holdRead(page: Page, path: string) {
-  const observed = Promise.withResolvers<void>();
-  const held = Promise.withResolvers<void>();
+  const observed = gate();
+  const held = gate();
   await page.route(
     (url) => url.pathname.endsWith(`/api/console/${path}`),
     async (route) => {
@@ -116,9 +117,11 @@ test("Factory control feedback keeps Overview controls and headings in place", a
       }),
     ).toBeVisible();
     const calls = await page.request.get(`${FIXTURE}/fixture/calls`);
-    expect(((await calls.json()) as { calls: string[][] }).calls).toHaveLength(
-      1,
-    );
+    expect(
+      z
+        .object({ calls: z.array(z.array(z.string())) })
+        .parse(await calls.json()).calls,
+    ).toHaveLength(1);
   } finally {
     control.release();
   }

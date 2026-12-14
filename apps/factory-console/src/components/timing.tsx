@@ -177,7 +177,7 @@ export function IssueTiming({
       timing.rounds.some((round) => round.error) ? (
         <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
           {timing.rounds
-            .filter((round) => round.error || round.ms === null)
+            .filter((round) => Boolean(round.error) || round.ms === null)
             .map((round) => (
               <li key={`${round.run}-${round.round}`} className="break-words">
                 Round {round.round ?? "?"}: {round.error ?? "no recorded start"}

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { RUN } from "./fixtures/factory-fixture";
 import { harness } from "./fixtures/harness";
+import { documentList } from "./state-documents";
 import { issueTiming } from "../src/lib/timing";
 
 describe("durable round traces", () => {
@@ -99,7 +100,7 @@ describe("durable round traces", () => {
           startedAt: "2026-11-09T09:00:00.000Z",
           summary: "Published",
         },
-        ...(value.history as unknown[]),
+        ...documentList.parse(value.history),
       ],
     });
     const detail = await factory.issue(105);

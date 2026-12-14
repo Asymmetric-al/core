@@ -146,8 +146,16 @@ const BUILD_STEPS: StepId[] = [
   "publish",
 ];
 
+function everyStep(): Set<StepId> {
+  return new Set(ROUND_STEPS.map((step) => step.id));
+}
+
 /** Steps a route plans, from the pack's claim stage table. */
 export function plannedSteps(route: string | null): Set<StepId> {
+  if (route === null) {
+    return everyStep();
+  }
+
   switch (route) {
     case "initial": {
       return new Set([
@@ -181,7 +189,7 @@ export function plannedSteps(route: string | null): Set<StepId> {
     }
 
     default: {
-      return new Set(ROUND_STEPS.map((step) => step.id));
+      return everyStep();
     }
   }
 }
@@ -240,9 +248,7 @@ export function deriveSteps(
 ): RoundStep[] {
   const planned = plannedSteps(route);
 
-  const nodes = new Map(
-    detail?.nodes.map((node) => [node.node_id, node]) ?? [],
-  );
+  const nodes = new Map(detail?.nodes.map((node) => [node.node_id, node]));
 
   const role = (name: string, node: string): StepRole => {
     const observed = nodes.get(node);
@@ -367,12 +373,12 @@ export type Lane = {
   waiting: string | null;
 };
 
-const RETURN_TARGETS: Record<string, string> = {
-  repair: "Bezalel (repair)",
-  oracle: "Ezra (acceptance correction)",
-  review: "Micaiah and Luke (review only)",
-  feedback: "feedback round",
-};
+const RETURN_TARGETS = new Map([
+  ["repair", "Bezalel (repair)"],
+  ["oracle", "Ezra (acceptance correction)"],
+  ["review", "Micaiah and Luke (review only)"],
+  ["feedback", "feedback round"],
+]);
 
 /** Why a parked issue waits: each reserved area and the issue holding it. */
 export function parkedText(parked: NonNullable<IssueSummary["parked"]>) {
@@ -389,6 +395,39 @@ export function parkedText(parked: NonNullable<IssueSummary["parked"]>) {
   } released.`;
 }
 
+function returnedFromRound(
+  previous: IssueSummary["history"][number] | null,
+): Lane["returnedFrom"] {
+  if (
+    !previous ||
+    previous.outcome !== "continue" ||
+    !previous.next ||
+    previous.next === "feedback"
+  ) {
+    return null;
+  }
+
+  const to = RETURN_TARGETS.get(previous.next);
+
+  return to
+    ? { round: previous.round, to, summary: previous.summary ?? null }
+    : null;
+}
+
+function waitingText(issue: IssueSummary) {
+  if (issue.control === "hold") {
+    return "Held by an operator; the next claim refuses";
+  }
+
+  if (issue.parked) {
+    return parkedText(issue.parked);
+  }
+
+  return issue.status === "pending"
+    ? "Admitted; waiting for its first round to start"
+    : `Waiting for the next round (${issue.route ?? "no route"})`;
+}
+
 /** Lanes for issues with live or pending round work. */
 export function deriveLanes(
   issues: IssueSummary[],
@@ -396,15 +435,19 @@ export function deriveLanes(
   detailErrors: Record<string, string>,
 ): Lane[] {
   return issues
-    .filter(
-      (issue) =>
-        issue.admitted &&
-        (issue.status === "active" ||
+    .flatMap((issue): Lane[] => {
+      if (
+        !issue.admitted ||
+        !(
+          issue.status === "active" ||
           issue.status === "waiting" ||
           issue.status === "pending" ||
-          Boolean(issue.lease?.live)),
-    )
-    .map((issue) => {
+          Boolean(issue.lease?.live)
+        )
+      ) {
+        return [];
+      }
+
       const runId =
         issue.run?.id ?? (issue.lease?.live ? issue.lease.runId : null);
 
@@ -412,41 +455,17 @@ export function deriveLanes(
       const previous = issue.history.at(-1) ?? null;
       const route = issue.run?.route ?? issue.route;
 
-      const returnedFrom =
-        previous &&
-        previous.outcome === "continue" &&
-        previous.next &&
-        RETURN_TARGETS[previous.next] &&
-        previous.next !== "feedback"
-          ? {
-              round: previous.round,
-              to: RETURN_TARGETS[previous.next],
-              summary: previous.summary ?? null,
-            }
-          : null;
-
-      let waiting: string | null = null;
-
-      if (!runId) {
-        waiting =
-          issue.control === "hold"
-            ? "Held by an operator; the next claim refuses"
-            : issue.parked
-              ? parkedText(issue.parked)
-              : issue.status === "pending"
-                ? "Admitted; waiting for its first round to start"
-                : `Waiting for the next round (${issue.route ?? "no route"})`;
-      }
-
-      return {
-        issue,
-        runId,
-        detail,
-        detailError: runId ? (detailErrors[runId] ?? null) : null,
-        steps: runId ? deriveSteps(route, detail) : [],
-        returnedFrom,
-        waiting,
-      };
+      return [
+        {
+          issue,
+          runId,
+          detail,
+          detailError: runId ? (detailErrors[runId] ?? null) : null,
+          steps: runId ? deriveSteps(route, detail) : [],
+          returnedFrom: returnedFromRound(previous),
+          waiting: runId ? null : waitingText(issue),
+        },
+      ];
     })
     .sort((left, right) => left.issue.issue - right.issue.issue);
 }
@@ -460,7 +479,7 @@ export function focusLanes<Entry extends { runId: string | null }>(
   lanes: readonly Entry[],
   limit: number,
   every: boolean,
-): { shown: Entry[]; total: number } {
+) {
   const ordered = [...lanes].sort(
     (left, right) => Number(right.runId !== null) - Number(left.runId !== null),
   );

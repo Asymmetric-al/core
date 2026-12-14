@@ -1138,4 +1138,63 @@ describe("lint scopes through the real root config", () => {
     },
     timeout,
   );
+
+  it(
+    "enforces the 2 rules RS-factory-console cleared from pending.json (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      const seeds = [
+        {
+          rule: "playwright/prefer-to-have-length",
+          file: "apps/factory-console/tests/e2e/have-length.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows.length).toBe(2);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("counts rows", () => {\n  const rows = ["a", "b"];\n\n  expect(rows).toHaveLength(2);\n});\n',
+        },
+        {
+          rule: "react/memo-dependencies",
+          file: "packages/probe/memo-dependencies.tsx",
+          fail: 'import { useCallback } from "react";\n\nexport function useSave(save: () => Promise<number>, done: () => void) {\n  return useCallback(async () => {\n    try {\n      return await save();\n    } finally {\n      done();\n    }\n  }, [save, done]);\n}\n',
+          clean:
+            'import { useCallback } from "react";\n\nexport function useSave(save: () => Promise<number>, done: () => void) {\n  return useCallback(async () => {\n    const value = await save();\n\n    done();\n\n    return value;\n  }, [save, done]);\n}\n',
+        },
+      ];
+
+      const run = (mode: "fail" | "clean") => {
+        for (const item of seeds) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          ["--format", "json", ...seeds.map((item) => item.file)],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const failed = run("fail");
+
+      expect(
+        seeds.map((item) => ({
+          file: item.file,
+          rules: failed.findings
+            .filter((diagnostic) => diagnostic.file === item.file)
+            .map((diagnostic) => diagnostic.rule),
+        })),
+      ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
+      expect(failed.status).toBe(1);
+      expect(run("clean")).toEqual({ status: 0, files: 2, findings: [] });
+    },
+    2 * timeout,
+  );
 });
