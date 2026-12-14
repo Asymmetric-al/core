@@ -37,6 +37,12 @@ const ZERO_ROWS =
 const NET_POSTING =
   "supabase/migrations/20270181010000_al2681_net_initial_receipt_posting.sql";
 
+const RETURNED_GIFT =
+  "supabase/migrations/20270202010000_al2681_returned_gift_closing_state.sql";
+
+const RETURNED_GIFT_ROLLBACK =
+  "supabase/migrations/rollback_20270202010000_al2681_returned_gift_closing_state.sql";
+
 const FINISHERS = [
   "staged_gifts_finish_disputes",
   "staged_gifts_finish_preposted_refunds",
@@ -779,9 +785,12 @@ describe.skipIf(!ADMIN_URL)(
         return { w, s, auto };
       });
 
+      let returnedDowned = false;
       let downed = false;
 
       try {
+        await committed(() => db.query(upOf(RETURNED_GIFT_ROLLBACK)));
+        returnedDowned = true;
         await committed(() => db.query(downOf(NET_POSTING)));
         downed = true;
 
@@ -841,6 +850,10 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         if (downed) {
           await committed(() => db.query(upOf(NET_POSTING)));
+        }
+
+        if (returnedDowned) {
+          await committed(() => db.query(upOf(RETURNED_GIFT)));
         }
 
         await cleanup(w);
