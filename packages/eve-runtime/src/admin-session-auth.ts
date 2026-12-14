@@ -53,7 +53,7 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 function sanitizeEveAuthRequest(request: Request): Request {
   const headers = new Headers(request.headers);
 
-  for (const name of [...headers.keys()]) {
+  for (const name of request.headers.keys()) {
     const lower = name.toLowerCase();
 
     if (
@@ -65,6 +65,18 @@ function sanitizeEveAuthRequest(request: Request): Request {
   }
 
   return new Request(request.url, { method: request.method, headers });
+}
+
+function forbiddenMessage(error: EveRouteAuthError): string {
+  if (error.status === 503) {
+    return "Eve session authorization is unavailable.";
+  }
+
+  if (error.reason === "not_operator") {
+    return "Eve requires a platform operator whose session passed a second factor.";
+  }
+
+  return "The current admin does not own this Eve session.";
 }
 
 export const adminEveRouteAuth: AuthFn = async (request) => {
@@ -137,14 +149,7 @@ export const adminEveRouteAuth: AuthFn = async (request) => {
       });
     }
 
-    throw new ForbiddenError({
-      message:
-        error.status === 503
-          ? "Eve session authorization is unavailable."
-          : error.reason === "not_operator"
-            ? "Eve requires a platform operator whose session passed a second factor."
-            : "The current admin does not own this Eve session.",
-    });
+    throw new ForbiddenError({ message: forbiddenMessage(error) });
   }
 };
 

@@ -274,20 +274,18 @@ export async function resolveSandboxClientContext(input: {
 }) {
   const access = await resolveEveRuntimeDbAccess(input);
 
-  if (!access) {
-    return undefined;
-  }
-
-  if (access.kind === "session") {
+  if (access?.kind === "session") {
     return {
       sessionClient: access.sessionClient,
       tenantId: access.tenantId,
     };
   }
 
-  return {
-    supabaseAdmin: access.supabaseAdmin,
-    tenantId: access.tenantId,
-    workerMode: true,
-  };
+  return access
+    ? {
+        supabaseAdmin: access.supabaseAdmin,
+        tenantId: access.tenantId,
+        workerMode: true,
+      }
+    : undefined;
 }
