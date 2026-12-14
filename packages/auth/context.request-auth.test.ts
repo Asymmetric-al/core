@@ -1,7 +1,8 @@
-import { AuthApiError } from "@supabase/supabase-js";
+import { AuthApiError, createClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  authSessionOf,
   contextCapabilities,
   createAuthContextReader,
   hasContextCapability,
@@ -9,10 +10,12 @@ import {
 } from "./context";
 import type {
   AuthContextPorts,
-  AuthProfileRead,
-  AuthSessionClient,
+  AuthSession,
   RequestCookieJar,
 } from "./context";
+import { readOrganizationNames } from "./organization-names";
+import { createRpcAssignmentReader } from "./principal/reader";
+import type { Database, Json } from "@asym/database/types";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
@@ -40,51 +43,33 @@ function row(
 
 const mocks = {
   connection: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-  getUser: vi.fn<AuthSessionClient["auth"]["getUser"]>(),
-  profile: vi.fn<() => PromiseLike<AuthProfileRead>>(),
-  profileSelect: vi.fn<(columns: string) => void>(),
-  profileFilter: vi.fn<(column: string, value: string) => void>(),
-  rpc: vi.fn<AuthSessionClient["rpc"]>(),
-  createServerClient: vi.fn<AuthContextPorts["createServerClient"]>(),
-  createBearerClient: vi.fn<AuthContextPorts["createClient"]>(),
+  getUser: vi.fn<AuthSession["getUser"]>(),
+  profile: vi.fn<AuthSession["readProfile"]>(),
+  rpc: vi.fn<
+    (
+      fn: "current_user_assignments" | "current_user_organizations",
+    ) => PromiseLike<{ data: Json; error: unknown }>
+  >(),
+  openSession: vi.fn<AuthContextPorts["openSession"]>(),
+  openBearerSession: vi.fn<AuthContextPorts["openBearerSession"]>(),
   network: vi.fn<typeof fetch>(),
   headers: new Map<string, string>(),
 };
 
-function requestClient(): AuthSessionClient {
-  const client = {
-    auth: { getUser: mocks.getUser },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(`unexpected table ${table}`);
-      }
+function requestSession(): AuthSession {
+  const rpcClient = { rpc: mocks.rpc };
 
-      return {
-        select: (columns: string) => {
-          mocks.profileSelect(columns);
-
-          return {
-            eq: (column: string, value: string) => {
-              mocks.profileFilter(column, value);
-
-              return { single: mocks.profile };
-            },
-          };
-        },
-      };
-    },
-    rpc: mocks.rpc,
-    schema: () => {
-      throw new Error("authz is not exposed by the Data API");
-    },
+  return {
+    getUser: mocks.getUser,
+    readProfile: mocks.profile,
+    assignments: createRpcAssignmentReader(rpcClient),
+    readOrganizationNames: async () => await readOrganizationNames(rpcClient),
   };
-
-  return client;
 }
 
-mocks.createServerClient.mockImplementation(requestClient);
+mocks.openSession.mockImplementation(requestSession);
 
-mocks.createBearerClient.mockImplementation(requestClient);
+mocks.openBearerSession.mockImplementation(requestSession);
 
 mocks.network.mockRejectedValue(new Error("a test reached the network"));
 
@@ -98,8 +83,8 @@ const { getAuthContext, getSignedInAssignments } = createAuthContextReader({
     get: (name: string) => mocks.headers.get(name) ?? null,
   }),
   connection: mocks.connection,
-  createServerClient: mocks.createServerClient,
-  createClient: mocks.createBearerClient,
+  openSession: mocks.openSession,
+  openBearerSession: mocks.openBearerSession,
 });
 
 beforeEach(() => {
@@ -148,10 +133,10 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
 
       const result = readSession();
       await vi.waitFor(() => expect(mocks.connection).toHaveBeenCalledOnce());
-      expect(mocks.createServerClient).not.toHaveBeenCalled();
+      expect(mocks.openSession).not.toHaveBeenCalled();
       releaseRequest();
       await result;
-      expect(mocks.createServerClient).toHaveBeenCalledOnce();
+      expect(mocks.openSession).toHaveBeenCalledOnce();
     },
   );
 
@@ -173,14 +158,13 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
     expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
       "current_user_assignments",
     );
-    expect(mocks.profileSelect).toHaveBeenCalledWith("id");
-    expect(mocks.profileFilter).toHaveBeenCalledWith("user_id", USER);
-    expect(mocks.createServerClient).toHaveBeenCalledExactlyOnceWith(
+    expect(mocks.profile).toHaveBeenCalledExactlyOnceWith(USER);
+    expect(mocks.openSession).toHaveBeenCalledExactlyOnceWith(
       "https://example.supabase.co",
       "unit-test-public-key",
       expect.anything(),
     );
-    expect(mocks.createBearerClient).not.toHaveBeenCalled();
+    expect(mocks.openBearerSession).not.toHaveBeenCalled();
     expect(mocks.network).not.toHaveBeenCalled();
   });
 
@@ -384,7 +368,7 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
 
     expect(context.isAuthenticated).toBe(true);
     expect(mocks.getUser).toHaveBeenCalledWith("unit-test-token");
-    expect(mocks.createBearerClient).toHaveBeenCalledWith(
+    expect(mocks.openBearerSession).toHaveBeenCalledWith(
       "https://example.supabase.co",
       "unit-test-public-key",
       expect.objectContaining({
@@ -392,7 +376,7 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
       }),
     );
     expect(mocks.rpc).toHaveBeenCalledOnce();
-    expect(mocks.createServerClient).not.toHaveBeenCalled();
+    expect(mocks.openSession).not.toHaveBeenCalled();
     expect(mocks.network).not.toHaveBeenCalled();
   });
 
@@ -598,7 +582,7 @@ describe("getSignedInAssignments", () => {
 
   function rpcs(
     assignments: ReturnType<typeof row>[],
-    organizations: { data: unknown; error: unknown } = namedOrganizations,
+    organizations: { data: Json; error: unknown } = namedOrganizations,
   ) {
     mocks.rpc.mockImplementation(async (fn) =>
       fn === "current_user_organizations"
@@ -662,5 +646,145 @@ describe("getSignedInAssignments", () => {
     await expect(getSignedInAssignments()).resolves.toEqual({
       kind: "signed_out",
     });
+  });
+});
+
+describe("authSessionOf: the session's reads on Core's generated client", () => {
+  const donor = row(TA, "donor");
+
+  function generatedSession() {
+    const sent: {
+      method: string;
+      href: string;
+      authorization: string | null;
+    }[] = [];
+
+    async function endpoint(
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+
+      sent.push({
+        method: request.method,
+        href: url.href,
+        authorization: request.headers.get("authorization"),
+      });
+
+      switch (url.pathname) {
+        case "/auth/v1/user": {
+          return Response.json({
+            id: USER,
+            email: "donor@example.test",
+            aud: "authenticated",
+            app_metadata: {},
+            user_metadata: {},
+            created_at: "2026-11-17T09:00:00.000000+00:00",
+          });
+        }
+
+        case "/rest/v1/profiles": {
+          return url.searchParams.get("user_id") === `eq.${USER}`
+            ? Response.json({ id: "profile-one" })
+            : Response.json(
+                {
+                  code: "PGRST116",
+                  message: "The result contains 0 rows",
+                  details: null,
+                  hint: null,
+                },
+                { status: 406 },
+              );
+        }
+
+        case "/rest/v1/rpc/current_user_assignments": {
+          return Response.json([donor]);
+        }
+
+        case "/rest/v1/rpc/current_user_organizations": {
+          return Response.json([{ tenant_id: TA, name: "Alpha Mission" }]);
+        }
+
+        default: {
+          throw new Error(`unexpected request ${url.pathname}`);
+        }
+      }
+    }
+
+    const session = authSessionOf(
+      createClient<Database>(
+        "https://example.supabase.co",
+        "unit-test-public-key",
+        {
+          auth: { autoRefreshToken: false, persistSession: false },
+          global: { fetch: endpoint },
+        },
+      ),
+    );
+
+    return { session, sent };
+  }
+
+  it("reads the person's profile by user_id as the one row of profiles", async () => {
+    const { session, sent } = generatedSession();
+
+    await expect(session.readProfile(USER)).resolves.toMatchObject({
+      data: { id: "profile-one" },
+      error: null,
+    });
+
+    const [request] = sent;
+    const url = new URL(request?.href ?? "https://example.supabase.co");
+
+    expect(sent).toHaveLength(1);
+    expect(request?.method).toBe("GET");
+    expect(url.pathname).toBe("/rest/v1/profiles");
+    expect(url.searchParams.get("select")).toBe("id");
+    expect(url.searchParams.get("user_id")).toBe(`eq.${USER}`);
+  });
+
+  it("answers a person with no profile row with the provider's error and no row", async () => {
+    const { session } = generatedSession();
+
+    await expect(
+      session.readProfile("00000000-0000-4000-8000-0000000000ff"),
+    ).resolves.toMatchObject({ data: null, error: { code: "PGRST116" } });
+  });
+
+  it("reads the assignments and the organization names through their RPCs", async () => {
+    const { session, sent } = generatedSession();
+
+    await expect(session.assignments.listActiveAssignments()).resolves.toEqual([
+      donor,
+    ]);
+    await expect(session.readOrganizationNames()).resolves.toEqual(
+      new Map([[TA, "Alpha Mission"]]),
+    );
+    expect(
+      sent.map(({ method, href }) => [method, new URL(href).pathname]),
+    ).toEqual([
+      ["POST", "/rest/v1/rpc/current_user_assignments"],
+      ["POST", "/rest/v1/rpc/current_user_organizations"],
+    ]);
+  });
+
+  it("reads the user of a bearer token from the auth API with that token", async () => {
+    const { session, sent } = generatedSession();
+
+    const answer = await session.getUser("unit-test-token");
+
+    expect(answer.error).toBeNull();
+    expect(answer.data.user).toMatchObject({
+      id: USER,
+      email: "donor@example.test",
+    });
+    expect(sent).toEqual([
+      {
+        method: "GET",
+        href: "https://example.supabase.co/auth/v1/user",
+        authorization: "Bearer unit-test-token",
+      },
+    ]);
   });
 });

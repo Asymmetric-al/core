@@ -1,27 +1,26 @@
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  sessionCookiePolicyForHeaders,
+  sessionSignalOfCookies,
+} from "@asym/database/session-cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createAuthContextReader, scopeRefusedHeaders } from "./context";
-import type {
-  AuthContext,
-  AuthSessionClient,
-  RequestCookieJar,
-} from "./context";
+import type { AuthContext, AuthSession, RequestCookieJar } from "./context";
 import { createE2EAuthCookieValue } from "./e2e-auth";
 import type { E2EAuthMembership } from "./e2e-auth";
 import { selectAssignment } from "./principal/assignment";
+import { createRpcAssignmentReader } from "./principal/reader";
 import { isNameTenantRefused } from "./request-headers";
 import { resolveUserRoleFromDatabase } from "./resolve-user-role";
-import {
-  readDocumentScope,
-  readPortalDocumentScope,
-  readServerNameTenantState,
-} from "./tenant-server";
+import { createTenantServerReader } from "./tenant-server";
+import type { TenantRequestHeaders } from "./tenant-server";
 
 import type { ActiveAssignment } from "./principal/types";
 import type {
   Database,
+  Json,
   MembershipRole,
   StaffSubrole,
 } from "@asym/database/types";
@@ -84,60 +83,47 @@ function asAssignment(r: ReturnType<typeof makeRow>): ActiveAssignment {
   };
 }
 
-const mocks = vi.hoisted(() => {
-  const state = {
-    user: null as { id: string } | null,
-    rows: [] as unknown[],
-    rpcCalls: 0,
-    headers: new Map<string, string>(),
-    headersCalls: 0,
-    headerReads: [] as string[],
-    requestHeaders: () => {
-      state.headersCalls += 1;
+const mocks = {
+  user: null as { id: string } | null,
+  rows: [] as Json[],
+  rpcCalls: 0,
+  headers: new Map<string, string>(),
+  headersCalls: 0,
+  headerReads: [] as string[],
+};
 
-      return {
-        get: (name: string) => {
-          state.headerReads.push(name);
+function requestHeaders(): TenantRequestHeaders {
+  mocks.headersCalls += 1;
 
-          return state.headers.get(name) ?? null;
-        },
-        has: (name: string) => state.headers.has(name),
-      };
-    },
-  };
-
-  return state;
-});
-
-function client(): AuthSessionClient {
   return {
-    auth: {
-      getUser: async () => ({ data: { user: mocks.user }, error: null }),
+    get: (name) => {
+      mocks.headerReads.push(name);
+
+      return mocks.headers.get(name) ?? null;
     },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(table);
-      }
+    has: (name) => mocks.headers.has(name),
+  };
+}
 
-      return {
-        select: () => ({
-          eq: () => ({
-            single: async () => ({
-              data: { id: "profile-donor" },
-              error: null,
-            }),
-          }),
-        }),
-      };
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
+async function sessionSignal(): Promise<string | null> {
+  const policy = sessionCookiePolicyForHeaders(requestHeaders());
 
-      mocks.rpcCalls += 1;
+  return policy ? await sessionSignalOfCookies(policy, []) : null;
+}
 
-      return { data: mocks.rows, error: null };
+function session(): AuthSession {
+  return {
+    getUser: async () => ({ data: { user: mocks.user }, error: null }),
+    readProfile: async () => ({ data: { id: "profile-donor" }, error: null }),
+    assignments: createRpcAssignmentReader({
+      rpc: async () => {
+        mocks.rpcCalls += 1;
+
+        return { data: mocks.rows, error: null };
+      },
+    }),
+    readOrganizationNames: async () => {
+      throw new Error("current_user_organizations");
     },
   };
 }
@@ -175,23 +161,23 @@ function emptyCookieJar(): RequestCookieJar {
   };
 }
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [],
-    get: () => undefined,
-    set: vi.fn(),
-  }),
-  headers: async () => mocks.requestHeaders(),
-}));
+const {
+  readDocumentScope,
+  readPortalDocumentScope,
+  readServerNameTenantState,
+} = createTenantServerReader({
+  headers: async () => requestHeaders(),
+  readSessionSignal: sessionSignal,
+});
 
 const { getAuthContext } = createAuthContextReader({
   cookies: async () => emptyCookieJar(),
-  headers: async () => mocks.requestHeaders(),
+  headers: async () => requestHeaders(),
   connection: async () => {
     await Promise.resolve();
   },
-  createServerClient: client,
-  createClient: client,
+  openSession: session,
+  openBearerSession: session,
 });
 
 function donorRequest(headers: Record<string, string>) {

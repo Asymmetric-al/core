@@ -73,6 +73,7 @@ import type { Capability } from "./capabilities/registry";
 import type {
   ActiveAssignment,
   AssignmentDenyReason,
+  AssignmentReader,
   RoleClass,
 } from "./principal/types";
 import type { RequestScope } from "@asym/database/request-scope-headers";
@@ -142,21 +143,11 @@ export interface AuthProfileRead {
   readonly error: unknown;
 }
 
-export interface AuthSessionClient {
-  readonly auth: {
-    readonly getUser: (jwt?: string) => Promise<AuthUserAnswer>;
-  };
-  readonly from: (table: "profiles") => {
-    readonly select: (columns: "id") => {
-      readonly eq: (
-        column: "user_id",
-        value: string,
-      ) => { readonly single: () => PromiseLike<AuthProfileRead> };
-    };
-  };
-  readonly rpc: (
-    fn: "current_user_assignments" | "current_user_organizations",
-  ) => PromiseLike<{ data: unknown; error: unknown }>;
+export interface AuthSession {
+  readonly getUser: (jwt?: string) => Promise<AuthUserAnswer>;
+  readonly readProfile: (userId: string) => PromiseLike<AuthProfileRead>;
+  readonly assignments: AssignmentReader;
+  readonly readOrganizationNames: () => Promise<ReadonlyMap<string, string>>;
 }
 
 type SessionClientOptions = ReturnType<typeof sessionCookieClient>["options"];
@@ -173,16 +164,16 @@ export interface AuthContextPorts {
   readonly cookies: () => Promise<RequestCookieJar>;
   readonly headers: () => Promise<RequestHeaderReader>;
   readonly connection: () => Promise<void>;
-  readonly createServerClient: (
+  readonly openSession: (
     url: string,
     key: string,
     options: SessionClientOptions,
-  ) => AuthSessionClient;
-  readonly createClient: (
+  ) => AuthSession;
+  readonly openBearerSession: (
     url: string,
     key: string,
     options: BearerClientOptions,
-  ) => AuthSessionClient;
+  ) => AuthSession;
 }
 
 export type SignedInAssignments =
@@ -203,21 +194,14 @@ export interface AuthContextReader {
   readonly getSignedInAssignments: () => Promise<SignedInAssignments>;
 }
 
-function sessionClientOf(client: SupabaseClient<Database>): AuthSessionClient {
+export function authSessionOf(client: SupabaseClient<Database>): AuthSession {
   return {
-    auth: {
-      getUser: async (...jwt: [jwt?: string]) =>
-        await client.auth.getUser(...jwt),
-    },
-    from: (table) => ({
-      select: (columns) => ({
-        eq: (column, value) => ({
-          single: async () =>
-            await client.from(table).select(columns).eq(column, value).single(),
-        }),
-      }),
-    }),
-    rpc: async (fn) => await client.rpc(fn),
+    getUser: async (...jwt: [jwt?: string]) =>
+      await client.auth.getUser(...jwt),
+    readProfile: async (userId) =>
+      await client.from("profiles").select("id").eq("user_id", userId).single(),
+    assignments: createRpcAssignmentReader(client),
+    readOrganizationNames: async () => await readOrganizationNames(client),
   };
 }
 
@@ -227,10 +211,10 @@ const NEXT_REQUEST_PORTS: AuthContextPorts = {
   connection: async () => {
     await connection();
   },
-  createServerClient: (url, key, options) =>
-    sessionClientOf(createServerClient<Database>(url, key, options)),
-  createClient: (url, key, options) =>
-    sessionClientOf(createClient<Database>(url, key, options)),
+  openSession: (url, key, options) =>
+    authSessionOf(createServerClient<Database>(url, key, options)),
+  openBearerSession: (url, key, options) =>
+    authSessionOf(createClient<Database>(url, key, options)),
 };
 
 function bearerClientOptions(token: string): BearerClientOptions {
@@ -285,7 +269,7 @@ function readRequestCookies(
 async function createAuthContextClient(
   ports: AuthContextPorts,
   request?: Request,
-): Promise<AuthSessionClient | null> {
+): Promise<AuthSession | null> {
   const { url, key } = getSupabasePublicConfig();
 
   if (!url || !key) {
@@ -295,7 +279,7 @@ async function createAuthContextClient(
   const bearerToken = getBearerToken(request);
 
   if (bearerToken) {
-    return ports.createClient(url, key, bearerClientOptions(bearerToken));
+    return ports.openBearerSession(url, key, bearerClientOptions(bearerToken));
   }
 
   try {
@@ -311,7 +295,7 @@ async function createAuthContextClient(
       return null;
     }
 
-    return ports.createServerClient(
+    return ports.openSession(
       url,
       key,
       sessionCookieClient(policy, {
@@ -335,7 +319,7 @@ async function createAuthContextClient(
       return null;
     }
 
-    return ports.createServerClient(
+    return ports.openSession(
       url,
       key,
       sessionCookieClient(policy, { getAll: () => requestCookies }).options,
@@ -740,9 +724,9 @@ async function readAuthContext(
   const narrowing = await readAssignmentNarrowing(ports, request, options);
   const { roleClass } = narrowing;
 
-  const supabase = await createAuthContextClient(ports, request);
+  const session = await createAuthContextClient(ports, request);
 
-  if (!supabase) {
+  if (!session) {
     return await resolveUnauthenticatedOrE2EContext(
       ports,
       bearerToken,
@@ -751,7 +735,7 @@ async function readAuthContext(
     );
   }
 
-  const answer = await supabase.auth
+  const answer = await session
     .getUser(bearerToken ?? undefined)
     .catch(rejectedUserRead);
 
@@ -792,11 +776,9 @@ async function readAuthContext(
     assignmentDenial: reason,
   });
 
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("user_id", user.id)
-    .single();
+  const { data: profile, error: profileError } = await session.readProfile(
+    user.id,
+  );
 
   if (Boolean(profileError) || profile === null || !isText(profile.id)) {
     return denied(null, null);
@@ -820,7 +802,7 @@ async function readAuthContext(
 
   const result = await resolveActiveAssignment(
     { ...selection(narrowing, roleClass), userId: user.id },
-    createRpcAssignmentReader(supabase),
+    session.assignments,
   );
 
   if (!result.ok) {
@@ -856,10 +838,10 @@ function unreadNamesAsNull(cause: unknown): null {
 async function readSignedInAssignments(
   ports: AuthContextPorts,
 ): Promise<SignedInAssignments> {
-  const supabase = await createAuthContextClient(ports);
+  const session = await createAuthContextClient(ports);
 
-  const answer = supabase
-    ? await supabase.auth.getUser().catch(rejectedUserRead)
+  const answer = session
+    ? await session.getUser().catch(rejectedUserRead)
     : { data: { user: null }, error: null };
 
   const {
@@ -869,10 +851,10 @@ async function readSignedInAssignments(
 
   const failed = Boolean(error);
 
-  if (supabase && user && !failed) {
+  if (session && user && !failed) {
     const [read, organizationNames] = await Promise.all([
-      readActiveAssignments(user.id, createRpcAssignmentReader(supabase)),
-      readOrganizationNames(supabase).catch(unreadNamesAsNull),
+      readActiveAssignments(user.id, session.assignments),
+      session.readOrganizationNames().catch(unreadNamesAsNull),
     ]);
 
     return read.ok && organizationNames

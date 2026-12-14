@@ -1,4 +1,8 @@
 import {
+  sessionCookiePolicyForHeaders,
+  sessionSignalOfCookies,
+} from "@asym/database/session-cookie";
+import {
   afterAll,
   afterEach,
   beforeEach,
@@ -12,15 +16,17 @@ import { createAuthContextReader } from "./context";
 import type {
   AuthContext,
   AuthContextOptions,
-  AuthSessionClient,
+  AuthSession,
   RequestCookieJar,
 } from "./context";
 import { createE2EAuthCookieValue } from "./e2e-auth";
 import type { E2EAuthMembership } from "./e2e-auth";
-import { readDocumentScope, readServerNameGeneration } from "./tenant-server";
+import { createRpcAssignmentReader } from "./principal/reader";
+import { createTenantServerReader } from "./tenant-server";
+import type { TenantRequestHeaders } from "./tenant-server";
 
 import type { ActiveAssignment } from "./principal/types";
-import type { MembershipRole, StaffSubrole } from "@asym/database/types";
+import type { Json, MembershipRole, StaffSubrole } from "@asym/database/types";
 
 const USER = "00000000-0000-4000-8000-0000000000b1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -93,57 +99,47 @@ const network = vi.hoisted(() => {
   return { reached, fetchSpy };
 });
 
-const mocks = vi.hoisted(() => {
-  const state = {
-    user: null as { id: string } | null,
-    rows: [] as unknown[],
-    rpcCalls: 0,
-    headers: new Map<string, string>(),
-    headersCalls: 0,
-    headersThrow: false,
-    requestHeaders: () => {
-      state.headersCalls += 1;
+const mocks = {
+  user: null as { id: string } | null,
+  rows: [] as Json[],
+  rpcCalls: 0,
+  headers: new Map<string, string>(),
+  headersCalls: 0,
+  headersThrow: false,
+};
 
-      if (state.headersThrow) {
-        throw new Error("outside a request");
-      }
+function requestHeaders(): TenantRequestHeaders {
+  mocks.headersCalls += 1;
 
-      return {
-        get: (name: string) => state.headers.get(name) ?? null,
-        has: (name: string) => state.headers.has(name),
-      };
-    },
-  };
+  if (mocks.headersThrow) {
+    throw new Error("outside a request");
+  }
 
-  return state;
-});
-
-function client(): AuthSessionClient {
   return {
-    auth: {
-      getUser: async () => ({ data: { user: mocks.user }, error: null }),
-    },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(table);
-      }
+    get: (name) => mocks.headers.get(name) ?? null,
+    has: (name) => mocks.headers.has(name),
+  };
+}
 
-      return {
-        select: () => ({
-          eq: () => ({
-            single: async () => ({ data: { id: "profile-p" }, error: null }),
-          }),
-        }),
-      };
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
+async function sessionSignal(): Promise<string | null> {
+  const policy = sessionCookiePolicyForHeaders(requestHeaders());
 
-      mocks.rpcCalls += 1;
+  return policy ? await sessionSignalOfCookies(policy, []) : null;
+}
 
-      return { data: mocks.rows, error: null };
+function session(): AuthSession {
+  return {
+    getUser: async () => ({ data: { user: mocks.user }, error: null }),
+    readProfile: async () => ({ data: { id: "profile-p" }, error: null }),
+    assignments: createRpcAssignmentReader({
+      rpc: async () => {
+        mocks.rpcCalls += 1;
+
+        return { data: mocks.rows, error: null };
+      },
+    }),
+    readOrganizationNames: async () => {
+      throw new Error("current_user_organizations");
     },
   };
 }
@@ -156,23 +152,20 @@ function emptyCookieJar(): RequestCookieJar {
   };
 }
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [],
-    get: () => undefined,
-    set: vi.fn(),
-  }),
-  headers: async () => mocks.requestHeaders(),
-}));
+const { readDocumentScope, readServerNameGeneration } =
+  createTenantServerReader({
+    headers: async () => requestHeaders(),
+    readSessionSignal: sessionSignal,
+  });
 
 const { getAuthContext } = createAuthContextReader({
   cookies: async () => emptyCookieJar(),
-  headers: async () => mocks.requestHeaders(),
+  headers: async () => requestHeaders(),
   connection: async () => {
     await Promise.resolve();
   },
-  createServerClient: client,
-  createClient: client,
+  openSession: session,
+  openBearerSession: session,
 });
 
 class UntrimmedHeaders extends Headers {
