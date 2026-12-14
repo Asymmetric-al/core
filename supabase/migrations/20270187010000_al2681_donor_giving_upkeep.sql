@@ -35,6 +35,13 @@
 -- what keeps a later change from being added to a figure that missed the
 -- writes made while the triggers were gone.
 --
+-- A rebuild that is still open could hold rows this file cannot see. The
+-- lock on the stored table, taken before the triggers are created and bounded
+-- by the same short lock wait, waits for it to end, so its rows are marked
+-- too. A rebuild that starts later waits for this file to commit; it always
+-- writes to the stored table before it reads the ledger, so it then reads
+-- with the triggers in place.
+--
 -- Down drops the triggers, the new functions and their row type, and
 -- restores the reducer and the rebuild from 20270183010000.
 -- Down begins
@@ -997,6 +1004,8 @@ END $$;
 ALTER FUNCTION private.donor_giving_after_successors() OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.donor_giving_after_successors()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+LOCK TABLE private.donor_giving IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TRIGGER posted_gifts_donor_giving
   AFTER INSERT ON public.posted_gifts
