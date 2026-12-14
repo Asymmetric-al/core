@@ -1106,15 +1106,15 @@ describe("lint scopes through the real root config", () => {
 
       const failed = run("fail");
 
-      for (const item of seeds) {
-        expect(
-          failed.findings
-            .filter((finding) => finding.file === item.file)
-            .map((finding) => finding.rule),
-          item.rule,
-        ).toEqual([item.rule]);
-      }
-
+      expect(
+        seeds.map((item) => ({
+          file: item.file,
+          rules: failed.findings
+            .filter((diagnostic) => diagnostic.file === item.file)
+            .map((diagnostic) => diagnostic.rule),
+        })),
+      ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
+      expect(failed.status).toBe(1);
       expect(run("clean")).toEqual({ status: 0, files: 2, findings: [] });
     },
     2 * timeout,
