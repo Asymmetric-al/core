@@ -7,6 +7,7 @@ import type { VariantProps } from "class-variance-authority";
 import { ChevronDownIcon } from "lucide-react";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isCallable } from "../../lib/guards";
 
 import type * as React from "react";
 
@@ -95,7 +96,7 @@ function AccordionContentLayout({
       children: (
         <div
           className={
-            typeof contentClassName === "function"
+            isCallable(contentClassName)
               ? contentClassName(state)
               : contentClassName
           }

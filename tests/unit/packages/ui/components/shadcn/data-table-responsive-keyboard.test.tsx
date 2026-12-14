@@ -39,9 +39,7 @@ const columns: ColumnDef<Gift>[] = [
   },
 ];
 
-function renderTable(
-  props: Partial<DataTableResponsiveProps<Gift, unknown>> = {},
-) {
+function renderTable(props: Partial<DataTableResponsiveProps<Gift>> = {}) {
   const { config, ...rest } = props;
 
   return render(

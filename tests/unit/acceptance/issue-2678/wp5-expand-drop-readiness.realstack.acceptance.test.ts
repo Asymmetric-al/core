@@ -72,6 +72,30 @@ const RETIRED_FOR_CONTRACT_DROP = new Set([
   "public.missionary_workspace_tasks(uuid, uuid)",
 ]);
 
+const WORKER_KEY_RELEASE_12_ROUTINES = new Set([
+  "public.atomic_create_post_with_audit(uuid, uuid, text, jsonb, uuid, text, text, text, text, text, text)",
+  "public.crm_donors_list(uuid)",
+  "public.missionary_activities(uuid, uuid, uuid, uuid[])",
+  "public.missionary_activity_create(uuid, uuid, uuid, uuid, text, text, text, timestamp with time zone)",
+  "public.missionary_follower_request_write(uuid, uuid, uuid, text, uuid, text, text)",
+  "public.missionary_follower_requests(uuid, uuid, uuid)",
+  "public.missionary_owned_tasks(uuid, uuid, uuid)",
+  "public.missionary_task_write(uuid, uuid, uuid, text, uuid, jsonb)",
+  "public.search_crm_donors(uuid, text)",
+  "tenant_guard.add_partner(uuid, uuid, text, text, text, text, text, uuid)",
+  "tenant_guard.save_ministry_update(uuid, uuid, text, text, jsonb, text, text, boolean, timestamp with time zone, boolean)",
+  "tenant_guard.submit_ministry_update(uuid, uuid, text, text, jsonb, text, text, boolean, timestamp with time zone, boolean)",
+  "tenant_guard.write_missionary_task(uuid, text, uuid, jsonb)",
+]);
+
+const WORKER_KEY_TABLES = new Set([
+  "donors",
+  "follower_requests",
+  "follows",
+  "missionary_tasks",
+  "posts",
+]);
+
 const DYNAMIC_SQL_ROUTINES = new Map<
   string,
   { digest: string; reason: string }
@@ -97,9 +121,6 @@ const DYNAMIC_SQL_ROUTINES = new Map<
 const PIN_DIGEST = `md5(concat_ws(E'\\n', p.prosrc, pg_catalog.oidvectortypes(p.proargtypes),
   coalesce(array_to_string(p.proargnames, ','), ''), coalesce(array_to_string(p.proargmodes, ','), ''),
   p.prosecdef::text, coalesce(array_to_string(p.proconfig, ','), '')))`;
-
-const PIN_CHANGED =
-  "A pinned dynamic-SQL routine changed, or one builds SQL from values without a pin: read each named routine again, then update its digest and reason in DYNAMIC_SQL_ROUTINES";
 
 const ROUTINES = `FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
@@ -447,24 +468,64 @@ describe.skipIf(!ADMIN_URL)(
       const rows = await routineDefinitions();
       const schemas = new Set(rows.map((row) => row.name.split(".")[0]));
 
+      const findingsByRoutine = rows.map((row) => ({
+        name: row.name,
+        findings: scanText("function.sql", row.def, { columns }) as {
+          table: string;
+          text?: string;
+          uses?: readonly string[];
+        }[],
+      }));
+
+      const onlyWorkerKeyFindings = (
+        findings: {
+          table: string;
+          text?: string;
+          uses?: readonly string[];
+        }[],
+      ) =>
+        findings.length > 0 &&
+        findings.every(
+          (finding) =>
+            WORKER_KEY_TABLES.has(finding.table) &&
+            !(
+              finding.table === "donors" &&
+              (finding.uses?.some((use) => use.includes("profile_id")) ||
+                /\bprofile_id\b/.test(finding.text ?? ""))
+            ),
+        );
+
       return {
         schemas,
         retired: rows
           .filter((row) => RETIRED_FOR_CONTRACT_DROP.has(row.name))
           .map((row) => row.name)
           .sort(),
-        live: rows
+        workerKey: findingsByRoutine
+          .filter(
+            (row) =>
+              WORKER_KEY_RELEASE_12_ROUTINES.has(row.name) &&
+              onlyWorkerKeyFindings(row.findings),
+          )
+          .map((row) => row.name)
+          .sort(),
+        live: findingsByRoutine
           .filter((row) => !RETIRED_FOR_CONTRACT_DROP.has(row.name))
           .filter(
-            (row) => scanText("function.sql", row.def, { columns }).length > 0,
+            (row) =>
+              row.findings.length > 0 &&
+              !(
+                WORKER_KEY_RELEASE_12_ROUTINES.has(row.name) &&
+                onlyWorkerKeyFindings(row.findings)
+              ),
           )
           .map((row) => row.name)
           .sort(),
       };
     }
 
-    it("no live function or missionaries trigger outside the 16 signatures retired for the contract drop names a dropped column, in any schema, and each retired signature exists exactly (red: 31 functions and 3 triggers still do)", async () => {
-      const { live, retired, schemas } = await liveReaders();
+    it("no live function or missionaries trigger outside the 16 signatures retired for the contract drop and the 13 worker-key overlap/retired signatures names a dropped column, in any schema, and each pinned signature exists exactly (red: 31 functions and 3 triggers still do)", async () => {
+      const { live, retired, schemas, workerKey } = await liveReaders();
 
       for (const schema of [
         "authz",
@@ -479,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(live).toEqual([]);
       expect(retired).toEqual([...RETIRED_FOR_CONTRACT_DROP].sort());
+      expect(workerKey).toEqual([...WORKER_KEY_RELEASE_12_ROUTINES].sort());
 
       const triggers = await db.query<{ tgname: string }>(
         `SELECT t.tgname
@@ -851,6 +913,34 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(reading()).resolves.toEqual([]);
 
+        const workerKeyTriggers = (
+          await db.query<{ table_name: string; name: string; def: string }>(
+            `SELECT DISTINCT c.relname AS table_name, n.nspname || '.' || p.proname AS name,
+                    pg_catalog.pg_get_functiondef(p.oid) AS def
+               FROM pg_catalog.pg_trigger AS t
+               JOIN pg_catalog.pg_class AS c ON c.oid = t.tgrelid
+               JOIN pg_catalog.pg_proc AS p ON p.oid = t.tgfoid
+               JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+              WHERE NOT t.tgisinternal
+                AND t.tgrelid IN (
+                  'public.donors'::regclass,
+                  'public.posts'::regclass,
+                  'public.follows'::regclass,
+                  'public.follower_requests'::regclass,
+                  'public.missionary_tasks'::regclass
+                )`,
+          )
+        ).rows
+          .filter(
+            (row) => triggerRowFindings(row.def, row.table_name).length > 0,
+          )
+          .map((row) => `${row.table_name} ${row.name}`)
+          .sort();
+
+        expect(workerKeyTriggers).toEqual([
+          "posts private.posts_review_on_write",
+        ]);
+
         await db.query(`CREATE FUNCTION private.wp5_planted_row_read() RETURNS trigger LANGUAGE plpgsql AS $$
           BEGIN
             IF NEW.profile_id IS DISTINCT FROM OLD.profile_id THEN RETURN NEW; END IF;
@@ -1167,10 +1257,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const post = await db.query(
-          `INSERT INTO public.posts (tenant_id, missionary_id, ministry_assignment_id, content, visibility, status)
-           VALUES ($1, $2, $3, 'wp5 expand restricted', 'public', 'published')
+          `INSERT INTO public.posts (tenant_id, ministry_assignment_id, content, visibility, status)
+           VALUES ($1, $2, 'wp5 expand restricted', 'public', 'published')
            RETURNING ministry_assignment_id, worker_withheld`,
-          [id.TA, id.UM, id.mA],
+          [id.TA, id.mA],
         );
 
         expect(post.rows).toEqual([

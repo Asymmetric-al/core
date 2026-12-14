@@ -19,22 +19,7 @@ export interface AppIconProps extends React.ComponentPropsWithoutRef<"svg"> {
   strokeWidth?: number;
 }
 
-/**
- * AppIcon abstraction that renders a Lucide icon with optional animation.
- * Animate ONLY the active route icon as per Phase 3 requirements.
- *
- * Falls back gracefully to standard Lucide icons when animation is
- * disabled or the user prefers reduced motion.
- *
- * Motion contract:
- * - Entrance scale starts at 0.96 (not 0.8) per emil-design-eng
- *   ("never animate from scale(0); start nearly there").
- * - Standard tween (duration-standard, ease-out-soft) instead of a
- *   spring — this is a high-frequency surface (admin/missionary
- *   sidebar) that should feel calm, not bouncy.
- * - Reduced motion: keep the same wrapper and render without an entrance.
- */
-export const AppIcon = React.memo(function AppIcon({
+function AppIconView({
   icon: Icon,
   animated = false,
   className,
@@ -73,4 +58,21 @@ export const AppIcon = React.memo(function AppIcon({
       </m.span>
     </LazyMotion>
   );
-});
+}
+
+/**
+ * AppIcon abstraction that renders a Lucide icon with optional animation.
+ * Animate ONLY the active route icon as per Phase 3 requirements.
+ *
+ * Falls back gracefully to standard Lucide icons when animation is
+ * disabled or the user prefers reduced motion.
+ *
+ * Motion contract:
+ * - Entrance scale starts at 0.96 (not 0.8) per emil-design-eng
+ *   ("never animate from scale(0); start nearly there").
+ * - Standard tween (duration-standard, ease-out-soft) instead of a
+ *   spring — this is a high-frequency surface (admin/missionary
+ *   sidebar) that should feel calm, not bouncy.
+ * - Reduced motion: keep the same wrapper and render without an entrance.
+ */
+export const AppIcon = React.memo(AppIconView);

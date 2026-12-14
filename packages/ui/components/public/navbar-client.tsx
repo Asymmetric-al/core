@@ -117,14 +117,13 @@ function MenuBar({
   const [pathname, setPathname] = useState<string | null>(null);
   const inTheBar = navLinks.length <= MOST_LINKS_IN_THE_BAR;
 
-  const currentPage = (href: string) =>
-    pathname === null
-      ? undefined
-      : pathname === href
-        ? "page"
-        : pathname.startsWith(`${href}/`)
-          ? "true"
-          : undefined;
+  const currentPage = (href: string) => {
+    if (pathname === href) {
+      return "page";
+    }
+
+    return pathname?.startsWith(`${href}/`) === true ? "true" : undefined;
+  };
 
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px)");
@@ -206,8 +205,10 @@ function MenuBar({
   );
 }
 
+const NO_NAV_LINKS: readonly NavLink[] = [];
+
 export function NavbarClient({
-  navLinks = [],
+  navLinks = NO_NAV_LINKS,
   homeHref,
   siteName,
   shortName,

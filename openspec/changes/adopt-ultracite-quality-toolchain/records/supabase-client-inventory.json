@@ -369,7 +369,7 @@
   {
     "file": "packages/api/src/admin/contribution-batches/route.ts",
     "scope": "production",
-    "line": 190,
+    "line": 188,
     "column": 1,
     "kind": "wrapper",
     "name": "callerSession",
@@ -378,7 +378,7 @@
   {
     "file": "packages/api/src/admin/contribution-batches/route.ts",
     "scope": "production",
-    "line": 204,
+    "line": 202,
     "column": 10,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -387,19 +387,19 @@
   {
     "file": "packages/api/src/admin/contribution-batches/route.ts",
     "scope": "production",
-    "line": 330,
+    "line": 328,
     "column": 26,
     "kind": "assertion",
     "name": "as { id?: string } | null",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-batches/route.ts:296 from(contribution_operation_batches)"
+      "packages/api/src/admin/contribution-batches/route.ts:294 from(contribution_operation_batches)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-batches/route.ts",
     "scope": "production",
-    "line": 453,
+    "line": 451,
     "column": 21,
     "kind": "call",
     "name": "callerSession",
@@ -408,7 +408,7 @@
   {
     "file": "packages/api/src/admin/contribution-batches/route.ts",
     "scope": "production",
-    "line": 592,
+    "line": 590,
     "column": 19,
     "kind": "call",
     "name": "callerSession",
@@ -438,97 +438,73 @@
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 43,
+    "line": 127,
     "column": 50,
     "kind": "assertion",
     "name": "as T",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:438 rpc(ensure_contribution_approval_sla_notifications)"
+      "packages/api/src/admin/contribution-operations/approval-notifications.ts:522 rpc(ensure_contribution_approval_sla_notifications)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 46,
+    "line": 130,
     "column": 39,
     "kind": "assertion",
     "name": "as T",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:438 rpc(ensure_contribution_approval_sla_notifications)"
+      "packages/api/src/admin/contribution-operations/approval-notifications.ts:522 rpc(ensure_contribution_approval_sla_notifications)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 223,
+    "line": 307,
     "column": 6,
     "kind": "assertion",
     "name": "as ApprovalNotificationSettingsRow | null",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:212 from(contribution_approval_notification_settings)"
+      "packages/api/src/admin/contribution-operations/approval-notifications.ts:296 from(contribution_approval_notification_settings)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 273,
+    "line": 357,
     "column": 6,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:244 from(contribution_approval_notification_preferences)"
+      "packages/api/src/admin/contribution-operations/approval-notifications.ts:328 from(contribution_approval_notification_preferences)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 766,
+    "line": 850,
     "column": 5,
     "kind": "assertion",
     "name": "as { in_app_enabled?: boolean | null; email_enabled?: boolean | null; } | null",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:754 from(contribution_approval_notification_preferences)"
+      "packages/api/src/admin/contribution-operations/approval-notifications.ts:838 from(contribution_approval_notification_preferences)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/approval-notifications.ts",
     "scope": "production",
-    "line": 809,
+    "line": 893,
     "column": 21,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/approval-notifications.ts:787 from(contribution_correction_requests)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/correction-requests.ts",
-    "scope": "production",
-    "line": 170,
-    "column": 20,
-    "kind": "assertion",
-    "name": "as JsonRecord | null",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/correction-requests.ts:126 from(contribution_correction_requests)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/correction-requests.ts",
-    "scope": "production",
-    "line": 216,
-    "column": 6,
-    "kind": "assertion",
-    "name": "as CorrectionApprovalPolicyRow | null",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/correction-requests.ts:201 from(contribution_approval_policies)"
+      "packages/api/src/admin/contribution-operations/approval-notifications.ts:871 from(contribution_correction_requests)"
     ]
   },
   {
@@ -579,93 +555,93 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 241,
+    "line": 169,
+    "column": 6,
+    "kind": "assertion",
+    "name": "as CorrectionApprovalPolicyRow | null",
+    "database": "untyped",
+    "reads": [
+      "packages/api/src/admin/contribution-operations/operations.ts:154 from(contribution_approval_policies)"
+    ]
+  },
+  {
+    "file": "packages/api/src/admin/contribution-operations/operations.ts",
+    "scope": "production",
+    "line": 189,
     "column": 11,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:230 from(contribution_adjustments)"
+      "packages/api/src/admin/contribution-operations/operations.ts:178 from(contribution_adjustments)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 298,
+    "line": 246,
     "column": 24,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:288 from(staged_gift_allocations)"
+      "packages/api/src/admin/contribution-operations/operations.ts:236 from(staged_gift_allocations)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 351,
+    "line": 299,
     "column": 18,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:325 from(funds)"
+      "packages/api/src/admin/contribution-operations/operations.ts:273 from(funds)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 400,
+    "line": 348,
     "column": 38,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:513 from(donation_crm_links)",
-      "packages/api/src/admin/contribution-operations/operations.ts:732 from(donation_crm_links)",
-      "packages/api/src/admin/contribution-operations/operations.ts:755 from(donation_crm_links)"
+      "packages/api/src/admin/contribution-operations/operations.ts:443 from(donation_crm_links)",
+      "packages/api/src/admin/contribution-operations/operations.ts:626 from(donation_crm_links)",
+      "packages/api/src/admin/contribution-operations/operations.ts:649 from(donation_crm_links)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 555,
+    "line": 485,
     "column": 5,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:504 from(contribution_correction_requests)"
+      "packages/api/src/admin/contribution-operations/operations.ts:434 from(contribution_correction_requests)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 612,
+    "line": 520,
     "column": 6,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:599 from(donors)"
+      "packages/api/src/admin/contribution-operations/operations.ts:508 from(profiles)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 621,
-    "column": 6,
-    "kind": "assertion",
-    "name": "as JsonRecord[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:585 from(profiles)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
-    "line": 669,
+    "line": 568,
     "column": 9,
     "kind": "call",
     "name": "asPostedContributionRowsClient",
@@ -674,115 +650,67 @@
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 791,
+    "line": 685,
     "column": 8,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:533 from(donations)"
+      "packages/api/src/admin/contribution-operations/operations.ts:463 from(donations)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 889,
+    "line": 745,
     "column": 19,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:488 from(contribution_operation_audit_events)"
+      "packages/api/src/admin/contribution-operations/operations.ts:418 from(contribution_operation_audit_events)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 896,
+    "line": 752,
     "column": 19,
     "kind": "assertion",
     "name": "as JsonRecord[]",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:497 from(contribution_corrections)"
+      "packages/api/src/admin/contribution-operations/operations.ts:427 from(contribution_corrections)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 1038,
-    "column": 6,
-    "kind": "assertion",
-    "name": "as { id: string }[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:1023 from(*)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
-    "line": 1066,
-    "column": 5,
-    "kind": "assertion",
-    "name": "as { id: string; is_active: boolean | null; public_visibility: string | null; }[]",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:1055 from(funds)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
-    "line": 1174,
+    "line": 849,
     "column": 20,
     "kind": "assertion",
     "name": "as { email?: string | null; do_not_email?: boolean | null; do_not_contact?: boolean | null; } | null",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:1162 from(donors)"
+      "packages/api/src/admin/contribution-operations/operations.ts:837 from(donors)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/operations.ts",
     "scope": "production",
-    "line": 1182,
+    "line": 857,
     "column": 8,
     "kind": "assertion",
     "name": "as TenantReceiptDeliveryPolicyRow | null",
     "database": "untyped",
     "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:1154 from(contribution_receipt_delivery_policies)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
-    "line": 1241,
-    "column": 15,
-    "kind": "assertion",
-    "name": "as Record<string, unknown> | null",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:1228 from(contribution_adjustments)"
-    ]
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/operations.ts",
-    "scope": "production",
-    "line": 1539,
-    "column": 21,
-    "kind": "assertion",
-    "name": "as ApplyAdjustmentLockedRow | null | undefined",
-    "database": "untyped",
-    "reads": [
-      "packages/api/src/admin/contribution-operations/operations.ts:1471 rpc(apply_contribution_adjustment_locked)"
+      "packages/api/src/admin/contribution-operations/operations.ts:829 from(contribution_receipt_delivery_policies)"
     ]
   },
   {
     "file": "packages/api/src/admin/contribution-operations/route.ts",
     "scope": "production",
-    "line": 190,
+    "line": 168,
     "column": 19,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -791,7 +719,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/route.ts",
     "scope": "production",
-    "line": 334,
+    "line": 306,
     "column": 1,
     "kind": "wrapper",
     "name": "resolveCallerSessionForAction",
@@ -800,7 +728,7 @@
   {
     "file": "packages/api/src/admin/contribution-operations/route.ts",
     "scope": "production",
-    "line": 369,
+    "line": 341,
     "column": 31,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -809,17 +737,8 @@
   {
     "file": "packages/api/src/admin/contribution-operations/route.ts",
     "scope": "production",
-    "line": 443,
+    "line": 415,
     "column": 35,
-    "kind": "call",
-    "name": "resolveCallerSessionForAction",
-    "database": "untyped"
-  },
-  {
-    "file": "packages/api/src/admin/contribution-operations/route.ts",
-    "scope": "production",
-    "line": 678,
-    "column": 37,
     "kind": "call",
     "name": "resolveCallerSessionForAction",
     "database": "untyped"
@@ -8074,7 +7993,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 240,
+    "line": 241,
     "column": 24,
     "kind": "factory",
     "name": "createClient",
@@ -8084,19 +8003,19 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 289,
+    "line": 290,
     "column": 23,
     "kind": "assertion",
     "name": "as string",
     "database": "untyped",
     "reads": [
-      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts:253 rpc(current_user_assignments)"
+      "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts:254 rpc(current_user_assignments)"
     ]
   },
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 494,
+    "line": 495,
     "column": 34,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8105,7 +8024,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 901,
+    "line": 902,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8114,7 +8033,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 958,
+    "line": 959,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8123,7 +8042,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 994,
+    "line": 995,
     "column": 28,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8132,7 +8051,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1312,
+    "line": 1313,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8141,7 +8060,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1356,
+    "line": 1357,
     "column": 36,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -8150,7 +8069,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1641,
+    "line": 1642,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -9420,7 +9339,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 898,
+    "line": 899,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9429,7 +9348,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 923,
+    "line": 924,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9438,7 +9357,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3b-receipt.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 983,
+    "line": 984,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -9510,7 +9429,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 955,
+    "line": 909,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -9702,7 +9621,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 474,
+    "line": 462,
     "column": 22,
     "kind": "call",
     "name": "asScopedSession",
@@ -9711,7 +9630,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 506,
+    "line": 494,
     "column": 26,
     "kind": "call",
     "name": "admin",
@@ -9720,7 +9639,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 515,
+    "line": 503,
     "column": 28,
     "kind": "call",
     "name": "admin",
@@ -9729,7 +9648,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 532,
+    "line": 520,
     "column": 28,
     "kind": "call",
     "name": "admin",
@@ -9738,7 +9657,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 588,
+    "line": 576,
     "column": 31,
     "kind": "call",
     "name": "admin",
@@ -9747,7 +9666,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 671,
+    "line": 659,
     "column": 29,
     "kind": "call",
     "name": "admin",
@@ -9756,7 +9675,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 785,
+    "line": 773,
     "column": 31,
     "kind": "call",
     "name": "admin",
@@ -9765,7 +9684,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 964,
+    "line": 952,
     "column": 31,
     "kind": "call",
     "name": "admin",
@@ -9774,7 +9693,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1160,
+    "line": 1148,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -9783,7 +9702,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1184,
+    "line": 1172,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -9792,7 +9711,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1197,
+    "line": 1185,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -9801,7 +9720,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1210,
+    "line": 1198,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -9810,7 +9729,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1220,
+    "line": 1208,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -9819,7 +9738,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1262,
+    "line": 1250,
     "column": 9,
     "kind": "call",
     "name": "admin",
@@ -9828,7 +9747,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1284,
+    "line": 1272,
+    "column": 9,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1285,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -9838,6 +9766,51 @@
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
     "line": 1297,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1316,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1350,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1363,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1379,
+    "column": 24,
+    "kind": "call",
+    "name": "asScopedSession",
+    "database": "untyped"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 1396,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -9846,52 +9819,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1309,
-    "column": 24,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1328,
-    "column": 24,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1362,
-    "column": 24,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1375,
-    "column": 24,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1391,
-    "column": 24,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1408,
+    "line": 1414,
     "column": 9,
     "kind": "call",
     "name": "asScopedSession",
@@ -9900,16 +9828,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1426,
-    "column": 9,
-    "kind": "call",
-    "name": "asScopedSession",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 1435,
+    "line": 1423,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -9918,7 +9837,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1516,
+    "line": 1504,
     "column": 30,
     "kind": "factory",
     "name": "createClient",
@@ -9928,7 +9847,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1528,
+    "line": 1516,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -9937,7 +9856,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1588,
+    "line": 1576,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -9946,7 +9865,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1622,
+    "line": 1610,
     "column": 24,
     "kind": "call",
     "name": "asScopedSession",
@@ -9955,7 +9874,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1728,
+    "line": 1716,
     "column": 26,
     "kind": "call",
     "name": "admin",
@@ -9964,7 +9883,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1731,
+    "line": 1719,
     "column": 25,
     "kind": "call",
     "name": "asScopedSession",
@@ -9973,7 +9892,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1735,
+    "line": 1723,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -9982,7 +9901,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1742,
+    "line": 1730,
     "column": 11,
     "kind": "call",
     "name": "admin",
@@ -9991,7 +9910,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1745,
+    "line": 1733,
     "column": 27,
     "kind": "call",
     "name": "asScopedSession",
@@ -10000,7 +9919,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1942,
+    "line": 1930,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -10009,7 +9928,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-readers.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1991,
+    "line": 1979,
     "column": 26,
     "kind": "call",
     "name": "asScopedSession",
@@ -10766,30 +10685,12 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-action-dependencies.test.ts",
     "scope": "test",
-    "line": 9,
+    "line": 16,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
     "database": "untyped",
     "generic": null
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-adjustment-operations.test.ts",
-    "scope": "test",
-    "line": 332,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-adjustment-operations.test.ts",
-    "scope": "test",
-    "line": 473,
-    "column": 20,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
   },
   {
     "file": "tests/unit/packages/api/admin/contribution-approval-notifications.test.ts",
@@ -11071,339 +10972,9 @@
     "database": "untyped"
   },
   {
-    "file": "tests/unit/packages/api/admin/contribution-correction-closed-funds.test.ts",
-    "scope": "test",
-    "line": 73,
-    "column": 20,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-replay.test.ts",
-    "scope": "test",
-    "line": 56,
-    "column": 20,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-replay.test.ts",
-    "scope": "test",
-    "line": 197,
-    "column": 22,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-replay.test.ts",
-    "scope": "test",
-    "line": 248,
-    "column": 22,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-replay.test.ts",
-    "scope": "test",
-    "line": 271,
-    "column": 24,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-replay.test.ts",
-    "scope": "test",
-    "line": 339,
-    "column": 22,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 240,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 301,
-    "column": 27,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 369,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 417,
-    "column": 32,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 509,
-    "column": 29,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 556,
-    "column": 33,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 645,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 663,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 682,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 740,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 774,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 790,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 812,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 863,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 899,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 914,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 955,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 970,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 990,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1018,
-    "column": 18,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1023,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:1023 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1081,
-    "column": 18,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1085,
-    "column": 25,
-    "kind": "assertion",
-    "name": "as Record<string, unknown>",
-    "database": "untyped",
-    "reads": [
-      "tests/unit/packages/api/admin/contribution-correction-requests.test.ts:1085 from(*)"
-    ]
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1135,
-    "column": 18,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1250,
-    "column": 24,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1267,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1288,
-    "column": 18,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1341,
-    "column": 20,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-requests.test.ts",
-    "scope": "test",
-    "line": 1368,
-    "column": 22,
-    "kind": "call",
-    "name": "createStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-correction-superseded.test.ts",
-    "scope": "test",
-    "line": 32,
-    "column": 27,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 98,
+    "line": 94,
     "column": 1,
     "kind": "wrapper",
     "name": "makeAdminStub",
@@ -11412,7 +10983,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 331,
+    "line": 327,
     "column": 31,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11421,7 +10992,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 435,
+    "line": 431,
     "column": 31,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11430,7 +11001,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 477,
+    "line": 473,
     "column": 45,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11439,7 +11010,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 526,
+    "line": 522,
     "column": 31,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11448,17 +11019,8 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 577,
+    "line": 573,
     "column": 9,
-    "kind": "call",
-    "name": "makeAdminStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
-    "scope": "test",
-    "line": 660,
-    "column": 33,
     "kind": "call",
     "name": "makeAdminStub",
     "database": "untyped"
@@ -11493,7 +11055,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 381,
+    "line": 376,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -11502,7 +11064,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 737,
+    "line": 732,
     "column": 27,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -11511,7 +11073,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 835,
+    "line": 830,
     "column": 1,
     "kind": "wrapper",
     "name": "createCorrectionInsertStub",
@@ -11520,7 +11082,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 886,
+    "line": 881,
     "column": 22,
     "kind": "call",
     "name": "createCorrectionInsertStub",
@@ -11529,7 +11091,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 892,
+    "line": 887,
     "column": 23,
     "kind": "call",
     "name": "createCorrectionInsertStub",
@@ -11538,7 +11100,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-store.test.ts",
     "scope": "test",
-    "line": 911,
+    "line": 906,
     "column": 20,
     "kind": "call",
     "name": "createCorrectionInsertStub",
@@ -11547,7 +11109,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 115,
     "column": 1,
     "kind": "wrapper",
     "name": "makeAdminStub",
@@ -11556,7 +11118,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 631,
+    "line": 641,
     "column": 19,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11565,25 +11127,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 696,
-    "column": 19,
-    "kind": "call",
-    "name": "makeAdminStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
-    "scope": "test",
-    "line": 718,
-    "column": 25,
-    "kind": "call",
-    "name": "makeAdminStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
-    "scope": "test",
-    "line": 786,
+    "line": 752,
     "column": 27,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11592,7 +11136,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 905,
+    "line": 857,
     "column": 27,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11601,7 +11145,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 97,
+    "line": 93,
     "column": 1,
     "kind": "wrapper",
     "name": "makeAdminStub",
@@ -11610,7 +11154,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 394,
+    "line": 390,
     "column": 22,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11619,7 +11163,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 400,
+    "line": 396,
     "column": 22,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11628,7 +11172,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 415,
+    "line": 411,
     "column": 19,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11637,16 +11181,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 560,
-    "column": 19,
-    "kind": "call",
-    "name": "makeAdminStub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
-    "scope": "test",
-    "line": 600,
+    "line": 535,
     "column": 21,
     "kind": "call",
     "name": "makeAdminStub",
@@ -11655,7 +11190,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 71,
+    "line": 69,
     "column": 1,
     "kind": "wrapper",
     "name": "postedReceiptClient",
@@ -11664,7 +11199,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 72,
+    "line": 70,
     "column": 20,
     "kind": "call",
     "name": "stub",
@@ -11673,16 +11208,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 159,
-    "column": 20,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
-    "scope": "test",
-    "line": 306,
+    "line": 254,
     "column": 28,
     "kind": "call",
     "name": "stub",
@@ -11691,7 +11217,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 343,
+    "line": 291,
     "column": 22,
     "kind": "call",
     "name": "postedReceiptClient",
@@ -11700,7 +11226,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 392,
+    "line": 321,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -11709,7 +11235,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 402,
+    "line": 331,
     "column": 20,
     "kind": "call",
     "name": "stub",
@@ -11718,7 +11244,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 492,
+    "line": 421,
     "column": 18,
     "kind": "call",
     "name": "stub",
@@ -11727,7 +11253,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 534,
+    "line": 463,
     "column": 18,
     "kind": "call",
     "name": "stub",
@@ -11736,7 +11262,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 573,
+    "line": 502,
     "column": 28,
     "kind": "call",
     "name": "stub",
@@ -11745,7 +11271,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 587,
+    "line": 516,
     "column": 26,
     "kind": "call",
     "name": "stub",
@@ -11754,7 +11280,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 612,
+    "line": 541,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -11763,7 +11289,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 646,
+    "line": 575,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -11772,7 +11298,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 691,
+    "line": 620,
     "column": 28,
     "kind": "call",
     "name": "postedReceiptClient",
@@ -11781,7 +11307,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-answers.test.ts",
     "scope": "test",
-    "line": 730,
+    "line": 659,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -11790,43 +11316,16 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-receipt-stub.ts",
     "scope": "test",
-    "line": 1264,
+    "line": 1263,
     "column": 1,
     "kind": "wrapper",
     "name": "stub",
     "database": "untyped"
   },
   {
-    "file": "tests/unit/packages/api/admin/contribution-receipt-stub.ts",
-    "scope": "test",
-    "line": 1501,
-    "column": 20,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
     "file": "tests/unit/packages/api/admin/contribution-receipt-worker-names.test.ts",
     "scope": "test",
-    "line": 44,
-    "column": 20,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-receipt-worker-names.test.ts",
-    "scope": "test",
-    "line": 73,
-    "column": 22,
-    "kind": "call",
-    "name": "stub",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/contribution-receipt-worker-names.test.ts",
-    "scope": "test",
-    "line": 119,
+    "line": 14,
     "column": 22,
     "kind": "call",
     "name": "stub",
@@ -12520,7 +12019,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 757,
+    "line": 756,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -12529,7 +12028,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1209,
+    "line": 1208,
     "column": 9,
     "kind": "call",
     "name": "mailClient",

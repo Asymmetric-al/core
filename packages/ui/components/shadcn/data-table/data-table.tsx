@@ -23,15 +23,10 @@ import type {
   DataTableUrlStateConfig,
 } from "./types";
 
-interface DataTableProps<TData extends RowData, TValue> {
-  columns: ColumnDef<TData, TValue>[];
+interface DataTableProps<TData extends RowData> {
+  columns: ColumnDef<TData>[];
   data: TData[];
   filterFields?: DataTableFilterField<TData>[];
-  /**
-   * TanStack column id for toolbar search.
-   * @deprecated Use `searchColumnId`.
-   */
-  searchKey?: string;
   /** TanStack column id for toolbar search (preferred). */
   searchColumnId?: string;
   searchPlaceholder?: string;
@@ -75,12 +70,21 @@ interface DataTableProps<TData extends RowData, TValue> {
   };
 }
 
-export function DataTable<TData extends RowData, TValue>({
+function resolveUrlState(
+  urlState: DataTableUrlStateConfig | boolean | undefined,
+): DataTableUrlStateConfig | undefined {
+  if (urlState === true) {
+    return {};
+  }
+
+  return urlState === false ? undefined : urlState;
+}
+
+export function DataTable<TData extends RowData>({
   urlState,
   ...rest
-}: DataTableProps<TData, TValue>) {
-  const resolvedUrlState =
-    urlState === true ? ({} as DataTableUrlStateConfig) : urlState || undefined;
+}: DataTableProps<TData>) {
+  const resolvedUrlState = resolveUrlState(urlState);
 
   if (resolvedUrlState) {
     return <DataTableBodyWithUrl {...rest} urlState={resolvedUrlState} />;

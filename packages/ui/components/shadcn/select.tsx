@@ -7,6 +7,7 @@ import * as React from "react";
 import { cn } from "@asym/ui/lib/utils";
 
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isCallable } from "../../lib/guards";
 
 // Lets the listbox find the trigger that names it.
 const SelectTriggerContext = React.createContext<{
@@ -60,7 +61,7 @@ function SelectTrigger({
       ref={(element) => {
         trigger?.register(element);
 
-        if (typeof ref === "function") {
+        if (isCallable(ref)) {
           return ref(element);
         }
 
@@ -107,6 +108,42 @@ function nameListboxAfterTrigger(
   } else if (labelledBy) {
     list.setAttribute("aria-labelledby", labelledBy);
   }
+}
+
+function SelectScrollUpButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollUpArrow>) {
+  return (
+    <SelectPrimitive.ScrollUpArrow
+      data-slot="select-scroll-up-button"
+      className={mergeBaseUIClassName(
+        "top-0 z-10 flex w-full cursor-default items-center justify-center bg-popover py-1",
+        className,
+      )}
+      {...props}
+    >
+      <ChevronUpIcon className="size-4" />
+    </SelectPrimitive.ScrollUpArrow>
+  );
+}
+
+function SelectScrollDownButton({
+  className,
+  ...props
+}: React.ComponentProps<typeof SelectPrimitive.ScrollDownArrow>) {
+  return (
+    <SelectPrimitive.ScrollDownArrow
+      data-slot="select-scroll-down-button"
+      className={mergeBaseUIClassName(
+        "bottom-0 z-10 flex w-full cursor-default items-center justify-center bg-popover py-1",
+        className,
+      )}
+      {...props}
+    >
+      <ChevronDownIcon className="size-4" />
+    </SelectPrimitive.ScrollDownArrow>
+  );
 }
 
 function SelectContent({
@@ -232,42 +269,6 @@ function SelectSeparator({
       )}
       {...props}
     />
-  );
-}
-
-function SelectScrollUpButton({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.ScrollUpArrow>) {
-  return (
-    <SelectPrimitive.ScrollUpArrow
-      data-slot="select-scroll-up-button"
-      className={mergeBaseUIClassName(
-        "top-0 z-10 flex w-full cursor-default items-center justify-center bg-popover py-1",
-        className,
-      )}
-      {...props}
-    >
-      <ChevronUpIcon className="size-4" />
-    </SelectPrimitive.ScrollUpArrow>
-  );
-}
-
-function SelectScrollDownButton({
-  className,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.ScrollDownArrow>) {
-  return (
-    <SelectPrimitive.ScrollDownArrow
-      data-slot="select-scroll-down-button"
-      className={mergeBaseUIClassName(
-        "bottom-0 z-10 flex w-full cursor-default items-center justify-center bg-popover py-1",
-        className,
-      )}
-      {...props}
-    >
-      <ChevronDownIcon className="size-4" />
-    </SelectPrimitive.ScrollDownArrow>
   );
 }
 

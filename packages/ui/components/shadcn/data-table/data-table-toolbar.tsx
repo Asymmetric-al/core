@@ -3,6 +3,7 @@
 import { Search, X } from "lucide-react";
 import * as React from "react";
 
+import { isText } from "../../../lib/guards";
 import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "../button";
@@ -29,7 +30,7 @@ const EMPTY_FILTER_FIELDS: DataTableFilterField<unknown>[] = [];
 
 export function DataTableToolbar<TData extends RowData>({
   table,
-  filterFields = EMPTY_FILTER_FIELDS as DataTableFilterField<TData>[],
+  filterFields = EMPTY_FILTER_FIELDS,
   searchKey,
   searchPlaceholder = "Search...",
   enableColumnVisibility = true,
@@ -48,16 +49,16 @@ export function DataTableToolbar<TData extends RowData>({
       sawUrlStatePendingRef.current = true;
     }
   }, [urlStatePending, resetRequested]);
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     if (urlStatePending || !resetRequested) {
-      return;
+      return undefined;
     }
 
     if (sawUrlStatePendingRef.current) {
       sawUrlStatePendingRef.current = false;
       setResetRequested(false);
 
-      return;
+      return undefined;
     }
 
     // Give the parent URL transition one macrotask to publish pending.
@@ -72,6 +73,11 @@ export function DataTableToolbar<TData extends RowData>({
   // v9 removed `table.getState()`; `table.state` is the render-read surface.
   const isFiltered = table.state.columnFilters.length > 0;
 
+  const searchFilter =
+    searchKey === undefined
+      ? undefined
+      : table.getColumn(searchKey)?.getFilterValue();
+
   return (
     <div className={cn("flex flex-col gap-4 py-4", className)}>
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
@@ -81,9 +87,7 @@ export function DataTableToolbar<TData extends RowData>({
             <Input
               aria-label={searchPlaceholder}
               placeholder={searchPlaceholder}
-              value={
-                (table.getColumn(searchKey)?.getFilterValue() as string) ?? ""
-              }
+              value={isText(searchFilter) ? searchFilter : ""}
               onChange={(event) =>
                 table.getColumn(searchKey)?.setFilterValue(event.target.value)
               }

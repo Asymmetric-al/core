@@ -24,11 +24,14 @@ function TextCellEditor<TData extends RowData>({
   multiline = false,
 }: Omit<TextCellProps<TData>, "isEditing"> & { isEditing: true }) {
   const [localValue, setLocalValue] = useState(value ?? "");
-  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
-    inputRef.current?.focus();
-    inputRef.current?.select();
+    const field = textareaRef.current ?? inputRef.current;
+
+    field?.focus();
+    field?.select();
   }, []);
 
   const handleTextChange = useCallback(
@@ -72,7 +75,7 @@ function TextCellEditor<TData extends RowData>({
   if (multiline) {
     return (
       <Textarea
-        ref={inputRef as React.RefObject<HTMLTextAreaElement>}
+        ref={textareaRef}
         aria-label={commonProps["aria-label"]}
         value={commonProps.value}
         onChange={handleTextChange}
@@ -89,7 +92,7 @@ function TextCellEditor<TData extends RowData>({
 
   return (
     <Input
-      ref={inputRef as React.RefObject<HTMLInputElement>}
+      ref={inputRef}
       type="text"
       aria-label={commonProps["aria-label"]}
       value={commonProps.value}

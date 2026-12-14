@@ -34,12 +34,34 @@ import {
   createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
-  filterFns,
+  filterFn_arrHas,
+  filterFn_arrIncludes,
+  filterFn_arrIncludesAll,
+  filterFn_arrIncludesSome,
+  filterFn_between,
+  filterFn_betweenInclusive,
+  filterFn_empty,
+  filterFn_endsWith,
+  filterFn_equals,
+  filterFn_equalsString,
+  filterFn_equalsStringSensitive,
+  filterFn_inDateRange,
+  filterFn_inNumberRange,
+  filterFn_includesString,
+  filterFn_includesStringSensitive,
+  filterFn_notEmpty,
+  filterFn_startsWith,
+  filterFn_weakEquals,
   globalFilteringFeature,
   rowPaginationFeature,
   rowSelectionFeature,
   rowSortingFeature,
-  sortFns,
+  sortFn_alphanumeric,
+  sortFn_alphanumericCaseSensitive,
+  sortFn_basic,
+  sortFn_datetime,
+  sortFn_text,
+  sortFn_textCaseSensitive,
   tableFeatures,
 } from "@tanstack/react-table";
 
@@ -56,6 +78,36 @@ import type {
   RowData,
   TableOptions as TanStackTableOptions,
 } from "@tanstack/react-table";
+
+const builtInFilterFns = {
+  arrIncludes: filterFn_arrIncludes,
+  arrIncludesAll: filterFn_arrIncludesAll,
+  arrHas: filterFn_arrHas,
+  arrIncludesSome: filterFn_arrIncludesSome,
+  between: filterFn_between,
+  betweenInclusive: filterFn_betweenInclusive,
+  empty: filterFn_empty,
+  endsWith: filterFn_endsWith,
+  equals: filterFn_equals,
+  equalsString: filterFn_equalsString,
+  equalsStringSensitive: filterFn_equalsStringSensitive,
+  inDateRange: filterFn_inDateRange,
+  inNumberRange: filterFn_inNumberRange,
+  includesString: filterFn_includesString,
+  includesStringSensitive: filterFn_includesStringSensitive,
+  notEmpty: filterFn_notEmpty,
+  startsWith: filterFn_startsWith,
+  weakEquals: filterFn_weakEquals,
+};
+
+const builtInSortFns = {
+  alphanumeric: sortFn_alphanumeric,
+  alphanumericCaseSensitive: sortFn_alphanumericCaseSensitive,
+  basic: sortFn_basic,
+  datetime: sortFn_datetime,
+  text: sortFn_text,
+  textCaseSensitive: sortFn_textCaseSensitive,
+};
 
 /**
  * The one explicit feature set used by every shared table instance.
@@ -78,7 +130,7 @@ export const dataTableFeatures = tableFeatures({
   facetedUniqueValues: createFacetedUniqueValues(),
   columnFilteringFeature,
   filteredRowModel: createFilteredRowModel(),
-  filterFns,
+  filterFns: builtInFilterFns,
   columnPinningFeature,
   columnResizingFeature,
   columnSizingFeature,
@@ -89,12 +141,17 @@ export const dataTableFeatures = tableFeatures({
   rowSelectionFeature,
   rowSortingFeature,
   sortedRowModel: createSortedRowModel(),
-  sortFns,
+  sortFns: builtInSortFns,
 });
 
 export type SharedTableFeatures = typeof dataTableFeatures;
 
-export { flexRender, useTable, tableFeatures } from "@tanstack/react-table";
+export {
+  flexRender,
+  functionalUpdate,
+  useTable,
+  tableFeatures,
+} from "@tanstack/react-table";
 
 /**
  * Structural type accepted by {@link useSelector}: any TanStack Store atom or
@@ -145,12 +202,10 @@ export {
   createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
-  filterFns,
   globalFilteringFeature,
   rowPaginationFeature,
   rowSelectionFeature,
   rowSortingFeature,
-  sortFns,
 } from "@tanstack/react-table";
 
 /**

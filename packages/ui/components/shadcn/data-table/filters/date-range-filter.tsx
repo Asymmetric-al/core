@@ -41,7 +41,7 @@ export function DateRangeFilter({
   const [open, setOpen] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
 
-  const dateRange: DateRange | undefined = useMemo(() => {
+  const dateRange = useMemo((): DateRange | undefined => {
     if (!value?.from) {
       return undefined;
     }

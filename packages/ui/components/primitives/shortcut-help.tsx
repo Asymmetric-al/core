@@ -91,9 +91,9 @@ export function ShortcutHelp() {
     setOpen(true);
   }, []);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!owner) {
-      return;
+      return undefined;
     }
 
     showMounted = show;

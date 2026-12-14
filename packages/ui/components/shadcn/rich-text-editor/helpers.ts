@@ -5,6 +5,8 @@ import {
 
 import type { JSONContent } from "@tiptap/react";
 
+import { isObjectValue } from "../../../lib/guards";
+
 export {
   isAllowedPostLinkHref,
   normalizePostLinkHref,
@@ -24,6 +26,20 @@ export function isValidUrl(url: string): boolean {
   return isAllowedPostLinkHref(url);
 }
 
+function isTipTapDocument(value: unknown): value is JSONContent {
+  return isObjectValue(value) && "type" in value && value.type === "doc";
+}
+
+function parseTipTapDocument(value: string): JSONContent | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+
+    return isTipTapDocument(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Check whether a stored string is TipTap JSON or legacy plain text / HTML.
  */
@@ -32,17 +48,7 @@ export function isRichText(value: string): boolean {
     return false;
   }
 
-  try {
-    const parsed = JSON.parse(value) as unknown;
-
-    return (
-      parsed !== null &&
-      typeof parsed === "object" &&
-      (parsed as { type?: string }).type === "doc"
-    );
-  } catch {
-    return false;
-  }
+  return parseTipTapDocument(value) !== null;
 }
 
 /**
@@ -54,43 +60,7 @@ export function parseContent(value: string): JSONContent | string {
     return "";
   }
 
-  try {
-    const parsed = JSON.parse(value) as unknown;
-
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      (parsed as { type?: string }).type === "doc"
-    ) {
-      return parsed as JSONContent;
-    }
-  } catch {
-    // Not valid JSON — legacy plain text or HTML
-  }
-
-  return value;
-}
-
-/**
- * Extract plain text from a stored rich-text string.
- * Useful for search indexing, previews, or truncation.
- */
-export function extractPlainText(value: string): string {
-  if (!value) {
-    return "";
-  }
-
-  if (!isRichText(value)) {
-    return value.replaceAll(/<[^>]*>?/gm, "").trim();
-  }
-
-  try {
-    const doc = JSON.parse(value) as JSONContent;
-
-    return extractTextFromNode(doc);
-  } catch {
-    return value;
-  }
+  return parseTipTapDocument(value) ?? value;
 }
 
 function extractTextFromNode(node: JSONContent): string {
@@ -103,6 +73,24 @@ function extractTextFromNode(node: JSONContent): string {
   }
 
   return node.content.map(extractTextFromNode).join("");
+}
+
+/**
+ * Extract plain text from a stored rich-text string.
+ * Useful for search indexing, previews, or truncation.
+ */
+export function extractPlainText(value: string): string {
+  if (!value) {
+    return "";
+  }
+
+  const doc = parseTipTapDocument(value);
+
+  if (doc === null) {
+    return value.replaceAll(/<[^>]*>?/gm, "").trim();
+  }
+
+  return extractTextFromNode(doc);
 }
 
 function docHasImage(node: JSONContent): boolean {
@@ -126,15 +114,10 @@ export function isPostContentEmpty(value: string): boolean {
     return true;
   }
 
-  if (isRichText(value)) {
-    try {
-      const doc = JSON.parse(value) as JSONContent;
-      const text = extractPlainText(value);
+  const doc = parseTipTapDocument(value);
 
-      return text.trim().length === 0 && !docHasImage(doc);
-    } catch {
-      return true;
-    }
+  if (doc !== null) {
+    return extractTextFromNode(doc).trim().length === 0 && !docHasImage(doc);
   }
 
   const plain = value.replaceAll(/<[^>]*>?/gm, "").trim();

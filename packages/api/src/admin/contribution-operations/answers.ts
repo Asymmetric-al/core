@@ -11,12 +11,11 @@ import {
 } from "../contribution-shared/row-schema";
 
 import type { ContributionActionAvailability } from "./action-availability";
-import type { CorrectionChangeLine } from "./correction-request-change";
-import type { ContributionCorrectionRequest } from "./correction-requests";
 import type { ContributionCrmPostState } from "./crm-post-state";
 import type {
   ContributionDetail,
   ContributionDetailInput,
+  CorrectionChangeLine,
 } from "./detail-read-model";
 import type {
   ReceiptDeliveryOption,
@@ -450,10 +449,28 @@ export type ContributionActionAnswer = z.infer<
   typeof contributionActionAnswerSchema
 >;
 
-type StoredCorrectionRequest = Omit<
-  ContributionCorrectionRequest,
-  "actionType"
-> & { actionType: string };
+interface StoredCorrectionRequest {
+  id: string;
+  tenantId: string;
+  donationId: string;
+  actionType: string;
+  payload: Record<string, unknown>;
+  reason: string;
+  requestedByProfileId: string | null;
+  sourceSurface: (typeof CONTRIBUTION_SOURCE_SURFACES)[number];
+  status: "pending" | "approved" | "rejected" | "superseded";
+  expectedRevision: string | null;
+  receiptDeliveryProposal: Record<string, unknown>;
+  decidedByProfileId: string | null;
+  decidedAt: string | null;
+  decisionReason: string | null;
+  appliedAdjustmentId: string | null;
+  approvalTaskId: string | null;
+  followUpTaskId: string | null;
+  lastReminderAt: string | null;
+  escalatedAt: string | null;
+  createdAt: string;
+}
 
 const correctionRequestRecordSchema = z.object({
   id: z.string(),

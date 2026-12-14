@@ -28,53 +28,27 @@ import {
   MetricTileGrid,
 } from "@asym/ui/components/shadcn-studio/blocks/metrics-card-parts";
 
-import type { FC } from "react";
+import type { LabelProps } from "recharts";
 
-type RechartsComponent = FC<Record<string, unknown>>;
+const Bar = dynamic(() => import("recharts").then((mod) => mod.Bar), {
+  ssr: false,
+});
 
-const Bar = dynamic(
-  () =>
-    import("recharts").then((mod) => mod.Bar as unknown as RechartsComponent),
-  {
-    ssr: false,
-  },
-);
+const BarChart = dynamic(() => import("recharts").then((mod) => mod.BarChart), {
+  ssr: false,
+});
 
-const BarChart = dynamic(
-  () =>
-    import("recharts").then(
-      (mod) => mod.BarChart as unknown as RechartsComponent,
-    ),
-  {
-    ssr: false,
-  },
-);
+const PieLabel = dynamic(() => import("recharts").then((mod) => mod.Label), {
+  ssr: false,
+});
 
-const Label = dynamic(
-  () =>
-    import("recharts").then((mod) => mod.Label as unknown as RechartsComponent),
-  {
-    ssr: false,
-  },
-);
+const Pie = dynamic(() => import("recharts").then((mod) => mod.Pie), {
+  ssr: false,
+});
 
-const Pie = dynamic(
-  () =>
-    import("recharts").then((mod) => mod.Pie as unknown as RechartsComponent),
-  {
-    ssr: false,
-  },
-);
-
-const PieChart = dynamic(
-  () =>
-    import("recharts").then(
-      (mod) => mod.PieChart as unknown as RechartsComponent,
-    ),
-  {
-    ssr: false,
-  },
-);
+const PieChart = dynamic(() => import("recharts").then((mod) => mod.PieChart), {
+  ssr: false,
+});
 
 const supportGoalPercentage = 85;
 const totalBars = 24;
@@ -148,6 +122,41 @@ const fundingChartConfig = {
   },
 } satisfies ChartConfig;
 
+function FundingTotalLabel({ viewBox }: LabelProps) {
+  if (
+    viewBox === undefined ||
+    !("cx" in viewBox) ||
+    viewBox.cx === undefined ||
+    viewBox.cy === undefined
+  ) {
+    return null;
+  }
+
+  return (
+    <text
+      x={viewBox.cx}
+      y={viewBox.cy}
+      textAnchor="middle"
+      dominantBaseline="middle"
+    >
+      <tspan
+        x={viewBox.cx}
+        y={viewBox.cy - 12}
+        className="fill-card-foreground text-lg font-medium"
+      >
+        $4,250
+      </tspan>
+      <tspan
+        x={viewBox.cx}
+        y={viewBox.cy + 19}
+        className="fill-muted-foreground text-sm"
+      >
+        Monthly Total
+      </tspan>
+    </text>
+  );
+}
+
 const MissionaryMetricsCard = ({ className }: { className?: string }) => (
   <Card className={className}>
     <CardContent className="space-y-4">
@@ -195,42 +204,7 @@ const MissionaryMetricsCard = ({ className }: { className?: string }) => (
                   outerRadius={75}
                   paddingAngle={2}
                 >
-                  <Label
-                    content={({
-                      viewBox,
-                    }: {
-                      viewBox?: { cx?: number; cy?: number };
-                    }) => {
-                      if (
-                        typeof viewBox?.cx === "number" &&
-                        typeof viewBox?.cy === "number"
-                      ) {
-                        return (
-                          <text
-                            x={viewBox.cx}
-                            y={viewBox.cy}
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                          >
-                            <tspan
-                              x={viewBox.cx}
-                              y={(viewBox.cy || 0) - 12}
-                              className="fill-card-foreground text-lg font-medium"
-                            >
-                              $4,250
-                            </tspan>
-                            <tspan
-                              x={viewBox.cx}
-                              y={(viewBox.cy || 0) + 19}
-                              className="fill-muted-foreground text-sm"
-                            >
-                              Monthly Total
-                            </tspan>
-                          </text>
-                        );
-                      }
-                    }}
-                  />
+                  <PieLabel content={FundingTotalLabel} />
                 </Pie>
               </PieChart>
             </ChartContainer>

@@ -102,7 +102,7 @@ afterEach(() => {
 
 function renderPeopleTable() {
   return render(
-    <DataTable<Person, unknown>
+    <DataTable<Person>
       columns={columns}
       data={people}
       getRowId={(row) => row.id}

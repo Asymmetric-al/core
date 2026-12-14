@@ -36,7 +36,7 @@ function DataGridSelectionCheckbox<TData extends object>({
           checked={row.getIsSelected()}
           indeterminate={row.getIsSomeSelected() && !row.getIsSelected()}
           disabled={!row.getCanSelect()}
-          onCheckedChange={(value) => row.toggleSelected(Boolean(value))}
+          onCheckedChange={(value) => row.toggleSelected(value)}
           // Selection must not bubble into the row's onRowClick handler.
           onClick={(event) => event.stopPropagation()}
           aria-label={label}

@@ -136,8 +136,6 @@ export interface OrganizationChoiceOptions {
   whileChoosing?: () => Promise<void>;
 }
 
-const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
-
 const WEB_STUDIO_PAGE =
   /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
 

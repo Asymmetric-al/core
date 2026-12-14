@@ -17,9 +17,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import * as H from "../issue-492/harness";
 
-/** sha256 of JSON.stringify(capabilityRegistryRows()) after AL-2910, eve.manage held by no bundle (30 capabilities, 75 grants). */
+/** sha256 of JSON.stringify(capabilityRegistryRows()) after AL-2681 retires contributions.retry_crm_post (29 capabilities, 73 grants). */
 const ROWS_SHA =
-  "c9616624a5a5d6114bb30d17c18fb067f2b0caa33fc7566efaf2289f236d2eb4";
+  "2f07c03da689f903e9a5949c3e3935e95be43131f598b814184f4aae58a42fb6";
 
 const UNIT = "tests/unit/auth/capabilities/effective-capabilities.test.ts";
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -198,7 +198,7 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
 });
 
 describe("#2303 criterion 5: freezing changes no output", () => {
-  it("criterion 5: every ROLE_DEFAULT_BUNDLES subject resolves as on develop and capabilityRegistryRows() is byte-identical to develop (D-18, AL-2678 WP5 rest, D-16 ruling on Add Partner item 10: the missionary's partners.add in the bundle missionary_partners makes 29 capabilities and 75 grants; AL-2681, the Eve human commands: eve.manage in tenant_administration makes 30 and 76; D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: eve.manage leaves tenant_administration and no bundle holds it, which makes 30 and 75)", async () => {
+  it("criterion 5: every ROLE_DEFAULT_BUNDLES subject resolves as on develop and capabilityRegistryRows() is byte-identical to develop (D-18, AL-2678 WP5 rest, D-16 ruling on Add Partner item 10: the missionary's partners.add in the bundle missionary_partners makes 29 capabilities and 75 grants; AL-2681, the Eve human commands: eve.manage in tenant_administration makes 30 and 76; D-18, AL-2910 under ADR-0241:24, `tenantAdministrator` grants zero read or write access to Eve governance state: eve.manage leaves tenant_administration and no bundle holds it, which makes 30 and 75; D-18, AL-2681 under ADR-0001, Twenty CRM is retired: contributions.retry_crm_post leaves the registry and finance_staff, which makes 29 and 73)", async () => {
     const { ROLE_DEFAULT_BUNDLES } = await H.load("bundles");
     expect(H.sorted(Object.keys(ROLE_DEFAULT_BUNDLES))).toEqual(
       H.sorted(H.SUBJECTS),

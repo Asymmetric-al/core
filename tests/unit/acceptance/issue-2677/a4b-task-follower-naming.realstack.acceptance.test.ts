@@ -752,11 +752,11 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `INSERT INTO public.donors (id, tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, avatar_url, giving_preferences)
-         VALUES ($1, $5, $6, $10, $12, $14, $15, $16, '{"defaultAnonymousToRecipient": false}'::jsonb),
-                ($2, $5, $7, $10, $12, 'Anonymous Partner Name', 'anon@a4b.test', 'https://cdn.example/anon.png', '{"defaultAnonymousToRecipient": true}'::jsonb),
-                ($3, $5, $8, $10, $12, 'Restricted Partner Name', 'restricted@a4b.test', 'https://cdn.example/restricted.png', '{"defaultAnonymousToRecipient": false}'::jsonb),
-                ($4, $5, $9, $11, $13, $17, $18, $19, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        `INSERT INTO public.donors (id, tenant_id, party_id, ministry_assignment_id, name, email, avatar_url, giving_preferences)
+         VALUES ($1, $5, $6, $10, $12, $13, $14, '{"defaultAnonymousToRecipient": false}'::jsonb),
+                ($2, $5, $7, $10, 'Anonymous Partner Name', 'anon@a4b.test', 'https://cdn.example/anon.png', '{"defaultAnonymousToRecipient": true}'::jsonb),
+                ($3, $5, $8, $10, 'Restricted Partner Name', 'restricted@a4b.test', 'https://cdn.example/restricted.png', '{"defaultAnonymousToRecipient": false}'::jsonb),
+                ($4, $5, $9, $11, $15, $16, $17, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
           id.donorNamed,
           id.donorAnon,
@@ -767,8 +767,6 @@ describe.skipIf(!ADMIN_URL)(
           id.partyAnon,
           id.partyRestricted,
           id.partyOther,
-          id.userA,
-          id.userB,
           id.workerA,
           id.workerB,
           identity.named.name,
@@ -780,13 +778,12 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `INSERT INTO public.missionary_tasks (id, tenant_id, missionary_id, ministry_assignment_id, donor_id, title, description, task_type, status, priority, sort_key, due_date, created_at, updated_at)
-         SELECT t.id, $1, $2, $3, t.donor_id, 'Follow up', 'Same task', 'call', 'pending', 'medium', 1,
+        `INSERT INTO public.missionary_tasks (id, tenant_id, ministry_assignment_id, donor_id, title, description, task_type, status, priority, sort_key, due_date, created_at, updated_at)
+         SELECT t.id, $1, $2, t.donor_id, 'Follow up', 'Same task', 'call', 'pending', 'medium', 1,
                 '2026-12-20T00:00:00Z', '2026-12-01T00:00:00Z', '2026-12-02T00:00:00Z'
-           FROM unnest($4::uuid[], $5::uuid[]) AS t(id, donor_id)`,
+           FROM unnest($3::uuid[], $4::uuid[]) AS t(id, donor_id)`,
         [
           id.tenant,
-          id.userA,
           id.workerA,
           [
             id.taskNamed,
@@ -805,12 +802,11 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
       await db.query(
-        `INSERT INTO public.follower_requests (id, tenant_id, donor_id, missionary_id, ministry_assignment_id, status, access_level, created_at, updated_at)
-         SELECT r.id, $1, r.donor_id, $2, $3, 'pending', 'view', '2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z'
-           FROM unnest($4::uuid[], $5::uuid[]) AS r(id, donor_id)`,
+        `INSERT INTO public.follower_requests (id, tenant_id, donor_id, ministry_assignment_id, status, access_level, created_at, updated_at)
+         SELECT r.id, $1, r.donor_id, $2, 'pending', 'view', '2026-12-03T00:00:00Z', '2026-12-04T00:00:00Z'
+           FROM unnest($3::uuid[], $4::uuid[]) AS r(id, donor_id)`,
         [
           id.tenant,
-          id.userA,
           id.workerA,
           [
             id.requestNamed,

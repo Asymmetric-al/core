@@ -15,7 +15,6 @@ import {
 } from "./approval-policy";
 import { serializeContributionCommand, withCommandPayload } from "./command";
 import {
-  APPROVE_CORRECTION_CAPABILITY,
   REQUEST_CORRECTION_CAPABILITY,
   directContributionCapabilityForAction,
   isProviderGranularContributionAction,
@@ -25,7 +24,6 @@ import { ApiHttpError } from "../../shared/http-errors";
 import type {
   ContributionActionDependencies,
   ContributionActionPolicy,
-  ContributionActionResult,
   ContributionActionType,
   ContributionCorrectionRecordInput,
   ContributionOperationAuditEventInput,
@@ -164,7 +162,7 @@ export function normalizeActionInput<TContribution>(
 export function assertReasonAndConfirmation(
   input: Pick<
     ExecuteContributionActionInput,
-    "reason" | "confirmationToken" | "approvedRequestId" | "command"
+    "reason" | "confirmationToken" | "command"
   >,
   policy: ContributionActionPolicy,
 ) {
@@ -176,10 +174,6 @@ export function assertReasonAndConfirmation(
   }
 
   if (policy.requiresConfirmation && !input.confirmationToken?.trim()) {
-    if (input.approvedRequestId?.trim()) {
-      return;
-    }
-
     throw new ApiHttpError(
       400,
       `A confirmation token is required for ${commandActionType(input)}.`,
@@ -209,35 +203,12 @@ function legacyManageCoversDirectAction(
 }
 
 function hasLegacyDirectActionPermission(
-  input: Pick<
-    ExecuteContributionActionInput,
-    "actorPermissions" | "command" | "approvedRequestId"
-  >,
+  input: Pick<ExecuteContributionActionInput, "actorPermissions" | "command">,
 ): boolean {
   return (
-    !input.approvedRequestId &&
     legacyManageCoversDirectAction(commandActionType(input)) &&
     hasLegacyManagePermission(input)
   );
-}
-
-function assertApprovedRequestCapabilities(
-  input: Pick<ExecuteContributionActionInput, "actorCapabilities" | "command">,
-) {
-  if (!hasActorCapability(input, APPROVE_CORRECTION_CAPABILITY)) {
-    throw new ApiHttpError(
-      403,
-      `Forbidden: requires ${APPROVE_CORRECTION_CAPABILITY}`,
-    );
-  }
-
-  const directCapability = directContributionCapabilityForAction(
-    commandActionType(input),
-  );
-
-  if (!hasActorCapability(input, directCapability)) {
-    throw new ApiHttpError(403, `Forbidden: requires ${directCapability}`);
-  }
 }
 
 export function isApprovalRequestAction(
@@ -249,16 +220,10 @@ export function isApprovalRequestAction(
 export function assertActorPermissions(
   input: Pick<
     ExecuteContributionActionInput,
-    "actorPermissions" | "actorCapabilities" | "command" | "approvedRequestId"
+    "actorPermissions" | "actorCapabilities" | "command"
   >,
   options: { requiresApproval: boolean },
 ) {
-  if (input.approvedRequestId) {
-    assertApprovedRequestCapabilities(input);
-
-    return;
-  }
-
   if (hasLegacyDirectActionPermission(input)) {
     return;
   }
@@ -311,30 +276,10 @@ export function assertActorPermissions(
   throw new ApiHttpError(403, `Forbidden: requires ${directCapability}`);
 }
 
-function assertCanRequestCorrection(input: ExecuteContributionActionInput) {
-  if (
-    hasLegacyManagePermission(input) ||
-    hasActorCapability(input, REQUEST_CORRECTION_CAPABILITY)
-  ) {
-    return;
-  }
-
-  throw new ApiHttpError(
-    403,
-    `Forbidden: requires ${REQUEST_CORRECTION_CAPABILITY}`,
-  );
-}
-
 export function assertCanExecuteDirectly(
   input: ExecuteContributionActionInput,
   capability: string,
 ) {
-  if (input.approvedRequestId) {
-    assertApprovedRequestCapabilities(input);
-
-    return;
-  }
-
   if (hasLegacyDirectActionPermission(input)) {
     return;
   }
@@ -511,50 +456,10 @@ export function requiresCorrectionApproval(
   const approvalPolicy =
     input.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
 
-  return (
-    !input.approvedRequestId &&
-    correctionRequiresApproval({
-      actionType: commandActionType(input),
-      policy: approvalPolicy,
-    })
-  );
-}
-
-export async function applyApprovedCorrectionRequest<TContribution>(
-  input: ExecuteContributionActionInput<TContribution>,
-): Promise<ExecuteContributionActionInput<TContribution>> {
-  if (!input.approvedRequestId) {
-    return input;
-  }
-
-  if (!isApprovalRequestAction(commandActionType(input))) {
-    throw new ApiHttpError(
-      400,
-      "approvedRequestId is only valid for approval-gated contribution actions.",
-    );
-  }
-
-  const validateApprovedCorrectionRequest = requireDependency(
-    input.dependencies,
-    "validateApprovedCorrectionRequest",
-  );
-
-  const approvedRequest = await validateApprovedCorrectionRequest({
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
+  return correctionRequiresApproval({
     actionType: commandActionType(input),
-    approvedRequestId: input.approvedRequestId,
-    actorProfileId: input.actorProfileId,
-    actorCapabilities: input.actorCapabilities,
-    expectedRevision: input.expectedRevision ?? null,
-    requestedPayload: commandPayload(input),
+    policy: approvalPolicy,
   });
-
-  return {
-    ...input,
-    command: withCommandPayload(input.command, approvedRequest.payload),
-    reason: approvedRequest.reason ?? null,
-  };
 }
 
 export function stableSerialize(value: unknown): string {
@@ -606,125 +511,6 @@ function directMutationIdempotencyContext(
   };
 }
 
-function correctionRequestContext(
-  input: ExecuteContributionActionInput,
-  extra: { receiptDeliveryProposal?: Record<string, unknown> | null },
-) {
-  return {
-    actorProfileId: input.actorProfileId,
-    confirmationToken: normalizedToken(input.confirmationToken),
-    expectedRevision: input.expectedRevision ?? null,
-    payload: commandPayload(input),
-    reason: input.reason ?? "",
-    sourceSurface: input.sourceSurface,
-    stagedGiftId: input.stagedGiftId ?? null,
-    receiptDeliveryProposal: extra.receiptDeliveryProposal ?? null,
-  };
-}
-
-export function correctionRequestIdempotencyKey(
-  input: ExecuteContributionActionInput,
-  extra: { receiptDeliveryProposal?: Record<string, unknown> | null },
-): string {
-  const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
-
-  if (explicitIdempotencyKey) {
-    return explicitIdempotencyKey;
-  }
-
-  const requestContext = correctionRequestContext(input, extra);
-
-  const fingerprintLabel = normalizedToken(input.confirmationToken)
-    ? "confirmation"
-    : "context";
-
-  return [
-    "correction-request",
-    input.tenantId,
-    input.contributionId,
-    commandActionType(input),
-    `${fingerprintLabel}-${stableFingerprint(requestContext)}`,
-  ].join("/");
-}
-
-export async function createPendingCorrectionRequest<TContribution>(
-  input: ExecuteContributionActionInput<TContribution>,
-  extra: {
-    receiptDeliveryProposal?: Record<string, unknown> | null;
-    legacyIdempotencyKey?: string | null;
-  } = {},
-): Promise<ContributionActionResult<TContribution>> {
-  assertCanRequestCorrection(input);
-
-  const rawPayload = commandPayload(input);
-  const { receiptDelivery: ignoredReceiptDelivery, ...payload } = rawPayload;
-
-  const requestInput: ExecuteContributionActionInput<TContribution> = {
-    ...input,
-    command: withCommandPayload(input.command, payload),
-  };
-
-  const createCorrectionRequest = requireDependency(
-    input.dependencies,
-    "createCorrectionRequest",
-  );
-
-  const { legacyIdempotencyKey: explicitLegacyKey, ...requestExtra } = extra;
-
-  const idempotencyKey = correctionRequestIdempotencyKey(
-    requestInput,
-    requestExtra,
-  );
-
-  const legacyIdempotencyKey =
-    explicitLegacyKey === undefined
-      ? !normalizedToken(input.idempotencyKey) &&
-        ignoredReceiptDelivery !== undefined
-        ? correctionRequestIdempotencyKey(
-            {
-              ...input,
-              command: withCommandPayload(input.command, rawPayload),
-            },
-            { receiptDeliveryProposal: null },
-          )
-        : null
-      : explicitLegacyKey;
-
-  const correctionRequestId = await createCorrectionRequest({
-    tenantId: input.tenantId,
-    contributionId: input.contributionId,
-    actionType: commandActionType(input),
-    payload,
-    reason: input.reason ?? "",
-    requestedByProfileId: input.actorProfileId,
-    sourceSurface: input.sourceSurface,
-    expectedRevision: input.expectedRevision ?? null,
-    idempotencyKey,
-    ...(legacyIdempotencyKey && legacyIdempotencyKey !== idempotencyKey
-      ? { legacyIdempotencyKey }
-      : {}),
-    ...requestExtra,
-  });
-
-  const auditEventId = await appendAuditEvent(
-    input,
-    auditInput(input, {
-      downstreamEffects: {
-        correctionRequestId,
-        approvalStatus: "pending_approval",
-      },
-    }),
-  );
-
-  return {
-    canonicalContribution: await loadCanonicalContribution(input),
-    auditEventId,
-    correctionRequestId,
-    approvalStatus: "pending_approval",
-    taskIds: [],
-  };
-}
-
 export function providerIdempotencyKey(
   input: ExecuteContributionActionInput,
 ): string {
@@ -734,58 +520,9 @@ export function providerIdempotencyKey(
     return explicitIdempotencyKey;
   }
 
-  const approvedRequestId = normalizedToken(input.approvedRequestId);
-
-  if (approvedRequestId) {
-    return [
-      "approved-contribution-action",
-      input.tenantId,
-      input.contributionId,
-      commandActionType(input),
-      approvedRequestId,
-    ].join("/");
-  }
-
   if (normalizedToken(input.confirmationToken)) {
     return [
       "contribution-action",
-      input.tenantId,
-      input.contributionId,
-      commandActionType(input),
-      `confirmation-${stableFingerprint(directMutationIdempotencyContext(input))}`,
-    ].join("/");
-  }
-
-  throw new ApiHttpError(
-    400,
-    `An idempotency key is required for ${commandActionType(input)}.`,
-  );
-}
-
-export function correctionIdempotencyKey(
-  input: ExecuteContributionActionInput,
-): string {
-  const explicitIdempotencyKey = normalizedToken(input.idempotencyKey);
-
-  if (explicitIdempotencyKey) {
-    return explicitIdempotencyKey;
-  }
-
-  const approvedRequestId = normalizedToken(input.approvedRequestId);
-
-  if (approvedRequestId) {
-    return [
-      "approved-correction",
-      input.tenantId,
-      input.contributionId,
-      commandActionType(input),
-      approvedRequestId,
-    ].join("/");
-  }
-
-  if (normalizedToken(input.confirmationToken)) {
-    return [
-      "correction",
       input.tenantId,
       input.contributionId,
       commandActionType(input),

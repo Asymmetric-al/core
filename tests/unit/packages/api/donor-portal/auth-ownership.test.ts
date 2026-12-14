@@ -81,22 +81,6 @@ function createQueryMock<T>(result: QueryResult<T>) {
   return query;
 }
 
-function createUpdateMock<T>(result: QueryResult<T>) {
-  const query: {
-    update: ReturnType<typeof vi.fn>;
-    eq: ReturnType<typeof vi.fn>;
-    then?: PromiseLike<QueryResult<T>>["then"];
-  } = {
-    update: vi.fn(() => query),
-    eq: vi.fn(() => query),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
-
-  return query;
-}
-
 function request(path = "/api/donor/portal") {
   return new Request(`https://donor.example.test${path}`, {
     headers: { authorization: "Bearer test-token" },

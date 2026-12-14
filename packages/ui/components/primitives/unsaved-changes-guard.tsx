@@ -68,9 +68,9 @@ export function UnsavedChangesGuard({
 
   const leaving = React.useRef(false);
 
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     if (!when) {
-      return;
+      return undefined;
     }
 
     const holdNavigation = (event: MouseEvent) => {

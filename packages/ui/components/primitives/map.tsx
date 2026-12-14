@@ -16,10 +16,12 @@ import {
   useReducer,
   useCallback,
 } from "react";
-import type { MutableRefObject, ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@asym/ui/lib/utils";
+
+import { runDetached } from "../../lib/detached";
 
 const mapOverlayPositions = {
   "top-left": "top-4 left-4",
@@ -130,7 +132,7 @@ function InitializationFailed() {
   );
 }
 
-function isGpuInitializationError(error: unknown): boolean {
+function isGpuInitializationError(error: unknown): error is Error {
   return (
     error instanceof maplibregl.GPUInitializationError ||
     (error instanceof Error && error.name === "GPUInitializationError")
@@ -200,9 +202,9 @@ export function Map({
     onClickRef.current = onClick;
   }, [onClick]);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (hasInitializedRef.current || !containerRef.current) {
-      return;
+      return undefined;
     }
 
     const currentTheme = resolvedTheme === "dark" ? "dark" : "light";
@@ -277,6 +279,8 @@ export function Map({
       );
       mapInstanceRef.current = null;
       dispatchMap({ type: "failed" });
+
+      return undefined;
     }
   }, [center, darkStyle, initialViewState, lightStyle, resolvedTheme, zoom]);
 
@@ -311,17 +315,21 @@ export function Map({
     }
   }, [center, zoom, mapLoaded]);
 
+  let mapStatus: ReactNode = null;
+
+  if (mapState.initializationFailed) {
+    mapStatus = <InitializationFailed />;
+  } else if (!mapLoaded) {
+    mapStatus = <Loader />;
+  }
+
   return (
     <MapContext.Provider value={mapState}>
       <div
         ref={containerRef}
         className={cn("bg-muted relative h-full min-h-100 w-full", className)}
       >
-        {mapState.initializationFailed ? (
-          <InitializationFailed />
-        ) : mapLoaded ? null : (
-          <Loader />
-        )}
+        {mapStatus}
         {mapLoaded && children}
       </div>
     </MapContext.Provider>
@@ -329,7 +337,7 @@ export function Map({
 }
 
 type MarkerContextValue = {
-  markerRef: MutableRefObject<maplibregl.Marker | null>;
+  markerRef: RefObject<maplibregl.Marker | null>;
   element: HTMLDivElement | null;
 };
 
@@ -394,9 +402,9 @@ export function MapMarker({
 
   // Keyboard reach: a labelled, clickable marker is a button in the tab order.
   const keyboardLabel = onClick ? label : undefined;
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!markerElement) {
-      return;
+      return undefined;
     }
 
     if (!keyboardLabel) {
@@ -404,7 +412,7 @@ export function MapMarker({
       markerElement.removeAttribute("tabindex");
       markerElement.removeAttribute("aria-label");
 
-      return;
+      return undefined;
     }
 
     markerElement.setAttribute("role", "button");
@@ -426,9 +434,9 @@ export function MapMarker({
     return () => markerElement.removeEventListener("keydown", handleKeyDown);
   }, [keyboardLabel, markerElement]);
 
-  useLayoutEffect(() => {
+  useLayoutEffect((): (() => void) | undefined => {
     if (!isLoaded || !map || !markerElement) {
-      return;
+      return undefined;
     }
 
     const handleMarkerClick = (event: MouseEvent) => {
@@ -529,11 +537,11 @@ export function MarkerPopup({
     return document.createElement("div");
   }, []);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     const marker = markerRef.current;
 
     if (!marker || !container) {
-      return;
+      return undefined;
     }
 
     const popup = new maplibregl.Popup({
@@ -737,15 +745,22 @@ export function MapControls({
 }) {
   const { map, isLoaded } = useMap();
 
-  const handleZoomIn = useCallback(() => map?.zoomIn(), [map]);
-  const handleZoomOut = useCallback(() => map?.zoomOut(), [map]);
+  const handleZoomIn = useCallback(() => {
+    map?.zoomIn();
+  }, [map]);
+
+  const handleZoomOut = useCallback(() => {
+    map?.zoomOut();
+  }, [map]);
 
   const handleGeolocate = useCallback(() => {
-    if (!navigator.geolocation || !map) {
+    const geolocation: Geolocation | undefined = navigator.geolocation;
+
+    if (geolocation === undefined || !map) {
       return;
     }
 
-    navigator.geolocation.getCurrentPosition((pos) => {
+    geolocation.getCurrentPosition((pos) => {
       map.flyTo({
         center: [pos.coords.longitude, pos.coords.latitude],
         zoom: 14,
@@ -761,12 +776,12 @@ export function MapControls({
     }
 
     if (document.fullscreenElement) {
-      document.exitFullscreen();
+      runDetached(document.exitFullscreen());
 
       return;
     }
 
-    el.requestFullscreen();
+    runDetached(el.requestFullscreen());
   }, [map]);
 
   if (!isLoaded || !map) {

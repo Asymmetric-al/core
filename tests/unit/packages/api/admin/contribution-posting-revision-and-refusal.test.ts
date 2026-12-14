@@ -48,10 +48,7 @@ import { executeContributionAction } from "../../../../../packages/api/src/admin
 import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
-import {
-  POST,
-  POST_CORRECTION_REQUEST_DECISION,
-} from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -63,7 +60,6 @@ const OLD_DONOR_ID = "44444444-4444-4444-8444-444444444444";
 const NEW_DONOR_ID = "55555555-5555-4555-8555-555555555555";
 const PROFILE_ID = "66666666-6666-4666-8666-666666666666";
 const USER_ID = "77777777-7777-4777-8777-777777777777";
-const REQUEST_ID = "88888888-8888-4888-8888-888888888888";
 const IDEMPOTENCY_KEY = "99999999-9999-4999-8999-999999999999";
 const PAGE_UPDATED_AT = "2026-12-01T07:00:00.000000+00:00";
 const FRESH_DB_UPDATED_AT = "2026-12-01T07:05:00.000000+00:00";
@@ -532,67 +528,6 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     ).rejects.toMatchObject({ status: 409 });
 
     expect(relinkSpy).not.toHaveBeenCalled();
-  });
-
-  it("K4: refuses approving a donor_relink request through POST_CORRECTION_REQUEST_DECISION with 501 and never calls relink_staged_gift_donor", async () => {
-    const pendingRequest = {
-      id: REQUEST_ID,
-      tenant_id: TENANT_ID,
-      donation_id: DONATION_ID,
-      action_type: "donor_relink",
-      status: "pending",
-      payload: { donorId: NEW_DONOR_ID },
-      reason: "Merged duplicate donor",
-      requested_by_profile_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-      decided_by_profile_id: null,
-      decided_at: null,
-      decision_reason: null,
-      source_surface: "contribution_hub",
-      expected_revision: null,
-      idempotency_key: "req-idem-r2",
-      applied_adjustment_id: null,
-      follow_up_task_id: null,
-      receipt_delivery_proposal: null,
-      created_at: "2026-12-01T07:02:00.000Z",
-      updated_at: "2026-12-01T07:02:00.000Z",
-    };
-
-    const admin = makeAdminStub({
-      stagedUpdatedAt: FRESH_DB_UPDATED_AT,
-      pendingRequest,
-    });
-
-    const rpc = vi.fn().mockResolvedValue({
-      data: null,
-      error: { code: "40001", message: "staged_gift_stale_revision" },
-    });
-
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc });
-
-    const response = await POST_CORRECTION_REQUEST_DECISION(
-      new NextRequest(
-        `http://localhost/api/admin/contribution-operations/correction-requests/${REQUEST_ID}/decision`,
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            authorization: "Bearer caller-jwt",
-          },
-          body: JSON.stringify({
-            decision: "approve",
-            reason: "Approved donor merge",
-            expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
-          }),
-        },
-      ),
-      { params: Promise.resolve({ requestId: REQUEST_ID }) },
-    );
-
-    expect(response.status).toBe(501);
-    const body = (await response.json()) as { error?: string };
-    expect(body.error).toMatch(/not supported/i);
-    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5)", async () => {

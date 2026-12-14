@@ -25,15 +25,10 @@ import type {
   DataTableUrlStateConfig,
 } from "./types";
 
-interface DataTableWrapperProps<TData extends RowData, TValue> {
-  columns: ColumnDef<TData, TValue>[];
+interface DataTableWrapperProps<TData extends RowData> {
+  columns: ColumnDef<TData>[];
   data: TData[];
   filterFields?: DataTableFilterField<TData>[];
-  /**
-   * TanStack column id for toolbar search.
-   * @deprecated Use `searchColumnId`.
-   */
-  searchKey?: string;
   searchColumnId?: string;
   searchPlaceholder?: string;
   config?: DataTableConfig;
@@ -64,11 +59,10 @@ interface DataTableWrapperProps<TData extends RowData, TValue> {
   devtoolsKey?: string;
 }
 
-export function DataTableWrapper<TData extends RowData, TValue>({
+export function DataTableWrapper<TData extends RowData>({
   columns,
   data,
   filterFields,
-  searchKey,
   searchColumnId,
   searchPlaceholder,
   config,
@@ -87,7 +81,7 @@ export function DataTableWrapper<TData extends RowData, TValue>({
   tableClassName,
   toolbar,
   devtoolsKey,
-}: DataTableWrapperProps<TData, TValue>) {
+}: DataTableWrapperProps<TData>) {
   if (isError) {
     return (
       <div
@@ -136,10 +130,15 @@ export function DataTableWrapper<TData extends RowData, TValue>({
     ...config,
   };
 
+  const hasEmptyIcon = Boolean(emptyState?.icon);
+  const hasEmptyAction = Boolean(emptyState?.action);
+
   const customEmptyState = emptyState ? (
     <Empty className="py-20">
       <EmptyHeader>
-        <EmptyMedia variant="icon">{emptyState.icon || <Inbox />}</EmptyMedia>
+        <EmptyMedia variant="icon">
+          {hasEmptyIcon ? emptyState.icon : <Inbox />}
+        </EmptyMedia>
         <EmptyTitle className="text-foreground font-semibold uppercase tracking-widest">
           {emptyState.title || "No data found"}
         </EmptyTitle>
@@ -148,7 +147,7 @@ export function DataTableWrapper<TData extends RowData, TValue>({
             "There are no items to display at this time."}
         </EmptyDescription>
       </EmptyHeader>
-      {emptyState.action && <div className="mt-2">{emptyState.action}</div>}
+      {hasEmptyAction && <div className="mt-2">{emptyState.action}</div>}
     </Empty>
   ) : undefined;
 
@@ -158,7 +157,6 @@ export function DataTableWrapper<TData extends RowData, TValue>({
         columns={columns}
         data={data}
         filterFields={filterFields}
-        searchKey={searchKey}
         searchColumnId={searchColumnId}
         searchPlaceholder={searchPlaceholder}
         config={responsiveConfig}

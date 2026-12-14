@@ -19,7 +19,6 @@ import {
   resetOnMode,
   SITE_A,
   TA,
-  TB,
   UNKNOWN,
   USER_D,
 } from "./fixtures";

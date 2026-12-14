@@ -21,6 +21,7 @@ import {
   areDataTableChromeActionsEqual,
   EMPTY_TABLE_SELECTION_SOURCE,
   getTableSliceAtoms,
+  useStableChromeProps,
 } from "./data-table-chrome-memo";
 import { useSelector } from "./tanstack";
 
@@ -161,20 +162,28 @@ function DataTableActionBarImpl<TData extends RowData>({
   );
 }
 
-const MemoizedDataTableActionBar = React.memo(
-  DataTableActionBarImpl,
-  (previous, next) =>
+function areActionBarPropsEqual<TData extends RowData>(
+  previous: DataTableActionBarProps<TData>,
+  next: DataTableActionBarProps<TData>,
+): boolean {
+  return (
     areChromeTablePropsInterchangeable(previous.table, next.table) &&
     areDataTableChromeActionsEqual(previous.actions, next.actions) &&
-    previous.className === next.className,
-);
+    previous.className === next.className
+  );
+}
 
 /**
  * Memoized with a table-aware comparator (v9's `useTable` returns a fresh
  * wrapper object every parent render) so the bar only re-renders when row
  * selection — the one state slice it subscribes to — actually changes. The
- * cast restores the generic call signature `React.memo` erases; the public
- * props are unchanged.
+ * rendered element is kept while the comparator holds, so the generic props
+ * stay typed end to end.
  */
-export const DataTableActionBar =
-  MemoizedDataTableActionBar as typeof DataTableActionBarImpl;
+export function DataTableActionBar<TData extends RowData>(
+  props: DataTableActionBarProps<TData>,
+) {
+  const stable = useStableChromeProps(props, areActionBarPropsEqual);
+
+  return React.useMemo(() => <DataTableActionBarImpl {...stable} />, [stable]);
+}
