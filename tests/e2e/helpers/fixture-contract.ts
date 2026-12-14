@@ -15,7 +15,7 @@ export const CMS_FIXTURE_CONTRACT: FixtureContract = {
     "a reachable, migrated Payload database seeded with the CMS fixtures and their Web Studio proof user",
 };
 
-type SetupSkipper = { skip(condition: boolean, description: string): void };
+type SetupSkipper = { skip: (condition: boolean, description: string) => void };
 
 type SetupEnv = Readonly<Record<string, string | undefined>>;
 

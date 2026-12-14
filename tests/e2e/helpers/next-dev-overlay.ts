@@ -13,10 +13,12 @@ export async function hideNextDevOverlay(context: BrowserContext) {
     style.textContent = "nextjs-portal { display: none !important; }";
     const add = () => document.head.append(style);
 
-    if (document.head) {
-      add();
-    } else {
+    const head: HTMLHeadElement | null = document.head;
+
+    if (head === null) {
       document.addEventListener("DOMContentLoaded", add, { once: true });
+    } else {
+      add();
     }
   });
 }

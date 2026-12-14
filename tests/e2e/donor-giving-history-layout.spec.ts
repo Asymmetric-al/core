@@ -1,11 +1,59 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
+interface HistoryLayoutDonation {
+  id: string;
+  date: string;
+  amount: number;
+  status: string;
+  type: string;
+  method: string;
+  designation: {
+    name: string;
+    type: string;
+    avatarUrl: null;
+  };
+  fund: null;
+  missionary: null;
+  receiptFile?: {
+    state: string;
+    url: string;
+  };
+}
+
+function createDeferred() {
+  let resolveDeferred!: () => void;
+
+  const promise = new Promise<void>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
+
+async function ensureDonorSession(page: Page, storageState: unknown) {
+  if (
+    storageState === undefined ||
+    storageState === null ||
+    storageState === ""
+  ) {
+    const { ok, status } = await installDemoSessionInBrowser(page, "donor");
+    expect(ok, `donor demo session failed with status ${status}`).toBeTruthy();
+  }
+}
+
 const year = new Date().getFullYear();
 
-const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
-  (status, index) => ({
+const donations: HistoryLayoutDonation[] = [
+  "Paid",
+  "Received",
+  "Processing",
+  "Failed",
+  "Refunded",
+].map((status, index) => {
+  const donation: HistoryLayoutDonation = {
     id: `history-layout-gift-${index}`,
     date: `${year}-01-15T10:00:00`,
     amount: index === 0 ? 1234.56 : 25,
@@ -19,16 +67,17 @@ const donations = ["Paid", "Received", "Processing", "Failed", "Refunded"].map(
     },
     fund: null,
     missionary: null,
-    ...(status === "Paid"
-      ? {
-          receiptFile: {
-            state: "ready",
-            url: `/api/donor/receipt-files/history-layout-gift-${index}`,
-          },
-        }
-      : {}),
-  }),
-);
+  };
+
+  if (status === "Paid") {
+    donation.receiptFile = {
+      state: "ready",
+      url: `/api/donor/receipt-files/history-layout-gift-${index}`,
+    };
+  }
+
+  return donation;
+});
 
 for (const viewport of [
   { width: 390, height: 844, mobile: true },
@@ -47,15 +96,9 @@ for (const viewport of [
         height: viewport.height,
       });
 
-      if (!storageState) {
-        const { ok, status } = await installDemoSessionInBrowser(page, "donor");
-        expect(
-          ok,
-          `donor demo session failed with status ${status}`,
-        ).toBeTruthy();
-      }
+      await ensureDonorSession(page, storageState);
 
-      const gifts = Promise.withResolvers<void>();
+      const gifts = createDeferred();
       await page.route("**/api/donor/portal", async (route) => {
         await gifts.promise;
         await route.fulfill({

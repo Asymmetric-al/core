@@ -6,13 +6,15 @@ import {
 import type {
   APIResponse,
   BrowserContext,
+  Dialog,
   Locator,
   Page,
   Request,
   Response as PlaywrightResponse,
   Route,
 } from "@playwright/test";
-import pg from "pg";
+import { Client } from "pg";
+import { z } from "zod";
 
 import { adminBaseURL } from "./base-urls";
 import { bodyFromPageCopy } from "./helpers/received-bodies";
@@ -68,13 +70,83 @@ import type { PageCopy, ReceivedBody } from "./helpers/received-bodies";
  * changes this file records those runs.
  */
 
+declare global {
+  interface Window {
+    __asymDocumentMark?: true;
+    __asymReceived?: PageCopy[];
+    __asymAwaiting?: number;
+  }
+}
+
+const payloadIdSchema = z.union([z.string(), z.number()]);
+const createdDocSchema = z.object({ doc: z.object({ id: payloadIdSchema }) });
+
+const docsWithIdSchema = z.object({
+  docs: z.array(z.object({ id: payloadIdSchema })),
+});
+
+const docsCountSchema = z.object({ docs: z.array(z.unknown()) });
+const messageBodySchema = z.object({ message: z.string().optional() });
+
+const preferencesResponseSchema = z.object({
+  docs: z
+    .array(
+      z.object({
+        key: z.unknown().optional(),
+        value: z.unknown().optional(),
+      }),
+    )
+    .optional(),
+  hasNextPage: z.unknown().optional(),
+});
+
+const labelDocSchema = z.object({ label: z.string() });
+const titleDocSchema = z.object({ title: z.string() });
+
+const meResponseSchema = z.object({
+  user: z
+    .object({
+      id: payloadIdSchema.optional(),
+      canPublish: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+const relationValueSchema = z.union([
+  payloadIdSchema,
+  z.object({ id: payloadIdSchema }).transform((entry) => entry.id),
+]);
+
+const lockTransferResponseSchema = z.object({
+  doc: z.object({
+    document: z.object({
+      relationTo: z.string(),
+      value: relationValueSchema,
+    }),
+    user: z.object({
+      value: relationValueSchema,
+    }),
+  }),
+});
+
+const dialogType = (dialog: Dialog) => dialog.type();
+const clearRequestSet = (requests: Set<Request>) => requests.clear();
+
 const { demo: DEMO, second: SECOND } = TENANTS;
 const expect = baseExpect.configure({ timeout: 90_000 });
 const base = adminBaseURL;
 const person = fixturePerson("twoTenants");
 
-const rowIn = (tenant: string) =>
-  person.memberships.find((m) => m.tenantId === tenant)!.id;
+const rowIn = (tenant: string) => {
+  const membership = person.memberships.find((m) => m.tenantId === tenant);
+
+  if (!membership) {
+    throw new Error(`Missing membership for tenant ${tenant}.`);
+  }
+
+  return membership.id;
+};
 
 const DB_LIMITS = {
   connectionTimeoutMillis: 10_000,
@@ -85,9 +157,9 @@ const DB_LIMITS = {
 const CLOSE_LIMIT = { timeout: 10_000 };
 
 function firstLine(error: unknown) {
-  return (error instanceof Error ? error.message : String(error)).split(
-    "\n",
-  )[0]!;
+  const message = error instanceof Error ? error.message : String(error);
+
+  return message.split("\n")[0] ?? message;
 }
 
 async function closeLoaded(target: Page | BrowserContext, name: string) {
@@ -117,13 +189,17 @@ async function closeLoaded(target: Page | BrowserContext, name: string) {
   expect.soft(failures, `closing ${name}`).toEqual([]);
 }
 
-const MISSIONARY_IDS: Record<string, string> = {
+const MISSIONARY_IDS = {
   [DEMO]: "4f0d6c1e-2a3b-4c5d-8e6f-7a8b9c0d1e2f",
   [SECOND]: "5a1e7d2f-3b4c-4d6e-9f70-8b9c0d1e2f3a",
-};
+} as const;
+
+const MISSIONARY_IDS_BY_TENANT = new Map<string, string>(
+  Object.entries(MISSIONARY_IDS),
+);
 
 async function plantMissionary(id: string, missionaryId: string) {
-  const client = new pg.Client({
+  const client = new Client({
     connectionString: process.env.DATABASE_URL,
     ...DB_LIMITS,
   });
@@ -191,21 +267,17 @@ async function enter(page: Page, tenant: string) {
     .toBe(tenant);
 }
 
-type MarkedWindow = { __asymDocumentMark?: true };
-
 /** Marks the open document, so a later check tells a reload from a client navigation. */
 async function markDocument(page: Page) {
   await page.evaluate(() => {
-    (window as unknown as MarkedWindow).__asymDocumentMark = true;
+    window.__asymDocumentMark = true;
   });
 }
 
 /** Whether the marked document is still open; `null` while a navigation replaces it. */
 async function sameDocument(page: Page) {
   try {
-    return await page.evaluate(
-      () => (window as unknown as MarkedWindow).__asymDocumentMark === true,
-    );
+    return await page.evaluate(() => window.__asymDocumentMark === true);
   } catch {
     return null;
   }
@@ -214,9 +286,9 @@ async function sameDocument(page: Page) {
 /** Records, and accepts, any browser dialog, such as a second "leave this page?". */
 function recordBrowserDialogs(page: Page) {
   const seen: string[] = [];
-  page.on("dialog", (dialog) => {
-    seen.push(dialog.type());
-    void dialog.accept();
+  page.on("dialog", async (dialog) => {
+    seen.push(dialogType(dialog));
+    await dialog.accept();
   });
 
   return seen;
@@ -236,7 +308,7 @@ async function deleteDocumentsInDb(
 
   const table = collection === "pages" ? "cms.pages" : "cms.navigation";
 
-  const client = new pg.Client({
+  const client = new Client({
     connectionString: process.env.DATABASE_URL,
     ...DB_LIMITS,
   });
@@ -385,7 +457,7 @@ async function openStarted(page: Page, url: string) {
 
       const from = response.request().headers().referer;
 
-      return Boolean(from) && new URL(from!).pathname === opened;
+      return from !== undefined && new URL(from).pathname === opened;
     });
 
     await page.goto(url);
@@ -468,12 +540,12 @@ async function expectAbsent(
   expect
     .soft(excerptAround(html, title), `${where}: the DOM holds the title`)
     .toBe("");
-  expect
+  await expect
     .soft(
-      await scope.getByText(title, { exact: true }).count(),
+      scope.getByText(title, { exact: true }),
       `${where}: elements whose text is the title`,
     )
-    .toBe(0);
+    .toHaveCount(0);
 }
 
 function recentLink(page: Page, title: string) {
@@ -498,23 +570,24 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 
   expect.soft(response.status(), `${where}: status`).toBe(200);
 
-  const body = (await response.json()) as {
-    docs?: { key?: unknown; value?: unknown }[];
-    hasNextPage?: unknown;
-  };
+  const body = preferencesResponseSchema.parse(await response.json());
 
   expect.soft(body.hasNextPage, `${where}: a further page`).toBe(false);
 
   const holding = (body.docs ?? []).flatMap((row) => {
     const value = JSON.stringify(row.value) ?? "";
 
-    return [`Alpha ${stamp}`, `Bravo ${stamp}`]
-      .filter((title) => value.includes(title))
-      .map((title) => ({
-        key: row.key,
-        title,
-        value: excerptAround(value, title),
-      }));
+    return [`Alpha ${stamp}`, `Bravo ${stamp}`].flatMap((title) =>
+      value.includes(title)
+        ? [
+            {
+              key: row.key,
+              title,
+              value: excerptAround(value, title),
+            },
+          ]
+        : [],
+    );
   });
 
   expect.soft(holding, `${where}: rows that hold a title`).toEqual([]);
@@ -523,17 +596,12 @@ async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
 const BODY_READ_LIMIT = 30_000;
 
 function copyFetchBodies() {
-  const store = window as unknown as {
-    __asymReceived?: PageCopy[];
-    __asymAwaiting?: number;
-  };
-
-  if (store.__asymReceived) {
+  if (window.__asymReceived) {
     return;
   }
 
-  store.__asymReceived = [];
-  store.__asymAwaiting = 0;
+  window.__asymReceived = [];
+  window.__asymAwaiting = 0;
   const original = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const counted = !new Headers(
@@ -541,7 +609,7 @@ function copyFetchBodies() {
     ).has("next-action");
 
     if (counted) {
-      store.__asymAwaiting = (store.__asymAwaiting ?? 0) + 1;
+      window.__asymAwaiting = (window.__asymAwaiting ?? 0) + 1;
     }
 
     let response: Response;
@@ -550,7 +618,7 @@ function copyFetchBodies() {
       response = await original(input, init);
     } finally {
       if (counted) {
-        store.__asymAwaiting = (store.__asymAwaiting ?? 1) - 1;
+        window.__asymAwaiting = (window.__asymAwaiting ?? 1) - 1;
       }
     }
 
@@ -564,7 +632,7 @@ function copyFetchBodies() {
       done: false,
     };
 
-    store.__asymReceived?.push(copy);
+    window.__asymReceived?.push(copy);
     const reader = response.clone().body?.getReader();
 
     if (!reader) {
@@ -574,23 +642,26 @@ function copyFetchBodies() {
     }
 
     const decoder = new TextDecoder();
-    void (async () => {
-      for (;;) {
-        const { done, value } = await reader.read();
 
-        if (done) {
-          break;
+    const drain = async () => {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+
+          if (done) {
+            break;
+          }
+
+          copy.text += decoder.decode(value, { stream: true });
         }
-
-        copy.text += decoder.decode(value, { stream: true });
-      }
-    })()
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
         copy.error = error instanceof Error ? error.message : String(error);
-      })
-      .finally(() => {
+      } finally {
         copy.done = true;
-      });
+      }
+    };
+
+    drain().catch(() => undefined);
 
     return response;
   };
@@ -608,14 +679,16 @@ async function readBody(
     );
   });
 
+  const readText = async (): Promise<{ text: string } | { unread: string }> => {
+    try {
+      return { text: await response.text() };
+    } catch (error: unknown) {
+      return { unread: firstLine(error) };
+    }
+  };
+
   try {
-    return await Promise.race([
-      response.text().then(
-        (text) => ({ text }),
-        (error: Error) => ({ unread: error.message.split("\n")[0]! }),
-      ),
-      limit,
-    ]);
+    return await Promise.race([readText(), limit]);
   } finally {
     clearTimeout(timer);
   }
@@ -624,11 +697,7 @@ async function readBody(
 async function takePageCopies(page: Page) {
   await page
     .waitForFunction(
-      () =>
-        (
-          (window as unknown as { __asymReceived?: PageCopy[] })
-            .__asymReceived ?? []
-        ).every((copy) => copy.done),
+      () => (window.__asymReceived ?? []).every((copy) => copy.done),
       undefined,
       { timeout: 5000 },
     )
@@ -639,9 +708,8 @@ async function takePageCopies(page: Page) {
     });
 
   return await page.evaluate(() => {
-    const store = window as unknown as { __asymReceived?: PageCopy[] };
-    const copies = (store.__asymReceived ?? []).map((copy) => ({ ...copy }));
-    store.__asymReceived = [];
+    const copies = (window.__asymReceived ?? []).map((copy) => ({ ...copy }));
+    window.__asymReceived = [];
 
     return copies;
   });
@@ -696,7 +764,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
       return;
     }
 
-    inFlight.clear();
+    clearRequestSet(inFlight);
     openDocument += 1;
   };
 
@@ -754,10 +822,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     await test.step("Wait for the open page's own session read", () =>
       page.waitForFunction(
         () =>
-          (
-            (window as unknown as { __asymReceived?: PageCopy[] })
-              .__asymReceived ?? []
-          ).some((copy) =>
+          (window.__asymReceived ?? []).some((copy) =>
             new URL(copy.url).pathname.endsWith(
               "/web-studio/api/principal-links/me",
             ),
@@ -765,23 +830,16 @@ async function switchRecordingResponses(page: Page, tenant: string) {
         undefined,
         { polling: 100, timeout: 90_000 },
       ));
+
     await expect
       .poll(
-        async () =>
-          [...inFlight]
-            .map((request) => new URL(request.url()).pathname)
-            .concat(
-              Date.now() - lastStart < 1500 ? ["(a call just began)"] : [],
-            )
-            .concat(
-              (await page.evaluate(
-                () =>
-                  (window as unknown as { __asymAwaiting?: number })
-                    .__asymAwaiting ?? 0,
-              )) > 0
-                ? ["(a fetch awaits its response)"]
-                : [],
-            ),
+        async () => [
+          ...[...inFlight].map((request) => new URL(request.url()).pathname),
+          ...(Date.now() - lastStart < 1500 ? ["(a call just began)"] : []),
+          ...((await page.evaluate(() => window.__asymAwaiting ?? 0)) > 0
+            ? ["(a fetch awaits its response)"]
+            : []),
+        ],
         { message: "calls of the open page still loading", intervals: [100] },
       )
       .toEqual([]);
@@ -868,6 +926,358 @@ function auditReceived(
     .toEqual([]);
 }
 
+async function waitForRecentDocumentLink(
+  page: Page,
+  received: { goto: (url: string) => Promise<void> },
+  ownPage: string,
+  ownTitle: string,
+  titleField: Locator,
+) {
+  let attempt = 0;
+  await expect(async () => {
+    if (attempt > 0) {
+      await received.goto(`${base}/web-studio/collections/pages/${ownPage}`);
+      await expect(titleField).toHaveValue(ownTitle, { timeout: 30_000 });
+    }
+
+    attempt += 1;
+    await received.goto(`${base}/web-studio/collections/pages`);
+    await expect(recentLink(page, ownTitle)).toBeVisible({
+      timeout: 5000,
+    });
+  }).toPass({ timeout: 90_000 });
+}
+
+async function cleanUpTenantIsolationFixtures(
+  page: Page,
+  created: [string, "pages", string][],
+  relabelled: [string, string, string][],
+  failures: unknown[],
+) {
+  async function finishCleanup(request: Promise<APIResponse>) {
+    try {
+      const response = await request;
+
+      if (!response.ok()) {
+        throw new Error(
+          `Fixture cleanup returned HTTP ${response.status()} for ${new URL(response.url()).pathname}`,
+        );
+      }
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  if (!signsInThroughStub) {
+    try {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map((entry) => entry[2]),
+      );
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+
+  for (const tenant of [DEMO, SECOND]) {
+    try {
+      await switchOrganization(page, base, tenant);
+    } catch (error) {
+      failures.push(error);
+      continue;
+    }
+
+    if (signsInThroughStub) {
+      for (const [owner, collection, id] of created) {
+        if (owner === tenant) {
+          await finishCleanup(
+            deleteDocument(page, base, collection, id, { maxRetries: 1 }),
+          );
+        }
+      }
+    }
+
+    for (const [owner, id, alt] of relabelled) {
+      if (owner === tenant) {
+        await finishCleanup(restoreMediaAlt(page, base, id, alt));
+      }
+    }
+  }
+
+  if (failures.length === 1) {
+    throw failures[0];
+  }
+
+  if (failures.length > 1) {
+    throw new AggregateError(
+      failures,
+      "Web Studio tenant isolation or fixture cleanup failed",
+    );
+  }
+}
+
+async function revokeSecondOrganizationMembership(page: Page) {
+  if (signsInThroughStub) {
+    await stubControl("revoke", { membershipId: rowIn(SECOND) });
+
+    return;
+  }
+
+  await page.context().addCookies([
+    {
+      name: E2E_AUTH_COOKIE_NAMES.admin,
+      value: await createE2EAuthCookieValue({
+        userId: person.userId,
+        role: person.role,
+        tenantId: DEMO,
+        memberships: person.memberships.filter((m) => m.tenantId !== SECOND),
+      }),
+      url: base,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+}
+
+async function endAdminSession(page: Page) {
+  if (signsInThroughStub) {
+    await addExpiredStubSession(page.context(), base, "twoTenants", {
+      refreshable: false,
+    });
+
+    return;
+  }
+
+  await page.context().clearCookies({ name: E2E_AUTH_COOKIE_NAMES.admin });
+}
+
+function trackMainFrameNavigations(page: Page) {
+  const navigations: string[] = [];
+
+  const onFrameNavigated = (frame: ReturnType<Page["mainFrame"]>) => {
+    if (frame === page.mainFrame()) {
+      navigations.push(frame.url());
+    }
+  };
+
+  page.on("framenavigated", onFrameNavigated);
+
+  return {
+    navigations,
+    stop: () => {
+      page.off("framenavigated", onFrameNavigated);
+    },
+  };
+}
+
+function pauseMs(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function sortPagesByTitle(page: Page, title: Locator) {
+  const sortedBy = () => new URL(page.url()).searchParams.get("sort");
+
+  for (let turn = 0; turn < 4; turn += 1) {
+    const before = sortedBy();
+    await title.click();
+    await expect.poll(sortedBy).not.toBe(before);
+
+    if (sortedBy() === "title") {
+      break;
+    }
+  }
+
+  return sortedBy();
+}
+
+async function cleanUpCreatedPagesByTenant(
+  page: Page,
+  created: [string, string][],
+) {
+  if (signsInThroughStub) {
+    const tab = await page.context().newPage();
+
+    for (const [tenant, id] of created) {
+      try {
+        await switchOrganization(tab, base, tenant);
+        await deleteDocument(tab, base, "pages", id);
+      } catch (error) {
+        console.warn(`cleanup of pages ${id} failed:`, error);
+      }
+    }
+
+    await closeLoaded(tab, "tab");
+
+    return;
+  }
+
+  await deleteDocumentsInDb(
+    "pages",
+    created.map(([, id]) => id),
+  );
+}
+
+async function signInFromLoginPage(page: Page) {
+  if (signsInThroughStub) {
+    const demoAdmin = fixturePerson("demoAdmin");
+    await page.getByLabel("Email").fill(`${demoAdmin.userId}@example.test`);
+    await page.getByLabel("Password", { exact: true }).fill("stub-password");
+    await page.getByRole("button", { name: "Sign in" }).click();
+
+    return;
+  }
+
+  await page.getByRole("button", { name: "Demo Access" }).click();
+}
+
+const PICKER_ROWS = {
+  [DEMO]: { missionary: "Demo Missionary", fund: "Demo Fund" },
+  [SECOND]: { missionary: "Second Missionary", fund: "Second Fund" },
+} as const;
+
+const PICKER_ROWS_BY_TENANT = new Map<
+  string,
+  { readonly missionary: string; readonly fund: string }
+>(Object.entries(PICKER_ROWS));
+
+function createPickerRouteHandler(
+  seen: [string, string | undefined, string | undefined][],
+  kind: "missionaries" | "funds",
+) {
+  return async (route: Route) => {
+    const tenant = route.request().headers()["x-asym-tenant"];
+    const assignment = route.request().headers()["x-asym-assignment"];
+    seen.push([kind, tenant, assignment]);
+
+    const own =
+      tenant !== undefined && assignment === rowIn(tenant)
+        ? PICKER_ROWS_BY_TENANT.get(tenant)
+        : undefined;
+
+    if (!own || tenant === undefined) {
+      await route.fulfill({ status: 403, json: { error: "No scope" } });
+
+      return;
+    }
+
+    await route.fulfill({
+      json:
+        kind === "missionaries"
+          ? {
+              missionaries: [
+                {
+                  id: MISSIONARY_IDS_BY_TENANT.get(tenant),
+                  profile: { full_name: own.missionary },
+                },
+              ],
+            }
+          : { funds: [{ id: `f-${tenant}`, name: own.fund }] },
+    });
+  };
+}
+
+async function enterOrSwitchTenant(page: Page, tenant: string) {
+  if (tenant === DEMO) {
+    await enter(page, DEMO);
+
+    return;
+  }
+
+  await switchOrganization(page, base, SECOND);
+}
+
+async function cleanUpPlantedPages(page: Page, planted: [string, string][]) {
+  if (signsInThroughStub) {
+    for (const [tenant, id] of planted) {
+      await switchOrganization(page, base, tenant);
+      await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
+        headers: {
+          ...(await writeHeaders(page, base)),
+          ...NO_IDLE_CONNECTION,
+        },
+      });
+    }
+
+    return;
+  }
+
+  await deleteDocumentsInDb(
+    "pages",
+    planted.map(([, id]) => id),
+  );
+}
+
+async function verifyPublishGateByMode(page: Page, siteId: string, id: string) {
+  if (signsInThroughStub) {
+    await expect(page.getByRole("button", { name: /^Publish$/ })).toBeVisible();
+
+    return;
+  }
+
+  const documentState = page.getByRole("region", {
+    name: "Document state",
+  });
+
+  const publicationRow = documentState.locator("dl > div", {
+    has: page.getByRole("term").getByText("Visibility", { exact: true }),
+  });
+
+  await expect(
+    publicationRow.getByText("Publication state unavailable", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    publicationRow.getByRole("button", { name: "Retry" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /publish/i })).toHaveCount(0);
+
+  const bypassPublish = await page.request.post(
+    `${base}/web-studio/api/web-studio/publish`,
+    {
+      headers: {
+        ...(await writeHeaders(page, base)),
+        ...NO_IDLE_CONNECTION,
+      },
+      data: {
+        siteId,
+        page: { docId: id, versionId: id },
+        reach: "listed",
+      },
+    },
+  );
+
+  expect(bypassPublish.status()).toBe(401);
+  expect(bypassPublish.headers()["x-asym-web-studio-refusal"]).toBe(
+    "no_session",
+  );
+}
+
+async function verifyAndCleanPasteTarget(page: Page, pasteTarget: string) {
+  const deleted = await deleteDocument(page, base, "pages", pasteTarget);
+
+  if (signsInThroughStub) {
+    expect(deleted.status()).toBe(200);
+
+    return;
+  }
+
+  expect(deleted.status()).toBe(403);
+  await deleteDocumentsInDb("pages", [pasteTarget]);
+}
+
+function requireDefined<T>(value: T | undefined, label: string): T {
+  expect(value, label).toBeDefined();
+
+  if (value === undefined) {
+    throw new Error(`Missing ${label}.`);
+  }
+
+  return value;
+}
+
 test("@cms a person in two organizations sees each one's pages, documents and media only while it is selected (D-18: WP6 part 2b, the media are each organization's seeded record, relabelled and put back, since staff neither upload nor delete media before part 2c)", async ({
   page,
 }) => {
@@ -936,31 +1346,24 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       await expect(titleField).toHaveValue(ownTitle);
       await pinOpenDocument(page);
 
-      let attempt = 0;
-      await expect(async () => {
-        if (attempt++ > 0) {
-          await received.goto(
-            `${base}/web-studio/collections/pages/${ownPage}`,
-          );
-          await expect(titleField).toHaveValue(ownTitle, { timeout: 30_000 });
-        }
-
-        await received.goto(`${base}/web-studio/collections/pages`);
-        await expect(recentLink(page, ownTitle)).toBeVisible({
-          timeout: 5000,
-        });
-      }).toPass({ timeout: 90_000 });
+      await waitForRecentDocumentLink(
+        page,
+        received,
+        ownPage,
+        ownTitle,
+        titleField,
+      );
 
       await expect(recentLink(page, ownTitle)).toBeVisible();
       await expect(
         page.getByRole("main").getByText(ownTitle).first(),
       ).toBeVisible();
-      expect
+      await expect
         .soft(
-          await page.getByText(otherTitle).count(),
+          page.getByText(otherTitle),
           where("the pages list, text containing the other title"),
         )
-        .toBe(0);
+        .toHaveCount(0);
       await expectAbsent(page, otherTitle, where("the pages list"));
 
       await received.goto(`${base}/web-studio`);
@@ -995,66 +1398,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
     failures.push(error);
   }
 
-  async function finishCleanup(request: Promise<APIResponse>) {
-    try {
-      const response = await request;
-
-      if (!response.ok()) {
-        throw new Error(
-          `Fixture cleanup returned HTTP ${response.status()} for ${new URL(response.url()).pathname}`,
-        );
-      }
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-
-  if (!signsInThroughStub) {
-    try {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, , id]) => id),
-      );
-    } catch (error) {
-      failures.push(error);
-    }
-  }
-
-  for (const tenant of [DEMO, SECOND]) {
-    try {
-      await switchOrganization(page, base, tenant);
-    } catch (error) {
-      failures.push(error);
-      continue;
-    }
-
-    if (signsInThroughStub) {
-      for (const [owner, collection, id] of created) {
-        if (owner === tenant) {
-          await finishCleanup(
-            deleteDocument(page, base, collection, id, { maxRetries: 1 }),
-          );
-        }
-      }
-    }
-
-    for (const [owner, id, alt] of relabelled) {
-      if (owner === tenant) {
-        await finishCleanup(restoreMediaAlt(page, base, id, alt));
-      }
-    }
-  }
-
-  if (failures.length === 1) {
-    throw failures[0];
-  }
-
-  if (failures.length > 1) {
-    throw new AggregateError(
-      failures,
-      "Web Studio tenant isolation or fixture cleanup failed",
-    );
-  }
+  await cleanUpTenantIsolationFixtures(page, created, relabelled, failures);
 });
 
 test("@cms once the person no longer holds the selected membership, the next page and REST call are denied", async ({
@@ -1071,24 +1415,7 @@ test("@cms once the person no longer holds the selected membership, the next pag
   ).toBe(200);
 
   // Revoke the row in the second organization.
-  if (signsInThroughStub) {
-    await stubControl("revoke", { membershipId: rowIn(SECOND) });
-  } else {
-    await page.context().addCookies([
-      {
-        name: E2E_AUTH_COOKIE_NAMES.admin,
-        value: await createE2EAuthCookieValue({
-          userId: person.userId,
-          role: person.role,
-          tenantId: DEMO,
-          memberships: person.memberships.filter((m) => m.tenantId !== SECOND),
-        }),
-        url: base,
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-    ]);
-  }
+  await revokeSecondOrganizationMembership(page);
 
   const rest = await page.request.get(`${base}/web-studio/api/pages?limit=1`, {
     maxRedirects: 0,
@@ -1148,13 +1475,7 @@ test("@cms a Web Studio REST call with no session gets JSON 401 that names the r
   await enter(page, DEMO);
   const headers = await writeHeaders(page, base);
 
-  if (signsInThroughStub) {
-    await addExpiredStubSession(page.context(), base, "twoTenants", {
-      refreshable: false,
-    });
-  } else {
-    await page.context().clearCookies({ name: E2E_AUTH_COOKIE_NAMES.admin });
-  }
+  await endAdminSession(page);
 
   for (const call of [
     () =>
@@ -1196,9 +1517,12 @@ test("@cms the Web Studio cookie never reaches Mission Control's /api, and a for
     ),
   ).toBe(false);
 
-  const cookie = (await page.context().cookies(`${base}/web-studio`)).find(
-    (c) => c.name === WEB_STUDIO_COOKIE,
-  )!;
+  const cookie = requireDefined(
+    (await page.context().cookies(`${base}/web-studio`)).find(
+      (c) => c.name === WEB_STUDIO_COOKIE,
+    ),
+    "Web Studio cookie",
+  );
 
   expect(cookie).toMatchObject({
     path: "/web-studio",
@@ -1340,13 +1664,16 @@ test("@cms Save in a page opened for one organization, after another tab switche
           }),
         });
 
-        return { status: response.status, body: await response.json() };
+        return {
+          status: response.status,
+          body: (await response.json()) as unknown,
+        };
       },
       { s: stamp, site },
     );
 
     expect(created.status).toBe(409);
-    expect(created.body.message).toBe(STALE_MESSAGE);
+    expect(messageBodySchema.parse(created.body).message).toBe(STALE_MESSAGE);
 
     // Nothing changed in either organization.
     expect(await restTitles(other, base, "pages", stamp)).toEqual([]);
@@ -1405,15 +1732,7 @@ test("@cms bulk delete in a list opened for one organization, after another tab 
 
     await expect(staleNotice(page)).toHaveCount(0);
     await markDocument(page);
-    const navigations: string[] = [];
-
-    const onFrameNavigated = (frame: ReturnType<Page["mainFrame"]>) => {
-      if (frame === page.mainFrame()) {
-        navigations.push(frame.url());
-      }
-    };
-
-    page.on("framenavigated", onFrameNavigated);
+    const tracker = trackMainFrameNavigations(page);
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
     const response = await deleted;
     expect(response.status()).toBe(409);
@@ -1423,13 +1742,13 @@ test("@cms bulk delete in a list opened for one organization, after another tab 
     await expect(staleNotice(page)).toBeVisible();
     await expect(staleNotice(page)).toContainText(STALE_MESSAGE);
     await page.unrouteAll({ behavior: "ignoreErrors" });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(navigations).toEqual([]);
+    await pauseMs(1500);
+    expect(tracker.navigations).toEqual([]);
     expect(await sameDocument(page)).toBe(true);
     expect((await webStudioScope(page)).tenant).toBe(DEMO);
     await expect(staleNotice(page)).toBeVisible();
     await expect(staleNotice(page)).toContainText(STALE_MESSAGE);
-    page.off("framenavigated", onFrameNavigated);
+    tracker.stop();
 
     await staleNotice(page).getByRole("button", { name: "Reload" }).click();
     await expect.poll(() => sameDocument(page)).toBe(false);
@@ -1475,13 +1794,15 @@ test("@cms a preferences write from a tab opened for one organization, after ano
       return {
         status: response.status,
         refusal: response.headers.get("x-asym-web-studio-refusal"),
-        body: (await response.json()) as { message?: string },
+        body: (await response.json()) as unknown,
       };
     }, key);
 
     expect(postResult.status).toBe(409);
     expect(postResult.refusal).toBe("scope_mismatch");
-    expect(postResult.body.message).toBe(STALE_MESSAGE);
+    expect(messageBodySchema.parse(postResult.body).message).toBe(
+      STALE_MESSAGE,
+    );
     await expect(staleNotice(page)).toBeVisible();
     await expect(staleNotice(page)).toContainText(STALE_MESSAGE);
 
@@ -1496,13 +1817,15 @@ test("@cms a preferences write from a tab opened for one organization, after ano
       return {
         status: response.status,
         refusal: response.headers.get("x-asym-web-studio-refusal"),
-        body: (await response.json()) as { message?: string },
+        body: (await response.json()) as unknown,
       };
     }, key);
 
     expect(deleteResult.status).toBe(409);
     expect(deleteResult.refusal).toBe("scope_mismatch");
-    expect(deleteResult.body.message).toBe(STALE_MESSAGE);
+    expect(messageBodySchema.parse(deleteResult.body).message).toBe(
+      STALE_MESSAGE,
+    );
 
     await expect
       .poll(async () => (await webStudioScope(other)).tenant)
@@ -1626,19 +1949,7 @@ test("@cms searching, sorting and paging a list stay in the same document", asyn
     // (the remembered order may already be ascending), then until it is,
     // waiting for each click to change the address.
     const title = page.getByRole("button", { name: "Title", exact: true });
-    const sortedBy = () => new URL(page.url()).searchParams.get("sort");
-
-    for (let turn = 0; turn < 4; turn += 1) {
-      const before = sortedBy();
-      await title.click();
-      await expect.poll(sortedBy).not.toBe(before);
-
-      if (sortedBy() === "title") {
-        break;
-      }
-    }
-
-    expect(sortedBy()).toBe("title");
+    expect(await sortPagesByTitle(page, title)).toBe("title");
     await expect(row("01")).toBeVisible();
     expect(await sameDocument(page)).toBe(true);
 
@@ -1673,7 +1984,7 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   });
 
   expect(created.status()).toBe(201);
-  const id = String((await created.json()).doc.id);
+  const id = String(createdDocSchema.parse(await created.json()).doc.id);
   const browserDialogs = recordBrowserDialogs(page);
 
   try {
@@ -1718,16 +2029,16 @@ test("@cms two editors of one organization on a document with no versions: the s
   });
 
   expect(created.status()).toBe(201);
-  const id = String((await created.json()).doc.id);
+  const id = String(createdDocSchema.parse(await created.json()).doc.id);
 
   const locks = async () =>
-    (
-      (await (
+    docsCountSchema.parse(
+      await (
         await page.request.get(
           `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=navigation`,
           { headers: NO_IDLE_CONNECTION },
         )
-      ).json()) as { docs: unknown[] }
+      ).json(),
     ).docs.length;
 
   const second = await browser.newContext();
@@ -1780,11 +2091,13 @@ test("@cms two editors of one organization on a document with no versions: the s
       },
     });
 
-    const stored = await (
-      await page.request.get(`${base}/web-studio/api/navigation/${id}`, {
-        headers: NO_IDLE_CONNECTION,
-      })
-    ).json();
+    const stored = labelDocSchema.parse(
+      await (
+        await page.request.get(`${base}/web-studio/api/navigation/${id}`, {
+          headers: NO_IDLE_CONNECTION,
+        })
+      ).json(),
+    );
 
     expect(stored.label).toBe(`Lock ${stamp}`);
 
@@ -1864,25 +2177,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       await expect(card.getByRole("alert")).toHaveCount(0);
     }
   } finally {
-    if (signsInThroughStub) {
-      const tab = await page.context().newPage();
-
-      for (const [tenant, id] of created) {
-        try {
-          await switchOrganization(tab, base, tenant);
-          await deleteDocument(tab, base, "pages", id);
-        } catch (error) {
-          console.warn(`cleanup of pages ${id} failed:`, error);
-        }
-      }
-
-      await closeLoaded(tab, "tab");
-    } else {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, id]) => id),
-      );
-    }
+    await cleanUpCreatedPagesByTenant(page, created);
   }
 });
 
@@ -1912,10 +2207,10 @@ test("@cms nothing of Payload's answers under /api, old media links are no longe
     ).status(),
   ).toBe(404);
 
-  for (const [method, path] of [
-    ["GET", "/api/pages?limit=1"],
-    ["GET", "/api/principal-links/me"],
-    ["POST", "/api/graphql"],
+  for (const [method, path, data] of [
+    ["GET", "/api/pages?limit=1", undefined],
+    ["GET", "/api/principal-links/me", undefined],
+    ["POST", "/api/graphql", { query: "{ __typename }" }],
   ] as const) {
     const response = await page.request.fetch(`${base}${path}`, {
       method,
@@ -1925,7 +2220,7 @@ test("@cms nothing of Payload's answers under /api, old media links are no longe
         "content-type": "application/json",
         ...NO_IDLE_CONNECTION,
       },
-      ...(method === "POST" ? { data: { query: "{ __typename }" } } : {}),
+      data,
     });
 
     expect(response.status(), path).toBe(404);
@@ -1979,17 +2274,7 @@ test("@cms signing in with a Web Studio page next renders that page once, as one
   });
 
   await page.goto(`${base}/login?next=${encodeURIComponent(target)}`);
-
-  if (signsInThroughStub) {
-    // A production build, where the E2E bypass is off: the form, through
-    // the Supabase stub.
-    const person = fixturePerson("demoAdmin");
-    await page.getByLabel("Email").fill(`${person.userId}@example.test`);
-    await page.getByLabel("Password", { exact: true }).fill("stub-password");
-    await page.getByRole("button", { name: "Sign in" }).click();
-  } else {
-    await page.getByRole("button", { name: "Demo Access" }).click();
-  }
+  await signInFromLoginPage(page);
 
   await page.waitForURL((url) => url.pathname === target);
   // The native shell, or Web Studio's own sign-in view for a stub person
@@ -2089,12 +2374,12 @@ test("@cms a server function from a page opened for one organization, after anot
     await expect(recentLink(page, `Alpha ${stamp}`)).toBeVisible();
     await card.getByRole("tab", { name: "Recently viewed" }).click();
 
-    const nextPage = card.getByRole("button", {
+    const nextPageButton = card.getByRole("button", {
       name: "Next page",
       exact: true,
     });
 
-    await expect(nextPage).toBeEnabled();
+    await expect(nextPageButton).toBeEnabled();
     // Tab two switches Web Studio to the second organization.
     const other = await page.context().newPage();
     await switchOrganization(other, base, SECOND);
@@ -2106,7 +2391,7 @@ test("@cms a server function from a page opened for one organization, after anot
         Boolean(response.request().headers()["next-action"]),
     );
 
-    await nextPage.click();
+    await nextPageButton.click();
     const response = await call;
 
     await expect(staleNotice(page)).toBeVisible();
@@ -2118,25 +2403,7 @@ test("@cms a server function from a page opened for one organization, after anot
     ).toHaveCount(0);
     await closeLoaded(other, "other");
   } finally {
-    if (signsInThroughStub) {
-      const tab = await page.context().newPage();
-
-      for (const [tenant, id] of created) {
-        try {
-          await switchOrganization(tab, base, tenant);
-          await deleteDocument(tab, base, "pages", id);
-        } catch (error) {
-          console.warn(`cleanup of pages ${id} failed:`, error);
-        }
-      }
-
-      await closeLoaded(tab, "tab");
-    } else {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, id]) => id),
-      );
-    }
+    await cleanUpCreatedPagesByTenant(page, created);
   }
 });
 
@@ -2210,44 +2477,14 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
 }) => {
   const seen: [string, string | undefined, string | undefined][] = [];
 
-  const rows: Record<string, { missionary: string; fund: string }> = {
-    [DEMO]: { missionary: "Demo Missionary", fund: "Demo Fund" },
-    [SECOND]: { missionary: "Second Missionary", fund: "Second Fund" },
-  };
-
-  const answer = (kind: "missionaries" | "funds") => async (route: Route) => {
-    const tenant = route.request().headers()["x-asym-tenant"];
-    const assignment = route.request().headers()["x-asym-assignment"];
-    seen.push([kind, tenant, assignment]);
-
-    // The tenant and the person's row in it, as the resolver checks both
-    // (JR13).
-    const own =
-      tenant && assignment === rowIn(tenant) ? rows[tenant] : undefined;
-
-    if (!own) {
-      await route.fulfill({ status: 403, json: { error: "No scope" } });
-
-      return;
-    }
-
-    await route.fulfill({
-      json:
-        kind === "missionaries"
-          ? {
-              missionaries: [
-                {
-                  id: MISSIONARY_IDS[tenant],
-                  profile: { full_name: own.missionary },
-                },
-              ],
-            }
-          : { funds: [{ id: `f-${tenant}`, name: own.fund }] },
-    });
-  };
-
-  await page.route("**/api/admin/missionaries?**", answer("missionaries"));
-  await page.route("**/api/admin/funds?**", answer("funds"));
+  await page.route(
+    "**/api/admin/missionaries?**",
+    createPickerRouteHandler(seen, "missionaries"),
+  );
+  await page.route(
+    "**/api/admin/funds?**",
+    createPickerRouteHandler(seen, "funds"),
+  );
   await signIn(page);
 
   for (const [tenant, other] of [
@@ -2255,12 +2492,7 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     [SECOND, DEMO],
   ] as const) {
     seen.length = 0;
-
-    if (tenant === DEMO) {
-      await enter(page, DEMO);
-    } else {
-      await switchOrganization(page, base, SECOND);
-    }
+    await enterOrSwitchTenant(page, tenant);
 
     await page.goto(
       `${base}/web-studio/pages/new-from-template?template=missionary-giving`,
@@ -2269,10 +2501,10 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     await expect(missionary).toBeEnabled();
     await missionary.click();
     await expect(
-      page.getByRole("option", { name: rows[tenant]!.missionary }),
+      page.getByRole("option", { name: PICKER_ROWS[tenant].missionary }),
     ).toBeVisible();
     await expect(
-      page.getByRole("option", { name: rows[other]!.missionary }),
+      page.getByRole("option", { name: PICKER_ROWS[other].missionary }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -2283,10 +2515,10 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
     await expect(fund).toBeEnabled();
     await fund.click();
     await expect(
-      page.getByRole("option", { name: rows[tenant]!.fund }),
+      page.getByRole("option", { name: PICKER_ROWS[tenant].fund }),
     ).toBeVisible();
     await expect(
-      page.getByRole("option", { name: rows[other]!.fund }),
+      page.getByRole("option", { name: PICKER_ROWS[other].fund }),
     ).toHaveCount(0);
     await page.keyboard.press("Escape");
 
@@ -2312,13 +2544,15 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       );
 
       planted.push([tenant, id]);
-      await plantMissionary(id, MISSIONARY_IDS[tenant]!);
+      await plantMissionary(id, MISSIONARY_IDS[tenant]);
       seen.length = 0;
       await page.goto(`${base}/web-studio/collections/pages/${id}`);
       await expect(
-        page.getByText(rows[tenant]!.missionary).first(),
+        page.getByText(PICKER_ROWS[tenant].missionary).first(),
       ).toBeVisible();
-      await expect(page.getByText(rows[other]!.missionary)).toHaveCount(0);
+      await expect(page.getByText(PICKER_ROWS[other].missionary)).toHaveCount(
+        0,
+      );
       expect(seen.length).toBeGreaterThan(0);
       expect(
         seen.every(
@@ -2327,22 +2561,7 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       ).toBe(true);
     }
   } finally {
-    if (signsInThroughStub) {
-      for (const [tenant, id] of planted) {
-        await switchOrganization(page, base, tenant);
-        await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
-          headers: {
-            ...(await writeHeaders(page, base)),
-            ...NO_IDLE_CONNECTION,
-          },
-        });
-      }
-    } else {
-      await deleteDocumentsInDb(
-        "pages",
-        planted.map(([, id]) => id),
-      );
-    }
+    await cleanUpPlantedPages(page, planted);
   }
 });
 
@@ -2436,16 +2655,18 @@ async function clipboardOf(page: Page) {
 }
 
 async function draftPreviewPage(page: Page) {
-  const listed = (await (
-    await page.request.get(
-      `${base}/web-studio/api/pages?draft=true&depth=0&limit=1&where[slug][equals]=local-cms-draft-preview`,
-      { headers: NO_IDLE_CONNECTION },
-    )
-  ).json()) as { docs: { id: string }[] };
+  const listed = docsWithIdSchema.parse(
+    await (
+      await page.request.get(
+        `${base}/web-studio/api/pages?draft=true&depth=0&limit=1&where[slug][equals]=local-cms-draft-preview`,
+        { headers: NO_IDLE_CONNECTION },
+      )
+    ).json(),
+  );
 
   const id = listed.docs[0]?.id;
 
-  if (!id) {
+  if (id === undefined || id === "") {
     throw new Error("The organization has no draft preview page.");
   }
 
@@ -2462,23 +2683,27 @@ async function openLayoutClipboard(page: Page) {
 }
 
 async function versionsOf(page: Page, id: string) {
-  const body = (await (
-    await page.request.get(
-      `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
-      { headers: NO_IDLE_CONNECTION },
-    )
-  ).json()) as { docs: { id: string }[] };
+  const body = docsWithIdSchema.parse(
+    await (
+      await page.request.get(
+        `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
+        { headers: NO_IDLE_CONNECTION },
+      )
+    ).json(),
+  );
 
   return body.docs.map((doc) => String(doc.id));
 }
 
 async function lockCount(page: Page, id: string) {
-  const body = (await (
-    await page.request.get(
-      `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=pages`,
-      { headers: NO_IDLE_CONNECTION },
-    )
-  ).json()) as { docs: unknown[] };
+  const body = docsCountSchema.parse(
+    await (
+      await page.request.get(
+        `${base}/web-studio/api/payload-locked-documents?where[document.value][equals]=${id}&where[document.relationTo][equals]=pages`,
+        { headers: NO_IDLE_CONNECTION },
+      )
+    ).json(),
+  );
 
   return body.docs.length;
 }
@@ -2519,53 +2744,11 @@ test("@cms publishing capability and Core session gate who is offered publishing
     );
 
     expect(publisherMe.status()).toBe(200);
-    expect((await publisherMe.json()).user?.canPublish).toBe(true);
+    expect(
+      meResponseSchema.parse(await publisherMe.json()).user?.canPublish,
+    ).toBe(true);
 
-    if (signsInThroughStub) {
-      await expect(
-        page.getByRole("button", { name: /^Publish$/ }),
-      ).toBeVisible();
-    } else {
-      const documentState = page.getByRole("region", {
-        name: "Document state",
-      });
-
-      const publicationRow = documentState.locator("dl > div", {
-        has: page.getByRole("term").getByText("Visibility", { exact: true }),
-      });
-
-      await expect(
-        publicationRow.getByText("Publication state unavailable", {
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        publicationRow.getByRole("button", { name: "Retry" }),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: /publish/i })).toHaveCount(
-        0,
-      );
-
-      const bypassPublish = await page.request.post(
-        `${base}/web-studio/api/web-studio/publish`,
-        {
-          headers: {
-            ...(await writeHeaders(page, base)),
-            ...NO_IDLE_CONNECTION,
-          },
-          data: {
-            siteId,
-            page: { docId: id, versionId: id },
-            reach: "listed",
-          },
-        },
-      );
-
-      expect(bypassPublish.status()).toBe(401);
-      expect(bypassPublish.headers()["x-asym-web-studio-refusal"]).toBe(
-        "no_session",
-      );
-    }
+    await verifyPublishGateByMode(page, siteId, id);
 
     await title.fill(`Saved draft ${stamp}`);
 
@@ -2624,8 +2807,8 @@ test("@cms publishing capability and Core session gate who is offered publishing
     );
 
     expect(nonPublisherMe.status()).toBe(200);
-    const actor = (await nonPublisherMe.json()).user;
-    expect(actor.canPublish).toBe(false);
+    const actor = meResponseSchema.parse(await nonPublisherMe.json()).user;
+    expect(actor?.canPublish).toBe(false);
 
     const takeOver = nonPublisher
       .getByRole("dialog", { name: "Document locked" })
@@ -2645,10 +2828,10 @@ test("@cms publishing capability and Core session gate who is offered publishing
         await button.click();
         const response = await transferred;
         expect(response.status()).toBe(200);
-        const { doc } = await response.json();
+        const { doc } = lockTransferResponseSchema.parse(await response.json());
         expect(doc.document.relationTo).toBe("pages");
-        expect(doc.document.value.id ?? doc.document.value).toBe(id);
-        expect(doc.user.value.id ?? doc.user.value).toBe(actor.id);
+        expect(doc.document.value).toBe(id);
+        expect(doc.user.value).toBe(actor?.id);
       },
       { times: 1 },
     );
@@ -2714,8 +2897,10 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       expect(patched.status()).toBe(200);
     }
 
-    const [version] = await versionsOf(page, id);
-    expect(version).toBeTruthy();
+    const version = requireDefined(
+      (await versionsOf(page, id))[0],
+      "page version",
+    );
 
     await page.route(
       (url) =>
@@ -2748,17 +2933,22 @@ test("@cms an editor's own lock never says another editor is active; a restore o
     await expect(
       other.getByRole("heading", { name: "Document locked" }),
     ).toBeVisible();
-    expect(await restoreFrom(other, version!)).toBe(423);
+    expect(await restoreFrom(other, version)).toBe(423);
 
-    const stored = (await (
-      await page.request.get(`${base}/web-studio/api/pages/${id}?draft=true`, {
-        headers: NO_IDLE_CONNECTION,
-      })
-    ).json()) as { title: string };
+    const stored = titleDocSchema.parse(
+      await (
+        await page.request.get(
+          `${base}/web-studio/api/pages/${id}?draft=true`,
+          {
+            headers: NO_IDLE_CONNECTION,
+          },
+        )
+      ).json(),
+    );
 
     expect(stored.title).not.toBe(`Restore ${stamp}`);
 
-    expect(await restoreFrom(page, version!)).toBe(200);
+    expect(await restoreFrom(page, version)).toBe(200);
   } finally {
     await closeLoaded(second, "second");
     await cleanUp(page, "pages", id);
@@ -2827,14 +3017,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
   } finally {
     await signIn(page);
     await switchOrganization(page, base, SECOND);
-    const deleted = await deleteDocument(page, base, "pages", pasteTarget);
-
-    if (signsInThroughStub) {
-      expect(deleted.status()).toBe(200);
-    } else {
-      expect(deleted.status()).toBe(403);
-      await deleteDocumentsInDb("pages", [pasteTarget]);
-    }
+    await verifyAndCleanPasteTarget(page, pasteTarget);
   }
 
   expect(
@@ -2855,7 +3038,7 @@ const signInPage = (url: URL) => url.pathname === "/login";
 const browserErrorDocument = /^chrome-error:\/\//;
 
 async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
-  let release = () => {};
+  let release: () => void = () => undefined;
 
   const released = new Promise<void>((resolve) => {
     release = resolve;
@@ -2866,7 +3049,7 @@ async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
       await released;
     }
 
-    return await route.fallback();
+    await route.fallback();
   });
 
   return release;
@@ -2889,7 +3072,7 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
   await copyInDemo();
   const watcher = await page.context().newPage();
   let stoppedSignInPageLoads = 0;
-  let releaseSignInPageLoad = () => {};
+  let releaseSignInPageLoad: () => void = () => undefined;
 
   try {
     await watcher.goto(`${base}/icon.svg`);
@@ -2973,7 +3156,7 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
 
   const next = fixturePerson("demoAdmin");
   let stoppedAppPageLoads = 0;
-  let releaseAppPageLoad = () => {};
+  let releaseAppPageLoad: () => void = () => undefined;
 
   try {
     await page.route(isAuthService, (route) => route.abort());
@@ -3087,13 +3270,13 @@ test("@cms what was copied in another tab while the organization choice was on i
   await page.goto(
     `${base}/web-studio/organization?next=${encodeURIComponent("/web-studio")}`,
   );
-  let release!: () => void;
+  let release: () => void = () => undefined;
 
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
 
-  let posted!: () => void;
+  let posted: () => void = () => undefined;
 
   const choicePosted = new Promise<void>((resolve) => {
     posted = resolve;
@@ -3103,13 +3286,14 @@ test("@cms what was copied in another tab while the organization choice was on i
     (url) => url.pathname === "/web-studio/organization",
     async (route) => {
       if (route.request().method() !== "POST") {
-        return await route.continue();
+        await route.continue();
+
+        return;
       }
 
       posted();
       await held;
-
-      return await route.continue();
+      await route.continue();
     },
   );
 

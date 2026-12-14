@@ -17,21 +17,75 @@ import {
 import type { Person } from "./helpers/request-scope-reads";
 import { trackDocumentLoads } from "./helpers/tenant-address";
 
+declare global {
+  interface Window {
+    __tenantDoc?: boolean;
+  }
+}
+
+interface DualState {
+  person: Person | null;
+}
+
 const env = readAuthMailEnv();
 const donors = [randomUUID(), randomUUID()];
 const noteTitle = `Local CRM note ${randomUUID()}`;
-let dual: Person | null = null;
+const dualState: DualState = { person: null };
+
+function requireEnv() {
+  if (!env?.dbUrl) {
+    throw new Error("CRM journeys require the local Auth/PostgREST database");
+  }
+
+  return env;
+}
+
+function requireDual() {
+  if (!dualState.person) {
+    throw new Error("Expected dual-tenant CRM staff fixture");
+  }
+
+  return dualState.person;
+}
 
 async function markDocument(page: Page) {
   await page.evaluate(() => {
-    (window as unknown as { __tenantDoc?: boolean }).__tenantDoc = true;
+    window.__tenantDoc = true;
   });
 }
 
 async function documentMarked(page: Page) {
-  return await page.evaluate(
-    () => (window as unknown as { __tenantDoc?: boolean }).__tenantDoc === true,
-  );
+  return await page.evaluate(() => window.__tenantDoc === true);
+}
+
+async function expectSurfaceDataSources(page: Page, surfacePath: string) {
+  if (surfacePath === "/crm/relationships") {
+    await expect(
+      page
+        .getByRole("group", { name: "Data sources" })
+        .getByText("Mission Control"),
+    ).toBeVisible();
+  }
+}
+
+async function signInForTenantSearch(
+  page: Page,
+  person: "demoAdmin" | "twoTenants",
+) {
+  if (person === "demoAdmin") {
+    await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+
+    return;
+  }
+
+  const dualPerson = requireDual();
+  await signIn(page, dualPerson.email, dualPerson.password);
+  await expect(page).toHaveURL(/\/choose-organization/);
+  await page
+    .getByRole("link", {
+      name: `${ORGANIZATION_NAME[SECOND]}: Development`,
+    })
+    .click();
 }
 
 const CRM_LOCAL_SURFACES = [
@@ -69,7 +123,12 @@ test.describe("CRM on the caller's session", () => {
       throw new Error("CRM journeys require the local Auth/PostgREST database");
     }
 
-    const baseURL = test.info().project.use.baseURL!;
+    const baseURL = test.info().project.use.baseURL;
+
+    if (!baseURL) {
+      throw new Error("CRM journeys require a project baseURL");
+    }
+
     await warmUpRoutes(baseURL, [
       "/login",
       "/choose-organization",
@@ -80,7 +139,7 @@ test.describe("CRM on the caller's session", () => {
       "/api/admin/crm/notes",
       "/api/admin/crm/relationships",
     ]);
-    dual = await createPerson(
+    dualState.person = await createPerson(
       env,
       "crm-staff",
       [DEMO, SECOND].map((tenantId) => ({
@@ -97,6 +156,7 @@ test.describe("CRM on the caller's session", () => {
       ),
     );
   });
+
   test.afterAll(async () => {
     if (!env?.dbUrl) {
       return;
@@ -115,8 +175,9 @@ test.describe("CRM on the caller's session", () => {
         donors,
       ]);
     });
-    await deletePerson(env, dual);
+    await deletePerson(env, dualState.person);
   });
+
   test.describe("Local CRM notes and relationships", () => {
     for (const {
       emptyState,
@@ -157,13 +218,7 @@ test.describe("CRM on the caller's session", () => {
           timeout: 120_000,
         });
 
-        if (path === "/crm/relationships") {
-          await expect(
-            page
-              .getByRole("group", { name: "Data sources" })
-              .getByText("Mission Control"),
-          ).toBeVisible();
-        }
+        await expectSurfaceDataSources(page, path);
 
         await expect(page.getByText("Twenty CRM", { exact: true })).toHaveCount(
           0,
@@ -196,7 +251,9 @@ test.describe("CRM on the caller's session", () => {
     }) => {
       const title = `Restricted CRM note ${randomUUID()}`;
 
-      const staff = await createPerson(env!, "crm-plain-staff", [
+      const activeEnv = requireEnv();
+
+      const staff = await createPerson(activeEnv, "crm-plain-staff", [
         {
           role: "staff",
           tenantId: SECOND,
@@ -242,7 +299,7 @@ test.describe("CRM on the caller's session", () => {
         expect(reply.status).toBe(403);
         expect(reply.text).toContain("tenant-administrator flag");
 
-        const written = await withOwner(env!, (db) =>
+        const written = await withOwner(activeEnv, (db) =>
           db.query(
             "select (select count(*) from public.crm_notes where title=$1)::int as notes, (select count(*) from public.crm_command_logs where actor_user_id=$2)::int as logs",
             [title, staff.userId],
@@ -251,7 +308,7 @@ test.describe("CRM on the caller's session", () => {
 
         expect(written.rows).toEqual([{ notes: 0, logs: 0 }]);
       } finally {
-        await deletePerson(env!, staff);
+        await deletePerson(activeEnv, staff);
       }
     });
   });
@@ -333,19 +390,19 @@ test.describe("CRM on the caller's session", () => {
     test(`changing the CRM search keeps the document and its tenant address (${person})`, async ({
       page,
     }) => {
-      if (person === "demoAdmin") {
-        await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
-      } else {
-        await signIn(page, dual!.email, dual!.password);
-        await expect(page).toHaveURL(/\/choose-organization/);
-        await page
-          .getByRole("link", {
-            name: `${ORGANIZATION_NAME[SECOND]}: Development`,
-          })
-          .click();
-      }
+      await signInForTenantSearch(page, person);
 
       const crm = `/${tenant}/crm`;
+
+      const initialRecords = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+
+        return (
+          url.pathname === "/api/admin/crm/records" &&
+          response.request().method() === "GET"
+        );
+      });
+
       await page.goto(crm);
       await expect(page.locator("[data-tenant-scope]")).toHaveAttribute(
         "data-tenant-scope",
@@ -358,17 +415,32 @@ test.describe("CRM on the caller's session", () => {
       });
 
       await expect(search).toBeVisible();
-      await page.waitForLoadState("networkidle");
+      expect((await initialRecords).status()).toBe(200);
+      await expect(
+        page.getByRole("region", { name: "CRM records" }),
+      ).toBeVisible();
       const documents = trackDocumentLoads(page);
       await markDocument(page);
 
-      await search.fill("__no_such_contact__");
+      const [filtered] = await Promise.all([
+        page.waitForResponse((response) => {
+          const url = new URL(response.url());
+
+          return (
+            url.pathname === "/api/admin/crm/records" &&
+            url.searchParams.get("q") === "__no_such_contact__"
+          );
+        }),
+        search.fill("__no_such_contact__"),
+      ]);
+
+      expect(filtered.status()).toBe(200);
       await expect(page).toHaveURL(
         (url) =>
           url.pathname === crm &&
           url.searchParams.get("q") === "__no_such_contact__",
       );
-      await page.waitForLoadState("networkidle");
+      await expect(page.getByText("No matching records")).toBeVisible();
 
       expect(documents).toEqual([]);
       expect(await documentMarked(page)).toBe(true);

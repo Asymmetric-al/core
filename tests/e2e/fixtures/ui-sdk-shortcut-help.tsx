@@ -186,7 +186,7 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  const root = document.getElementById("root");
+  const root = document.querySelector("#root");
 
   if (root) {
     hydrateRoot(root, <App />);

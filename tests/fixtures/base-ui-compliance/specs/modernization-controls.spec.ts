@@ -2,6 +2,30 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
+import type { Locator, Page } from "@playwright/test";
+
+function expectMobileFontSize(page: Page, fontSize: number) {
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    expect(fontSize).toBeGreaterThanOrEqual(16);
+  }
+}
+
+async function expectSourceHeightResized(
+  source: Locator,
+  initialHeight: number,
+  mobile: boolean,
+) {
+  if (mobile) {
+    await expect
+      .poll(async () => (await source.boundingBox())!.height)
+      .toBeLessThan(initialHeight - 30);
+  } else {
+    await expect
+      .poll(async () => (await source.boundingBox())!.height)
+      .toBeGreaterThan(initialHeight + 30);
+  }
+}
+
 test.use({
   // DOM trace snapshots inject scripts into every frame; retain action traces without
   // injecting into the deliberately script-disabled static print preview.
@@ -48,9 +72,7 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
     scrolls: element.scrollHeight > element.clientHeight,
   }));
 
-  if ((page.viewportSize()?.width ?? 0) < 768) {
-    expect(style.font).toBeGreaterThanOrEqual(16);
-  }
+  expectMobileFontSize(page, style.font);
 
   expect(style.resize).toBe("vertical");
   expect(style.scrolls).toBe(true);
@@ -73,15 +95,7 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
   );
   await page.mouse.up();
 
-  const resizedHeight = expect.poll(
-    async () => (await source.boundingBox())!.height,
-  );
-
-  if (mobile) {
-    await resizedHeight.toBeLessThan(sourceBefore!.height - 30);
-  } else {
-    await resizedHeight.toBeGreaterThan(sourceBefore!.height + 30);
-  }
+  await expectSourceHeightResized(source, sourceBefore!.height, mobile);
 
   const previewAfter = (await preview.boundingBox())!;
   expect(

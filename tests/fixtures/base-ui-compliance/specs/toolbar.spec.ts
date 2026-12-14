@@ -43,9 +43,7 @@ test("responsive toolbar keeps column and export names when visible text is hidd
   });
 
   await expect(exportButton).toBeVisible();
-  await expect(
-    exportButton.getByText("Export", { exact: true }),
-  ).not.toBeVisible();
+  await expect(exportButton.getByText("Export", { exact: true })).toBeHidden();
   await exportButton.click();
   await expect(scope.getByRole("status", { name: "Table exports" })).toHaveText(
     "1",

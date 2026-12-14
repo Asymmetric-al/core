@@ -1,6 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-import type { Route } from "@playwright/test";
+import type { ConsoleMessage, Route } from "@playwright/test";
+
+const consoleMessageType = (message: ConsoleMessage) => message.type();
+
+function requireHeldRoute(route: Route | undefined): Route {
+  if (!route) {
+    throw new Error("Expected a held local ticket request");
+  }
+
+  return route;
+}
 
 test("support intake validation/reset and server GET FormData", async ({
   page,
@@ -14,7 +24,7 @@ test("support intake validation/reset and server GET FormData", async ({
   let pendingRoute: Route | undefined;
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") {
+    if (consoleMessageType(message) === "error") {
       errors.push(message.text());
     }
   });
@@ -84,11 +94,9 @@ test("support intake validation/reset and server GET FormData", async ({
     summary: "Please resend the receipt.",
   });
 
-  if (!pendingRoute) {
-    throw new Error("Expected a held local ticket request");
-  }
-
-  await pendingRoute.fulfill({ json: { id: "fixture-ticket" } });
+  await requireHeldRoute(pendingRoute).fulfill({
+    json: { id: "fixture-ticket" },
+  });
   await expect(intake.getByText("Created ticket fixture-ticket")).toBeVisible();
   expect(
     await form.evaluate((node: HTMLFormElement) =>

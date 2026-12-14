@@ -4,6 +4,49 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { expect, test } from "./test";
 
+import type { Locator, Page } from "@playwright/test";
+
+function resolveToolbarControls(
+  viewportWidth: number,
+  board: Locator,
+  list: Locator,
+) {
+  // Phones (below 768px) open on the list; wider screens open on the board.
+  const phone = viewportWidth < 768;
+  const [initial, other] = phone ? [list, board] : [board, list];
+
+  // Board comes first in the group, so the arrow toward it is ArrowLeft.
+  const [toOther, toInitial] = phone
+    ? (["ArrowLeft", "ArrowRight"] as const)
+    : (["ArrowRight", "ArrowLeft"] as const);
+
+  return { initial, other, toOther, toInitial };
+}
+
+async function expectShowingTaskView(
+  page: Page,
+  view: Locator,
+  board: Locator,
+) {
+  const boardHeading = page.getByRole("heading", {
+    name: /^To do\s*1$/,
+    exact: true,
+  });
+
+  const listCheckbox = page.getByRole("checkbox", {
+    name: "Mark Call partner complete",
+    exact: true,
+  });
+
+  if (view === board) {
+    await expect(boardHeading).toBeVisible();
+    await expect(listCheckbox).toHaveCount(0);
+  } else {
+    await expect(listCheckbox).toBeVisible();
+    await expect(boardHeading).toHaveCount(0);
+  }
+}
+
 for (const viewport of [
   { width: 320, height: 820 },
   { width: 1440, height: 1000 },
@@ -43,34 +86,15 @@ for (const viewport of [
 
     const toolbar = page.locator(toolbarSelector);
     await expect(toolbar).toHaveCount(1);
-    // Phones (below 768px) open on the list; wider screens open on the board.
-    const phone = viewport.width < 768;
-    const [initial, other] = phone ? [list, board] : [board, list];
 
-    // Board comes first in the group, so the arrow toward it is ArrowLeft.
-    const [toOther, toInitial] = phone
-      ? ["ArrowLeft", "ArrowRight"]
-      : ["ArrowRight", "ArrowLeft"];
+    const { initial, other, toOther, toInitial } = resolveToolbarControls(
+      viewport.width,
+      board,
+      list,
+    );
 
-    const boardHeading = page.getByRole("heading", {
-      name: /^To do\s*1$/,
-      exact: true,
-    });
-
-    const listCheckbox = page.getByRole("checkbox", {
-      name: "Mark Call partner complete",
-      exact: true,
-    });
-
-    const expectShowing = async (view: typeof board) => {
-      if (view === board) {
-        await expect(boardHeading).toBeVisible();
-        await expect(listCheckbox).toHaveCount(0);
-      } else {
-        await expect(listCheckbox).toBeVisible();
-        await expect(boardHeading).toHaveCount(0);
-      }
-    };
+    const expectShowing = (view: Locator) =>
+      expectShowingTaskView(page, view, board);
 
     await expect(initial).toHaveAttribute("aria-pressed", "true");
     await expect(other).toHaveAttribute("aria-pressed", "false");

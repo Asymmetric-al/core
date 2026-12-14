@@ -1,6 +1,14 @@
+import { z } from "zod";
+
 import { DEMO_PROFILE_ID } from "../../../packages/auth/constants";
 
 import type { Page } from "@playwright/test";
+
+const demoSessionPayloadSchema = z.object({
+  ok: z.boolean().optional(),
+  role: z.string().optional(),
+  bypass: z.boolean().optional(),
+});
 
 /**
  * Demo roles accepted by POST /api/auth/demo-account.
@@ -32,7 +40,9 @@ async function installHermeticDonorClientIdentity(page: Page, origin: string) {
     (url) => url.origin === origin && url.pathname === "/api/auth/session",
     async (route) => {
       if (route.request().method() !== "GET") {
-        return await route.abort();
+        await route.abort();
+
+        return;
       }
 
       const withProfile =
@@ -72,13 +82,12 @@ export async function installDemoSessionInBrowser(
     headers: { ...source, "Content-Type": "application/json" },
   });
 
-  const payload = res.ok()
-    ? ((await res.json().catch(() => null)) as {
-        ok?: boolean;
-        role?: string;
-        bypass?: boolean;
-      } | null)
+  const rawPayload: unknown = res.ok()
+    ? await res.json().catch(() => null)
     : null;
+
+  const parsedPayload = demoSessionPayloadSchema.safeParse(rawPayload);
+  const payload = parsedPayload.success ? parsedPayload.data : null;
 
   if (
     res.ok() &&

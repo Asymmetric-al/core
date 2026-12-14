@@ -120,10 +120,11 @@ import { createRoot } from "react-dom/client";
 
 // Only `packages/ui` installs UI SDK, so its testing kit is reached by file.
 import { checkPattern } from "../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import type { Pattern } from "../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 
 declare global {
   interface Window {
-    __checkPattern?: (selector: string, pattern: string) => Promise<string[]>;
+    __checkPattern?: (selector: string, pattern: Pattern) => Promise<string[]>;
     __menuActions?: string[];
   }
 }
@@ -270,7 +271,9 @@ function PageCommandPalette() {
               <CommandItem
                 key={page}
                 value={page}
-                onSelect={() => window.__menuActions?.push(page)}
+                onSelect={() => {
+                  window.__menuActions?.push(page);
+                }}
               >
                 {page}
               </CommandItem>
@@ -318,7 +321,9 @@ function MergeTagMenu() {
               {tags.map((tag) => (
                 <DropdownMenuItem
                   key={tag}
-                  onClick={() => window.__menuActions?.push(tag)}
+                  onClick={() => {
+                    window.__menuActions?.push(tag);
+                  }}
                 >
                   {tag}
                 </DropdownMenuItem>
@@ -349,7 +354,7 @@ export function App() {
       }
 
       try {
-        await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);
+        await checkPattern(root, pattern);
 
         return [];
       } catch (error) {
@@ -500,7 +505,9 @@ export function App() {
             {["Open", "Rename", "Archive"].map((action) => (
               <DropdownMenuItem
                 key={action}
-                onClick={() => window.__menuActions?.push(action)}
+                onClick={() => {
+                  window.__menuActions?.push(action);
+                }}
               >
                 {action}
               </DropdownMenuItem>
@@ -529,7 +536,7 @@ export function App() {
       </Section>
 
       <Section id="selection-bar" title="Selection bar">
-        <DataGridSelectionBar count={2} noun="gift" onClear={() => {}}>
+        <DataGridSelectionBar count={2} noun="gift" onClear={() => undefined}>
           <p>1 hidden by filters won&apos;t be included</p>
           <Button size="sm">Send receipts…</Button>
           <Button size="sm" variant="outline">
@@ -654,5 +661,9 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  createRoot(document.getElementById("root")!).render(<App />);
+  const root = document.querySelector("#root");
+
+  if (root) {
+    createRoot(root).render(<App />);
+  }
 }
