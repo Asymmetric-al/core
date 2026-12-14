@@ -1450,6 +1450,31 @@ describe("lint scopes through the real root config", () => {
       ];
 
       expect(seedMisses(seeds)).toEqual([]);
+
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const payloadConfigPath = path.join(
+        directory,
+        "apps/admin/payload.config.ts",
+      );
+
+      mkdirSync(path.dirname(payloadConfigPath), { recursive: true });
+      writeFileSync(
+        payloadConfigPath,
+        'import path from "node:path";\nimport { fileURLToPath } from "node:url";\n\nconst filename = fileURLToPath(import.meta.url);\nexport const dirname = path.dirname(filename);\n',
+      );
+
+      const payloadConfigResult = invoke(
+        ["--format", "json", "apps/admin/payload.config.ts"],
+        directory,
+        path.join(directory, "tooling/quality/lint.mts"),
+      );
+
+      expect(
+        report(payloadConfigResult.stdout, payloadConfigResult.status),
+      ).toMatchObject({ status: 0, findings: [] });
     },
     2 * timeout,
   );

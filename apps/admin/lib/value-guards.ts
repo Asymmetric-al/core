@@ -29,17 +29,6 @@ export function isCallable(value: unknown): value is CallableFunction {
   return typeof value === "function";
 }
 
-export function hasRpcCallable(
-  target: unknown,
-): target is { rpc: CallableFunction } {
-  return (
-    typeof target === "object" &&
-    target !== null &&
-    "rpc" in target &&
-    typeof target.rpc === "function"
-  );
-}
-
 export function isJsonBodyRecord(value: unknown): value is JsonBodyObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

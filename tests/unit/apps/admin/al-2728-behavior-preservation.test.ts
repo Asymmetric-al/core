@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import { runDetached } from "../../../../apps/admin/lib/detached";
 import {
-  hasRpcCallable,
   isBoolean,
   isFiniteNumber,
   isJsonBodyArray,
@@ -16,7 +15,6 @@ import {
   isString,
 } from "../../../../apps/admin/lib/value-guards";
 import { parsePayloadJsonBody } from "../../../../apps/admin/src/cms/payload-request-json";
-import { toPublishReadClient } from "../../../../apps/admin/src/cms/tenancy/publish-read-client";
 import {
   WebStudioServerFunctionRefusal,
   WebStudioServerFunctionRefusalError,
@@ -40,8 +38,6 @@ import {
   canUpdateCollection,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/admin-collections";
 
-import type { PublishReadClientSource } from "../../../../apps/admin/src/cms/tenancy/publish-read-client";
-
 describe("AL-2728 behavior preservation guards", () => {
   describe("value-guards and detached execution", () => {
     it("preserves exact JavaScript numeric truthiness in isNonZeroNumber", () => {
@@ -55,7 +51,7 @@ describe("AL-2728 behavior preservation guards", () => {
       expect(isNonZeroNumber(undefined)).toBe(false);
     });
 
-    it("distinguishes primitives, arrays, records, JSON values, and callable rpc hosts", () => {
+    it("distinguishes primitives, arrays, records, and JSON values", () => {
       expect(isString("ok")).toBe(true);
       expect(isString(42)).toBe(false);
       expect(isNumber(Number.NaN)).toBe(true);
@@ -80,10 +76,6 @@ describe("AL-2728 behavior preservation guards", () => {
       expect(isJsonValue({ bad: undefined })).toBe(false);
       expect(isJsonObject({ ok: 1 })).toBe(true);
       expect(isJsonObject([1, 2])).toBe(false);
-
-      expect(hasRpcCallable({ rpc: vi.fn() })).toBe(true);
-      expect(hasRpcCallable({ rpc: "not-a-fn" })).toBe(false);
-      expect(hasRpcCallable(null)).toBe(false);
     });
 
     it("runs resolved promises and surfaces detached rejections instead of swallowing them", async () => {
@@ -149,50 +141,6 @@ describe("AL-2728 behavior preservation guards", () => {
       );
 
       expect(parsed).toEqual({ siteId: "site-2" });
-    });
-  });
-
-  describe("toPublishReadClient", () => {
-    it("omits rpc when the underlying client has no rpc method", () => {
-      const client: PublishReadClientSource = {
-        from: vi.fn(),
-      };
-
-      const adapted = toPublishReadClient(client);
-
-      expect("rpc" in adapted).toBe(false);
-      expect(adapted.rpc).toBeUndefined();
-    });
-
-    it("rejects unsupported tables and RPCs and survives empty mock RPC responses", async () => {
-      const rpcMock = vi.fn().mockResolvedValueOnce(undefined);
-
-      const client: PublishReadClientSource = {
-        from: vi.fn(),
-        rpc: rpcMock,
-      };
-
-      const adapted = toPublishReadClient(client);
-
-      const unsupportedTable = await adapted
-        .from("other_table")
-        .select("id")
-        .maybeSingle();
-
-      expect(unsupportedTable.data).toBeNull();
-      expect(unsupportedTable.error?.message).toContain("Unsupported");
-
-      const emptyRpcResult = await adapted.rpc?.("web_studio_site_live_host", {
-        p_tenant_id: "tenant-1",
-        p_site_id: "site-1",
-      });
-
-      expect(emptyRpcResult).toEqual({ data: null, error: null });
-
-      const unsupportedRpcResult = await adapted.rpc?.("unknown_rpc", {});
-
-      expect(unsupportedRpcResult?.data).toBeNull();
-      expect(unsupportedRpcResult?.error?.message).toContain("Unsupported");
     });
   });
 

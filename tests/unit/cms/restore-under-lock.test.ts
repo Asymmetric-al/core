@@ -98,12 +98,22 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
     await expect(restore(req)).rejects.toMatchObject({ status: 423 });
   });
 
-  it("fails closed when a lock document has an unexpected shape", async () => {
-    const { req } = makeReq({
+  it("fails closed when a lock document fails schema parsing or has an unreadable timestamp", async () => {
+    const { req: invalidSchemaReq } = makeReq({
+      locks: [{ user: "x", updatedAt: true }],
+    });
+
+    await expect(restore(invalidSchemaReq)).rejects.toMatchObject({
+      status: 423,
+    });
+
+    const { req: missingDateReq } = makeReq({
       locks: [{ unexpected: true }],
     });
 
-    await expect(restore(req)).rejects.toMatchObject({ status: 423 });
+    await expect(restore(missingDateReq)).rejects.toMatchObject({
+      status: 423,
+    });
   });
 
   it("lets the holder restore", async () => {
