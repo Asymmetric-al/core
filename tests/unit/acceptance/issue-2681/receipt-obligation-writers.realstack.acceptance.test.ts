@@ -407,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
         await expectNoMail(A.tenant, B.tenant);
       }));
 
-    it("records one first target for net version 1 when money went back before posting, and no row when the net is zero", () =>
+    it("records one first target for net version 1 when money went back before posting, and no row when the net is zero (D-18, AL-2681 returned-gift closing state: a gift whose whole amount went back before posting is closed as voided when the last return arrives, so resolving its hold and approving it are refused with staged_gift_refunded_or_closed, where the hold used to resolve and the posting refused it as exhausted)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const control = await populateControl(B);
@@ -428,26 +428,53 @@ describe.skipIf(!ADMIN_URL)(
         await change(zero, "dispute", 6000, "lost");
         await change(zero, "refund", 4000, "succeeded");
 
-        for (const hold of (
-          await db.query(
-            "select id from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
-            [B.tenant, zero.stageId],
-          )
-        ).rows) {
-          outcomeOf(
+        const zeroHolds = async () =>
+          (
+            await db.query(
+              "select id, reason from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
+              [B.tenant, zero.stageId],
+            )
+          ).rows;
+
+        const heldBefore = await zeroHolds();
+        expect(heldBefore.map((hold) => hold.reason)).toEqual([
+          "dispute_review",
+        ]);
+        expect(
+          (
+            await db.query(
+              "select status, review_reason from public.staged_gifts where tenant_id=$1 and id=$2",
+              [B.tenant, zero.stageId],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            status: "voided",
+            review_reason:
+              "Full amount returned by refunds and a lost payment dispute before posting.",
+          },
+        ]);
+
+        for (const hold of heldBefore) {
+          expect(
             await asCaller(
               db,
               zero.finance,
               "select public.resolve_gift_hold($1,$2,$3) r",
               [B.tenant, hold.id, "Reviewed pre-post hold"],
             ),
-          );
+          ).toMatchObject({
+            ok: false,
+            code: "23514",
+            message: "staged_gift_refunded_or_closed",
+          });
         }
 
+        expect(await zeroHolds()).toEqual(heldBefore);
         expect(await approvePost(zero)).toMatchObject({
           ok: false,
           code: "23514",
-          message: "Pre-posted reversals exhaust gift balance.",
+          message: "staged_gift_refunded_or_closed",
         });
         expect(await tenantQueue(B.tenant)).toEqual(control.queue);
         expect(await tenantLogs(B.tenant)).toEqual(control.logs);
