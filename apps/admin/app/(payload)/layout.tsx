@@ -177,7 +177,7 @@ function renderPayloadProviders({
   });
 }
 
-async function PayloadEmbeddedLayout({ children }: Props) {
+async function PayloadEmbeddedShell({ children }: Props) {
   // `(payload)` deliberately stays outside `(app)`: Payload's import-map
   // generator only resolves `app/(payload)/<adminRoute>/`, so moving this group
   // breaks `generate:importmap`. That means the `(app)` layout's gate does not
@@ -291,7 +291,7 @@ export default async function PayloadLayout({ children }: Props) {
 
   return (
     <>
-      <PayloadEmbeddedLayout>{children}</PayloadEmbeddedLayout>
+      <PayloadEmbeddedShell>{children}</PayloadEmbeddedShell>
       {/* Web Studio renders outside Mission Control's shell, so it mounts
           its own agent bridge: one per document, granting only a move in the
           View menu's column order. */}
