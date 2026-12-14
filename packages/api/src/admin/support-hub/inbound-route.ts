@@ -1,4 +1,5 @@
 import type { AuthenticatedContext } from "@asym/auth/context";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -54,12 +55,15 @@ export const PATCH = withOperation<RouteParams>(
       );
     }
 
-    const { error } = await sessionClient.rpc("support_update_inbound_route", {
-      p_tenant_id: ctx.tenantId,
-      p_route_id: routeIdParsed.data,
-      p_inbox_id: parsed.data.inboxId ?? null,
-      p_is_active: parsed.data.isActive ?? null,
-    });
+    const { error } = await sessionClient.rpc(
+      "support_update_inbound_route",
+      rpcArgs("support_update_inbound_route", {
+        p_tenant_id: ctx.tenantId,
+        p_route_id: routeIdParsed.data,
+        p_inbox_id: parsed.data.inboxId ?? null,
+        p_is_active: parsed.data.isActive ?? null,
+      }),
+    );
 
     assertRouteManageError(error);
 

@@ -784,6 +784,11 @@ const ignores: { patterns: string[]; reason: string }[] = [
       "The currency foundation type generator writes the Supabase schema projection.",
   },
   {
+    patterns: ["packages/database/types/supabase.generated.ts"],
+    reason:
+      "The Supabase CLI generates the public database schema types from migrations.",
+  },
+  {
     patterns: ["apps/admin/payload-types.ts"],
     reason: "Payload generates the CMS types.",
   },

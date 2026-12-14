@@ -17,6 +17,8 @@ import { commandClient } from "../../posts/command-client";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 
 const claimRowSchema = z
   .object({
@@ -120,8 +122,8 @@ function toResolution(row: unknown): EveSharedContextResolution {
   };
 }
 
-function claimRpcPayload(claim: EveSharedContextClaim) {
-  return {
+function claimRpcPayload(claim: EveSharedContextClaim): Json {
+  return toJsonObject({
     id: claim.id,
     tenant_id: claim.tenantId,
     root_session_id: claim.rootSessionId,
@@ -139,15 +141,17 @@ function claimRpcPayload(claim: EveSharedContextClaim) {
     relationship: claim.relationship,
     related_claim_ids: claim.relatedClaimIds,
     created_at: claim.createdAt,
-  };
+  });
 }
 
-function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
+function conflictRpcPayload(
+  conflict: EveSharedContextConflict | undefined,
+): Json {
   if (!conflict) {
     return null;
   }
 
-  return {
+  return toJsonObject({
     id: conflict.id,
     tenant_id: conflict.tenantId,
     root_session_id: conflict.rootSessionId,
@@ -155,7 +159,7 @@ function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
     claim_ids: conflict.claimIds,
     risk: conflict.risk,
     created_at: conflict.createdAt,
-  };
+  });
 }
 
 async function loadResolutions(input: {
@@ -290,7 +294,7 @@ export function createEveSharedContextStore(
       const { error } = await supabaseAdmin.rpc(
         "resolve_eve_shared_context_conflict",
         {
-          p_resolution: {
+          p_resolution: toJsonObject({
             id: resolution.id,
             tenant_id: resolution.tenantId,
             conflict_id: resolution.conflictId,
@@ -300,7 +304,7 @@ export function createEveSharedContextStore(
             evidence: resolution.evidence,
             outcome: resolution.outcome,
             created_at: resolution.createdAt,
-          },
+          }),
         },
       );
 
@@ -336,7 +340,7 @@ export function createSessionEveSharedContextStore(
         "resolve_eve_shared_context_conflict_for_session",
         {
           p_tenant_id: tenantId,
-          p_resolution: {
+          p_resolution: toJsonObject({
             id: resolution.id,
             tenant_id: resolution.tenantId,
             conflict_id: resolution.conflictId,
@@ -346,7 +350,7 @@ export function createSessionEveSharedContextStore(
             evidence: resolution.evidence,
             outcome: resolution.outcome,
             created_at: resolution.createdAt,
-          },
+          }),
         },
       );
 

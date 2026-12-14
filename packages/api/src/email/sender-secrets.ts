@@ -1,4 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { toJsonObject } from "@asym/database/types";
 import {
   getFirstBlockingDeliverabilityWarning,
   toTestSendBlockingErrorCode,
@@ -9,6 +10,7 @@ import { z } from "zod";
 
 import { decryptResendApiKey } from "./crypto";
 import type { ResendTestSendAnswer } from "./resend-answers";
+import { parseTenantEmailSettingsRow } from "./settings-store";
 import type { TenantEmailSettingsRow } from "./settings-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { ApiHttpError } from "../shared/http-errors";
@@ -304,14 +306,14 @@ export async function recordVerifiedProviderFacts(
       p_membership_id: input.membershipId,
       p_actor_user_id: input.actorUserId,
       p_connection_verified_at: input.connectionVerifiedAt,
-      p_facts: {
+      p_facts: toJsonObject({
         domain_authenticated: input.facts.domainAuthenticated,
         dkim_verified: input.facts.dkimVerified,
         spf_verified: input.facts.spfVerified,
         deliverability_score: input.facts.deliverabilityScore,
         validation_snapshot: input.facts.validationSnapshot,
         inbound_domain_proven: input.facts.inboundDomainProven,
-      },
+      }),
     },
   );
 
@@ -332,9 +334,11 @@ export async function recordVerifiedProviderFacts(
     return null;
   }
 
-  if (typeof data !== "object") {
+  const row = parseTenantEmailSettingsRow(data);
+
+  if (!row) {
     throw new ApiHttpError(500, "The provider facts could not be recorded.");
   }
 
-  return data as TenantEmailSettingsRow;
+  return row;
 }

@@ -6,6 +6,7 @@ import {
   sessionCookiePolicyForRequest,
 } from "@asym/database/session-cookie";
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { z } from "zod";
 
@@ -122,7 +123,7 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
 
   const requestCookies = parseCookieHeader(cookieHeader);
 
-  const supabase = createServerClient(
+  const supabase = createServerClient<Database>(
     url,
     key,
     sessionCookieClient(policy, { getAll: () => requestCookies }).options,

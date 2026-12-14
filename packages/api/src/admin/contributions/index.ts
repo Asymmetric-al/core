@@ -20,20 +20,21 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../../shared/request-session-client";
-import { asPostedContributionRowsClient } from "../contribution-shared/posted-rows";
-import type { PostedContributionRowsClient } from "../contribution-shared/posted-rows";
+import type {
+  PostedContributionRowsReader,
+  PostedContributionRowsSourceClient,
+} from "../contribution-shared/posted-rows";
 
-const UNAVAILABLE_POSTED_ROWS_CLIENT: PostedContributionRowsClient = {
-  rpc: async () => ({
+const UNAVAILABLE_POSTED_ROWS_READER: PostedContributionRowsReader =
+  async () => ({
     data: null,
     error: { message: "Posted contribution row reader unavailable." },
-  }),
-};
+  });
 
-function createLocalE2EPostedRowsClient(
+function createLocalE2EPostedRowsReader(
   supabaseAdmin: AdminSupabaseClient,
   ctx: AuthenticatedContext,
-): PostedContributionRowsClient {
+): PostedContributionRowsReader {
   const approver = hasContextCapability(
     ctx,
     "contributions.approve_corrections",
@@ -44,151 +45,147 @@ function createLocalE2EPostedRowsClient(
     "contributions.request_corrections",
   );
 
-  return {
-    async rpc(_fn, args) {
-      if (
-        args.p_tenant_id !== ctx.tenantId ||
-        args.p_donation_ids.length === 0 ||
-        args.p_donation_ids.length > 100
-      ) {
-        return { data: [], error: null };
-      }
+  return async (args) => {
+    if (
+      args.p_tenant_id !== ctx.tenantId ||
+      args.p_donation_ids.length === 0 ||
+      args.p_donation_ids.length > 100
+    ) {
+      return { data: [], error: null };
+    }
 
-      const [postedResult, lineBasedResult] = await Promise.all([
-        supabaseAdmin
-          .from("posted_gifts")
-          .select("id, donation_id")
-          .eq("tenant_id", ctx.tenantId)
-          .in("donation_id", args.p_donation_ids),
-        supabaseAdmin
-          .from("donations")
-          .select("id")
-          .eq("tenant_id", ctx.tenantId)
-          .eq("intake_format", "line_based")
-          .in("id", args.p_donation_ids),
-      ]);
+    const [postedResult, lineBasedResult] = await Promise.all([
+      supabaseAdmin
+        .from("posted_gifts")
+        .select("id, donation_id")
+        .eq("tenant_id", ctx.tenantId)
+        .in("donation_id", args.p_donation_ids),
+      supabaseAdmin
+        .from("donations")
+        .select("id")
+        .eq("tenant_id", ctx.tenantId)
+        .eq("intake_format", "line_based")
+        .in("id", args.p_donation_ids),
+    ]);
 
-      if (postedResult.error) {
-        return { data: null, error: postedResult.error };
-      }
+    if (postedResult.error) {
+      return { data: null, error: postedResult.error };
+    }
 
-      if (lineBasedResult.error) {
-        return { data: null, error: lineBasedResult.error };
-      }
+    if (lineBasedResult.error) {
+      return { data: null, error: lineBasedResult.error };
+    }
 
-      const lineBasedIds = new Set(
-        ((lineBasedResult.data ?? []) as { id: string }[]).map((row) => row.id),
+    const lineBasedIds = new Set(
+      ((lineBasedResult.data ?? []) as { id: string }[]).map((row) => row.id),
+    );
+
+    const gifts = (
+      (postedResult.data ?? []) as { id: string; donation_id: string }[]
+    )
+      .filter((row) => lineBasedIds.has(row.donation_id))
+      .sort((left, right) => left.donation_id.localeCompare(right.donation_id));
+
+    if (gifts.length === 0) {
+      return { data: [], error: null };
+    }
+
+    const donationIds = gifts.map((gift) => gift.donation_id);
+    const postedGiftIds = gifts.map((gift) => gift.id);
+
+    const [
+      linesByDonation,
+      postedLinesResult,
+      correctionEntriesResult,
+      requestsResult,
+    ] = await Promise.all([
+      loadLineBasedGiftLines(supabaseAdmin, ctx.tenantId, donationIds),
+      supabaseAdmin
+        .from("posted_gift_lines")
+        .select("posted_gift_id")
+        .eq("tenant_id", ctx.tenantId)
+        .in("posted_gift_id", postedGiftIds),
+      supabaseAdmin
+        .from("posted_gift_entries")
+        .select("posted_gift_id")
+        .eq("tenant_id", ctx.tenantId)
+        .in("posted_gift_id", postedGiftIds)
+        .eq("entry_kind", "correction_delta"),
+      supabaseAdmin
+        .from("contribution_correction_requests")
+        .select("posted_gift_id, requested_by_profile_id, status")
+        .eq("tenant_id", ctx.tenantId)
+        .in("posted_gift_id", postedGiftIds)
+        .in("status", ["decision_pending", "decision_approved"])
+        .neq("action_type", "refund"),
+    ]);
+
+    if (postedLinesResult.error) {
+      return { data: null, error: postedLinesResult.error };
+    }
+
+    if (correctionEntriesResult.error) {
+      return { data: null, error: correctionEntriesResult.error };
+    }
+
+    if (requestsResult.error) {
+      return { data: null, error: requestsResult.error };
+    }
+
+    const lineCounts = new Map<string, number>();
+
+    for (const row of (postedLinesResult.data ?? []) as {
+      posted_gift_id: string;
+    }[]) {
+      lineCounts.set(
+        row.posted_gift_id,
+        (lineCounts.get(row.posted_gift_id) ?? 0) + 1,
       );
+    }
 
-      const gifts = (
-        (postedResult.data ?? []) as { id: string; donation_id: string }[]
-      )
-        .filter((row) => lineBasedIds.has(row.donation_id))
-        .sort((left, right) =>
-          left.donation_id.localeCompare(right.donation_id),
-        );
+    const requestRows = (requestsResult.data ?? []) as {
+      posted_gift_id: string;
+      requested_by_profile_id: string | null;
+      status: string;
+    }[];
 
-      if (gifts.length === 0) {
-        return { data: [], error: null };
-      }
+    const appliedPostedGiftIds = new Set([
+      ...(
+        (correctionEntriesResult.data ?? []) as {
+          posted_gift_id: string;
+        }[]
+      ).map((row) => row.posted_gift_id),
+      ...requestRows
+        .filter((row) => row.status === "decision_approved")
+        .map((row) => row.posted_gift_id),
+    ]);
 
-      const donationIds = gifts.map((gift) => gift.donation_id);
-      const postedGiftIds = gifts.map((gift) => gift.id);
+    const pendingPostedGiftIds = new Set(
+      requestRows
+        .filter(
+          (row) =>
+            row.status === "decision_pending" &&
+            (approver ||
+              (requester && row.requested_by_profile_id === ctx.userId)),
+        )
+        .map((row) => row.posted_gift_id),
+    );
 
-      const [
-        linesByDonation,
-        postedLinesResult,
-        correctionEntriesResult,
-        requestsResult,
-      ] = await Promise.all([
-        loadLineBasedGiftLines(supabaseAdmin, ctx.tenantId, donationIds),
-        supabaseAdmin
-          .from("posted_gift_lines")
-          .select("posted_gift_id")
-          .eq("tenant_id", ctx.tenantId)
-          .in("posted_gift_id", postedGiftIds),
-        supabaseAdmin
-          .from("posted_gift_entries")
-          .select("posted_gift_id")
-          .eq("tenant_id", ctx.tenantId)
-          .in("posted_gift_id", postedGiftIds)
-          .eq("entry_kind", "correction_delta"),
-        supabaseAdmin
-          .from("contribution_correction_requests")
-          .select("posted_gift_id, requested_by_profile_id, status")
-          .eq("tenant_id", ctx.tenantId)
-          .in("posted_gift_id", postedGiftIds)
-          .in("status", ["decision_pending", "decision_approved"])
-          .neq("action_type", "refund"),
-      ]);
-
-      if (postedLinesResult.error) {
-        return { data: null, error: postedLinesResult.error };
-      }
-
-      if (correctionEntriesResult.error) {
-        return { data: null, error: correctionEntriesResult.error };
-      }
-
-      if (requestsResult.error) {
-        return { data: null, error: requestsResult.error };
-      }
-
-      const lineCounts = new Map<string, number>();
-
-      for (const row of (postedLinesResult.data ?? []) as {
-        posted_gift_id: string;
-      }[]) {
-        lineCounts.set(
-          row.posted_gift_id,
-          (lineCounts.get(row.posted_gift_id) ?? 0) + 1,
-        );
-      }
-
-      const requestRows = (requestsResult.data ?? []) as {
-        posted_gift_id: string;
-        requested_by_profile_id: string | null;
-        status: string;
-      }[];
-
-      const appliedPostedGiftIds = new Set([
-        ...(
-          (correctionEntriesResult.data ?? []) as {
-            posted_gift_id: string;
-          }[]
-        ).map((row) => row.posted_gift_id),
-        ...requestRows
-          .filter((row) => row.status === "decision_approved")
-          .map((row) => row.posted_gift_id),
-      ]);
-
-      const pendingPostedGiftIds = new Set(
-        requestRows
-          .filter(
-            (row) =>
-              row.status === "decision_pending" &&
-              (approver ||
-                (requester && row.requested_by_profile_id === ctx.userId)),
-          )
-          .map((row) => row.posted_gift_id),
-      );
-
-      return {
-        data: gifts.map((gift) => ({
-          donation_id: gift.donation_id,
-          correction_state: pendingPostedGiftIds.has(gift.id)
-            ? "pending"
-            : appliedPostedGiftIds.has(gift.id)
-              ? "applied"
-              : "none",
-          line_count: lineCounts.get(gift.id) ?? 0,
-          lines: (linesByDonation.get(gift.donation_id) ?? []).map(
-            ({ donation_id: _donationId, ...rest }) => rest,
-          ),
-        })),
-        error: null,
-      };
-    },
+    return {
+      data: gifts.map((gift) => ({
+        donation_id: gift.donation_id,
+        correction_state: pendingPostedGiftIds.has(gift.id)
+          ? "pending"
+          : appliedPostedGiftIds.has(gift.id)
+            ? "applied"
+            : "none",
+        line_count: lineCounts.get(gift.id) ?? 0,
+        lines: (linesByDonation.get(gift.donation_id) ?? []).map(
+          ({ donation_id: _donationId, ...rest }) => rest,
+        ),
+      })),
+      error: null,
+    };
   };
 }
 
@@ -215,14 +212,12 @@ export async function GET(request: NextRequest) {
 
     const scope = requestScopeOf(ctx);
 
-    const postedClient: PostedContributionRowsClient =
+    const postedClient: PostedContributionRowsSourceClient =
       scope && requestCarriesSupabaseSession(request)
-        ? asPostedContributionRowsClient(
-            await createRequestSessionClient(request, scope),
-          )
+        ? await createRequestSessionClient(request, scope)
         : scope && isE2EAuthBypassEnabled()
-          ? createLocalE2EPostedRowsClient(supabaseAdmin, ctx)
-          : UNAVAILABLE_POSTED_ROWS_CLIENT;
+          ? createLocalE2EPostedRowsReader(supabaseAdmin, ctx)
+          : UNAVAILABLE_POSTED_ROWS_READER;
 
     const result = await listAdminContributions(
       supabaseAdmin,

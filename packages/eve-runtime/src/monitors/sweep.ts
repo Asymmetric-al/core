@@ -68,7 +68,7 @@ function nextRunAt(now: Date, failed = false): string {
 export async function auditMonitor(input: {
   action: string;
   config: EveEngineeringMonitorConfig;
-  evidence: Record<string, unknown>;
+  evidence: Readonly<Record<string, number | string>>;
   result: "blocked" | "failed" | "skipped" | "started" | "succeeded";
   runId: string;
   supabaseAdmin: AdminSupabaseClient;

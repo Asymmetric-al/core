@@ -286,4 +286,63 @@ describe("Eve engineering monitor collectors", () => {
       }),
     ]);
   });
+
+  it("reports every low rate-limit scope GitHub returns and skips empty ones", async () => {
+    const findings = await collectEveEngineeringMonitorEvidence({
+      config: config("budget_rate_limit"),
+      github: async () => ({
+        resources: {
+          code_search: null,
+          core: { limit: 5000, remaining: 4000, reset: 1_768_736_400 },
+          graphql: { limit: 0, remaining: 0, reset: 1_768_736_400 },
+          search: { limit: 30, remaining: 2, reset: 1_768_736_400 },
+        },
+      }),
+      now: NOW,
+    });
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        remaining: 2,
+        scope: "search",
+        status: "near_limit",
+        total: 30,
+        type: "budget_rate_limit",
+      }),
+    ]);
+  });
+
+  it("skips CI runs with missing identity, name, or failed conclusion", async () => {
+    const run = {
+      conclusion: "failure",
+      head_sha: "abc123",
+      html_url: "https://github.com/Asymmetric-al/core/actions/runs/42",
+      id: 42,
+      name: "CI",
+      updated_at: NOW.toISOString(),
+    };
+
+    const findings = await collectEveEngineeringMonitorEvidence({
+      config: config("ci_failure"),
+      github: async () => ({
+        workflow_runs: [
+          { ...run, id: 0 },
+          { ...run, id: null },
+          { ...run, id: 44, name: null },
+          { ...run, conclusion: null, id: 45 },
+          { ...run, conclusion: "neutral", id: 46 },
+          { ...run, conclusion: "timed_out", id: 47 },
+        ],
+      }),
+      now: NOW,
+    });
+
+    expect(findings).toEqual([
+      expect.objectContaining({
+        checkId: "47",
+        conclusion: "timed_out",
+        type: "ci_failure",
+      }),
+    ]);
+  });
 });

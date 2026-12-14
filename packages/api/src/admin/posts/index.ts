@@ -27,7 +27,7 @@ type StaffPostAuthor = ModerationPostsAnswer["posts"][number]["author"];
 type ModerationPostRow = Omit<ModerationPostsAnswer["posts"][number], "author">;
 
 export async function withStaffPostAuthors<T extends { id: string }>(
-  sessionClient: Pick<RequestSessionClient, "rpc">,
+  sessionClient: RequestSessionClient,
   posts: T[],
 ): Promise<(T & { author: StaffPostAuthor })[]> {
   if (posts.length === 0) {
@@ -119,7 +119,7 @@ export const GET = withOperation(
       return toErrorResponse(error);
     }
 
-    const counted = (column?: string, value?: string) => {
+    const counted = (column?: "status" | "review_state", value?: string) => {
       let count = sessionClient
         .from("posts")
         .select("*", { count: "exact", head: true })

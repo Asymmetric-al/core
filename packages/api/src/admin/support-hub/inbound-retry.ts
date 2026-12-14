@@ -1,4 +1,5 @@
 import type { AuthenticatedContext } from "@asym/auth/context";
+import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -16,28 +17,38 @@ const retryRequestSchema = z
   })
   .strict();
 
-interface DispatchRow {
-  id: string;
-  tenant_id: string;
-  workflow_name: string;
-  subject_type: string;
-  subject_id: string;
-  idempotency_key: string;
-  status: string;
-  context: Record<string, string | number | boolean | null> | null;
-}
+const dispatchRowSchema = z.object({
+  id: z.string(),
+  tenant_id: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  status: z.string(),
+  context: z
+    .record(
+      z.string(),
+      z.union([z.string(), z.number(), z.boolean(), z.null()]),
+    )
+    .nullable(),
+});
 
-interface RetryCommandPayload {
-  status:
-    | "retry_dispatched"
-    | "active_retry_in_progress"
-    | "not_needed"
-    | "not_found"
-    | "dead_letter";
-  claim_id?: string | null;
-  request?: DispatchRow | null;
-  reused?: boolean;
-}
+const retryCommandPayloadSchema = z.object({
+  status: z.enum([
+    "retry_dispatched",
+    "active_retry_in_progress",
+    "not_needed",
+    "not_found",
+    "dead_letter",
+  ]),
+  claim_id: z.string().nullable().optional(),
+  request: dispatchRowSchema.nullable().optional(),
+  reused: z.boolean().optional(),
+});
+
+type DispatchRow = z.infer<typeof dispatchRowSchema>;
+
+type RetryCommandPayload = z.infer<typeof retryCommandPayloadSchema>;
 
 interface FinishDispatchPayload {
   outcome?: string;
@@ -69,7 +80,7 @@ async function finishInboundDispatch(
 ): Promise<{ payload: FinishDispatchPayload | null; failed: boolean }> {
   const { data, error } = await sessionClient.rpc(
     "support_finish_inbound_dispatch",
-    {
+    rpcArgs("support_finish_inbound_dispatch", {
       p_tenant_id: params.tenantId,
       p_request_id: params.requestId,
       p_claim_id: params.claimId,
@@ -77,7 +88,7 @@ async function finishInboundDispatch(
       p_kind: params.kind,
       p_error_code: params.errorCode,
       p_error_message: params.errorMessage,
-    },
+    }),
   );
 
   if (error) {
@@ -249,7 +260,13 @@ export const POST = withOperation(
       );
     }
 
-    const payload = (data ?? { status: "not_found" }) as RetryCommandPayload;
+    const payloadResult = retryCommandPayloadSchema.safeParse(
+      data ?? { status: "not_found" },
+    );
+
+    const payload: RetryCommandPayload = payloadResult.success
+      ? payloadResult.data
+      : { status: "not_found" };
 
     if (payload.status === "not_found") {
       return NextResponse.json(

@@ -225,27 +225,23 @@ async function readMovedInLegacyGifts(
   storedIds: Set<string>,
   tenantId?: string,
 ): Promise<unknown[]> {
-  const naming = [
-    (query: AdjustmentQuery) =>
-      query.eq("effective_values->>missionaryId", missionaryId),
-    (query: AdjustmentQuery) =>
-      query.contains(
-        "effective_values->designationLines",
-        JSON.stringify([{ missionaryId }]),
-      ),
-  ];
-
   const ids = new Set<string>();
 
-  for (const names of naming) {
+  for (const mode of ["missionaryId", "designationLines"] as const) {
     const rows = await readAllPages<{ donation_id?: unknown }>(
       async (from, to) => {
-        let query = names(
-          reader
-            .from("contribution_adjustments")
-            .select("id, donation_id")
-            .eq("status", "applied") as AdjustmentQuery,
-        );
+        const baseQuery = reader
+          .from("contribution_adjustments")
+          .select("id, donation_id")
+          .eq("status", "applied");
+
+        let query =
+          mode === "missionaryId"
+            ? baseQuery.eq("effective_values->>missionaryId", missionaryId)
+            : baseQuery.contains(
+                "effective_values->designationLines",
+                JSON.stringify([{ missionaryId }]),
+              );
 
         if (tenantId) {
           query = query.eq("tenant_id", tenantId);
@@ -300,10 +296,6 @@ async function readMovedInLegacyGifts(
 
   return gifts;
 }
-
-type AdjustmentQuery = ReturnType<
-  ReturnType<Pick<RequestSessionClient, "from">["from"]>["select"]
->;
 
 async function loadPostedGiftTimestampsForStaff(
   reader: Pick<RequestSessionClient, "from" | "rpc">,

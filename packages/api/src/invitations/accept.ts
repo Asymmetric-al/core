@@ -14,25 +14,30 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../shared/request-session-client";
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 const acceptInvitationBodySchema = z.object({
   selector: z.string().trim().min(1).max(256),
   verifier: z.string().trim().min(1).max(256),
 });
 
-type AcceptInvitationRpcPayload = {
-  invitation_id: string;
-  tenant_id: string;
-  membership_id: string;
-  user_id: string;
-  role: "staff" | "missionary";
-  staff_role: string | null;
-  is_tenant_admin: boolean;
-  revived: boolean;
-  accepted_at: string;
-  party_id?: string;
-  assignment_id?: string;
-};
+const acceptInvitationRpcPayloadSchema = z.object({
+  invitation_id: z.string(),
+  tenant_id: z.string(),
+  membership_id: z.string(),
+  user_id: z.string(),
+  role: z.enum(["staff", "missionary"]),
+  staff_role: z.string().nullable(),
+  is_tenant_admin: z.boolean(),
+  revived: z.boolean(),
+  accepted_at: z.string(),
+  party_id: z.string().optional(),
+  assignment_id: z.string().optional(),
+});
+
+type AcceptInvitationRpcPayload = z.infer<
+  typeof acceptInvitationRpcPayloadSchema
+>;
 
 const BUSY_TEXT = "This organization is busy right now. Try again.";
 
@@ -100,23 +105,37 @@ const INVITATION_INVALID = {
   error: "Invitation is invalid or no longer available",
 } as const;
 
+function invokeAcceptInvitationRpc(
+  client: RequestSessionClient | AcceptRpcClient,
+  args: { p_selector: string; p_verifier: string },
+  nameTenantId: string | null,
+) {
+  const call =
+    "from" in client
+      ? client.rpc("accept_membership_invitation", args)
+      : client.rpc("accept_membership_invitation", args);
+
+  return nameTenantId ? call.setHeader(TENANT_HEADER, nameTenantId) : call;
+}
+
 export async function acceptMembershipInvitation(
-  client: AcceptRpcClient,
+  client: RequestSessionClient | AcceptRpcClient,
   selector: string,
   verifier: string,
   nameTenantId: string | null,
 ): Promise<AcceptOutcome> {
-  const call = client.rpc("accept_membership_invitation", {
-    p_selector: selector,
-    p_verifier: verifier,
-  });
-
-  const { data, error } = await (nameTenantId
-    ? call.setHeader(TENANT_HEADER, nameTenantId)
-    : call);
+  const { data, error } = await invokeAcceptInvitationRpc(
+    client,
+    { p_selector: selector, p_verifier: verifier },
+    nameTenantId,
+  );
 
   if (!error && data) {
-    return { ok: true, data };
+    const parsed = acceptInvitationRpcPayloadSchema.safeParse(data);
+
+    if (parsed.success) {
+      return { ok: true, data: parsed.data };
+    }
   }
 
   const pgCode = error?.code;

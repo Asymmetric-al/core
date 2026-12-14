@@ -1,6 +1,8 @@
 import { hasContextRoleClass } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
+import { rpcArgs, toJsonObject } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -467,8 +469,8 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       stored: [missionaryRow?.cover_url],
     });
 
-  const profileUpdate: Record<string, unknown> = {};
-  const missionaryUpdate: Record<string, unknown> = {};
+  const profileUpdate: Record<string, Json> = {};
+  const missionaryUpdate: Record<string, Json> = {};
 
   if (patch.firstName !== undefined) {
     profileUpdate.first_name = patch.firstName || null;
@@ -523,7 +525,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   }
 
   if (patch.socialLinks !== undefined) {
-    missionaryUpdate.social_links = patch.socialLinks;
+    missionaryUpdate.social_links = toJsonObject(patch.socialLinks);
   }
 
   if (Object.keys(missionaryUpdate).length > 0 && !scope) {
@@ -540,10 +542,10 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   if (donorAvatarAssetToSet !== undefined) {
     const { error: avatarError } = await commandClient(sessionClient).rpc(
       "set_donor_avatar",
-      {
+      rpcArgs("set_donor_avatar", {
         p_tenant_id: ctx.tenantId,
         p_asset_id: donorAvatarAssetToSet,
-      },
+      }),
     );
 
     if (avatarError) {

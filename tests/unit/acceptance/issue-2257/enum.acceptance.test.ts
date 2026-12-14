@@ -146,7 +146,13 @@ describe("#2257 criterion 9: widening is inert", () => {
       { encoding: "utf-8" },
     )
       .split("\n")
-      .filter((f) => f && f !== CONCEPTS && !f.endsWith(NEW));
+      .filter(
+        (f) =>
+          f &&
+          f !== CONCEPTS &&
+          f !== "packages/database/types/supabase.generated.ts" &&
+          !f.endsWith(NEW),
+      );
 
     expect(
       files.filter((f) => /["'](household|organization)["']/.test(read(f))),

@@ -11,7 +11,9 @@ import type {
   ContributionBatchStatus,
   ProcessContributionBatchInput,
 } from "./types";
+import { toJson } from "@asym/database/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const batchIdSchema = z.guid();
 
@@ -216,7 +218,7 @@ export async function executePostedBatchItem(
   input: Item,
   batchIdentity: string,
   findGift: (donationId: string) => Promise<string | null>,
-  staffSession: () => Promise<StaffItemSession>,
+  staffSession: () => Promise<RequestSessionClient | StaffItemSession>,
 ): Promise<boolean> {
   const { actionType, payload } = input;
 
@@ -283,15 +285,25 @@ export async function executePostedBatchItem(
         ? { designation: payload.designation, ...line }
         : { fundId: payload.fundId, ...line };
 
-  const { data, error } = await session.rpc("apply_posted_gift_item", {
-    p_gift_id: giftId,
-    p_command: key,
-    p_action: action,
-    p_proposal: proposal,
-    p_revision: revision.data,
-    p_reason: input.reason,
-    p_confirmed: true,
-  });
+  const { data, error } = await ("from" in session
+    ? session.rpc("apply_posted_gift_item", {
+        p_gift_id: giftId,
+        p_command: key,
+        p_action: action,
+        p_proposal: toJson(proposal),
+        p_revision: revision.data,
+        p_reason: input.reason,
+        p_confirmed: true,
+      })
+    : session.rpc("apply_posted_gift_item", {
+        p_gift_id: giftId,
+        p_command: key,
+        p_action: action,
+        p_proposal: proposal,
+        p_revision: revision.data,
+        p_reason: input.reason,
+        p_confirmed: true,
+      }));
 
   if (error) {
     if (error.code === "42501") {

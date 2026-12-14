@@ -1,3 +1,5 @@
+import { toJsonObject } from "@asym/database/types";
+
 import {
   donorHistoryLinks,
   sendContributionCorrectionNotification,
@@ -245,7 +247,7 @@ export async function logContributionNotificationEvent(input: {
     template_variant: input.event.templateVariant ?? null,
     template_version: input.event.templateVersion ?? null,
     decision: input.event.decision,
-    policy_snapshot: input.event.policySnapshot ?? {},
+    policy_snapshot: toJsonObject(input.event.policySnapshot ?? {}),
     suppression_reason: input.event.suppressionReason ?? null,
     personal_note_present: input.event.personalNotePresent,
     recipient_donor_id: input.event.recipientDonorId,

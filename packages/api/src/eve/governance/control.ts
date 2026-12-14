@@ -11,6 +11,7 @@ import type { EveKillSwitchKey, EveKillSwitchMutationResult } from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { EveVerifiedAuditIdentity } from "../audit/types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { rpcArgs } from "@asym/database/types";
 
 export const eveKillSwitchMutationSchema = z
   .object({
@@ -80,24 +81,27 @@ export async function setEveKillSwitch(input: {
   const { data, error } = input.sessionClient
     ? await commandClient(input.sessionClient).rpc(
         "set_eve_kill_switch_for_operator",
-        {
-          p_tenant_id: input.identity.tenantId,
+        rpcArgs("set_eve_kill_switch_for_operator", {
+          p_tenant_id: input.identity.tenantId ?? null,
           p_switch_key: input.switchKey,
           p_enabled: input.enabled,
           p_expected_state_version: input.expectedStateVersion,
           p_audit_id: auditId,
           p_reason: reason,
-        },
+        }),
       )
     : input.supabaseAdmin
-      ? await input.supabaseAdmin.rpc("set_eve_kill_switch", {
-          p_switch_key: input.switchKey,
-          p_enabled: input.enabled,
-          p_expected_state_version: input.expectedStateVersion,
-          p_audit_id: auditId,
-          ...toEveAuditIdentityRpcParams(input.identity),
-          p_reason: reason,
-        })
+      ? await input.supabaseAdmin.rpc(
+          "set_eve_kill_switch",
+          rpcArgs("set_eve_kill_switch", {
+            p_switch_key: input.switchKey,
+            p_enabled: input.enabled,
+            p_expected_state_version: input.expectedStateVersion,
+            p_audit_id: auditId,
+            ...toEveAuditIdentityRpcParams(input.identity),
+            p_reason: reason,
+          }),
+        )
       : {
           data: null,
           error: { message: "Eve governance store client is unavailable." },

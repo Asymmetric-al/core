@@ -379,7 +379,13 @@ describe("#2255 consumers and docs", () => {
       .filter(Boolean);
 
     const re = new RegExp(`${CLAIMS}|${INVITES}`);
-    expect(files.filter((f) => re.test(readFileSync(f, "utf-8")))).toEqual([]);
+    expect(
+      files.filter(
+        (f) =>
+          f !== "packages/database/types/supabase.generated.ts" &&
+          re.test(readFileSync(f, "utf-8")),
+      ),
+    ).toEqual([]);
   });
 
   it(`16: ${DOC} covers both tables, columns, access matrix, Q15, Q16, writers and rollback order`, () => {

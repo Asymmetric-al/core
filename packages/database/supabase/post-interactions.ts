@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { Database } from "../types";
+
 export interface UserPostInteractionRow {
   post_id: string;
   user_liked: boolean;
@@ -46,7 +48,7 @@ export function toUserPostInteractionSets(rows: UserPostInteractionRow[]) {
 }
 
 export async function fetchUserPostInteractions(
-  supabaseAdmin: SupabaseClient,
+  supabaseAdmin: SupabaseClient<Database>,
   userId: string,
   postIds: string[],
 ) {
@@ -68,13 +70,11 @@ export async function fetchUserPostInteractions(
     throw error;
   }
 
-  const rows = (data ?? []) as UserPostInteractionRow[];
-
-  return rows;
+  return data ?? [];
 }
 
 export async function fetchUserPostInteractionSets(
-  supabaseAdmin: SupabaseClient,
+  supabaseAdmin: SupabaseClient<Database>,
   userId: string,
   postIds: string[],
 ) {

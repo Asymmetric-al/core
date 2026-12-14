@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "849bc3c160f23c6c8ef886ec3591b04a080295b7",
+  "revision": "33f3d798b4d7af80a76b6da4960edd77c2ea7167",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -12,7 +12,7 @@
       "rule": "anti-slop/no-array-filter-map",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 16
+      "count": 17
     },
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -48,13 +48,13 @@
       "rule": "anti-slop/no-chained-type-assertions",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 25
+      "count": 22
     },
     {
       "rule": "anti-slop/no-chained-type-assertions",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 143
+      "count": 133
     },
     {
       "rule": "anti-slop/no-chained-type-assertions",
@@ -76,12 +76,6 @@
     },
     {
       "rule": "anti-slop/no-chained-type-assertions",
-      "workspace": "packages/database",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "anti-slop/no-chained-type-assertions",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 4
@@ -90,7 +84,7 @@
       "rule": "anti-slop/no-chained-type-assertions",
       "workspace": "tests",
       "scope": "tests",
-      "count": 471
+      "count": 474
     },
     {
       "rule": "anti-slop/no-conditional-empty-object-spread",
@@ -130,12 +124,6 @@
     },
     {
       "rule": "anti-slop/no-conditional-empty-object-spread",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "anti-slop/no-conditional-empty-object-spread",
       "workspace": "tests",
       "scope": "tests",
       "count": 199
@@ -150,7 +138,7 @@
       "rule": "anti-slop/no-known-value-widening",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 109
+      "count": 107
     },
     {
       "rule": "anti-slop/no-known-value-widening",
@@ -175,12 +163,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 24
-    },
-    {
-      "rule": "anti-slop/no-known-value-widening",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "anti-slop/no-known-value-widening",
@@ -234,7 +216,7 @@
       "rule": "anti-slop/no-object-parameters",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 2
+      "count": 3
     },
     {
       "rule": "anti-slop/no-object-parameters",
@@ -258,13 +240,13 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 299
+      "count": 294
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 595
+      "count": 597
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
@@ -276,7 +258,7 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 70
+      "count": 68
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
@@ -288,13 +270,7 @@
       "rule": "anti-slop/no-runtime-typeof",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 49
-    },
-    {
-      "rule": "anti-slop/no-runtime-typeof",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 54
+      "count": 48
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
@@ -330,31 +306,25 @@
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 138
+      "count": 140
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 309
+      "count": 306
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 24
+      "count": 26
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 27
-    },
-    {
-      "rule": "anti-slop/no-unknown-parameters",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 15
+      "count": 29
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
@@ -402,7 +372,7 @@
       "rule": "anti-slop/no-unknown-returns",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 4
+      "count": 5
     },
     {
       "rule": "anti-slop/no-unknown-returns",
@@ -414,13 +384,13 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 128
+      "count": 124
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 321
+      "count": 312
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -432,7 +402,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 14
+      "count": 16
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
@@ -448,12 +418,6 @@
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 7
-    },
-    {
-      "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 9
@@ -462,7 +426,7 @@
       "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2230
+      "count": 2231
     },
     {
       "rule": "eslint/curly",
@@ -480,7 +444,7 @@
       "rule": "eslint/default-case",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 13
+      "count": 19
     },
     {
       "rule": "eslint/default-case",
@@ -490,9 +454,9 @@
     },
     {
       "rule": "eslint/default-case",
-      "workspace": "packages/eve-runtime",
+      "workspace": "packages/database",
       "scope": "product",
-      "count": 3
+      "count": 1
     },
     {
       "rule": "eslint/default-case",
@@ -744,7 +708,7 @@
       "rule": "eslint/no-nested-ternary",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 86
+      "count": 90
     },
     {
       "rule": "eslint/no-nested-ternary",
@@ -767,12 +731,6 @@
     {
       "rule": "eslint/no-nested-ternary",
       "workspace": "packages/database",
-      "scope": "product",
-      "count": 3
-    },
-    {
-      "rule": "eslint/no-nested-ternary",
-      "workspace": "packages/eve-runtime",
       "scope": "product",
       "count": 3
     },
@@ -979,12 +937,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 8
-    },
-    {
-      "rule": "eslint/no-use-before-define",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "eslint/no-use-before-define",
@@ -1209,6 +1161,18 @@
       "count": 1
     },
     {
+      "rule": "jsx-a11y/anchor-has-content",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 1
+    },
+    {
+      "rule": "jsx-a11y/anchor-has-content",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 17
+    },
+    {
       "rule": "jsx-a11y/click-events-have-key-events",
       "workspace": "packages/ui",
       "scope": "product",
@@ -1219,6 +1183,30 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 1
+    },
+    {
+      "rule": "jsx-a11y/control-has-associated-label",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 6
+    },
+    {
+      "rule": "jsx-a11y/control-has-associated-label",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 10
+    },
+    {
+      "rule": "jsx-a11y/label-has-associated-control",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 4
+    },
+    {
+      "rule": "jsx-a11y/label-has-associated-control",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 8
     },
     {
       "rule": "jsx-a11y/no-noninteractive-element-interactions",
@@ -1248,12 +1236,18 @@
       "rule": "jsx-a11y/no-noninteractive-tabindex",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2
+      "count": 4
     },
     {
       "rule": "jsx-a11y/no-redundant-roles",
       "workspace": "apps/admin",
       "scope": "product",
+      "count": 1
+    },
+    {
+      "rule": "jsx-a11y/no-static-element-interactions",
+      "workspace": "tests",
+      "scope": "tests",
       "count": 1
     },
     {
@@ -1479,10 +1473,28 @@
       "count": 196
     },
     {
+      "rule": "query/exhaustive-deps",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 2
+    },
+    {
+      "rule": "query/exhaustive-deps",
+      "workspace": "packages/database",
+      "scope": "product",
+      "count": 4
+    },
+    {
       "rule": "query/no-unstable-deps",
       "workspace": "packages/database",
       "scope": "product",
       "count": 3
+    },
+    {
+      "rule": "react/button-has-type",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 23
     },
     {
       "rule": "react/capitalized-calls",
@@ -1494,7 +1506,7 @@
       "rule": "react/exhaustive-effect-dependencies",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 12
+      "count": 15
     },
     {
       "rule": "react/exhaustive-effect-dependencies",
@@ -1521,6 +1533,30 @@
       "count": 1
     },
     {
+      "rule": "react/jsx-no-constructed-context-values",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 1
+    },
+    {
+      "rule": "react/jsx-no-constructed-context-values",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 6
+    },
+    {
+      "rule": "react/jsx-no-useless-fragment",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 17
+    },
+    {
+      "rule": "react/jsx-no-useless-fragment",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 19
+    },
+    {
       "rule": "react/no-clone-element",
       "workspace": "packages/ui",
       "scope": "product",
@@ -1539,10 +1575,34 @@
       "count": 3
     },
     {
+      "rule": "react/no-object-type-as-default-prop",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 8
+    },
+    {
+      "rule": "react/no-object-type-as-default-prop",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 7
+    },
+    {
       "rule": "react/no-react-children",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 2
+    },
+    {
+      "rule": "react/no-unstable-nested-components",
+      "workspace": "apps/admin",
+      "scope": "product",
+      "count": 15
+    },
+    {
+      "rule": "react/no-unstable-nested-components",
+      "workspace": "tests",
+      "scope": "tests",
+      "count": 5
     },
     {
       "rule": "react/state-in-constructor",
@@ -1572,7 +1632,7 @@
       "rule": "typescript/consistent-return",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 10
+      "count": 15
     },
     {
       "rule": "typescript/consistent-return",
@@ -1583,12 +1643,6 @@
     {
       "rule": "typescript/consistent-return",
       "workspace": "packages/database",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "typescript/consistent-return",
-      "workspace": "packages/eve-runtime",
       "scope": "product",
       "count": 3
     },
@@ -1602,7 +1656,7 @@
       "rule": "typescript/method-signature-style",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 274
+      "count": 277
     },
     {
       "rule": "typescript/method-signature-style",
@@ -1621,12 +1675,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 13
-    },
-    {
-      "rule": "typescript/method-signature-style",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "typescript/method-signature-style",
@@ -1660,12 +1708,6 @@
     },
     {
       "rule": "typescript/no-base-to-string",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-base-to-string",
       "workspace": "tests",
       "scope": "tests",
       "count": 394
@@ -1692,7 +1734,7 @@
       "rule": "typescript/no-deprecated",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 39
+      "count": 38
     },
     {
       "rule": "typescript/no-deprecated",
@@ -1726,12 +1768,6 @@
     },
     {
       "rule": "typescript/no-deprecated",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-deprecated",
       "workspace": "tests",
       "scope": "tests",
       "count": 41
@@ -1740,7 +1776,7 @@
       "rule": "typescript/no-duplicate-type-constituents",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "typescript/no-dynamic-delete",
@@ -1882,12 +1918,6 @@
     },
     {
       "rule": "typescript/no-non-null-assertion",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
       "count": 8625
@@ -1920,13 +1950,19 @@
       "rule": "typescript/no-unnecessary-boolean-literal-compare",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 16
+      "count": 17
     },
     {
       "rule": "typescript/no-unnecessary-boolean-literal-compare",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 21
+      "count": 27
+    },
+    {
+      "rule": "typescript/no-unnecessary-boolean-literal-compare",
+      "workspace": "packages/auth",
+      "scope": "product",
+      "count": 1
     },
     {
       "rule": "typescript/no-unnecessary-boolean-literal-compare",
@@ -1944,13 +1980,13 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 35
+      "count": 33
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 77
+      "count": 69
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
@@ -1978,15 +2014,9 @@
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 749
+      "count": 739
     },
     {
       "rule": "typescript/no-unnecessary-type-conversion",
@@ -1998,7 +2028,7 @@
       "rule": "typescript/no-unnecessary-type-conversion",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 10
+      "count": 67
     },
     {
       "rule": "typescript/no-unnecessary-type-conversion",
@@ -2064,37 +2094,37 @@
       "rule": "typescript/no-unsafe-argument",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 23
+      "count": 3
     },
     {
       "rule": "typescript/no-unsafe-argument",
       "workspace": "tests",
       "scope": "tests",
-      "count": 663
+      "count": 691
     },
     {
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 19
+      "count": 14
     },
     {
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 176
+      "count": 16
     },
     {
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "packages/api",
       "scope": "tests",
-      "count": 36
+      "count": 35
     },
     {
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 4
+      "count": 2
     },
     {
       "rule": "typescript/no-unsafe-assignment",
@@ -2106,25 +2136,19 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 5
+      "count": 3
     },
     {
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2870
+      "count": 2856
     },
     {
       "rule": "typescript/no-unsafe-call",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 14
-    },
-    {
-      "rule": "typescript/no-unsafe-call",
-      "workspace": "packages/api",
-      "scope": "product",
-      "count": 1
+      "count": 2
     },
     {
       "rule": "typescript/no-unsafe-call",
@@ -2154,13 +2178,13 @@
       "rule": "typescript/no-unsafe-member-access",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 31
+      "count": 24
     },
     {
       "rule": "typescript/no-unsafe-member-access",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 27
+      "count": 8
     },
     {
       "rule": "typescript/no-unsafe-member-access",
@@ -2188,12 +2212,6 @@
     },
     {
       "rule": "typescript/no-unsafe-member-access",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unsafe-member-access",
       "workspace": "tests",
       "scope": "tests",
       "count": 5139
@@ -2208,37 +2226,37 @@
       "rule": "typescript/no-unsafe-return",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 9
+      "count": 2
     },
     {
       "rule": "typescript/no-unsafe-return",
       "workspace": "packages/api",
       "scope": "tests",
-      "count": 5
+      "count": 4
     },
     {
       "rule": "typescript/no-unsafe-return",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 2
+      "count": 1
     },
     {
       "rule": "typescript/no-unsafe-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 911
+      "count": 903
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 212
+      "count": 202
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 540
+      "count": 530
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -2250,7 +2268,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/auth",
       "scope": "product",
-      "count": 36
+      "count": 32
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -2262,13 +2280,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 63
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 10
+      "count": 61
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -2286,7 +2298,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6201
+      "count": 6206
     },
     {
       "rule": "typescript/no-useless-default-assignment",
@@ -2338,12 +2350,6 @@
     },
     {
       "rule": "typescript/parameter-properties",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/parameter-properties",
       "workspace": "tests",
       "scope": "tests",
       "count": 53
@@ -2376,7 +2382,7 @@
       "rule": "typescript/prefer-nullish-coalescing",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 9
+      "count": 6
     },
     {
       "rule": "typescript/prefer-nullish-coalescing",
@@ -2478,13 +2484,13 @@
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 133
+      "count": 125
     },
     {
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 196
+      "count": 175
     },
     {
       "rule": "typescript/strict-boolean-expressions",
@@ -2502,19 +2508,13 @@
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "packages/database",
       "scope": "product",
-      "count": 18
-    },
-    {
-      "rule": "typescript/strict-boolean-expressions",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 24
+      "count": 17
     },
     {
       "rule": "typescript/strict-boolean-expressions",
       "workspace": "tests",
       "scope": "tests",
-      "count": 463
+      "count": 464
     },
     {
       "rule": "typescript/strict-void-return",
@@ -2562,7 +2562,7 @@
       "rule": "typescript/switch-exhaustiveness-check",
       "workspace": "packages/api",
       "scope": "product",
-      "count": 24
+      "count": 25
     },
     {
       "rule": "typescript/switch-exhaustiveness-check",
@@ -2581,12 +2581,6 @@
       "workspace": "apps/admin",
       "scope": "product",
       "count": 8
-    },
-    {
-      "rule": "typescript/unbound-method",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
     },
     {
       "rule": "typescript/unbound-method",
@@ -2629,12 +2623,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 2
-    },
-    {
-      "rule": "unicorn/custom-error-definition",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "unicorn/custom-error-definition",
@@ -2736,7 +2724,7 @@
       "rule": "unicorn/no-lonely-if",
       "workspace": "tests",
       "scope": "tests",
-      "count": 7
+      "count": 6
     },
     {
       "rule": "unicorn/no-negated-condition",
@@ -2866,12 +2854,6 @@
     },
     {
       "rule": "unicorn/no-useless-spread",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/no-useless-spread",
       "workspace": "tests",
       "scope": "tests",
       "count": 82
@@ -2926,15 +2908,9 @@
     },
     {
       "rule": "unicorn/no-useless-undefined",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/no-useless-undefined",
       "workspace": "tests",
       "scope": "tests",
-      "count": 18
+      "count": 19
     },
     {
       "rule": "unicorn/prefer-add-event-listener",
@@ -3262,12 +3238,6 @@
     },
     {
       "rule": "unicorn/prefer-type-error",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/prefer-type-error",
       "workspace": "tests",
       "scope": "tests",
       "count": 22
@@ -3456,7 +3426,7 @@
       "rule": "vitest/require-to-throw-message",
       "workspace": "tests",
       "scope": "tests",
-      "count": 150
+      "count": 151
     },
     {
       "rule": "vitest/valid-expect",

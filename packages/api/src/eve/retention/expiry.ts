@@ -9,6 +9,7 @@ import type { EveNotificationExpiryRun } from "../notifications/store";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Database, RpcFunctionName } from "@asym/database/types";
 
 export const EVE_RETENTION_STEP_BUDGET_MS = 20_000;
 
@@ -259,27 +260,25 @@ interface RetentionClientInput {
   removeStorageObject?: EveRetentionRemoveStorageObject;
 }
 
-function call(
+function call<
+  ServiceFn extends RpcFunctionName,
+  OperatorFn extends RpcFunctionName,
+>(
   input: RetentionClientInput,
-  serviceName: string,
-  operatorName: string,
-  args: Record<string, unknown>,
-) {
+  serviceName: ServiceFn,
+  operatorName: OperatorFn,
+  args: Database["public"]["Functions"][ServiceFn]["Args"] &
+    Database["public"]["Functions"][OperatorFn]["Args"],
+): PromiseLike<RpcAnswer> {
   if (input.sessionClient) {
-    return commandClient(input.sessionClient).rpc(
-      operatorName,
-      args,
-    ) as unknown as PromiseLike<RpcAnswer>;
+    return commandClient(input.sessionClient).rpc(operatorName, args);
   }
 
   if (!input.supabaseAdmin) {
     throw new Error("Eve retention expiry client is unavailable.");
   }
 
-  return input.supabaseAdmin.rpc(
-    serviceName as never,
-    args as never,
-  ) as unknown as PromiseLike<RpcAnswer>;
+  return input.supabaseAdmin.rpc(serviceName, args);
 }
 
 const DEFINITE_STORAGE_REFUSALS = new Set([401, 403]);
@@ -589,16 +588,19 @@ export async function expireEveRetentionRecords(
 
     const answer = await askOnceMore(
       () =>
-        call(
-          input,
-          auditEvent ? "expire_eve_audit_event" : "expire_eve_run_summary",
-          auditEvent
-            ? "platform_eve_retention_expire_audit_event"
-            : "platform_eve_retention_expire_run_summary",
-          auditEvent
-            ? { p_audit_event_id: anchor.id }
-            : { p_run_summary_id: anchor.id },
-        ),
+        auditEvent
+          ? call(
+              input,
+              "expire_eve_audit_event",
+              "platform_eve_retention_expire_audit_event",
+              { p_audit_event_id: anchor.id },
+            )
+          : call(
+              input,
+              "expire_eve_run_summary",
+              "platform_eve_retention_expire_run_summary",
+              { p_run_summary_id: anchor.id },
+            ),
       withinBudget(startedAt),
     );
 
