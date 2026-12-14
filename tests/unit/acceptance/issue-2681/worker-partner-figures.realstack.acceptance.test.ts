@@ -22,6 +22,9 @@ import type { Side, Staff } from "./wp8a-rest1-harness";
 const MIGRATION =
   "supabase/migrations/20270194010000_al2681_worker_partner_figures.sql";
 
+const LATER_MIGRATION =
+  "supabase/migrations/20270200010000_al2681_worker_hidden_donor_rules.sql";
+
 const HELPER = "private.worker_visible_donor_ids(uuid,uuid[])";
 const PARTNERS = "public.missionary_own_partners(uuid[],integer,integer)";
 
@@ -78,10 +81,10 @@ const BASE_CATALOG = [
   },
 ];
 
-const migration = () => readFileSync(MIGRATION, "utf-8");
+const migration = (file = MIGRATION) => readFileSync(file, "utf-8");
 
-const upBody = () => {
-  const sql = migration();
+const upBody = (file = MIGRATION) => {
+  const sql = migration(file);
 
   return sql.slice(
     sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -89,8 +92,8 @@ const upBody = () => {
   );
 };
 
-const downBody = () =>
-  migration()
+const downBody = (file = MIGRATION) =>
+  migration(file)
     .match(
       /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
     )?.[1]
@@ -261,9 +264,9 @@ describe.skipIf(!ADMIN_URL)(
       side: Side,
       donor: string,
       allocations: Allocation[],
-      options: { day: number; anonymous?: boolean },
+      options: { day: number; anonymous?: boolean; id?: string },
     ) {
-      const id = randomUUID();
+      const id = options.id ?? randomUUID();
       const amount = allocations.reduce((sum, a) => sum + a.amount, 0);
 
       const fee = allocations
@@ -393,6 +396,38 @@ describe.skipIf(!ADMIN_URL)(
       return rows[0].cents as string;
     }
 
+    async function downToBase() {
+      await role(db, null);
+
+      const laterDown = downBody(LATER_MIGRATION);
+      expect(laterDown).toBeTruthy();
+      await db.query(laterDown!);
+      await db.query(downBody()!);
+    }
+
+    async function upFromBase() {
+      await role(db, null);
+      await db.query(upBody());
+      await db.query(upBody(LATER_MIGRATION));
+    }
+
+    async function whole(who: Staff, donorIds: string[] | null = null) {
+      const rows = await readAs(
+        who,
+        donorIds
+          ? "SELECT * FROM public.missionary_own_partners($1::uuid[])"
+          : "SELECT * FROM public.missionary_own_partners()",
+        donorIds ? [donorIds] : [],
+      );
+
+      return new Map(rows.map((row) => [row.id as string, row]));
+    }
+
+    const withoutId = (row: Record<string, unknown> | undefined) =>
+      Object.fromEntries(
+        Object.entries(row ?? {}).filter(([key]) => key !== "id"),
+      );
+
     it("registers the helper owner-only and keeps every replaced function's signature, shape, marks, settings and grants", () =>
       inTx(db, async () => {
         const { rows } = await db.query(
@@ -483,8 +518,35 @@ describe.skipIf(!ADMIN_URL)(
             PAGE_RESULT,
           ],
         ] as const) {
-          const res = await asCaller(db, field, `${sql} LIMIT 0`);
+          const res = await asCaller(
+            db,
+            field,
+            `SELECT t.* FROM (VALUES (1)) AS v(x) LEFT JOIN LATERAL (${sql} LIMIT 0) AS t ON TRUE`,
+          );
+
           expect(res.ok, `${sql}: ${res.message}`).toBe(true);
+          expect(Object.keys(res.rows[0] ?? {}), sql).toEqual(
+            columns
+              .slice("TABLE(".length, -1)
+              .split(", ")
+              .map((column) => column.split(" ")[0]),
+          );
+        }
+
+        for (const name of [
+          "worker_visible_donor_ids",
+          "worker_visible_donor_figures",
+        ]) {
+          await role(db, null);
+
+          const overloads = (
+            await db.query(
+              `SELECT count(*)::int AS n FROM pg_proc WHERE pronamespace = 'private'::regnamespace AND proname = $1`,
+              [name],
+            )
+          ).rows[0].n as number;
+
+          expect(overloads, `private.${name} has one overload`).toBe(1);
         }
 
         for (const [fn, result] of [
@@ -637,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query("SAVEPOINT base_bodies");
-        await db.query(downBody()!);
+        await downToBase();
 
         const base = await read();
         await role(db, null);
@@ -863,8 +925,20 @@ describe.skipIf(!ADMIN_URL)(
           restricted: true,
         });
 
+        const withheldOwn = await partner(A, {
+          worker: field.worker!,
+          named: false,
+        });
+
         const restrictedElsewhere = await partner(A, { restricted: true });
         const namedElsewhere = await partner(A, { name: "Elsewhere" });
+        const anonElsewhere = await partner(A, { name: "Anon elsewhere" });
+
+        await role(db, null);
+        await db.query(
+          "UPDATE public.donors SET created_at = '2026-01-01T00:00:00Z' WHERE id = ANY($1::uuid[])",
+          [[restricted, withheldOwn]],
+        );
 
         await post(A, named, [{ worker: field.worker!, amount: 3000 }], {
           day: 3,
@@ -895,11 +969,25 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        expect(await support(field)).toBe("16150");
+        await post(A, anonElsewhere, [{ worker: field.worker!, amount: 350 }], {
+          day: 7,
+          anonymous: true,
+        });
+
+        expect(await support(field)).toBe("16500");
 
         const roster = await figures(field);
         expect([...roster.keys()].sort()).toEqual(
-          [named, anonOnly, noGifts, restricted].sort(),
+          [named, anonOnly, noGifts, restricted, withheldOwn].sort(),
+        );
+
+        const everything = await whole(field);
+        expect(
+          withoutId(everything.get(restricted)),
+          "a restricted own partner with gifts reads in every column but the id like a withheld own partner with no gift",
+        ).toEqual(withoutId(everything.get(withheldOwn)));
+        expect(Object.keys(withoutId(everything.get(restricted)))).toHaveLength(
+          34,
         );
 
         expect(roster.get(named)).toMatchObject({
@@ -942,12 +1030,17 @@ describe.skipIf(!ADMIN_URL)(
           restricted,
           restrictedElsewhere,
           namedElsewhere,
+          anonElsewhere,
         ]);
 
         expect([...asked.keys()].sort()).toEqual(
           [named, anonOnly, restricted, namedElsewhere].sort(),
         );
         expect(asked.has(restrictedElsewhere)).toBe(false);
+        expect(
+          asked.has(anonElsewhere),
+          "a donor outside the ministry whose only gift to this worker is anonymous gets no row by id",
+        ).toBe(false);
         expect(figureColumns(asked.get(namedElsewhere)!)).toEqual([
           null,
           null,
@@ -955,6 +1048,73 @@ describe.skipIf(!ADMIN_URL)(
           null,
         ]);
         expect(asked.get(named)).toMatchObject({ total_given: "3000" });
+      }));
+
+    it("takes the last gift amount from the gift with the higher id on a same-day tie, and sums a gift split over two lines to one worker without its fee", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const field = await member(A, "missionary");
+        const second = await member(A, "missionary");
+        const fee = await feeFund(db, A);
+        const workerFund = await createFund(A, "Worker fund", field.worker!);
+
+        const tied = await partner(A, {
+          worker: field.worker!,
+          name: "Tied",
+        });
+
+        const split = await partner(A, {
+          worker: field.worker!,
+          name: "Split",
+        });
+
+        const lower = "00000000-0000-4000-8000-000000000001";
+        const higher = "ffffffff-ffff-4fff-bfff-fffffffffffe";
+
+        await post(A, tied, [{ worker: field.worker!, amount: 900 }], {
+          day: 3,
+          id: lower,
+        });
+        await post(A, tied, [{ worker: field.worker!, amount: 400 }], {
+          day: 3,
+          id: higher,
+        });
+        await post(A, tied, [{ worker: field.worker!, amount: 5000 }], {
+          day: 9,
+        });
+
+        await post(
+          A,
+          split,
+          [
+            { worker: field.worker!, amount: 3000 },
+            { fund: workerFund, amount: 1200 },
+            { fund: fee, fee: true, amount: 300 },
+          ],
+          { day: 2 },
+        );
+
+        const roster = await figures(field);
+        const three = await day(3);
+        const two = await day(2);
+
+        expect(
+          roster.get(tied),
+          "two gifts on the same last day: the gift with the higher id gives the last amount",
+        ).toMatchObject({
+          total_given: "6300",
+          first_gift_date: await day(9),
+          last_gift_date: `${three} 00:00:00`,
+          last_gift_amount: "400",
+        });
+        expect(roster.get(split)).toMatchObject({
+          total_given: "4200",
+          first_gift_date: two,
+          last_gift_date: `${two} 00:00:00`,
+          last_gift_amount: "4200",
+        });
+        expect(await support(field)).toBe("10500");
+        expect((await figures(second)).size).toBe(0);
       }));
 
     it("scopes the partner figures to the caller's worker and organization and refuses anon, service_role, a donor, staff with no worker and a revoked worker with 42501", () =>
@@ -990,7 +1150,10 @@ describe.skipIf(!ADMIN_URL)(
         const secondRoster = await figures(second);
         expect([...secondRoster.keys()]).toEqual([secondOwn]);
         expect(secondRoster.get(secondOwn)!.total_given).toBe("500");
-        expect((await figures(second, [shared])).get(shared)).toMatchObject({
+        expect(
+          (await figures(second, [shared])).get(shared),
+          "private.donor_named_to_worker names a donor only to the worker of their own ministry, so the first worker's partner is not named to the second",
+        ).toMatchObject({
           total_given: null,
           named_to_worker: false,
         });
@@ -1091,13 +1254,13 @@ describe.skipIf(!ADMIN_URL)(
         const live = await state();
         expect(live.helper).toBe(true);
 
-        await db.query(downBody()!);
+        await downToBase();
         expect(await state()).toEqual({
           functions: BASE_CATALOG,
           helper: false,
         });
 
-        await db.query(upBody());
+        await upFromBase();
         expect(await state()).toEqual(live);
       }));
   },
