@@ -391,12 +391,6 @@
     "count": 89
   },
   {
-    "rule": "eslint/no-empty-pattern",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 5
-  },
-  {
     "rule": "eslint/no-eq-null",
     "workspace": "apps/admin",
     "task": "RS-apps-admin",
@@ -652,12 +646,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 2
-  },
-  {
-    "rule": "eslint/prefer-regex-literals",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1
   },
   {
     "rule": "eslint/preserve-caught-error",
@@ -1657,11 +1645,6 @@
     "count": 193
   },
   {
-    "rule": "unicorn/prefer-add-event-listener",
-    "task": "RS-unicorn",
-    "count": 4
-  },
-  {
     "rule": "unicorn/prefer-array-find",
     "task": "RS-unicorn",
     "count": 7
@@ -1696,11 +1679,6 @@
     "rule": "unicorn/prefer-dom-node-remove",
     "task": "RS-unicorn",
     "count": 4
-  },
-  {
-    "rule": "unicorn/prefer-dom-node-text-content",
-    "task": "RS-unicorn",
-    "count": 5
   },
   {
     "rule": "unicorn/prefer-event-target",

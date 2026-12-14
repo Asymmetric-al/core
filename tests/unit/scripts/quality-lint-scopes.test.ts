@@ -1394,7 +1394,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces all 13 playwright rules RS-playwright cleared from pending.json on Playwright spec paths (VR-4)",
+    "enforces all 13 playwright rules and 4 additional rules RS-playwright cleared from pending.json (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1487,6 +1487,33 @@ describe("lint scopes through the real root config", () => {
           fail: 'import { expect, test } from "@playwright/test";\n\ntest("uses matcher", () => {\n  expect(1);\n});\n',
           clean:
             'import { expect, test } from "@playwright/test";\n\ntest("uses matcher", () => {\n  expect(1).toBe(1);\n});\n',
+        },
+        {
+          rule: "eslint/no-empty-pattern",
+          file: "tests/e2e/rs-playwright-no-empty-pattern.ts",
+          fail: "export function read({}: { id: string }): number {\n  return 1;\n}\n",
+          clean:
+            "export function read(input: { id: string }): string {\n  return input.id;\n}\n",
+        },
+        {
+          rule: "eslint/prefer-regex-literals",
+          file: "tests/e2e/rs-playwright-prefer-regex-literals.ts",
+          fail: 'export const pattern = new RegExp("abc");\n',
+          clean: "export const pattern = /abc/;\n",
+        },
+        {
+          rule: "unicorn/prefer-add-event-listener",
+          file: "tests/e2e/rs-playwright-prefer-add-event-listener.ts",
+          fail: "export function bind(el: HTMLElement, handler: () => void): void {\n  el.onclick = handler;\n}\n",
+          clean:
+            'export function bind(el: HTMLElement, handler: () => void): void {\n  el.addEventListener("click", handler);\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-dom-node-text-content",
+          file: "tests/e2e/rs-playwright-prefer-dom-node-text-content.ts",
+          fail: "export function label(el: HTMLElement): string {\n  return el.innerText;\n}\n",
+          clean:
+            'export function label(el: HTMLElement): string {\n  return el.textContent ?? "";\n}\n',
         },
       ];
 
