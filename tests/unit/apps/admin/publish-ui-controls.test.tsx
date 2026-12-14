@@ -40,8 +40,8 @@ type MockDocumentInfo = {
   versionCount: number;
 };
 
-const payloadUiMocks = vi.hoisted((): { docInfo: MockDocumentInfo } => ({
-  docInfo: {
+const payloadUiMocks = vi.hoisted(() => {
+  const docInfo: MockDocumentInfo = {
     id: "11111111-1111-4111-8111-111111111111",
     collectionSlug: "pages",
     data: {
@@ -55,8 +55,10 @@ const payloadUiMocks = vi.hoisted((): { docInfo: MockDocumentInfo } => ({
     isTrashed: false,
     lastUpdateTime: 1,
     versionCount: 1,
-  },
-}));
+  };
+
+  return { docInfo };
+});
 
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
