@@ -68,6 +68,8 @@ export function Panel({
   const generated = useId();
   const headingId = id ?? `panel-${generated}`;
   const Heading = level === 2 ? "h2" : "h3";
+  const hasDescription = Boolean(description);
+  const hasAction = Boolean(action);
 
   return (
     <section aria-labelledby={headingId} className="min-w-0">
@@ -78,10 +80,10 @@ export function Panel({
               {title}
             </Heading>
           </CardTitle>
-          {description ? (
+          {hasDescription ? (
             <CardDescription>{description}</CardDescription>
           ) : null}
-          {action ? <CardAction>{action}</CardAction> : null}
+          {hasAction ? <CardAction>{action}</CardAction> : null}
         </CardHeader>
         <CardContent className="flex min-w-0 flex-col gap-4">
           {children}
@@ -99,13 +101,13 @@ export function When({
   fallback?: string;
 }) {
   if (!value) {
-    return <>{fallback}</>;
+    return fallback;
   }
 
   const parsed = Date.parse(value);
 
   if (!Number.isFinite(parsed)) {
-    return <>{value}</>;
+    return value;
   }
 
   return (
@@ -116,6 +118,20 @@ export function When({
       {new Date(parsed).toLocaleString()}
     </time>
   );
+}
+
+function agoText(seconds: number) {
+  if (seconds < 60) {
+    return `${seconds}s ago`;
+  }
+
+  if (seconds < 3600) {
+    return `${Math.floor(seconds / 60)}m ago`;
+  }
+
+  return seconds < 86_400
+    ? `${Math.floor(seconds / 3600)}h ago`
+    : `${Math.floor(seconds / 86_400)}d ago`;
 }
 
 /** "3m ago" relative to the shared clock, with the absolute time as a tooltip. */
@@ -134,14 +150,7 @@ export function Ago({ value }: { value: string | null | undefined }) {
 
   const seconds = Math.max(0, Math.round((now - parsed) / 1000));
 
-  const text =
-    seconds < 60
-      ? `${seconds}s ago`
-      : seconds < 3600
-        ? `${Math.floor(seconds / 60)}m ago`
-        : seconds < 86_400
-          ? `${Math.floor(seconds / 3600)}h ago`
-          : `${Math.floor(seconds / 86_400)}d ago`;
+  const text = agoText(seconds);
 
   return (
     <time
@@ -153,56 +162,56 @@ export function Ago({ value }: { value: string | null | undefined }) {
   );
 }
 
-const STATUS_VARIANT: Record<
-  string,
+type StatusVariant =
   | "outline"
   | "info"
   | "warning"
   | "success"
   | "destructive-subtle"
   | "secondary"
-  | "accent"
-> = {
-  running: "info",
-  active: "info",
-  pending: "outline",
-  queued: "outline",
-  waiting: "warning",
-  paused: "warning",
-  hold: "warning",
-  held: "warning",
-  parked: "warning",
-  reconciled: "secondary",
-  external: "secondary",
-  drain: "warning",
-  completed: "success",
-  PR_READY: "success",
-  MERGED: "success",
-  CLEAR: "success",
-  PASS: "success",
-  open: "success",
-  run: "secondary",
-  failed: "destructive-subtle",
-  BLOCKED: "destructive-subtle",
-  FINDINGS: "warning",
-  INCONCLUSIVE: "warning",
-  FAIL: "destructive-subtle",
-  stop: "destructive-subtle",
-  stopped: "destructive-subtle",
-  cancelled: "secondary",
-  skipped: "secondary",
-  "not-planned": "secondary",
-  unobserved: "outline",
-};
+  | "accent";
 
-const STATUS_LABEL: Record<string, string> = {
-  PR_READY: "PR ready",
-  MERGED: "merged",
-  BLOCKED: "blocked",
-  "not-planned": "not in this route",
-  unobserved: "not observed",
-  queued: "not admitted",
-};
+const STATUS_VARIANT = new Map<string, StatusVariant>([
+  ["running", "info"],
+  ["active", "info"],
+  ["pending", "outline"],
+  ["queued", "outline"],
+  ["waiting", "warning"],
+  ["paused", "warning"],
+  ["hold", "warning"],
+  ["held", "warning"],
+  ["parked", "warning"],
+  ["reconciled", "secondary"],
+  ["external", "secondary"],
+  ["drain", "warning"],
+  ["completed", "success"],
+  ["PR_READY", "success"],
+  ["MERGED", "success"],
+  ["CLEAR", "success"],
+  ["PASS", "success"],
+  ["open", "success"],
+  ["run", "secondary"],
+  ["failed", "destructive-subtle"],
+  ["BLOCKED", "destructive-subtle"],
+  ["FINDINGS", "warning"],
+  ["INCONCLUSIVE", "warning"],
+  ["FAIL", "destructive-subtle"],
+  ["stop", "destructive-subtle"],
+  ["stopped", "destructive-subtle"],
+  ["cancelled", "secondary"],
+  ["skipped", "secondary"],
+  ["not-planned", "secondary"],
+  ["unobserved", "outline"],
+]);
+
+const STATUS_LABEL = new Map([
+  ["PR_READY", "PR ready"],
+  ["MERGED", "merged"],
+  ["BLOCKED", "blocked"],
+  ["not-planned", "not in this route"],
+  ["unobserved", "not observed"],
+  ["queued", "not admitted"],
+]);
 
 export function StatusBadge({
   value,
@@ -212,9 +221,9 @@ export function StatusBadge({
   label?: string;
 }) {
   return (
-    <Badge variant={STATUS_VARIANT[value] ?? "outline"}>
+    <Badge variant={STATUS_VARIANT.get(value) ?? "outline"}>
       {label ??
-        STATUS_LABEL[value] ??
+        STATUS_LABEL.get(value) ??
         value.replaceAll("_", " ").replaceAll("-", " ")}
     </Badge>
   );
@@ -449,7 +458,7 @@ export function TextList({
   items: readonly string[] | null | undefined;
   empty?: string;
 }) {
-  if (!items?.length) {
+  if (!items || items.length === 0) {
     return <EmptyNote>{empty}</EmptyNote>;
   }
 

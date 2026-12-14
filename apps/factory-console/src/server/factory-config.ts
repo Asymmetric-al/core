@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
+import { z } from "zod";
+
 // Server-only configuration for the factory state reader and control runner.
 // Defaults are the VM 100 installation (scripts/archon-factory/pack/README.md);
 // every value can be overridden from the service environment. None of these
@@ -30,8 +32,12 @@ export const FACTORY_DEFAULTS = {
 export type FactoryConfiguration = ReturnType<typeof factoryConfiguration>;
 
 export class FactoryConfigurationError extends Error {
-  constructor(public variable: string) {
+  variable: string;
+
+  constructor(variable: string) {
     super(`Factory adapter configuration is invalid (${variable})`);
+    this.name = "FactoryConfigurationError";
+    this.variable = variable;
   }
 }
 
@@ -41,7 +47,7 @@ function pick(
 ) {
   const value = env[key]?.trim();
 
-  return value ? value : FACTORY_DEFAULTS[key];
+  return value || FACTORY_DEFAULTS[key];
 }
 
 function safe(value: string) {
@@ -56,6 +62,10 @@ function absolute(key: string, value: string) {
   return value;
 }
 
+const commandPart = z.string().min(1).refine(safe);
+
+const commandSchema = z.tuple([commandPart], commandPart);
+
 /** An absolute executable, or a JSON argv array (the pack's ARCHON_CLI_COMMAND convention). */
 function command(key: string, value: string): string[] {
   if (value.startsWith("[")) {
@@ -67,17 +77,15 @@ function command(key: string, value: string): string[] {
       throw new FactoryConfigurationError(key);
     }
 
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length === 0 ||
-      parsed.some((part) => typeof part !== "string" || !part || !safe(part))
-    ) {
+    const argv = commandSchema.safeParse(parsed);
+
+    if (!argv.success) {
       throw new FactoryConfigurationError(key);
     }
 
-    absolute(key, parsed[0] as string);
+    absolute(key, argv.data[0]);
 
-    return parsed as string[];
+    return argv.data;
   }
 
   return [absolute(key, value)];
@@ -93,14 +101,28 @@ function integer(key: string, value: string, minimum: number, maximum: number) {
   return parsed;
 }
 
+function withoutControlCharacters(text: string) {
+  let clean = "";
+
+  for (const character of text) {
+    const code = character.codePointAt(0) ?? 0;
+
+    clean += code <= 31 || code === 127 ? " " : character;
+  }
+
+  return clean;
+}
+
 export function factoryFixtureLabel(
   env: Record<string, string | undefined> = process.env,
 ) {
-  return (
-    env.FACTORY_FIXTURE_LABEL?.replaceAll(/[\u0000-\u001F\u007F]/g, " ")
-      .trim()
-      .slice(0, 160) || null
-  );
+  const label = env.FACTORY_FIXTURE_LABEL;
+
+  if (label === undefined) {
+    return null;
+  }
+
+  return withoutControlCharacters(label).trim().slice(0, 160) || null;
 }
 
 export function factoryConfiguration(
@@ -187,13 +209,15 @@ export function factoryConfiguration(
 export function factoryEnvironment(
   config: FactoryConfiguration,
   platform: NodeJS.Platform = process.platform,
-): Record<string, string> {
+) {
   const windows: Record<string, string> = {};
 
   if (platform === "win32") {
     for (const key of ["SystemRoot", "windir"]) {
-      if (process.env[key]) {
-        windows[key] = process.env[key] as string;
+      const value = process.env[key];
+
+      if (value) {
+        windows[key] = value;
       }
     }
   }
@@ -230,8 +254,21 @@ export type FactoryPolicyReader = () => Promise<FactoryPolicy>;
 
 const OWNER_ALIAS = /^[a-z][a-z0-9-]{0,39}$/;
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
+const policyFileSchema = z
+  .object({
+    owners: z
+      .record(z.string().regex(OWNER_ALIAS), z.object({}))
+      .refine((owners) => Object.keys(owners).length > 0)
+      .transform((owners) => Object.keys(owners))
+      .nullable()
+      .catch(null),
+    limits: z
+      .object({ admittedIssues: z.number().int().min(1) })
+      .transform((limits) => limits.admittedIssues)
+      .nullable()
+      .catch(null),
+  })
+  .catch({ owners: null, limits: null });
 
 export function factoryPolicy(text: string): FactoryPolicy {
   let config: unknown;
@@ -246,26 +283,7 @@ export function factoryPolicy(text: string): FactoryPolicy {
     };
   }
 
-  const entries =
-    record(config) && record(config.owners)
-      ? Object.entries(config.owners)
-      : [];
-
-  const owners =
-    entries.length > 0 &&
-    entries.every(([alias, owner]) => OWNER_ALIAS.test(alias) && record(owner))
-      ? entries.map(([alias]) => alias)
-      : null;
-
-  const limit =
-    record(config) && record(config.limits)
-      ? config.limits.admittedIssues
-      : undefined;
-
-  const capacity =
-    typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 1
-      ? limit
-      : null;
+  const { owners, limits: capacity } = policyFileSchema.parse(config);
 
   const problems = [
     ...(owners ? [] : ["owners"]),

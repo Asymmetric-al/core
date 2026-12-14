@@ -2,6 +2,7 @@
 // reconcile control, against the TEST-ONLY loopback fixtures.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import {
   FIXTURE,
@@ -19,7 +20,9 @@ test.beforeEach(async ({ request }) => {
 async function controlCalls(page: Page) {
   const response = await page.request.get(`${FIXTURE}/fixture/calls`);
 
-  return ((await response.json()) as { calls: string[][] }).calls;
+  return z
+    .object({ calls: z.array(z.array(z.string())) })
+    .parse(await response.json()).calls;
 }
 
 async function openIssue(page: Page, issue: number) {

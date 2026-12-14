@@ -44,10 +44,10 @@ describe("owner boundary", () => {
   });
 
   it("fails closed without complete instance configuration", () => {
-    expect(() => configuration({})).toThrow();
+    expect(() => configuration({})).toThrow("Missing CONSOLE_ORIGIN");
     expect(() =>
       configuration({ ...environment, ARCHON_URL: "https://example.com" }),
-    ).toThrow();
+    ).toThrow("Only explicit loopback HTTP origins are supported");
   });
 
   it("authenticates every read and rejects cross-origin writes", () => {

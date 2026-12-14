@@ -103,13 +103,13 @@ export function statistic(
 ): Statistic {
   const values = sample.map((entry) => entry.value).sort((a, b) => a - b);
 
-  const latest = sample.reduce<string | null>(
-    (current, entry) =>
-      entry.at && (!current || (time(entry.at) ?? 0) > (time(current) ?? 0))
-        ? entry.at
-        : current,
-    null,
-  );
+  let latest: string | null = null;
+
+  for (const entry of sample) {
+    if (entry.at && (!latest || (time(entry.at) ?? 0) > (time(latest) ?? 0))) {
+      latest = entry.at;
+    }
+  }
 
   const enough = values.length >= minSample;
 
@@ -274,8 +274,11 @@ export function performanceView(
   },
 ): PerformanceView {
   const deliveries = items
-    .map((item) => delivery(item, mergedOutside(item)))
-    .filter((entry): entry is Delivery => entry !== null)
+    .flatMap((item) => {
+      const entry = delivery(item, mergedOutside(item));
+
+      return entry === null ? [] : [entry];
+    })
     .sort(
       (left, right) =>
         (time(right.at) ?? 0) - (time(left.at) ?? 0) ||
@@ -294,18 +297,19 @@ export function performanceView(
       return value === null ? [] : [{ value, at: row.at }];
     });
 
-  const cycle = Object.fromEntries(
-    OUTCOMES.map((outcome) => [
-      outcome,
-      statistic(
-        sample(
-          verified.filter((row) => row.outcome === outcome),
-          (row) => row.cycleMs,
-        ),
-        minSample,
+  const cycleOf = (outcome: Outcome) =>
+    statistic(
+      sample(
+        verified.filter((row) => row.outcome === outcome),
+        (row) => row.cycleMs,
       ),
-    ]),
-  ) as Record<Outcome, Statistic>;
+      minSample,
+    );
+
+  const cycle = {
+    PR_READY: cycleOf("PR_READY"),
+    MERGED: cycleOf("MERGED"),
+  } satisfies Record<Outcome, Statistic>;
 
   const waits = sample(verified, (row) => row.waitMs);
   const reworked = verified.filter((row) => row.repairRounds > 0).length;

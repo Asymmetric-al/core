@@ -27,6 +27,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MessageSquarePlus, RefreshCw, Send } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { applyRequest, describeOperation } from "./console-requests";
+import type { ApplyRequest, EndState } from "./console-requests";
 import { ReceiptView } from "./controls";
 import type { ReceiptSource } from "./controls";
 import { ApiError, api, keys, useChat, useConversation } from "./data";
@@ -46,7 +48,7 @@ import {
   When,
   useConsole,
 } from "./shared";
-import { describeAction } from "../lib/factory";
+import { useScrollFocus } from "./scroll-focus";
 import type {
   ChatView,
   ControlOutcome,
@@ -57,8 +59,6 @@ import type {
 type Conversation = ChatView["conversations"][number];
 
 type Message = Conversation["messages"][number];
-
-type EndState = "PR_READY" | "MERGED";
 
 const QUESTION_MAX = 2000;
 const REPLY_WINDOW_MS = 10 * 60_000;
@@ -175,33 +175,29 @@ function hasReply(
 }
 
 function turnState(turn: Turn): ControlState {
-  switch (turn.phase) {
-    case "sending": {
-      return {
-        phase: "running",
-        requestId: turn.requestId,
-        startedAt: turn.sentAt,
-      };
-    }
-
-    case "sent": {
-      return { phase: "done", receipt: turn.receipt };
-    }
-
-    case "error": {
-      return {
-        phase: "error",
-        requestId: turn.requestId,
-        message: turn.message,
-        transport: turn.transport,
-      };
-    }
+  if (turn.phase === "sending") {
+    return {
+      phase: "running",
+      requestId: turn.requestId,
+      startedAt: turn.sentAt,
+    };
   }
+
+  if (turn.phase === "sent") {
+    return { phase: "done", receipt: turn.receipt };
+  }
+
+  return {
+    phase: "error",
+    requestId: turn.requestId,
+    message: turn.message,
+    transport: turn.transport,
+  };
 }
 
-function failure(error: unknown, fallback: string) {
+function failure(error: Error | null, fallback: string) {
   return {
-    message: error instanceof Error ? error.message : fallback,
+    message: error ? error.message : fallback,
     transport:
       error instanceof ApiError &&
       (error.status === null || error.status >= 500),
@@ -237,6 +233,7 @@ function useTurn(scope: string, select: (id: string | null) => void) {
         phase: "sending",
       });
       let requestId = input.requestId;
+      let receipt: ControlReceipt | null = null;
 
       try {
         if (!requestId) {
@@ -263,11 +260,10 @@ function useTurn(scope: string, select: (id: string | null) => void) {
           receipt: result.receipt,
         }));
         select(result.conversation);
-
-        return result.receipt;
+        receipt = result.receipt;
       } catch (error) {
         const { message, transport } = failure(
-          error,
+          error instanceof Error ? error : null,
           "The message was not confirmed.",
         );
 
@@ -277,12 +273,14 @@ function useTurn(scope: string, select: (id: string | null) => void) {
           message,
           transport,
         }));
-
-        return null;
-      } finally {
-        busy.current = false;
-        void client.invalidateQueries({ queryKey: keys.chat(scope) });
       }
+
+      busy.current = false;
+      client
+        .invalidateQueries({ queryKey: keys.chat(scope) })
+        .catch(globalThis.reportError);
+
+      return receipt;
     },
     [client, scope, select],
   );
@@ -324,14 +322,6 @@ function useTurn(scope: string, select: (id: string | null) => void) {
 // Apply is idempotent ("already-applied").
 // ---------------------------------------------------------------------------
 
-type ApplyRequest = {
-  conversation: string;
-  message: string;
-  priority?: number;
-  endState?: EndState;
-  confirmed?: boolean;
-};
-
 function useApply(scope: string) {
   const client = useQueryClient();
   const [state, setState] = useState<ControlState>({ phase: "idle" });
@@ -359,11 +349,16 @@ function useApply(scope: string) {
         setState({
           phase: "error",
           requestId: null,
-          ...failure(error, "The proposal was not applied."),
+          ...failure(
+            error instanceof Error ? error : null,
+            "The proposal was not applied.",
+          ),
         });
       } finally {
         busy.current = false;
-        void client.invalidateQueries({ queryKey: [scope] });
+        client
+          .invalidateQueries({ queryKey: [scope] })
+          .catch(globalThis.reportError);
       }
     },
     [client, scope],
@@ -386,76 +381,29 @@ function useApply(scope: string) {
   };
 }
 
-function issueLabel(issue: number) {
-  return issue > 0 ? `#${issue}` : "(no issue named)";
-}
-
-function describeOperation(
-  operation: ProposedOperation,
-  currentEnd: string | null,
-): string {
-  switch (operation.kind) {
-    case "hold":
-    case "release":
-    case "retry":
-    case "reopen": {
-      return operation.issue > 0
-        ? describeAction({
-            kind: "issue",
-            issue: operation.issue,
-            action: operation.kind,
-          })
-        : `${operation.kind[0].toUpperCase()}${operation.kind.slice(1)} issue ${issueLabel(operation.issue)}`;
-    }
-
-    case "assign-scope": {
-      const issues = operation.issues.length
-        ? operation.issues.map((issue) => `#${issue}`).join(", ")
-        : "(no issues named)";
-
-      const end =
-        operation.endState === "unchanged"
-          ? currentEnd
-            ? `${currentEnd} (current end state)`
-            : "an end state you choose"
-          : operation.endState;
-
-      return `Assign scope ${issues} → ${end}`;
-    }
-
-    case "reprioritize": {
-      return `Reprioritize issue ${issueLabel(operation.issue)}`;
-    }
-
-    default: {
-      return describeAction({ kind: "factory", action: operation.kind });
-    }
-  }
-}
-
 /** Problems the server would refuse anyway, shown before anyone presses Apply. */
 function proposalProblem(operation: ProposedOperation) {
-  switch (operation.kind) {
-    case "hold":
-    case "release":
-    case "retry":
-    case "reopen":
-    case "reprioritize": {
-      return operation.issue > 0
-        ? null
-        : "The proposal names no issue, so it cannot be applied.";
-    }
+  const { kind } = operation;
 
-    case "assign-scope": {
-      return operation.issues.length
-        ? null
-        : "The proposal names no issues, so it cannot be applied.";
-    }
-
-    default: {
-      return null;
-    }
+  if (
+    kind === "hold" ||
+    kind === "release" ||
+    kind === "retry" ||
+    kind === "reopen" ||
+    kind === "reprioritize"
+  ) {
+    return operation.issue > 0
+      ? null
+      : "The proposal names no issue, so it cannot be applied.";
   }
+
+  if (kind === "assign-scope") {
+    return operation.issues.length
+      ? null
+      : "The proposal names no issues, so it cannot be applied.";
+  }
+
+  return null;
 }
 
 function parsePriority(value: string) {
@@ -487,224 +435,6 @@ function previewOf(conversation: Conversation) {
 // ---------------------------------------------------------------------------
 // View
 // ---------------------------------------------------------------------------
-
-export function Chat({ active: shown }: { active: boolean }) {
-  const { scope, paused, now, authority, authorityReason } = useConsole();
-  const client = useQueryClient();
-  const threadHeading = useId();
-  const [choice, setChoice] = useState<{ id: string | null } | null>(null);
-  const [draft, setDraft] = useState("");
-  const select = useCallback((id: string | null) => setChoice({ id }), []);
-  const turns = useTurn(scope, select);
-  const { turn } = turns;
-
-  const sentMs = turn ? Date.parse(turn.sentAt) : Number.NaN;
-
-  const timedOut = Boolean(
-    turn &&
-    turn.phase !== "sending" &&
-    now > 0 &&
-    Number.isFinite(sentMs) &&
-    now - sentMs > REPLY_WINDOW_MS,
-  );
-
-  const target = turn ? (turn.resolved ?? turn.conversation) : null;
-  const watching = Boolean(turn && target && mayReply(turn));
-
-  // Fast polling only while the awaited reply is not listed yet; no polling
-  // at all while the tab is hidden and nothing is pending.
-  const chat = useChat(scope, paused, !shown && !watching, (data) =>
-    Boolean(
-      turn &&
-      watching &&
-      !timedOut &&
-      !hasReply(
-        data?.conversations.find((entry) => entry.id === target)?.messages,
-        turn.requestId,
-      ),
-    ),
-  );
-
-  const view = chat.data ?? null;
-  const conversations = view?.conversations ?? [];
-  const selectedId = choice ? choice.id : (conversations[0]?.id ?? null);
-
-  const selected =
-    conversations.find((entry) => entry.id === selectedId) ?? null;
-
-  const listed = Boolean(
-    turn &&
-    hasReply(
-      conversations.find((entry) => entry.id === target)?.messages,
-      turn.requestId,
-    ),
-  );
-
-  const reply = useConversation(
-    scope,
-    target,
-    watching && !listed && !timedOut && !paused,
-  );
-
-  const replyRecorded = Boolean(
-    turn && !listed && hasReply(reply.data?.doc?.messages, turn.requestId),
-  );
-
-  useEffect(() => {
-    if (replyRecorded) {
-      void client.invalidateQueries({ queryKey: keys.chat(scope) });
-    }
-  }, [replyRecorded, client, scope]);
-
-  const active = turn && !listed ? turn : null;
-  const sending = turn?.phase === "sending";
-
-  const waiting = Boolean(
-    active?.phase === "sent" && STARTED.has(active.receipt.outcome),
-  );
-
-  const unconfirmed = Boolean(active && retryable(active) && !replyRecorded);
-
-  const pending =
-    sending || unconfirmed || ((waiting || replyRecorded) && !timedOut);
-
-  const blockedReason = authority
-    ? chat.isPending
-      ? "Reading Samson's conversations…"
-      : chat.isError
-        ? "Samson's conversations could not be read; retry the read before sending."
-        : sending
-          ? "Sending to Samson…"
-          : unconfirmed
-            ? "The previous message is unconfirmed. Retry it with the same request id, or edit the text to send it as a new request."
-            : pending
-              ? "Waiting for Samson's recorded reply to the previous message."
-              : null
-    : (authorityReason ?? "No current observation authorizes sending.");
-
-  const submit = async () => {
-    const question = draft.trim();
-
-    if (!question || blockedReason) {
-      return;
-    }
-
-    const receipt = await turns.send(question, selectedId);
-
-    if (receipt && STARTED.has(receipt.outcome)) {
-      setDraft((current) => (current.trim() === question ? "" : current));
-    }
-  };
-
-  const source: ReceiptSource | null = active
-    ? {
-        state: turnState(active),
-        canRetry: unconfirmed && authority && !sending,
-        retry: turns.retry,
-      }
-    : null;
-
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {chat.isError ? (
-        <ChatError
-          message={chat.error.message}
-          observedAt={view?.observedAt ?? null}
-          fetching={chat.isFetching}
-          retry={() => void chat.refetch()}
-        />
-      ) : null}
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="min-w-0">
-          <ConversationsPanel
-            view={view}
-            loading={chat.isPending}
-            selectedId={selectedId}
-            onSelect={select}
-          />
-        </div>
-        <div className="min-w-0 lg:col-span-2">
-          <Panel
-            title="Samson"
-            id={threadHeading}
-            description={
-              <span className="block min-h-10 sm:min-h-5">
-                {selectedId ? (
-                  <>
-                    Conversation <Mono>{selectedId}</Mono>
-                  </>
-                ) : (
-                  "New conversation. Nothing is recorded until Samson's reply is."
-                )}
-              </span>
-            }
-          >
-            <section
-              aria-label="Conversation history"
-              tabIndex={0}
-              className="flex h-72 min-w-0 flex-col-reverse overflow-y-scroll rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-96"
-            >
-              <div className="flex min-w-0 shrink-0 flex-col gap-4">
-                {authority ? null : (
-                  <Unavailable title="Samson chat is disconnected">
-                    <p>{authorityReason}</p>
-                    <p className="mt-1 text-xs">
-                      Sending and Apply stay disabled until a current
-                      observation is read. Recorded conversations remain visible
-                      as history.
-                    </p>
-                  </Unavailable>
-                )}
-                {chat.isPending ? (
-                  <LoadingRows label="Loading the conversation…" rows={2} />
-                ) : (
-                  <Thread conversation={selected} selectedId={selectedId} />
-                )}
-                {active && source ? (
-                  target === selectedId ? (
-                    <PendingTurn
-                      turn={active}
-                      source={source}
-                      waiting={waiting}
-                      unconfirmed={unconfirmed}
-                      replyRecorded={replyRecorded}
-                      timedOut={timedOut}
-                    />
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
-                      <p className="min-w-0">
-                        A message to Samson is still waiting in another
-                        conversation.
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => select(target)}
-                      >
-                        Show the waiting message
-                      </Button>
-                    </div>
-                  )
-                ) : null}
-                {view ? <Answering view={view} /> : null}
-              </div>
-            </section>
-            <Composer
-              draft={draft}
-              sending={sending}
-              blockedReason={blockedReason}
-              onDraft={(value) => {
-                setDraft(value);
-                turns.discard();
-              }}
-              onSubmit={() => void submit()}
-            />
-          </Panel>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function ChatError({
   message,
@@ -741,6 +471,70 @@ function ChatError({
   );
 }
 
+function ConversationEntries({
+  view,
+  loading,
+  selectedId,
+  onSelect,
+}: {
+  view: ChatView | null;
+  loading: boolean;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+}) {
+  if (loading) {
+    return <LoadingRows label="Loading Samson's conversations…" />;
+  }
+
+  if (!view) {
+    return (
+      <EmptyNote>Samson&apos;s conversations have not been read.</EmptyNote>
+    );
+  }
+
+  if (!view.conversations.length) {
+    return (
+      <div className="flex flex-col gap-1">
+        <EmptyNote>No conversations yet.</EmptyNote>
+        <EmptyNote>Send Samson a message to start one.</EmptyNote>
+      </div>
+    );
+  }
+
+  return (
+    <ul
+      aria-label="Conversations with Samson"
+      className="flex min-w-0 flex-col gap-1"
+    >
+      {view.conversations.map((conversation) => {
+        const current = conversation.id === selectedId;
+
+        return (
+          <li key={conversation.id} className="min-w-0">
+            <Button
+              variant={current ? "secondary" : "ghost"}
+              className="w-full"
+              aria-current={current ? "true" : undefined}
+              onClick={() => onSelect(conversation.id)}
+            >
+              <span className="flex min-w-0 grow items-center justify-between gap-2 text-left">
+                <span className="truncate">{previewOf(conversation)}</span>
+                <span className="w-20 shrink-0 text-right text-xs tabular-nums">
+                  {conversation.updatedAt ? (
+                    <Ago value={conversation.updatedAt} />
+                  ) : (
+                    "no messages"
+                  )}
+                </span>
+              </span>
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ConversationsPanel({
   view,
   loading,
@@ -753,6 +547,7 @@ function ConversationsPanel({
   onSelect: (id: string | null) => void;
 }) {
   const heading = useId();
+  const list = useScrollFocus();
 
   return (
     <Panel
@@ -783,56 +578,18 @@ function ConversationsPanel({
       }
     >
       <section
+        ref={list.ref}
         aria-label="Conversation list"
-        tabIndex={0}
+        tabIndex={list.tabIndex}
         className="h-40 overflow-y-scroll rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        {loading ? (
-          <LoadingRows label="Loading Samson's conversations…" />
-        ) : view ? (
-          view.conversations.length ? (
-            <ul
-              aria-label="Conversations with Samson"
-              className="flex min-w-0 flex-col gap-1"
-            >
-              {view.conversations.map((conversation) => {
-                const current = conversation.id === selectedId;
-
-                return (
-                  <li key={conversation.id} className="min-w-0">
-                    <Button
-                      variant={current ? "secondary" : "ghost"}
-                      className="w-full"
-                      aria-current={current ? "true" : undefined}
-                      onClick={() => onSelect(conversation.id)}
-                    >
-                      <span className="flex min-w-0 grow items-center justify-between gap-2 text-left">
-                        <span className="truncate">
-                          {previewOf(conversation)}
-                        </span>
-                        <span className="w-20 shrink-0 text-right text-xs tabular-nums">
-                          {conversation.updatedAt ? (
-                            <Ago value={conversation.updatedAt} />
-                          ) : (
-                            "no messages"
-                          )}
-                        </span>
-                      </span>
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <div className="flex flex-col gap-1">
-              <EmptyNote>No conversations yet.</EmptyNote>
-              <EmptyNote>Send Samson a message to start one.</EmptyNote>
-            </div>
-          )
-        ) : (
-          <EmptyNote>Samson&apos;s conversations have not been read.</EmptyNote>
-        )}
-        {view?.malformed.length ? (
+        <ConversationEntries
+          view={view}
+          loading={loading}
+          selectedId={selectedId}
+          onSelect={onSelect}
+        />
+        {view !== null && view.malformed.length > 0 ? (
           <ErrorNote>
             <p className="font-medium">Some conversations could not be read</p>
             <ul className="mt-1 flex list-disc flex-col gap-1 pl-5">
@@ -846,303 +603,6 @@ function ConversationsPanel({
         ) : null}
       </section>
     </Panel>
-  );
-}
-
-function Thread({
-  conversation,
-  selectedId,
-}: {
-  conversation: Conversation | null;
-  selectedId: string | null;
-}) {
-  if (!conversation?.messages.length) {
-    return (
-      <EmptyNote>
-        {selectedId
-          ? "No messages are recorded in this conversation yet. A question and Samson's reply are recorded together when the turn finishes."
-          : "Ask Samson about the factory. The question and Samson's reply are recorded together when the turn finishes."}
-      </EmptyNote>
-    );
-  }
-
-  return (
-    <ol
-      aria-label="Conversation with Samson"
-      className="flex min-w-0 flex-col gap-3"
-    >
-      {conversation.messages.map((message, index) => (
-        <MessageItem
-          key={`${message.role}-${message.request ?? `${index}-${message.at}`}`}
-          conversation={conversation.id}
-          message={message}
-        />
-      ))}
-    </ol>
-  );
-}
-
-function MessageItem({
-  conversation,
-  message,
-}: {
-  conversation: string;
-  message: Message;
-}) {
-  const operator = message.role === "operator";
-
-  return (
-    <li
-      className={`flex min-w-0 flex-col gap-2 rounded-lg border p-3 ${operator ? "bg-background" : "bg-card"}`}
-    >
-      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-        <span className="font-medium">{operator ? "You" : "Samson"}</span>
-        <span className="text-xs text-muted-foreground">
-          <When value={message.at} />
-        </span>
-      </p>
-      {message.failed ? (
-        <div>
-          <StatusBadge
-            value="failed"
-            label="Samson could not answer this turn"
-          />
-        </div>
-      ) : null}
-      <LongText>{message.text}</LongText>
-      {message.sources?.length ? (
-        <div className="flex flex-col gap-1">
-          <p className="text-xs font-medium text-muted-foreground">Sources</p>
-          <TextList items={message.sources} />
-        </div>
-      ) : null}
-      {!operator && message.run ? (
-        <p className="break-words text-xs text-muted-foreground">
-          Answered in run <RunButton run={message.run} />
-        </p>
-      ) : null}
-      {!operator && message.operation ? (
-        <Proposal
-          conversation={conversation}
-          message={message}
-          operation={message.operation}
-        />
-      ) : null}
-    </li>
-  );
-}
-
-function Proposal({
-  conversation,
-  message,
-  operation,
-}: {
-  conversation: string;
-  message: Message;
-  operation: ProposedOperation;
-}) {
-  const { scope, snapshot, authority, authorityReason } = useConsole();
-  const control = useApply(scope);
-  const heading = useId();
-  const [priority, setPriority] = useState("");
-  const [endState, setEndState] = useState<EndState | null>(null);
-  const [confirming, setConfirming] = useState(false);
-
-  const factory =
-    snapshot?.factory.state === "available" ? snapshot.factory.data : null;
-
-  const description = describeOperation(
-    operation,
-    factory?.scope?.endState ?? null,
-  );
-
-  const destructive = operation.kind === "stop" || operation.kind === "drain";
-  const needsPriority = operation.kind === "reprioritize";
-
-  const needsEndState =
-    operation.kind === "assign-scope" &&
-    operation.endState === "unchanged" &&
-    factory !== null &&
-    !factory.scope;
-
-  const priorityValue = parsePriority(priority);
-  const request = message.request ?? null;
-
-  let missing: string | null = proposalProblem(operation);
-
-  if (!request) {
-    missing =
-      "This turn has no request id, so the Console cannot apply its proposal.";
-  } else if (!missing && needsPriority && priorityValue === null) {
-    missing = "Enter a priority from 0 to 100 to apply.";
-  } else if (!missing && needsEndState && !endState) {
-    missing = "Choose an end state to apply.";
-  }
-
-  const running = control.state.phase === "running";
-
-  const reason = authority
-    ? missing
-    : (authorityReason ?? "No current observation authorizes Apply.");
-
-  const blocked = running || reason !== null;
-  const applied = message.applied;
-  // Older than the target's retained request history: it may already be
-  // applied, so applying asks for an explicit confirmation.
-  const unknown = applied?.recorded === null;
-  const confirmFirst = destructive || unknown;
-
-  if (confirming && blocked && !running) {
-    setConfirming(false);
-  }
-
-  const go = (confirmed: boolean) => {
-    if (!request) {
-      return;
-    }
-
-    void control.apply({
-      conversation,
-      message: request,
-      ...(needsPriority && priorityValue !== null
-        ? { priority: priorityValue }
-        : {}),
-      ...(needsEndState && endState ? { endState } : {}),
-      ...(confirmed ? { confirmed: true } : {}),
-    });
-  };
-
-  return (
-    <section
-      aria-labelledby={heading}
-      className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-3"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={heading} className="text-sm font-medium">
-          Proposed operation
-        </h3>
-        {applied?.recorded ? (
-          <StatusBadge
-            value="completed"
-            label="Applied (recorded in factory state)"
-          />
-        ) : unknown ? (
-          <StatusBadge
-            value="INCONCLUSIVE"
-            label="Unknown: may already be applied"
-          />
-        ) : (
-          <StatusBadge value="pending" label="Not applied" />
-        )}
-      </div>
-      <p className="break-words text-sm font-medium">{description}</p>
-      <div className="flex flex-col gap-1">
-        <p className="text-xs font-medium text-muted-foreground">
-          Samson&apos;s reason
-        </p>
-        <LongText>{operation.reason}</LongText>
-      </div>
-      {applied?.recorded ? (
-        <p className="break-words text-xs text-muted-foreground">
-          The factory records request <Mono>{applied.requestId}</Mono>. Applying
-          it again is idempotent.
-        </p>
-      ) : unknown ? (
-        <p className="text-xs text-muted-foreground">
-          This turn is older than the request history the factory keeps (its
-          last 20 requests), so the Console cannot tell whether it was applied.
-          Applying asks you to confirm first.
-        </p>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          Nothing happens until you press Apply. The Console never applies a
-          proposal on its own.
-        </p>
-      )}
-      {needsPriority ? (
-        <PriorityField
-          value={priority}
-          invalid={priority.trim() !== "" && priorityValue === null}
-          onChange={setPriority}
-        />
-      ) : null}
-      {needsEndState ? (
-        <EndStateField value={endState} onChange={setEndState} />
-      ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          variant={destructive ? "destructive" : "default"}
-          disabled={blocked}
-          focusableWhenDisabled
-          title={reason ?? undefined}
-          aria-label={`Apply: ${description}`}
-          onClick={() => {
-            if (blocked) {
-              return;
-            }
-
-            if (confirmFirst) {
-              setConfirming(true);
-            } else {
-              go(false);
-            }
-          }}
-        >
-          {running ? <Spinner aria-hidden="true" /> : null}
-          Apply
-        </Button>
-        {authority ? (
-          missing && !running ? (
-            <p className="min-w-0 text-xs text-muted-foreground">{missing}</p>
-          ) : null
-        ) : (
-          <span className="sr-only">Unavailable: {reason}</span>
-        )}
-      </div>
-      <ReceiptView
-        control={{
-          state: control.state,
-          canRetry: control.canRetry && authority,
-          retry: control.retry,
-        }}
-      />
-      {confirmFirst ? (
-        <AlertDialog open={confirming && !blocked} onOpenChange={setConfirming}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{description}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                {unknown
-                  ? "The factory no longer retains enough request history to show whether this proposal was already applied. Applying it again runs the control now. "
-                  : ""}
-                Samson proposed this. Applying it runs the factory control with
-                your explicit confirmation. It never discards work, but it
-                changes what the factory does next.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Keep things as they are</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                disabled={blocked}
-                onClick={() => {
-                  setConfirming(false);
-
-                  if (blocked) {
-                    return;
-                  }
-
-                  go(true);
-                }}
-              >
-                Confirm: {description}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      ) : null}
-    </section>
   );
 }
 
@@ -1221,6 +681,315 @@ function EndStateField({
   );
 }
 
+function AppliedBadge({ applied }: { applied: Message["applied"] }) {
+  if (applied?.recorded) {
+    return (
+      <StatusBadge
+        value="completed"
+        label="Applied (recorded in factory state)"
+      />
+    );
+  }
+
+  return applied?.recorded === null ? (
+    <StatusBadge value="INCONCLUSIVE" label="Unknown: may already be applied" />
+  ) : (
+    <StatusBadge value="pending" label="Not applied" />
+  );
+}
+
+function AppliedNote({ applied }: { applied: Message["applied"] }) {
+  if (applied?.recorded) {
+    return (
+      <p className="break-words text-xs text-muted-foreground">
+        The factory records request <Mono>{applied.requestId}</Mono>. Applying
+        it again is idempotent.
+      </p>
+    );
+  }
+
+  return applied?.recorded === null ? (
+    <p className="text-xs text-muted-foreground">
+      This turn is older than the request history the factory keeps (its last 20
+      requests), so the Console cannot tell whether it was applied. Applying
+      asks you to confirm first.
+    </p>
+  ) : (
+    <p className="text-xs text-muted-foreground">
+      Nothing happens until you press Apply. The Console never applies a
+      proposal on its own.
+    </p>
+  );
+}
+
+function Proposal({
+  conversation,
+  message,
+  operation,
+}: {
+  conversation: string;
+  message: Message;
+  operation: ProposedOperation;
+}) {
+  const { scope, snapshot, authority, authorityReason } = useConsole();
+  const control = useApply(scope);
+  const heading = useId();
+  const [priority, setPriority] = useState("");
+  const [endState, setEndState] = useState<EndState | null>(null);
+  const [confirming, setConfirming] = useState(false);
+
+  const factory =
+    snapshot?.factory.state === "available" ? snapshot.factory.data : null;
+
+  const description = describeOperation(
+    operation,
+    factory?.scope?.endState ?? null,
+  );
+
+  const destructive = operation.kind === "stop" || operation.kind === "drain";
+  const needsPriority = operation.kind === "reprioritize";
+
+  const needsEndState =
+    operation.kind === "assign-scope" &&
+    operation.endState === "unchanged" &&
+    factory !== null &&
+    !factory.scope;
+
+  const priorityValue = parsePriority(priority);
+  const request = message.request ?? null;
+
+  let missing: string | null = proposalProblem(operation);
+
+  if (!request) {
+    missing =
+      "This turn has no request id, so the Console cannot apply its proposal.";
+  } else if (!missing && needsPriority && priorityValue === null) {
+    missing = "Enter a priority from 0 to 100 to apply.";
+  } else if (!missing && needsEndState && !endState) {
+    missing = "Choose an end state to apply.";
+  }
+
+  const running = control.state.phase === "running";
+
+  const reason = authority
+    ? missing
+    : (authorityReason ?? "No current observation authorizes Apply.");
+
+  const blocked = running || reason !== null;
+  const applied = message.applied;
+  // Older than the target's retained request history: it may already be
+  // applied, so applying asks for an explicit confirmation.
+  const unknown = applied?.recorded === null;
+  const confirmFirst = destructive || unknown;
+
+  if (confirming && blocked && !running) {
+    setConfirming(false);
+  }
+
+  const go = (confirmed: boolean) => {
+    if (!request) {
+      return;
+    }
+
+    control
+      .apply(
+        applyRequest(conversation, request, {
+          priority: needsPriority ? priorityValue : null,
+          endState: needsEndState ? endState : null,
+          confirmed,
+        }),
+      )
+      .catch(globalThis.reportError);
+  };
+
+  return (
+    <section
+      aria-labelledby={heading}
+      className="flex min-w-0 flex-col gap-3 rounded-lg border bg-background p-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={heading} className="text-sm font-medium">
+          Proposed operation
+        </h3>
+        <AppliedBadge applied={applied} />
+      </div>
+      <p className="break-words text-sm font-medium">{description}</p>
+      <div className="flex flex-col gap-1">
+        <p className="text-xs font-medium text-muted-foreground">
+          Samson&apos;s reason
+        </p>
+        <LongText>{operation.reason}</LongText>
+      </div>
+      <AppliedNote applied={applied} />
+      {needsPriority ? (
+        <PriorityField
+          value={priority}
+          invalid={priority.trim() !== "" && priorityValue === null}
+          onChange={setPriority}
+        />
+      ) : null}
+      {needsEndState ? (
+        <EndStateField value={endState} onChange={setEndState} />
+      ) : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          variant={destructive ? "destructive" : "default"}
+          disabled={blocked}
+          focusableWhenDisabled
+          title={reason ?? undefined}
+          aria-label={`Apply: ${description}`}
+          onClick={() => {
+            if (blocked) {
+              return;
+            }
+
+            if (confirmFirst) {
+              setConfirming(true);
+            } else {
+              go(false);
+            }
+          }}
+        >
+          {running ? <Spinner aria-hidden="true" /> : null}
+          Apply
+        </Button>
+        {authority && missing && !running ? (
+          <p className="min-w-0 text-xs text-muted-foreground">{missing}</p>
+        ) : null}
+        {authority ? null : (
+          <span className="sr-only">Unavailable: {reason}</span>
+        )}
+      </div>
+      <ReceiptView
+        control={{
+          state: control.state,
+          canRetry: control.canRetry && authority,
+          retry: control.retry,
+        }}
+      />
+      {confirmFirst ? (
+        <AlertDialog open={confirming && !blocked} onOpenChange={setConfirming}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{description}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {unknown
+                  ? "The factory no longer retains enough request history to show whether this proposal was already applied. Applying it again runs the control now. "
+                  : ""}
+                Samson proposed this. Applying it runs the factory control with
+                your explicit confirmation. It never discards work, but it
+                changes what the factory does next.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep things as they are</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={blocked}
+                onClick={() => {
+                  setConfirming(false);
+
+                  if (blocked) {
+                    return;
+                  }
+
+                  go(true);
+                }}
+              >
+                Confirm: {description}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
+    </section>
+  );
+}
+
+function MessageItem({
+  conversation,
+  message,
+}: {
+  conversation: string;
+  message: Message;
+}) {
+  const operator = message.role === "operator";
+
+  return (
+    <li
+      className={`flex min-w-0 flex-col gap-2 rounded-lg border p-3 ${operator ? "bg-background" : "bg-card"}`}
+    >
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="font-medium">{operator ? "You" : "Samson"}</span>
+        <span className="text-xs text-muted-foreground">
+          <When value={message.at} />
+        </span>
+      </p>
+      {message.failed ? (
+        <div>
+          <StatusBadge
+            value="failed"
+            label="Samson could not answer this turn"
+          />
+        </div>
+      ) : null}
+      <LongText>{message.text}</LongText>
+      {message.sources !== undefined && message.sources.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-xs font-medium text-muted-foreground">Sources</p>
+          <TextList items={message.sources} />
+        </div>
+      ) : null}
+      {!operator && message.run ? (
+        <p className="break-words text-xs text-muted-foreground">
+          Answered in run <RunButton run={message.run} />
+        </p>
+      ) : null}
+      {!operator && message.operation ? (
+        <Proposal
+          conversation={conversation}
+          message={message}
+          operation={message.operation}
+        />
+      ) : null}
+    </li>
+  );
+}
+
+function Thread({
+  conversation,
+  selectedId,
+}: {
+  conversation: Conversation | null;
+  selectedId: string | null;
+}) {
+  if (conversation === null || conversation.messages.length === 0) {
+    return (
+      <EmptyNote>
+        {selectedId
+          ? "No messages are recorded in this conversation yet. A question and Samson's reply are recorded together when the turn finishes."
+          : "Ask Samson about the factory. The question and Samson's reply are recorded together when the turn finishes."}
+      </EmptyNote>
+    );
+  }
+
+  return (
+    <ol
+      aria-label="Conversation with Samson"
+      className="flex min-w-0 flex-col gap-3"
+    >
+      {conversation.messages.map((message, index) => (
+        <MessageItem
+          key={`${message.role}-${message.request ?? `${index}-${message.at}`}`}
+          conversation={conversation.id}
+          message={message}
+        />
+      ))}
+    </ol>
+  );
+}
+
 function PendingTurn({
   turn,
   source,
@@ -1257,7 +1026,8 @@ function PendingTurn({
         <p role="status" className="text-sm text-muted-foreground">
           Samson&apos;s reply is recorded. Refreshing the conversation…
         </p>
-      ) : waiting && !timedOut ? (
+      ) : null}
+      {!replyRecorded && waiting && !timedOut ? (
         <p
           role="status"
           className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -1412,5 +1182,259 @@ function Composer({
         </p>
       </div>
     </form>
+  );
+}
+
+function sendBlockedReason({
+  reading,
+  failed,
+  sending,
+  unconfirmed,
+  pending,
+}: {
+  reading: boolean;
+  failed: boolean;
+  sending: boolean;
+  unconfirmed: boolean;
+  pending: boolean;
+}) {
+  if (reading) {
+    return "Reading Samson's conversations…";
+  }
+
+  if (failed) {
+    return "Samson's conversations could not be read; retry the read before sending.";
+  }
+
+  if (sending) {
+    return "Sending to Samson…";
+  }
+
+  if (unconfirmed) {
+    return "The previous message is unconfirmed. Retry it with the same request id, or edit the text to send it as a new request.";
+  }
+
+  return pending
+    ? "Waiting for Samson's recorded reply to the previous message."
+    : null;
+}
+
+export function Chat({ active: shown }: { active: boolean }) {
+  const { scope, paused, now, authority, authorityReason } = useConsole();
+  const client = useQueryClient();
+  const threadHeading = useId();
+  const history = useScrollFocus();
+  const [choice, setChoice] = useState<{ id: string | null } | null>(null);
+  const [draft, setDraft] = useState("");
+  const select = useCallback((id: string | null) => setChoice({ id }), []);
+  const turns = useTurn(scope, select);
+  const { turn } = turns;
+
+  const sentMs = turn ? Date.parse(turn.sentAt) : Number.NaN;
+
+  const timedOut = Boolean(
+    turn &&
+    turn.phase !== "sending" &&
+    now > 0 &&
+    Number.isFinite(sentMs) &&
+    now - sentMs > REPLY_WINDOW_MS,
+  );
+
+  const target = turn ? (turn.resolved ?? turn.conversation) : null;
+  const watching = Boolean(turn && target && mayReply(turn));
+
+  // Fast polling only while the awaited reply is not listed yet; no polling
+  // at all while the tab is hidden and nothing is pending.
+  const chat = useChat(scope, paused, !shown && !watching, (data) =>
+    Boolean(
+      turn &&
+      watching &&
+      !timedOut &&
+      !hasReply(
+        data?.conversations.find((entry) => entry.id === target)?.messages,
+        turn.requestId,
+      ),
+    ),
+  );
+
+  const view = chat.data ?? null;
+  const conversations = view?.conversations ?? [];
+  const selectedId = choice ? choice.id : (conversations[0]?.id ?? null);
+
+  const selected =
+    conversations.find((entry) => entry.id === selectedId) ?? null;
+
+  const listed = Boolean(
+    turn &&
+    hasReply(
+      conversations.find((entry) => entry.id === target)?.messages,
+      turn.requestId,
+    ),
+  );
+
+  const reply = useConversation(
+    scope,
+    target,
+    watching && !listed && !timedOut && !paused,
+  );
+
+  const replyRecorded = Boolean(
+    turn && !listed && hasReply(reply.data?.doc?.messages, turn.requestId),
+  );
+
+  useEffect(() => {
+    if (replyRecorded) {
+      client
+        .invalidateQueries({ queryKey: keys.chat(scope) })
+        .catch(globalThis.reportError);
+    }
+  }, [replyRecorded, client, scope]);
+
+  const active = turn && !listed ? turn : null;
+  const sending = turn?.phase === "sending";
+
+  const waiting =
+    active?.phase === "sent" && STARTED.has(active.receipt.outcome);
+
+  const unconfirmed = Boolean(active && retryable(active) && !replyRecorded);
+
+  const pending =
+    sending || unconfirmed || ((waiting || replyRecorded) && !timedOut);
+
+  const blockedReason = authority
+    ? sendBlockedReason({
+        reading: chat.isPending,
+        failed: chat.isError,
+        sending,
+        unconfirmed,
+        pending,
+      })
+    : (authorityReason ?? "No current observation authorizes sending.");
+
+  const submit = async () => {
+    const question = draft.trim();
+
+    if (!question || blockedReason) {
+      return;
+    }
+
+    const receipt = await turns.send(question, selectedId);
+
+    if (receipt && STARTED.has(receipt.outcome)) {
+      setDraft((current) => (current.trim() === question ? "" : current));
+    }
+  };
+
+  const source: ReceiptSource | null = active
+    ? {
+        state: turnState(active),
+        canRetry: unconfirmed && authority && !sending,
+        retry: turns.retry,
+      }
+    : null;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      {chat.isError ? (
+        <ChatError
+          message={chat.error.message}
+          observedAt={view?.observedAt ?? null}
+          fetching={chat.isFetching}
+          retry={() => {
+            chat.refetch().catch(globalThis.reportError);
+          }}
+        />
+      ) : null}
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="min-w-0">
+          <ConversationsPanel
+            view={view}
+            loading={chat.isPending}
+            selectedId={selectedId}
+            onSelect={select}
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-2">
+          <Panel
+            title="Samson"
+            id={threadHeading}
+            description={
+              <span className="block min-h-10 sm:min-h-5">
+                {selectedId ? (
+                  <>
+                    Conversation <Mono>{selectedId}</Mono>
+                  </>
+                ) : (
+                  "New conversation. Nothing is recorded until Samson's reply is."
+                )}
+              </span>
+            }
+          >
+            <section
+              ref={history.ref}
+              aria-label="Conversation history"
+              tabIndex={history.tabIndex}
+              className="flex h-72 min-w-0 flex-col-reverse overflow-y-scroll rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-96"
+            >
+              <div className="flex min-w-0 shrink-0 flex-col gap-4">
+                {authority ? null : (
+                  <Unavailable title="Samson chat is disconnected">
+                    <p>{authorityReason}</p>
+                    <p className="mt-1 text-xs">
+                      Sending and Apply stay disabled until a current
+                      observation is read. Recorded conversations remain visible
+                      as history.
+                    </p>
+                  </Unavailable>
+                )}
+                {chat.isPending ? (
+                  <LoadingRows label="Loading the conversation…" rows={2} />
+                ) : (
+                  <Thread conversation={selected} selectedId={selectedId} />
+                )}
+                {active && source && target === selectedId ? (
+                  <PendingTurn
+                    turn={active}
+                    source={source}
+                    waiting={waiting}
+                    unconfirmed={unconfirmed}
+                    replyRecorded={replyRecorded}
+                    timedOut={timedOut}
+                  />
+                ) : null}
+                {active && source && target !== selectedId ? (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
+                    <p className="min-w-0">
+                      A message to Samson is still waiting in another
+                      conversation.
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => select(target)}
+                    >
+                      Show the waiting message
+                    </Button>
+                  </div>
+                ) : null}
+                {view ? <Answering view={view} /> : null}
+              </div>
+            </section>
+            <Composer
+              draft={draft}
+              sending={sending}
+              blockedReason={blockedReason}
+              onDraft={(value) => {
+                setDraft(value);
+                turns.discard();
+              }}
+              onSubmit={() => {
+                submit().catch(globalThis.reportError);
+              }}
+            />
+          </Panel>
+        </div>
+      </div>
+    </div>
   );
 }

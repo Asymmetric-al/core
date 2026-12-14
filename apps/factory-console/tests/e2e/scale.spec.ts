@@ -134,5 +134,5 @@ test("browser memory stays bounded across repeated refreshes", async ({
   // Bounded: repeated refreshes replace the observation instead of
   // accumulating it.
   expect(Math.max(...samples)).toBeLessThan(baseline * 1.5 + 30_000_000);
-  expect(samples.at(-1)!).toBeLessThan(samples[1] * 1.3 + 20_000_000);
+  expect(samples.at(-1)).toBeLessThan(samples[1] * 1.3 + 20_000_000);
 });

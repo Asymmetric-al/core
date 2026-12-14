@@ -109,11 +109,15 @@ export const runProcess: ProcessRunner = (argv, options) =>
 
 /** Strip NUL and other control characters (keeping tab/newline) from argv text. */
 export function argvText(value: string, maximum: number) {
-  return Array.from(value.trim().slice(0, maximum))
-    .filter((character) => {
-      const code = character.codePointAt(0) ?? 0;
+  let text = "";
 
-      return code === 9 || code === 10 || (code >= 32 && code !== 127);
-    })
-    .join("");
+  for (const character of value.trim().slice(0, maximum)) {
+    const code = character.codePointAt(0) ?? 0;
+
+    if (code === 9 || code === 10 || (code >= 32 && code !== 127)) {
+      text += character;
+    }
+  }
+
+  return text;
 }

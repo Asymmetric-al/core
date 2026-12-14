@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { FIXTURE } from "./helpers";
+import { FIXTURE, gate } from "./helpers";
 
 test("work map actions keep their click targets as fonts arrive", async ({
   context,
@@ -17,7 +17,7 @@ test("work map actions keep their click targets as fonts arrive", async ({
     downloadThroughput: 4_000_000 / 8,
     uploadThroughput: 1_500_000 / 8,
   });
-  const fonts = Promise.withResolvers<void>();
+  const fonts = gate();
   await page.route("**/*.woff2", async (route) => {
     await fonts.promise;
     await route.continue();

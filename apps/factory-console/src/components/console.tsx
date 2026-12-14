@@ -55,29 +55,6 @@ type ConsoleProps = {
   fixtureLabel: string | null;
 };
 
-export function Console(props: ConsoleProps) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            retry: false,
-            staleTime: 5000,
-            gcTime: 300_000,
-            refetchOnWindowFocus: true,
-          },
-          mutations: { retry: false },
-        },
-      }),
-  );
-
-  return (
-    <QueryClientProvider client={client}>
-      <Workspace {...props} />
-    </QueryClientProvider>
-  );
-}
-
 const TABS = [
   ["overview", "Overview"],
   ["map", "Live work map"],
@@ -144,6 +121,66 @@ function subscribeHash(update: () => void) {
   return () => window.removeEventListener("hashchange", update);
 }
 
+function connectionOf({
+  pending,
+  failed,
+  stale,
+  paused,
+}: {
+  pending: boolean;
+  failed: boolean;
+  stale: boolean;
+  paused: boolean;
+}) {
+  if (pending) {
+    return "Connecting";
+  }
+
+  if (failed) {
+    return "Disconnected";
+  }
+
+  if (stale) {
+    return "Stale";
+  }
+
+  return paused ? "Paused" : "Live";
+}
+
+function authorityReasonOf({
+  snapshot,
+  failed,
+  stale,
+}: {
+  snapshot: Observed | null;
+  failed: boolean;
+  stale: boolean;
+}) {
+  if (!snapshot) {
+    return "No current observation has been read yet.";
+  }
+
+  if (failed) {
+    return "The latest read failed; refresh before acting.";
+  }
+
+  if (stale) {
+    return "The observation is stale; refresh before acting.";
+  }
+
+  return snapshot.factory.state === "unavailable"
+    ? "Factory state is unavailable, so no control can be confirmed."
+    : null;
+}
+
+function connectionVariant(connection: ReturnType<typeof connectionOf>) {
+  if (connection === "Live") {
+    return "success";
+  }
+
+  return connection === "Disconnected" ? "destructive-subtle" : "warning";
+}
+
 function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const hash = useSyncExternalStore(
     subscribeHash,
@@ -151,9 +188,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     () => "",
   );
 
-  const tab: Tab = TABS.some(([id]) => id === hash)
-    ? (hash as Tab)
-    : "overview";
+  const tab: Tab = TABS.find(([id]) => id === hash)?.[0] ?? "overview";
 
   const [paused, setPaused] = useState(false);
   const [offset, setOffset] = useState(0);
@@ -210,25 +245,18 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const age = snapshot && now ? now - snapshot.receivedAt : 0;
   const stale = Boolean(snapshot) && age > STALE_AFTER_MS;
 
-  const connection = query.isPending
-    ? "Connecting"
-    : query.isError
-      ? "Disconnected"
-      : stale
-        ? "Stale"
-        : paused
-          ? "Paused"
-          : "Live";
+  const connection = connectionOf({
+    pending: query.isPending,
+    failed: query.isError,
+    stale,
+    paused,
+  });
 
-  const authorityReason = snapshot
-    ? query.isError
-      ? "The latest read failed; refresh before acting."
-      : stale
-        ? "The observation is stale; refresh before acting."
-        : snapshot.factory.state === "unavailable"
-          ? "Factory state is unavailable, so no control can be confirmed."
-          : null
-    : "No current observation has been read yet.";
+  const authorityReason = authorityReasonOf({
+    snapshot,
+    failed: query.isError,
+    stale,
+  });
 
   const connectionDescription =
     snapshot?.factory.state === "unavailable" &&
@@ -317,15 +345,7 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
                 >
                   <p className="flex items-start gap-2 font-medium">
                     <span className="w-24 shrink-0">
-                      <Badge
-                        variant={
-                          connection === "Live"
-                            ? "success"
-                            : connection === "Disconnected"
-                              ? "destructive-subtle"
-                              : "warning"
-                        }
-                      >
+                      <Badge variant={connectionVariant(connection)}>
                         {connection}
                       </Badge>
                     </span>
@@ -389,7 +409,9 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
                   size="sm"
                   variant="outline"
                   disabled={query.isFetching}
-                  onClick={() => void query.refetch()}
+                  onClick={() => {
+                    query.refetch().catch(globalThis.reportError);
+                  }}
                 >
                   <RefreshCw aria-hidden="true" />
                   Refresh now
@@ -467,5 +489,28 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
         <ReportDialog run={report} close={() => setReport(null)} />
       </div>
     </ConsoleContext.Provider>
+  );
+}
+
+export function Console(props: ConsoleProps) {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            staleTime: 5000,
+            gcTime: 300_000,
+            refetchOnWindowFocus: true,
+          },
+          mutations: { retry: false },
+        },
+      }),
+  );
+
+  return (
+    <QueryClientProvider client={client}>
+      <Workspace {...props} />
+    </QueryClientProvider>
   );
 }

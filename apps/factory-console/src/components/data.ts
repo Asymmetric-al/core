@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState } from "react";
+import { z } from "zod";
 
 import { isRetryable } from "../lib/factory";
 
@@ -18,46 +19,67 @@ import type { LedgerPage, LedgerQuery } from "../lib/ledger";
 import type { PerformanceView } from "../lib/performance";
 
 export class ApiError extends Error {
-  constructor(
-    message: string,
-    public status: number | null,
-  ) {
+  status: number | null;
+
+  constructor(message: string, status: number | null) {
     super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+type RequestValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RequestValue[]
+  | RequestBody;
+
+export type RequestBody = { readonly [key: string]: RequestValue };
+
+const failureSchema = z.object({ error: z.unknown() });
+
+async function readJson(response: Response) {
+  try {
+    const body: unknown = await response.json();
+
+    return body;
+  } catch {
+    return null;
   }
 }
 
 /** Same-origin BFF call. Network loss is reported with status null. */
-export async function api<Value>(path: string, body?: unknown): Promise<Value> {
+export async function api<Value>(
+  path: string,
+  body?: RequestBody,
+): Promise<Value> {
+  const init: RequestInit = { cache: "no-store" };
+
+  if (body !== undefined) {
+    init.method = "POST";
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+
   let response: Response;
 
   try {
-    response = await fetch(`/api/console/${path}`, {
-      cache: "no-store",
-      ...(body === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }),
-    });
+    response = await fetch(`/api/console/${path}`, init);
   } catch {
     throw new ApiError("The Console could not reach its server.", null);
   }
 
-  let result: unknown = null;
-
-  try {
-    result = await response.json();
-  } catch {
-    result = null;
-  }
+  const result = await readJson(response);
 
   if (!response.ok) {
-    const message =
-      result && typeof result === "object" && "error" in result
-        ? String((result as { error: unknown }).error)
-        : `Console request failed (HTTP ${response.status})`;
+    const failure = failureSchema.safeParse(result);
+
+    const message = failure.success
+      ? String(failure.data.error)
+      : `Console request failed (HTTP ${response.status})`;
 
     throw new ApiError(message, response.status);
   }
@@ -83,7 +105,7 @@ export const keys = {
 };
 
 /** Why a read failed, in words an operator can act on. */
-export function failureText(error: unknown): string {
+export function failureText(error: Error | null): string {
   if (error instanceof ApiError) {
     if (error.status === 401 || error.status === 403) {
       return "Owner authentication is required for this read. Reload the page and sign in as the Console owner.";
@@ -206,8 +228,13 @@ export function useChat(
   return useQuery({
     queryKey: keys.chat(scope),
     queryFn: () => api<ChatView>("chat"),
-    refetchInterval: (query) =>
-      paused || idle ? false : fast(query.state.data) ? 4000 : 20_000,
+    refetchInterval: (query) => {
+      if (paused || idle) {
+        return false;
+      }
+
+      return fast(query.state.data) ? 4000 : 20_000;
+    },
     refetchOnWindowFocus: !paused && !idle,
     refetchOnReconnect: !paused,
   });
@@ -312,7 +339,9 @@ export function useControl(scope: string) {
         });
       } finally {
         busy.current = false;
-        void client.invalidateQueries({ queryKey: [scope] });
+        client
+          .invalidateQueries({ queryKey: [scope] })
+          .catch(globalThis.reportError);
       }
     },
     [client, scope],
@@ -320,7 +349,7 @@ export function useControl(scope: string) {
 
   return {
     state,
-    run(action: ControlAction, { confirmed = false } = {}) {
+    run: (action: ControlAction, { confirmed = false } = {}) => {
       // A click while an attempt is in flight is dropped before it can
       // overwrite the retry record of that attempt.
       if (busy.current) {
@@ -331,7 +360,7 @@ export function useControl(scope: string) {
 
       return send(action, confirmed, null);
     },
-    retry() {
+    retry: () => {
       const previous = last.current;
 
       if (!previous) {
@@ -343,7 +372,7 @@ export function useControl(scope: string) {
     canRetry:
       (state.phase === "error" && state.transport) ||
       (state.phase === "done" && isRetryable(state.receipt.outcome)),
-    reset() {
+    reset: () => {
       last.current = null;
       setState({ phase: "idle" });
     },
