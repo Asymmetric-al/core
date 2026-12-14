@@ -557,6 +557,29 @@ describe("pending entries for no-explicit-any and no-unused-vars (C5, C6)", () =
   });
 
   it.each(debt)(
+    "%s has no tests entry and is an error on every root test sample with the pending list applied, since RS-tests repaired its PS-1 findings",
+    (rule) => {
+      expect(
+        readPending().filter(
+          (entry) => entry.rule === rule && entry.workspace === "tests",
+        ),
+      ).toEqual([]);
+
+      const samples = typescriptSamples.filter((file) =>
+        file.startsWith("tests/"),
+      );
+
+      expect(samples).not.toEqual([]);
+      expect(
+        samples.filter(
+          (file) =>
+            level(resolve(file, { pending: true }).get(rule)) !== "error",
+        ),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(debt)(
     "%s is an error on a product sample in every workspace, with the pending list applied",
     (rule) => {
       const off = workspaces

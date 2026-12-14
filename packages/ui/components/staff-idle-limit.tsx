@@ -33,6 +33,9 @@ import {
   AlertDialogTitle,
 } from "./shadcn/alert-dialog";
 import { Button } from "./shadcn/button";
+import { hasCodeText } from "../lib/api-body";
+import { runDetached } from "../lib/detached";
+import { isNumeric, isObjectValue } from "../lib/guards";
 
 export const STAFF_ACTIVITY_SENT_KEY = "asym-staff-activity-sent";
 export const STAFF_ACTIVITY_EVERY_MS = 5 * 60_000;
@@ -70,22 +73,38 @@ const STAFF_ACKNOWLEDGED_KEY = "asym-staff-end-acknowledged";
 
 type Renewal = { at: number; deadlines: StaffDeadlines | null };
 
+function isRenewalRecord(value: unknown): value is { at: number } {
+  return isObjectValue(value) && "at" in value && isNumeric(value.at);
+}
+
+function isUnrestrictedBody(
+  body: unknown,
+): body is { idleEndsAt: null; endsAt: null } {
+  return (
+    isObjectValue(body) &&
+    "idleEndsAt" in body &&
+    body.idleEndsAt === null &&
+    "endsAt" in body &&
+    body.endsAt === null
+  );
+}
+
 function renewalOf(raw: string | null): Renewal | null {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
 
-    if (typeof value === "number") {
+    if (isNumeric(value)) {
       return { at: value, deadlines: null };
     }
 
-    if (value && typeof value === "object" && "at" in value) {
+    if (isRenewalRecord(value)) {
       const told = "deadlines" in value ? value.deadlines : null;
 
-      if (typeof value.at === "number") {
-        return { at: value.at, deadlines: staffDeadlinesOf(told) };
-      }
+      return { at: value.at, deadlines: staffDeadlinesOf(told) };
     }
-  } catch {}
+  } catch {
+    return null;
+  }
 
   return null;
 }
@@ -101,7 +120,9 @@ function stored(key: string, value?: string | null): string | null {
     } else {
       window.localStorage.setItem(key, value);
     }
-  } catch {}
+  } catch {
+    return null;
+  }
 
   return null;
 }
@@ -163,11 +184,15 @@ function sentNow(): Sent {
 
 function documentRequestSent(): Sent | null {
   try {
-    const [entry] = performance.getEntriesByType("navigation") as
-      | PerformanceNavigationTiming[]
-      | [];
+    const [entry] = performance.getEntriesByType("navigation");
 
-    const elapsed = entry?.requestStart ?? 0;
+    const elapsed =
+      entry !== undefined &&
+      "requestStart" in entry &&
+      isNumeric(entry.requestStart)
+        ? entry.requestStart
+        : 0;
+
     const wall = Date.now() - (performance.now() - elapsed);
 
     return Number.isFinite(wall) ? { wall, elapsed } : null;
@@ -187,7 +212,37 @@ function anchorAt(checkedAt: string, sent: Sent): Anchor {
   return { server: Date.parse(checkedAt), ...sent };
 }
 
-const subscribeNever = () => () => {};
+const subscribeNever = () => () => undefined;
+
+function shownWarning(
+  status: SessionStatus,
+  warning: Warning,
+  noticeWarning: Warning | undefined,
+): Warning {
+  if (status === "live") {
+    return warning ?? noticeWarning ?? null;
+  }
+
+  if (status === "unrestricted") {
+    return noticeWarning ?? null;
+  }
+
+  return null;
+}
+
+function warningDescription(
+  warning: Warning,
+  signedOutAt: string,
+  appName: string,
+): string | null {
+  if (warning === null) {
+    return null;
+  }
+
+  return warning.kind === "absolute"
+    ? `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
+    : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`;
+}
 
 const kept = new WeakMap<
   StaffDeadlines,
@@ -336,12 +391,7 @@ export function StaffIdleLimit({
   }, [shownAfterEnd]);
   const ended = status === "ended";
 
-  const shown =
-    status === "live"
-      ? (warning ?? signOutNotice?.warning ?? null)
-      : status === "unrestricted"
-        ? (signOutNotice?.warning ?? null)
-        : null;
+  const shown = shownWarning(status, warning, signOutNotice?.warning);
 
   useEffect(() => {
     warningOpen.current = shown !== null;
@@ -402,7 +452,7 @@ export function StaffIdleLimit({
           return null;
         }
 
-        const body = await response.json();
+        const body: unknown = await response.json();
 
         if (
           !mounted.current ||
@@ -414,7 +464,7 @@ export function StaffIdleLimit({
         }
 
         if (response.status === 401) {
-          if (body?.code === "SESSION_EXPIRED") {
+          if (hasCodeText(body) && body.code === "SESSION_EXPIRED") {
             transition("ended");
             runSessionEndCleanups();
             requestDocumentReload("refused");
@@ -423,7 +473,7 @@ export function StaffIdleLimit({
           return null;
         }
 
-        if (body?.idleEndsAt === null && body.endsAt === null) {
+        if (isUnrestrictedBody(body)) {
           transition("unrestricted");
 
           return null;
@@ -467,22 +517,28 @@ export function StaffIdleLimit({
       const claim = String(at);
       stored(STAFF_ACTIVITY_SENDING_KEY, claim);
 
-      const sending = ask("POST")
-        .then((deadlines) => {
-          if (!deadlines) {
+      const sending = (async () => {
+        try {
+          const renewed = await ask("POST");
+
+          if (!renewed) {
             return;
           }
 
           sentAt.current = at;
-          stored(STAFF_ACTIVITY_SENT_KEY, JSON.stringify({ at, deadlines }));
-        })
-        .finally(() => {
+
+          stored(
+            STAFF_ACTIVITY_SENT_KEY,
+            JSON.stringify({ at, deadlines: renewed }),
+          );
+        } finally {
           inFlight.current = null;
 
           if (stored(STAFF_ACTIVITY_SENDING_KEY) === claim) {
             stored(STAFF_ACTIVITY_SENDING_KEY, null);
           }
-        });
+        }
+      })();
 
       inFlight.current = sending;
 
@@ -495,10 +551,10 @@ export function StaffIdleLimit({
     let held = false;
 
     const onInput = (event: Event) => {
-      const repeated =
-        (event as KeyboardEvent).repeat || (event.type === "click" && held);
+      const repeatedKey = "repeat" in event && event.repeat === true;
+      const repeated = repeatedKey || (event.type === "click" && held);
 
-      held = event.type === "keydown" && (event as KeyboardEvent).repeat;
+      held = event.type === "keydown" && repeatedKey;
 
       if (
         !event.isTrusted ||
@@ -509,7 +565,7 @@ export function StaffIdleLimit({
         return;
       }
 
-      void signal(false);
+      runDetached(signal(false));
     };
 
     for (const name of PERSON_INPUTS) {
@@ -524,7 +580,7 @@ export function StaffIdleLimit({
       const told = renewalOf(event.newValue);
 
       if (!told?.deadlines) {
-        void ask("GET");
+        runDetached(ask("GET"));
 
         return;
       }
@@ -544,7 +600,7 @@ export function StaffIdleLimit({
   }, [accept, ask, signal]);
 
   useEffect(() => {
-    const idleEndsAt = timeOf(current.idleEndsAt)!;
+    const idleEndsAt = Date.parse(current.idleEndsAt);
     const endsAt = timeOf(current.endsAt);
     const deadline = deadlineOf(current);
     const absolute = endsAt !== null && endsAt <= idleEndsAt;
@@ -573,29 +629,33 @@ export function StaffIdleLimit({
         verifying = new AbortController();
         const check = verifying;
         timer = window.setTimeout(() => check.abort(), STAFF_REREAD_WAIT_MS);
-        void ask("GET", check.signal).then((next) => {
-          if (
-            disposed ||
-            session.current === "ended" ||
-            session.current === "unrestricted"
-          ) {
-            return;
-          }
+        runDetached(
+          (async () => {
+            const next = await ask("GET", check.signal);
 
-          window.clearTimeout(timer);
-          verifying = null;
+            if (
+              disposed ||
+              session.current === "ended" ||
+              session.current === "unrestricted"
+            ) {
+              return;
+            }
 
-          if (currentRef.current !== current) {
-            return;
-          }
+            window.clearTimeout(timer);
+            verifying = null;
 
-          if (next && serverNow(anchor.current) < deadline) {
-            evaluate();
-          } else {
-            transition("unavailable");
-            timer = window.setTimeout(evaluate, STAFF_REREAD_WAIT_MS);
-          }
-        });
+            if (currentRef.current !== current) {
+              return;
+            }
+
+            if (next && serverNow(anchor.current) < deadline) {
+              evaluate();
+            } else {
+              transition("unavailable");
+              timer = window.setTimeout(evaluate, STAFF_REREAD_WAIT_MS);
+            }
+          })(),
+        );
 
         return;
       }
@@ -622,11 +682,15 @@ export function StaffIdleLimit({
 
       if (!absolute && rereadFor !== deadline) {
         rereadFor = deadline;
-        void ask("GET").then(() => {
-          if (rereadFor === deadline && currentRef.current === current) {
-            evaluate();
-          }
-        });
+        runDetached(
+          (async () => {
+            await ask("GET");
+
+            if (rereadFor === deadline && currentRef.current === current) {
+              evaluate();
+            }
+          })(),
+        );
         timer = window.setTimeout(
           evaluate,
           Math.min(STAFF_REREAD_WAIT_MS, deadline - at),
@@ -730,7 +794,7 @@ export function StaffIdleLimit({
       acknowledged.current = shown.endsAt;
       stored(STAFF_ACKNOWLEDGED_KEY, String(shown.endsAt));
     } else {
-      void signal(true);
+      runDetached(signal(true));
     }
 
     setSignOutNotice(null);
@@ -869,11 +933,7 @@ export function StaffIdleLimit({
                 : "Are you still there?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {warning
-                ? warning.kind === "absolute"
-                  ? `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out 12 hours after you sign in. Save your work, then sign in again.`
-                  : `You will be signed out at ${signedOutAt}. For security, ${appName} signs you out after 60 minutes without activity.`
-                : null}
+              {warningDescription(warning, signedOutAt, appName)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {warning ? (

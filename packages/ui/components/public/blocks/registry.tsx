@@ -40,9 +40,9 @@ interface BlockRenderContext {
 
 export interface PublicBlockDefinition<TData> {
   /** Reads a stored block into the data its section renders. */
-  parse(raw: RawBlock): TData;
+  parse: (raw: RawBlock) => TData;
   /** Reads and renders a stored block. */
-  render(raw: RawBlock, context: BlockRenderContext): ReactNode;
+  render: (raw: RawBlock, context: BlockRenderContext) => ReactNode;
 }
 
 function defineBlock<TData>(
@@ -69,14 +69,14 @@ export const publicBlockRegistry = {
 
 export type PublicBlockType = keyof typeof publicBlockRegistry;
 
-export const PUBLIC_BLOCK_TYPES = Object.freeze(
-  Object.keys(publicBlockRegistry) as PublicBlockType[],
-);
-
 export function isPublicBlockType(value: unknown): value is PublicBlockType {
   // Own keys only, so `constructor` or `__proto__` never count as a type.
   return typeof value === "string" && Object.hasOwn(publicBlockRegistry, value);
 }
+
+export const PUBLIC_BLOCK_TYPES = Object.freeze(
+  Object.keys(publicBlockRegistry).filter(isPublicBlockType),
+);
 
 /**
  * Renders a stored layout, in order, through the registry. Entries that are

@@ -15,9 +15,12 @@ import {
 import { reserveAreas } from "../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs";
 import { releaseStaleReservations } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
 
+import type { Mock } from "vitest";
+import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+
 const fixture = vi.hoisted(() => ({
-  round: null as any,
-  emitted: [] as any[],
+  round: null as Round | null,
+  emitted: [] as Emitted[],
 }));
 
 vi.mock(
@@ -28,9 +31,12 @@ vi.mock(
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   openRound: () => fixture.round,
   input: () => undefined,
-  emit: (value: unknown) => fixture.emitted.push(value),
-  workItem: (round: any) => round.archon.get(`core/issues/${round.issue}`),
-  writeWorkItem: (round: any, plan: any) =>
+  emit: (value: Emitted) => fixture.emitted.push(value),
+  workItem: (round: Round) => round.archon.get(`core/issues/${round.issue}`),
+  writeWorkItem: (
+    round: Round,
+    plan: Parameters<typeof RoundModule.writeWorkItem>[1],
+  ) =>
     round.archon.put(plan.name, plan.value, {
       ifRevision: plan.ifRevision,
       lease: plan.lease,
@@ -44,7 +50,76 @@ const POLICY = "c".repeat(64);
 const RESERVATIONS = "core/reservations";
 const EXIT = new Error("Script stopped before writers");
 
-type Document = { name: string; revision: number; value: any; lease: any };
+type StoredValue = {
+  v?: number;
+  issue?: number;
+  status?: string;
+  route?: string | null;
+  assignment?: { id: string } | null;
+  run?: { route: string } | null;
+  areas?: object;
+  marker?: string;
+  pr?: object | null;
+  brief?: object | null;
+  blocker?: object | null;
+  cleanup?: object;
+};
+
+type Emitted = {
+  proceed?: string;
+  define?: string;
+  build?: string;
+  ezra_assignment?: string;
+};
+
+type Document = {
+  name: string;
+  revision: number;
+  value: StoredValue | null;
+  lease: { runId: string; live: boolean } | null;
+};
+
+type Plan = {
+  name?: string;
+  value: StoredValue;
+  ifRevision?: number;
+  lease?: string;
+};
+
+type LedgerEntry = {
+  route?: string;
+  changed?: boolean;
+  fingerprint?: string;
+  acceptanceBaseline?: object;
+  parked?: object;
+};
+
+type Round = {
+  issue: number;
+  assignment: string;
+  runId: string;
+  archon: ReturnType<typeof store>["archon"];
+  where: { repo: string };
+  now: () => string;
+  ledger: {
+    read: (name: string) => LedgerEntry | undefined;
+    write: (name: string, value: LedgerEntry) => Map<string, LedgerEntry>;
+  };
+  context: {
+    read: () => { nodes: { define: object; build: object } };
+    write: Mock;
+  };
+  git: { ok: Mock<(args: string[]) => Promise<string>> };
+  materials: () => string;
+};
+
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error("Expected the fixture value to be set");
+  }
+
+  return value;
+}
 
 function assignment(issue = 12) {
   return createAssignment({
@@ -72,10 +147,10 @@ function store() {
     put: vi.fn(
       async (
         name: string,
-        value: any,
+        value: StoredValue,
         options: { ifRevision: number; lease?: string },
       ) => {
-        const previous = documents.get(name) ?? {
+        const previous: Document = documents.get(name) ?? {
           name,
           revision: 0,
           value: null,
@@ -86,7 +161,7 @@ function store() {
           throw new StateConflict("Concurrent revision", null);
         }
 
-        const document = {
+        const document: Document = {
           name,
           revision: previous.revision + 1,
           value: structuredClone(value),
@@ -100,9 +175,9 @@ function store() {
     ),
   };
 
-  const apply = (plan: any) =>
-    archon.put(plan.name, plan.value, {
-      ifRevision: plan.ifRevision,
+  const apply = (plan: Plan) =>
+    archon.put(present(plan.name), plan.value, {
+      ifRevision: present(plan.ifRevision),
       lease: plan.lease,
     });
 
@@ -115,7 +190,7 @@ async function claim(state: ReturnType<typeof store>, runId: string) {
   const receipt = await state.apply(
     planClaim(document, {
       runId,
-      assignmentId: document.value.assignment.id,
+      assignmentId: document.value?.assignment?.id,
       policyRevision: POLICY,
       now: NOW,
     }),
@@ -144,7 +219,7 @@ afterEach(() => {
 });
 
 function prepareRound(state: ReturnType<typeof store>, route = "repair") {
-  const ledger = new Map<string, any>([
+  const ledger = new Map<string, LedgerEntry>([
     ["claim", { route }],
     ["context", { changed: false, fingerprint: "fixture-context" }],
   ]);
@@ -158,7 +233,7 @@ function prepareRound(state: ReturnType<typeof store>, route = "repair") {
     now: () => NOW,
     ledger: {
       read: (name: string) => ledger.get(name),
-      write: (name: string, value: any) => ledger.set(name, value),
+      write: (name: string, value: LedgerEntry) => ledger.set(name, value),
     },
     context: {
       read: () => ({ nodes: { define: {}, build: {} } }),
@@ -244,8 +319,8 @@ async function resumeFeedback(
   );
   await claim(state, "retry-run");
   const claimed = await state.archon.get("core/issues/12");
-  expect(claimed.value.run.route).toBe(route);
-  const ledger = prepareRound(state, claimed.value.run.route);
+  expect(claimed.value?.run?.route).toBe(route);
+  const ledger = prepareRound(state, claimed.value?.run?.route);
   ledger.set("context", { changed: true, fingerprint: "fixture-context" });
 
   return { state, ledger, claimed };
@@ -281,7 +356,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       await expect(
         import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts"),
       ).rejects.toThrow("Reservation persistence unavailable");
-      expect(fixture.round.context.write).not.toHaveBeenCalled();
+      expect(fixture.round?.context.write).not.toHaveBeenCalled();
       expect(fixture.emitted).toEqual([]);
       expect(ledger.has("after-scope")).toBe(false);
       expect((await state.archon.get(RESERVATIONS)).value).toBeNull();
@@ -312,13 +387,13 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         define: false,
         build: false,
       });
-      expect(ledger.get("after-scope").acceptanceBaseline).toBeUndefined();
-      expect(fixture.round.context.write).not.toHaveBeenCalled();
-      expect(fixture.round.git.ok).not.toHaveBeenCalled();
+      expect(ledger.get("after-scope")?.acceptanceBaseline).toBeUndefined();
+      expect(fixture.round?.context.write).not.toHaveBeenCalled();
+      expect(fixture.round?.git.ok).not.toHaveBeenCalled();
       await expect(state.archon.get("core/issues/12")).resolves.toEqual(
         claimed,
       );
-      expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+      expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
         lockfile: 12,
         migrations: 12,
       });
@@ -349,12 +424,12 @@ describe("reservation ownership across lifecycle and after-scope", () => {
           holders: { lockfile: 13 },
         },
       });
-      expect(fixture.round.context.write).not.toHaveBeenCalled();
-      expect(fixture.round.git.ok).not.toHaveBeenCalled();
+      expect(fixture.round?.context.write).not.toHaveBeenCalled();
+      expect(fixture.round?.git.ok).not.toHaveBeenCalled();
       await expect(state.archon.get("core/issues/12")).resolves.toEqual(
         claimed,
       );
-      expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+      expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
         lockfile: 13,
       });
     },
@@ -419,8 +494,8 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       released: ["lockfile"],
     });
     expect(fixture.emitted.at(-1)).toMatchObject({ build: "yes" });
-    expect(fixture.round.context.write).toHaveBeenCalledOnce();
-    expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+    expect(fixture.round?.context.write).toHaveBeenCalledOnce();
+    expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
       lockfile: 12,
     });
     await expect(
@@ -447,8 +522,8 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     );
     await claim(state, "retry-run");
     prepareRound(state);
-    fixture.round.context.write.mockImplementation(() => {
-      expect(state.documents.get(RESERVATIONS)?.value.areas).toEqual({
+    present(fixture.round).context.write.mockImplementation(() => {
+      expect(state.documents.get(RESERVATIONS)?.value?.areas).toEqual({
         lockfile: 12,
         migrations: 12,
       });
@@ -460,7 +535,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       define: "no",
       build: "yes",
     });
-    expect(fixture.round.context.write).toHaveBeenCalledOnce();
+    expect(fixture.round?.context.write).toHaveBeenCalledOnce();
     await expect(
       releaseInactiveReservations(state.archon),
     ).resolves.toMatchObject({
@@ -512,7 +587,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     expect({
       released,
       competitor,
-      item: (await state.archon.get("core/issues/12")).value.status,
+      item: (await state.archon.get("core/issues/12")).value?.status,
     }).toMatchObject({
       released: [],
       competitor: { kind: "parked", holders: { lockfile: 12 } },
@@ -557,7 +632,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     expect({
       released,
       competitor,
-      item: (await state.archon.get("core/issues/12")).value.status,
+      item: (await state.archon.get("core/issues/12")).value?.status,
     }).toMatchObject({
       released: [],
       competitor: { kind: "parked", holders: { lockfile: 12 } },
@@ -632,8 +707,8 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         failure,
         output: fixture.emitted.at(-1),
         ledger: ledger.get("after-scope"),
-        scopedWriters: fixture.round.context.write.mock.calls.length,
-        owner: (await state.archon.get(RESERVATIONS)).value.areas.lockfile,
+        scopedWriters: fixture.round?.context.write.mock.calls.length,
+        owner: (await state.archon.get(RESERVATIONS)).value?.areas,
       }).toMatchObject({
         failure: EXIT,
         output: { define: "no", build: "no" },
@@ -645,7 +720,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
           },
         },
         scopedWriters: 0,
-        owner: 13,
+        owner: { lockfile: 13 },
       });
     },
   );
@@ -674,7 +749,7 @@ describe("fresh ownership-aware reservation release", () => {
       noop: true,
       released: [],
     });
-    expect(state.documents.get(RESERVATIONS)!.value.areas).toEqual({
+    expect(state.documents.get(RESERVATIONS)!.value?.areas).toEqual({
       lockfile: 12,
     });
   });
@@ -757,7 +832,7 @@ describe("fresh ownership-aware reservation release", () => {
         noop: true,
         released: [],
       });
-      expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+      expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
         lockfile: 12,
       });
     },
@@ -780,7 +855,7 @@ describe("fresh ownership-aware reservation release", () => {
         noop: true,
         released: [],
       });
-      expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+      expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
         lockfile: 12,
       });
     },
@@ -807,7 +882,7 @@ describe("fresh ownership-aware reservation release", () => {
     await expect(
       releaseInactiveReservations(state.archon, { issues: [12] }),
     ).resolves.toMatchObject({ written: true, released: ["lockfile"] });
-    expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+    expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
       migrations: 13,
     });
     expect(
@@ -842,7 +917,7 @@ describe("fresh ownership-aware reservation release", () => {
     await expect(
       releaseInactiveReservations(state.archon, { issues: [12] }),
     ).resolves.toMatchObject({ noop: true, released: [] });
-    expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+    expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
       lockfile: 13,
     });
   });
@@ -869,7 +944,7 @@ describe("fresh ownership-aware reservation release", () => {
     await expect(
       releaseStaleReservations({ archon: state.archon }),
     ).resolves.toEqual([]);
-    expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+    expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
       lockfile: 12,
     });
   });
@@ -893,7 +968,7 @@ describe("fresh ownership-aware reservation release", () => {
     expect(
       state.archon.get.mock.calls.filter(([name]) => name === "core/issues/12"),
     ).toHaveLength(3);
-    expect((await state.archon.get(RESERVATIONS)).value.areas).toEqual({
+    expect((await state.archon.get(RESERVATIONS)).value?.areas).toEqual({
       lockfile: 12,
     });
   });

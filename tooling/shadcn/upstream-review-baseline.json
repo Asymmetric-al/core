@@ -688,7 +688,7 @@
       "path": "components/shadcn/accordion.tsx",
       "diffComponent": "accordion",
       "owners": ["accordion"],
-      "localSha256": "607f8a3d6f82762cfe9b8163f49ed240d84bc1022703c045b8060ea9e00ac268",
+      "localSha256": "17d1a9512533d656cc57b45bf49dc088db78fe756d791b4f73cc332d1ed5a469",
       "diffSha256": "fdc10e1022aa5b852d835e7f458390cbcb56b1ef0dc56be6b64f12c58ea70bc5",
       "reason": "Preserve renderable AccordionContentLayout and Core panel spacing/icon motion; upstream removes that public seam and changes trigger geometry. Core preserves functional className state callbacks through mergeBaseUIClassName. Core-owned card/FAQ variants and explicit animation selection retain the existing FAQ presentation and reduced-motion owner without consumer restyling.",
       "proofs": [
@@ -832,7 +832,7 @@
       "path": "components/shadcn/calendar.tsx",
       "diffComponent": "calendar",
       "owners": ["calendar"],
-      "localSha256": "396393d61e12d260c5bcb0ac02c09da4a8f6f68799df6336c2baa69529d132e1",
+      "localSha256": "2a3bf33a032685708206d1dd7114d0da1b4c6c06e810d38dceee461c0a832f8d",
       "diffSha256": "889d4be80eae5a0196205dd151606f70b25ac4806df6d6f4bb360dee602b7fff",
       "reason": "Preserve current react-day-picker selection/navigation and locale public seam; upstream adds/changes locale and control presentation requiring targeted calendar adoption.",
       "proofs": [
@@ -858,7 +858,7 @@
       "path": "components/shadcn/carousel.tsx",
       "diffComponent": "carousel",
       "owners": ["carousel"],
-      "localSha256": "6b2ebd49645868c6e4ef2345bb8ece6a5cec105b361fd4a5b9656156f0b0ea13",
+      "localSha256": "fad7667f213ffc7766aac8f4cdc0499c12ec84c840bdb1c616a5793420966e06",
       "diffSha256": "ca8000efe8ff34fe3df55fa4be676302e0aaa9ca199c826d217b200940863c44",
       "reason": "Preserve existing Embla context/navigation semantics and accessible previous/next actions; upstream changes icon, controls and presentation. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
@@ -871,7 +871,7 @@
       "path": "components/shadcn/chart.tsx",
       "diffComponent": "chart",
       "owners": ["chart"],
-      "localSha256": "5e1f2b669b6f31a85447cac583526671949a5af9a6352863bae640bdae8e9f53",
+      "localSha256": "37c5f28cf397d6ead09d94f81345335b008e11fcd6ebc6e929963bc9631ae736",
       "diffSha256": "a5d967b00d74f7917e457b3a4b4ddf6879cc2896c5b5d8a9438f2ef181af7347",
       "reason": "Preserve Core ChartConfig and tooltip public types/formatting with current Recharts; upstream rewrites tooltip/config types and presentation, requiring typed consumer review. The fill layout API owns aspect/height classes for existing charts with definite-height parents; ordinary aspect layout remains the default. Semantic chartColor maps series indices to existing theme tokens without altering tooltip types or chart layout ownership.",
       "proofs": [
@@ -944,7 +944,7 @@
       "path": "components/shadcn/context-menu.tsx",
       "diffComponent": "context-menu",
       "owners": ["context-menu"],
-      "localSha256": "497f731377fb0898bdb0c95be5e994d3b2e8905d6ca98f540b91f415a5febf9b",
+      "localSha256": "e22d3ad2db88521deed753e3e9bb5aa408534b26c3f2d23b9e46f3664963ed8b",
       "diffSha256": "f3000f21860a7a897f9179109483141b983b44306acbe5f0574b2487dc961003",
       "reason": "Preserve Core menu label context, item callback and submenu/positioner contracts; upstream changes compound-menu composition and visual treatment. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
@@ -1017,7 +1017,7 @@
       "path": "components/shadcn/field.tsx",
       "diffComponent": "field",
       "owners": ["field"],
-      "localSha256": "b8d7cfd88efdfa05eb076accf3298e03443e9ae62834e3747b5f86698f56a255",
+      "localSha256": "c5148d3678bd2e47e432254e4d42e1c1f0b649bb738d9a78d501136e65d8a585",
       "diffSha256": "9832dabee52f4a4f71ee6dac4b7b59cef9b3344121832a02c686e9621e0a9485",
       "reason": "Preserve exported FieldPrimitive, input/error semantics and contrast-repaired error styling; stock overwrite removes the primitive export and restores unsafe error color treatment.",
       "proofs": [
@@ -1044,7 +1044,7 @@
       "path": "components/shadcn/input-group.tsx",
       "diffComponent": "input-group",
       "owners": ["combobox", "command", "input-group"],
-      "localSha256": "56e5631c6e447e26ff0be5b0fb24b0ef5b70429ba38d20f281e25e79f144b34e",
+      "localSha256": "56651acf75bd1b4ddc5a6b9f51a579cf10e7f0fdaad89e2ee77cd5c8284aca0c",
       "diffSha256": "a9ca281048ecbc7b0c86b30bc05a44d999297fd6a77ce8b7b8a80196d21c886c",
       "reason": "Preserve typed Base UI input composition, shared inputStyles and button wrappers; upstream changes group/addon/action presentation and composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Core keeps its focus and invalid-state ring selectors without upstream's nested [popover] exclusions: no Core input group contains a native popover element, and Core's popup content mounts through Base UI portals.",
       "proofs": [
@@ -1086,7 +1086,7 @@
       "path": "components/shadcn/item.tsx",
       "diffComponent": "item",
       "owners": ["item"],
-      "localSha256": "fe44657a38feb75d67a2f67b00a2c0af50d2ca14c796cddccd8a490bcb69ef66",
+      "localSha256": "7e715d7fdf972b23b3730389ae8b42ac6b915e23ce1181f0e8609f1a41bb2558",
       "diffSha256": "356d78f24ac7506dd01a226dde59e65993d818cccfbe1dd2481322b858302807",
       "reason": "Preserve shared Item compound layout and separator ownership; upstream changes sizes, radii and import/presentation details. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
@@ -1113,7 +1113,7 @@
       "path": "components/shadcn/label.tsx",
       "diffComponent": "label",
       "owners": ["field", "label"],
-      "localSha256": "82e654877ffff9fee069f91a5c327551d2cf901835b19e0ca7e4bdb84bd58a27",
+      "localSha256": "2d029283ddd3ba7989a3627afb5958d15b357191fd070f1dc58e2551408f88ff",
       "diffSha256": "1954fdf1b9f2608f4e1b71f762d4c1a8380c9d94355491795de26304c7a94bd6",
       "reason": "Preserve native label association and shared label typography; upstream helper/presentation differences do not require a behavior change.",
       "proofs": [
@@ -1139,7 +1139,7 @@
       "path": "components/shadcn/navigation-menu.tsx",
       "diffComponent": "navigation-menu",
       "owners": ["navigation-menu"],
-      "localSha256": "a242a37989af69aae31737feb19003004b439d589ed1d060632e5f2856ff6070",
+      "localSha256": "d5fa24b4eaae35e30059e4a1ebba2b57c584ca5623fb1fd3bc9c67ef13a89448",
       "diffSha256": "9cb095a52add593bf51b0d5019da36bfcd90b5a25056c780daa5b646f4f5152e",
       "reason": "Preserve the exported NavigationMenuViewport wrapper, keyboard link behavior and callback class ownership; upstream retains Positioner but removes the Viewport wrapper/export and changes popup geometry. Core preserves functional className state callbacks through mergeBaseUIClassName. Public imports remain compatible through the typed entrypoint. React implementation and CVA helpers are separately guarded; canonical upstream diffs use the exact private implementation in a disposable source view.",
       "proofs": [
@@ -1156,7 +1156,7 @@
       "path": "components/shadcn/pagination.tsx",
       "diffComponent": "pagination",
       "owners": ["pagination"],
-      "localSha256": "e6468eff4b9124499d2f866a005ecbee1195fd92d72ef28e57bc4e3a29cd7f0d",
+      "localSha256": "4fb0625af0fa223549cd41b21a2dd6f209c5791f38a6d855b37bcaed3ec06fe5",
       "diffSha256": "d6dd4514bf85d8cf0506247a2fca88f7fe20c9170f5f31070f0a1f3726ae1b07",
       "reason": "Preserve native anchor navigation with buttonVariants, current-page semantics and accessible previous/next labels; stock Base UI Button render would reintroduce button roles on links.",
       "proofs": [
@@ -1223,7 +1223,7 @@
       "path": "components/shadcn/scroll-area.tsx",
       "diffComponent": "scroll-area",
       "owners": ["scroll-area"],
-      "localSha256": "15370077e7c2278337275c649625d76249d6c6b6c4a67c8a109003acc52d64ce",
+      "localSha256": "90af9a26dee2d2c8f34731bb6039e9f3d6b5983f70f848b7841ee2e313a448bc",
       "diffSha256": "3920f2f266d23fda173c7497fe917c72f55d73e1a262aca27c1ca294ed299633",
       "reason": "Preserve state callbacks and current orientation scrollbar ownership; upstream changes orientation attributes, imports and visuals. Core preserves functional className state callbacks through mergeBaseUIClassName and adds an opt-in edgeFade=\"x\" viewport mask (scroll-fade-x utility in globals.css, removed on focus-visible) for horizontally scrolling rows.",
       "proofs": [
@@ -1236,7 +1236,7 @@
       "path": "components/shadcn/select.tsx",
       "diffComponent": "select",
       "owners": ["select"],
-      "localSha256": "eb1c8e7ff5c90c1606ef62da28a64a4a815b95e8ed86932bbd058436e550f018",
+      "localSha256": "fb209fa51b85e406b428984281c792df7bb3786ae15c57ef4aaed14b72b2749b",
       "diffSha256": "912703f15a98247626c85c47ca12fdfc855033728a79e6be1352350e833d787d",
       "reason": "Preserve typed nullable Select root, SelectControlLabel and below-trigger positioning default; upstream removes those seams and enables overlapping alignItemWithTrigger. Core preserves functional className state callbacks through mergeBaseUIClassName. Select shares its trigger through context so the listbox, which Base UI leaves unnamed, takes the trigger's aria-label or aria-labelledby (else the trigger id) unless the caller named it; SelectTrigger still forwards the caller's ref.",
       "proofs": [
@@ -1278,7 +1278,7 @@
       "path": "components/shadcn/sidebar.tsx",
       "diffComponent": "sidebar",
       "owners": ["sidebar"],
-      "localSha256": "34dfeb2818a7468cfa2ca523714e5d5de9cfe16caeaf1db7f3d723c57b47e5c4",
+      "localSha256": "1f60c7f693c634550e31340d691a45d1cbc4cdd39ab251d4c25b0947f78c693e",
       "diffSha256": "b8c9593b1e7009b900a70f8d5609dedac57a7e7046c4c41e859b307d973544da",
       "reason": "Preserve shared responsive hook/rail/button/link semantics and Core drawer ownership; upstream changes helper ownership and Sidebar presentation/composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Mobile navigation exposes a visible close button; collapsed-only tooltips are disabled on mobile so Escape reaches the owning sheet. The Ctrl/Cmd+B toggle registers through the shared useShortcut owner (described as Toggle sidebar, with the phone sheet as its overlay so the same keys close it) instead of a local keydown listener, and SidebarTrigger exposes aria-keyshortcuts from useShortcutHint.",
       "proofs": [
@@ -1305,7 +1305,7 @@
       "path": "components/shadcn/slider.tsx",
       "diffComponent": "slider",
       "owners": ["slider"],
-      "localSha256": "aee39f0f535955a4fd693f7b3b477f2df838ceeef8a57cd11626fe8908cac23c",
+      "localSha256": "d83de1b3ed2542641b89bf098e01b78d251f2c5765a30972c5733ea5d04caf7e",
       "diffSha256": "4772c1d3d4bf4902eb1600577a0b033c1c3fd95aaac74ac07826e6637407fbb6",
       "reason": "Preserve typed Base UI value/thumb/orientation behavior and state callbacks; upstream changes track/thumb visual composition. Core preserves functional className state callbacks through mergeBaseUIClassName.",
       "proofs": [
@@ -1318,7 +1318,7 @@
       "path": "components/shadcn/sonner.tsx",
       "diffComponent": "sonner",
       "owners": ["sonner"],
-      "localSha256": "4814252e045c01ed4ab2a5a8420f9f4e4d646360418d5012d4e3d7e94fa6a618",
+      "localSha256": "51f58d4a09718efefe1d1dab78eb634130d232990bcaa7eb59b39fe3f976ba3e",
       "diffSha256": "a0660e962742124044f647411e8d318c33fc3c0dd04d8f4dfd0f982803132f51",
       "reason": "Preserve SSR-safe mounted boundary, forcedTheme preference and body portal above isolated app-root modals; stock overwrite removes all three verified contracts.",
       "proofs": [
@@ -1401,7 +1401,7 @@
       "path": "components/shadcn/toggle-group.tsx",
       "diffComponent": "toggle-group",
       "owners": ["toggle-group"],
-      "localSha256": "0286ea64c761d6cec0a2d8292ff8ca916c416486dc1a16bb331c6d327523e4e8",
+      "localSha256": "2e6cda52e6503f561ea0a91f9c7fd92dd14cf773e7d8d418dd6b0ee460d49e48",
       "diffSha256": "4d55fd8e2e6dc1b87377768e973f4046315463606afe51449fc927cfe7359e19",
       "reason": "Preserve current shared ToggleGroup context/value/orientation contract; upstream introduces new orientation defaults and presentation requiring consumer review. Core preserves functional className state callbacks through mergeBaseUIClassName. A single-select group starts its roving tab stop on the pressed, enabled item through data-composite-item-active, as Base UI Tabs and RadioGroup do, and remounts its items when a value set from outside the group moves while focus is elsewhere, so the tab stop follows it; presses inside the group and multi-select groups keep Base UI's placement.",
       "proofs": [
@@ -1714,7 +1714,7 @@
     },
     {
       "path": "components/shadcn/searchable-select.tsx",
-      "localSha256": "78ba46cb77a7bd4118b8fae7aa87582930f6c5678c469769120e8039335fe0b2",
+      "localSha256": "961ed53779810f6f1054cd3099fbb4037f79a0ee49ea3eeeac9b342379a05457",
       "reason": "Core SearchableSelect options API and Base UI Combobox accessible composition; not present in the official installed-component inventory. Preserve its shared public seam and assess changes through Core tests.",
       "proofs": [
         "packages/ui/components/shadcn/searchable-select.tsx",
@@ -1787,7 +1787,7 @@
     },
     {
       "path": "components/shadcn/toolbar.tsx",
-      "localSha256": "47fa56e061472bf6aa9f9c840b16513490026680fd6ef1a2107485356d0f23f2",
+      "localSha256": "897210ec23850c8956d1449bc5fb754099202d93513ce754e72ab990330918be",
       "reason": "Base UI Toolbar group/button/separator compound wrapper; not present in the official installed-component inventory. Preserve its shared public seam and assess changes through Core tests. The root adds Home and End, which Base UI's toolbar lacks: they focus the first and last enabled control, moving Base UI's tab stop with it, and leave text entry, modified keys and portaled content alone.",
       "proofs": [
         "packages/ui/components/shadcn/toolbar.tsx",
@@ -1861,7 +1861,7 @@
     },
     {
       "path": "packages/ui/components/primitives/chart-wrappers.tsx",
-      "localSha256": "d99fe079754bfa6b93441d053830011ad200a827fab4c5760567daead895e606",
+      "localSha256": "32ef3df5b226c4be4de45dbf4324d178f2c73e05480521edb376ec61be46ada6",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/chart-wrappers.tsx",
@@ -1870,7 +1870,7 @@
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
-      "localSha256": "564579f07afc59d5aa4b13d2c964fc9ecbd2eadc6a5ccc242fbbe4d7ef188a4c",
+      "localSha256": "5cfce78de3b58079c6de3970f210908387088e997e0354f2da296ac4520bd2bf",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/filter-bar.tsx",
@@ -1879,7 +1879,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-cropper-helpers.ts",
-      "localSha256": "37f0691a02501ef8fa32cbf9e45c8362769b41b73ec951099c6cbe5ff592074c",
+      "localSha256": "d93f36c35867995ac841eab9a20e4306fa301230e8ab09b644858e43a918ebde",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-cropper-helpers.ts",
@@ -1888,7 +1888,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-cropper.tsx",
-      "localSha256": "32c189c3ce435b0a8dbe4077881d94b1ab45904aaacbd1bbe21c4572549e2db4",
+      "localSha256": "39ff3bd211f1f3a502640da9af57bb4e616e0ddebb6e04540d59c88996418b3e",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-cropper.tsx",
@@ -1897,7 +1897,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload-helpers.ts",
-      "localSha256": "089d051ea2a5f48842e25ac3df71f8ccaca5acfb5e1132a8957bed720c0ac9bc",
+      "localSha256": "e3e477acc16c7c83ef73c2275826b533f5357fe4f1d8ceca076ec4f80f1a0d86",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload-helpers.ts",
@@ -1906,7 +1906,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "localSha256": "e31ac8de54a01f13a5119fd2fa30eb7bf527481251927bb7ca469c1807348e7b",
+      "localSha256": "529696243c1af600f4641428a7ca162ad066553a16a61330e2b20924e30f3ffa",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload.tsx",
@@ -1915,7 +1915,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "d8cbf18dc8707920ab58506d59c2df646f62a087c98fc8e9980dc2fef8f7842c",
+      "localSha256": "89e806f62f1a2c6fc4e3d033b9b4f85b07aa8943844205ae990f9d3000c24b57",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -1924,7 +1924,7 @@
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
-      "localSha256": "306e14ec266a4b9911a4c00d2c0fd8583162f3f7e8a37281f34291486a02fcfc",
+      "localSha256": "bdf1fc0a3a2eadafc74c329686e3c089a0967750a8b19ed65cb6a3c8c150e202",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/motion-preset.tsx",
@@ -1933,7 +1933,7 @@
     },
     {
       "path": "packages/ui/components/primitives/page-shell.tsx",
-      "localSha256": "a4601b857d06c8ec5b72f590b86e8735d55ad0152bd2af5b5e12057722d30f2e",
+      "localSha256": "5fe7055da4d17bc27efa8164a6d74d4702f8d360b98fd9c6df35e9fca5f677ab",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/page-shell.tsx",
@@ -1951,7 +1951,7 @@
     },
     {
       "path": "packages/ui/components/primitives/ripple-button.tsx",
-      "localSha256": "8b8bcae2e600e259404a0336e4fed025222a972fefbb73fb0a39f9bd44ce041e",
+      "localSha256": "c30aac4295a4768d4e97eedd076910e41672fed81b5e9e59bb86dd0be5779de1",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/ripple-button.tsx",
@@ -1960,7 +1960,7 @@
     },
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
-      "localSha256": "99effc374e114d37616d5bc963dee62bec59d2cd87cc1d4f33d3a0890e0b492a",
+      "localSha256": "592cf1ff9d6a9ab9c1025c0450ac4573a42ca1186a99774d54feb1a5e152cc2a",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/tanstack-form.tsx",
@@ -2133,7 +2133,7 @@
     },
     {
       "path": "packages/ui/lib/base-ui.ts",
-      "localSha256": "86f86ec995edb588f5944a92f5bb4e69ae21a07da0aba66df460c973df411ad8",
+      "localSha256": "04ed86373e4b0a254fc2029198e01f874d1018525bf3ba30e294520a110f8eb7",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": ["packages/ui/lib/base-ui.ts", "docs/ai/rules/frontend.md"]
     },
@@ -2184,39 +2184,39 @@
     },
     {
       "path": "packages/ui/components/primitives/chart-wrappers.tsx",
-      "sha256": "d99fe079754bfa6b93441d053830011ad200a827fab4c5760567daead895e606"
+      "sha256": "32ef3df5b226c4be4de45dbf4324d178f2c73e05480521edb376ec61be46ada6"
     },
     {
       "path": "packages/ui/components/primitives/filter-bar.tsx",
-      "sha256": "564579f07afc59d5aa4b13d2c964fc9ecbd2eadc6a5ccc242fbbe4d7ef188a4c"
+      "sha256": "5cfce78de3b58079c6de3970f210908387088e997e0354f2da296ac4520bd2bf"
     },
     {
       "path": "packages/ui/components/primitives/image-cropper-helpers.ts",
-      "sha256": "37f0691a02501ef8fa32cbf9e45c8362769b41b73ec951099c6cbe5ff592074c"
+      "sha256": "d93f36c35867995ac841eab9a20e4306fa301230e8ab09b644858e43a918ebde"
     },
     {
       "path": "packages/ui/components/primitives/image-cropper.tsx",
-      "sha256": "32c189c3ce435b0a8dbe4077881d94b1ab45904aaacbd1bbe21c4572549e2db4"
+      "sha256": "39ff3bd211f1f3a502640da9af57bb4e616e0ddebb6e04540d59c88996418b3e"
     },
     {
       "path": "packages/ui/components/primitives/image-upload-helpers.ts",
-      "sha256": "089d051ea2a5f48842e25ac3df71f8ccaca5acfb5e1132a8957bed720c0ac9bc"
+      "sha256": "e3e477acc16c7c83ef73c2275826b533f5357fe4f1d8ceca076ec4f80f1a0d86"
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
-      "sha256": "e31ac8de54a01f13a5119fd2fa30eb7bf527481251927bb7ca469c1807348e7b"
+      "sha256": "529696243c1af600f4641428a7ca162ad066553a16a61330e2b20924e30f3ffa"
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "d8cbf18dc8707920ab58506d59c2df646f62a087c98fc8e9980dc2fef8f7842c"
+      "sha256": "89e806f62f1a2c6fc4e3d033b9b4f85b07aa8943844205ae990f9d3000c24b57"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
-      "sha256": "306e14ec266a4b9911a4c00d2c0fd8583162f3f7e8a37281f34291486a02fcfc"
+      "sha256": "bdf1fc0a3a2eadafc74c329686e3c089a0967750a8b19ed65cb6a3c8c150e202"
     },
     {
       "path": "packages/ui/components/primitives/page-shell.tsx",
-      "sha256": "a4601b857d06c8ec5b72f590b86e8735d55ad0152bd2af5b5e12057722d30f2e"
+      "sha256": "5fe7055da4d17bc27efa8164a6d74d4702f8d360b98fd9c6df35e9fca5f677ab"
     },
     {
       "path": "packages/ui/components/primitives/responsive-container.tsx",
@@ -2224,11 +2224,11 @@
     },
     {
       "path": "packages/ui/components/primitives/ripple-button.tsx",
-      "sha256": "8b8bcae2e600e259404a0336e4fed025222a972fefbb73fb0a39f9bd44ce041e"
+      "sha256": "c30aac4295a4768d4e97eedd076910e41672fed81b5e9e59bb86dd0be5779de1"
     },
     {
       "path": "packages/ui/components/primitives/tanstack-form.tsx",
-      "sha256": "99effc374e114d37616d5bc963dee62bec59d2cd87cc1d4f33d3a0890e0b492a"
+      "sha256": "592cf1ff9d6a9ab9c1025c0450ac4573a42ca1186a99774d54feb1a5e152cc2a"
     },
     {
       "path": "packages/ui/components/primitives/theme-toggle.tsx",
@@ -2240,7 +2240,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/accordion.tsx",
-      "sha256": "607f8a3d6f82762cfe9b8163f49ed240d84bc1022703c045b8060ea9e00ac268"
+      "sha256": "17d1a9512533d656cc57b45bf49dc088db78fe756d791b4f73cc332d1ed5a469"
     },
     {
       "path": "packages/ui/components/shadcn/alert-dialog.tsx",
@@ -2276,7 +2276,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/calendar.tsx",
-      "sha256": "396393d61e12d260c5bcb0ac02c09da4a8f6f68799df6336c2baa69529d132e1"
+      "sha256": "2a3bf33a032685708206d1dd7114d0da1b4c6c06e810d38dceee461c0a832f8d"
     },
     {
       "path": "packages/ui/components/shadcn/card.tsx",
@@ -2284,7 +2284,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/carousel.tsx",
-      "sha256": "6b2ebd49645868c6e4ef2345bb8ece6a5cec105b361fd4a5b9656156f0b0ea13"
+      "sha256": "fad7667f213ffc7766aac8f4cdc0499c12ec84c840bdb1c616a5793420966e06"
     },
     {
       "path": "packages/ui/components/shadcn/chart-wrappers.tsx",
@@ -2292,7 +2292,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/chart.tsx",
-      "sha256": "5e1f2b669b6f31a85447cac583526671949a5af9a6352863bae640bdae8e9f53"
+      "sha256": "37c5f28cf397d6ead09d94f81345335b008e11fcd6ebc6e929963bc9631ae736"
     },
     {
       "path": "packages/ui/components/shadcn/checkbox.tsx",
@@ -2312,7 +2312,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/context-menu.tsx",
-      "sha256": "497f731377fb0898bdb0c95be5e994d3b2e8905d6ca98f540b91f415a5febf9b"
+      "sha256": "e22d3ad2db88521deed753e3e9bb5aa408534b26c3f2d23b9e46f3664963ed8b"
     },
     {
       "path": "packages/ui/components/shadcn/data-grid/index.ts",
@@ -2320,7 +2320,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/data-table/index.ts",
-      "sha256": "9e56ec6f364601fba4aaa75d5c33af7f8b21e2b94c9aee6c34911be0c4464e83"
+      "sha256": "0af51f20cbe425a35303836f007cb52a1134b1e322f2671e82f736765edd6cfe"
     },
     {
       "path": "packages/ui/components/shadcn/dialog.tsx",
@@ -2340,7 +2340,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/field.tsx",
-      "sha256": "b8d7cfd88efdfa05eb076accf3298e03443e9ae62834e3747b5f86698f56a255"
+      "sha256": "c5148d3678bd2e47e432254e4d42e1c1f0b649bb738d9a78d501136e65d8a585"
     },
     {
       "path": "packages/ui/components/shadcn/filter-bar.tsx",
@@ -2376,7 +2376,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/input-group.tsx",
-      "sha256": "56e5631c6e447e26ff0be5b0fb24b0ef5b70429ba38d20f281e25e79f144b34e"
+      "sha256": "56651acf75bd1b4ddc5a6b9f51a579cf10e7f0fdaad89e2ee77cd5c8284aca0c"
     },
     {
       "path": "packages/ui/components/shadcn/input-otp.tsx",
@@ -2388,7 +2388,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/item.tsx",
-      "sha256": "fe44657a38feb75d67a2f67b00a2c0af50d2ca14c796cddccd8a490bcb69ef66"
+      "sha256": "7e715d7fdf972b23b3730389ae8b42ac6b915e23ce1181f0e8609f1a41bb2558"
     },
     {
       "path": "packages/ui/components/shadcn/kbd.tsx",
@@ -2396,7 +2396,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/label.tsx",
-      "sha256": "82e654877ffff9fee069f91a5c327551d2cf901835b19e0ca7e4bdb84bd58a27"
+      "sha256": "2d029283ddd3ba7989a3627afb5958d15b357191fd070f1dc58e2551408f88ff"
     },
     {
       "path": "packages/ui/components/shadcn/map.tsx",
@@ -2416,7 +2416,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/navigation-menu-component.tsx",
-      "sha256": "a242a37989af69aae31737feb19003004b439d589ed1d060632e5f2856ff6070"
+      "sha256": "d5fa24b4eaae35e30059e4a1ebba2b57c584ca5623fb1fd3bc9c67ef13a89448"
     },
     {
       "path": "packages/ui/components/shadcn/number-field.tsx",
@@ -2428,7 +2428,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/pagination.tsx",
-      "sha256": "e6468eff4b9124499d2f866a005ecbee1195fd92d72ef28e57bc4e3a29cd7f0d"
+      "sha256": "4fb0625af0fa223549cd41b21a2dd6f209c5791f38a6d855b37bcaed3ec06fe5"
     },
     {
       "path": "packages/ui/components/shadcn/popover.tsx",
@@ -2460,15 +2460,15 @@
     },
     {
       "path": "packages/ui/components/shadcn/scroll-area.tsx",
-      "sha256": "15370077e7c2278337275c649625d76249d6c6b6c4a67c8a109003acc52d64ce"
+      "sha256": "90af9a26dee2d2c8f34731bb6039e9f3d6b5983f70f848b7841ee2e313a448bc"
     },
     {
       "path": "packages/ui/components/shadcn/searchable-select.tsx",
-      "sha256": "78ba46cb77a7bd4118b8fae7aa87582930f6c5678c469769120e8039335fe0b2"
+      "sha256": "961ed53779810f6f1054cd3099fbb4037f79a0ee49ea3eeeac9b342379a05457"
     },
     {
       "path": "packages/ui/components/shadcn/select.tsx",
-      "sha256": "eb1c8e7ff5c90c1606ef62da28a64a4a815b95e8ed86932bbd058436e550f018"
+      "sha256": "fb209fa51b85e406b428984281c792df7bb3786ae15c57ef4aaed14b72b2749b"
     },
     {
       "path": "packages/ui/components/shadcn/separator.tsx",
@@ -2480,7 +2480,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/sidebar.tsx",
-      "sha256": "34dfeb2818a7468cfa2ca523714e5d5de9cfe16caeaf1db7f3d723c57b47e5c4"
+      "sha256": "1f60c7f693c634550e31340d691a45d1cbc4cdd39ab251d4c25b0947f78c693e"
     },
     {
       "path": "packages/ui/components/shadcn/skeleton.tsx",
@@ -2488,11 +2488,11 @@
     },
     {
       "path": "packages/ui/components/shadcn/slider.tsx",
-      "sha256": "aee39f0f535955a4fd693f7b3b477f2df838ceeef8a57cd11626fe8908cac23c"
+      "sha256": "d83de1b3ed2542641b89bf098e01b78d251f2c5765a30972c5733ea5d04caf7e"
     },
     {
       "path": "packages/ui/components/shadcn/sonner.tsx",
-      "sha256": "4814252e045c01ed4ab2a5a8420f9f4e4d646360418d5012d4e3d7e94fa6a618"
+      "sha256": "51f58d4a09718efefe1d1dab78eb634130d232990bcaa7eb59b39fe3f976ba3e"
     },
     {
       "path": "packages/ui/components/shadcn/spinner.tsx",
@@ -2528,11 +2528,11 @@
     },
     {
       "path": "packages/ui/components/shadcn/toggle-group.tsx",
-      "sha256": "0286ea64c761d6cec0a2d8292ff8ca916c416486dc1a16bb331c6d327523e4e8"
+      "sha256": "2e6cda52e6503f561ea0a91f9c7fd92dd14cf773e7d8d418dd6b0ee460d49e48"
     },
     {
       "path": "packages/ui/components/shadcn/toolbar.tsx",
-      "sha256": "47fa56e061472bf6aa9f9c840b16513490026680fd6ef1a2107485356d0f23f2"
+      "sha256": "897210ec23850c8956d1449bc5fb754099202d93513ce754e72ab990330918be"
     },
     {
       "path": "packages/ui/components/shadcn/tooltip.tsx",
@@ -2552,7 +2552,7 @@
     },
     {
       "path": "packages/ui/lib/base-ui.ts",
-      "sha256": "86f86ec995edb588f5944a92f5bb4e69ae21a07da0aba66df460c973df411ad8"
+      "sha256": "04ed86373e4b0a254fc2029198e01f874d1018525bf3ba30e294520a110f8eb7"
     },
     {
       "path": "packages/ui/lib/drawer-swipe-direction.ts",
@@ -2628,7 +2628,7 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",
-      "sha256": "077db5da9ec2541fca43792d472de869fb3e02b6b055fa8bb4acef0ec25035fb"
+      "sha256": "eb9e2a7a692d74d3dfdc48398fea787a65c0fdc5aede8297efc0e417d1862075"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/kbd-contrast.test.tsx",

@@ -200,6 +200,30 @@ function CarouselItem({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
+function previousButtonPosition(horizontal: boolean, inside: boolean) {
+  if (horizontal) {
+    return inside
+      ? "top-1/2 left-2 -translate-y-1/2 sm:left-4"
+      : "top-1/2 -left-12 -translate-y-1/2";
+  }
+
+  return inside
+    ? "top-2 left-1/2 -translate-x-1/2 rotate-90"
+    : "-top-12 left-1/2 -translate-x-1/2 rotate-90";
+}
+
+function nextButtonPosition(horizontal: boolean, inside: boolean) {
+  if (horizontal) {
+    return inside
+      ? "top-1/2 right-2 -translate-y-1/2 sm:right-4"
+      : "top-1/2 -right-12 -translate-y-1/2";
+  }
+
+  return inside
+    ? "bottom-2 left-1/2 -translate-x-1/2 rotate-90"
+    : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90";
+}
+
 function CarouselPrevious({
   className,
   variant = "outline",
@@ -217,13 +241,10 @@ function CarouselPrevious({
       className={mergeBaseUIClassName(
         cn(
           "absolute size-8 rounded-full",
-          orientation === "horizontal"
-            ? placement === "inside"
-              ? "top-1/2 left-2 -translate-y-1/2 sm:left-4"
-              : "top-1/2 -left-12 -translate-y-1/2"
-            : placement === "inside"
-              ? "top-2 left-1/2 -translate-x-1/2 rotate-90"
-              : "-top-12 left-1/2 -translate-x-1/2 rotate-90",
+          previousButtonPosition(
+            orientation === "horizontal",
+            placement === "inside",
+          ),
         ),
         className,
       )}
@@ -254,13 +275,10 @@ function CarouselNext({
       className={mergeBaseUIClassName(
         cn(
           "absolute size-8 rounded-full",
-          orientation === "horizontal"
-            ? placement === "inside"
-              ? "top-1/2 right-2 -translate-y-1/2 sm:right-4"
-              : "top-1/2 -right-12 -translate-y-1/2"
-            : placement === "inside"
-              ? "bottom-2 left-1/2 -translate-x-1/2 rotate-90"
-              : "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
+          nextButtonPosition(
+            orientation === "horizontal",
+            placement === "inside",
+          ),
         ),
         className,
       )}

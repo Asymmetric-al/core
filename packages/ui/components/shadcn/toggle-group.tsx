@@ -9,6 +9,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { toggleVariants } from "./toggle";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import { isCallable } from "../../lib/guards";
 
 const ToggleGroupContext = React.createContext<
   VariantProps<typeof toggleVariants> & {
@@ -43,7 +44,7 @@ function ToggleGroup({
   const [uncontrolledValue, setUncontrolledValue] =
     React.useState(defaultValue);
 
-  const groupValue = value === undefined ? uncontrolledValue : value;
+  const groupValue = value ?? uncontrolledValue;
   // A single-select group behaves like a radio group, so its tab stop starts on
   // the pressed item; a multi-select group keeps starting on the first item.
   const activeValue = multiple || disabled ? undefined : groupValue?.[0];
@@ -63,9 +64,9 @@ function ToggleGroup({
   const placedFor = React.useRef(activeValue);
   const pressed = React.useRef<string | undefined>(undefined);
   const [placement, setPlacement] = React.useState(0);
-  React.useEffect(() => {
+  React.useEffect((): (() => void) | undefined => {
     if (placedFor.current === activeValue) {
-      return;
+      return undefined;
     }
 
     placedFor.current = activeValue;
@@ -73,7 +74,7 @@ function ToggleGroup({
     pressed.current = undefined;
 
     if (fromPress || activeValue === undefined) {
-      return;
+      return undefined;
     }
 
     const timer = window.setTimeout(() => {
@@ -89,7 +90,7 @@ function ToggleGroup({
     (node: HTMLDivElement | null) => {
       rootRef.current = node;
 
-      if (typeof ref === "function") {
+      if (isCallable(ref)) {
         ref(node);
       } else if (ref) {
         ref.current = node;
@@ -124,7 +125,7 @@ function ToggleGroup({
       multiple={multiple}
       disabled={disabled}
       style={
-        typeof style === "function"
+        isCallable(style)
           ? (state) =>
               ({ "--gap": spacing, ...style(state) }) as React.CSSProperties
           : ({ "--gap": spacing, ...style } as React.CSSProperties)

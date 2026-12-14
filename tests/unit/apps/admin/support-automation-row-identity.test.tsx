@@ -3,6 +3,8 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutomationRuleForm } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
 
+import type { SupportAutomationRule } from "../../../../apps/admin/features/support-hub/types";
+
 vi.mock("@asym/database/hooks", () => ({
   SUPPORT_AUTOMATION_TRIGGERS: ["conversation_created"],
 }));
@@ -25,7 +27,13 @@ vi.mock(
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationConditionRow",
   () => ({
-    AutomationConditionRow: ({ condition, onRemove }: any) => (
+    AutomationConditionRow: ({
+      condition,
+      onRemove,
+    }: {
+      condition: { value: string };
+      onRemove: () => void;
+    }) => (
       <li>
         <input aria-label={condition.value} value={condition.value} readOnly />
         <button type="button" onClick={onRemove}>
@@ -39,7 +47,13 @@ vi.mock(
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationActionRow",
   () => ({
-    AutomationActionRow: ({ action, onRemove }: any) => (
+    AutomationActionRow: ({
+      action,
+      onRemove,
+    }: {
+      action: { labelId: string };
+      onRemove: () => void;
+    }) => (
       <li>
         <input aria-label={action.labelId} value={action.labelId} readOnly />
         <button type="button" onClick={onRemove}>
@@ -52,7 +66,7 @@ vi.mock(
 
 afterEach(cleanup);
 
-const rule = {
+const rule: SupportAutomationRule = {
   id: "rule",
   tenantId: "tenant",
   name: "Identity check",
@@ -79,7 +93,7 @@ describe("editable automation row identity", () => {
     it(`retains the existing ${retained} control when the earlier row is removed`, () => {
       const view = render(
         <AutomationRuleForm
-          rule={rule as any}
+          rule={rule}
           onSaved={() => {}}
           onCancel={() => {}}
         />,

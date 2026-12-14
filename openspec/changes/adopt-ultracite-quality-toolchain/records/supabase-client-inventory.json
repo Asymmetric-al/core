@@ -8085,7 +8085,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 95,
+    "line": 94,
     "column": 1,
     "kind": "wrapper",
     "name": "makeAdminStub",
@@ -8094,7 +8094,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 328,
+    "line": 327,
     "column": 31,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8103,7 +8103,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 432,
+    "line": 431,
     "column": 31,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8112,7 +8112,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 474,
+    "line": 473,
     "column": 45,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8121,7 +8121,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 523,
+    "line": 522,
     "column": 31,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8130,7 +8130,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-operations-posting.test.ts",
     "scope": "test",
-    "line": 574,
+    "line": 573,
     "column": 9,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8220,7 +8220,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 116,
+    "line": 115,
     "column": 1,
     "kind": "wrapper",
     "name": "makeAdminStub",
@@ -8229,7 +8229,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 642,
+    "line": 641,
     "column": 19,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8238,7 +8238,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 753,
+    "line": 752,
     "column": 27,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8247,7 +8247,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posted-mutation-refusal.test.ts",
     "scope": "test",
-    "line": 858,
+    "line": 857,
     "column": 27,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8256,7 +8256,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 94,
+    "line": 93,
     "column": 1,
     "kind": "wrapper",
     "name": "makeAdminStub",
@@ -8265,7 +8265,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 391,
+    "line": 390,
     "column": 22,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8274,7 +8274,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 397,
+    "line": 396,
     "column": 22,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8283,7 +8283,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 412,
+    "line": 411,
     "column": 19,
     "kind": "call",
     "name": "makeAdminStub",
@@ -8292,7 +8292,7 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-posting-revision-and-refusal.test.ts",
     "scope": "test",
-    "line": 536,
+    "line": 535,
     "column": 21,
     "kind": "call",
     "name": "makeAdminStub",
@@ -9130,7 +9130,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 757,
+    "line": 756,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -9139,7 +9139,7 @@
   {
     "file": "tests/unit/packages/api/giving-receipts-send.test.ts",
     "scope": "test",
-    "line": 1209,
+    "line": 1208,
     "column": 9,
     "kind": "call",
     "name": "mailClient",

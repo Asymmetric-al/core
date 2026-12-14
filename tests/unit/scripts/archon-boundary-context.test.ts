@@ -19,10 +19,7 @@ import { createGit } from "../../../scripts/archon-factory/pack/.shared/git.mjs"
 import * as contextLogic from "../../../scripts/archon-factory/pack/deliver/scripts/context-logic.mjs";
 import { PROTECTED_GLOBS } from "../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs";
 
-const { collectGoverning, referencedPaths, scopeTask } = contextLogic as Record<
-  string,
-  any
->;
+const { collectGoverning, referencedPaths, scopeTask } = contextLogic;
 
 const gitExecutable =
   process.platform === "win32"

@@ -18,7 +18,6 @@ const {
   doc,
   deployJob,
   previewJob,
-  deploySteps,
   previewSteps,
   isVercelOrSmokeStep,
   deployStepByName,

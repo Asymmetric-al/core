@@ -4,6 +4,7 @@ import { Check, ChevronDown, Search, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { Ref } from "react";
 
+import { isText } from "../../../../lib/guards";
 import { cn } from "../../../../lib/utils";
 import { Badge } from "../../badge";
 import { Button } from "../../button";
@@ -127,7 +128,7 @@ export function FilterSelectInput({
   return (
     <Combobox
       items={items}
-      value={typeof value === "string" ? value : null}
+      value={isText(value) ? value : null}
       onValueChange={(nextValue) =>
         onChange(nextValue === value ? "" : (nextValue ?? ""))
       }
@@ -230,9 +231,10 @@ export function FilterMultiSelectInput({
           aria-label={field.label}
           render={<Button variant="ghost" size="sm" className="grow" />}
         >
-          {selectedOptions.length > 2 ? (
+          {selectedOptions.length > 2 && (
             <Badge variant="secondary">{selectedOptions.length} selected</Badge>
-          ) : selectedOptions.length ? null : (
+          )}
+          {selectedOptions.length === 0 && (
             <span>{field.placeholder ?? "Select options..."}</span>
           )}
           <ChevronDown className="ml-auto size-3.5 shrink-0 opacity-50" />

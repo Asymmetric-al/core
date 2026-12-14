@@ -1545,7 +1545,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2671/n5-2-checkout-through-login.acceptance.test.tsx",
-      "line": 19,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1555,7 +1555,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2671/n5-2-checkout-through-login.acceptance.test.tsx",
-      "line": 23,
+      "line": 22,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1565,7 +1565,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2671/n5-2-checkout-through-login.acceptance.test.tsx",
-      "line": 28,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1575,7 +1575,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2671/n5-2-checkout-through-login.acceptance.test.tsx",
-      "line": 83,
+      "line": 82,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8475,7 +8475,7 @@
     },
     {
       "file": "tests/unit/apps/admin/support-automation-row-identity.test.tsx",
-      "line": 6,
+      "line": 8,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8485,7 +8485,7 @@
     },
     {
       "file": "tests/unit/apps/admin/support-automation-row-identity.test.tsx",
-      "line": 10,
+      "line": 12,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8495,7 +8495,7 @@
     },
     {
       "file": "tests/unit/apps/admin/support-automation-row-identity.test.tsx",
-      "line": 20,
+      "line": 22,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8505,7 +8505,7 @@
     },
     {
       "file": "tests/unit/apps/admin/support-automation-row-identity.test.tsx",
-      "line": 25,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -8515,7 +8515,7 @@
     },
     {
       "file": "tests/unit/apps/admin/support-automation-row-identity.test.tsx",
-      "line": 39,
+      "line": 47,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -10525,7 +10525,7 @@
     },
     {
       "file": "tests/unit/apps/donor/history-mobile-transactions.test.tsx",
-      "line": 18,
+      "line": 17,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -10535,7 +10535,7 @@
     },
     {
       "file": "tests/unit/apps/donor/history-mobile-transactions.test.tsx",
-      "line": 33,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -10545,7 +10545,7 @@
     },
     {
       "file": "tests/unit/apps/donor/history-mobile-transactions.test.tsx",
-      "line": 41,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16605,7 +16605,7 @@
     },
     {
       "file": "tests/unit/front/address-without-id.test.ts",
-      "line": 82,
+      "line": 70,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16615,7 +16615,7 @@
     },
     {
       "file": "tests/unit/front/address-without-id.test.ts",
-      "line": 90,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16625,7 +16625,7 @@
     },
     {
       "file": "tests/unit/front/address-without-id.test.ts",
-      "line": 117,
+      "line": 105,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16865,7 +16865,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/exempt-paths.test.ts",
-      "line": 35,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16875,7 +16875,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/exempt-paths.test.ts",
-      "line": 43,
+      "line": 41,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16885,7 +16885,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/exempt-paths.test.ts",
-      "line": 79,
+      "line": 77,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16925,7 +16925,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/hostile-paths.test.ts",
-      "line": 43,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16935,7 +16935,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/hostile-paths.test.ts",
-      "line": 51,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -16945,7 +16945,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/hostile-paths.test.ts",
-      "line": 87,
+      "line": 86,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17345,7 +17345,7 @@
     },
     {
       "file": "tests/unit/front/name-generation-admission.test.ts",
-      "line": 144,
+      "line": 136,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17355,7 +17355,7 @@
     },
     {
       "file": "tests/unit/front/name-generation-admission.test.ts",
-      "line": 152,
+      "line": 144,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17365,7 +17365,7 @@
     },
     {
       "file": "tests/unit/front/name-generation-admission.test.ts",
-      "line": 157,
+      "line": 149,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17375,7 +17375,7 @@
     },
     {
       "file": "tests/unit/front/name-generation-admission.test.ts",
-      "line": 172,
+      "line": 164,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17385,7 +17385,7 @@
     },
     {
       "file": "tests/unit/front/name-generation-admission.test.ts",
-      "line": 177,
+      "line": 169,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17395,7 +17395,7 @@
     },
     {
       "file": "tests/unit/front/name-generation-admission.test.ts",
-      "line": 181,
+      "line": 173,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17565,7 +17565,7 @@
     },
     {
       "file": "tests/unit/front/verified-name-admission.test.ts",
-      "line": 66,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17575,7 +17575,7 @@
     },
     {
       "file": "tests/unit/front/verified-name-admission.test.ts",
-      "line": 74,
+      "line": 65,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -17585,7 +17585,7 @@
     },
     {
       "file": "tests/unit/front/verified-name-admission.test.ts",
-      "line": 110,
+      "line": 101,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19785,7 +19785,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/admin-domain-routes.test.ts",
-      "line": 31,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19795,7 +19795,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/admin-domain-routes.test.ts",
-      "line": 40,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19805,7 +19805,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/admin-domain-routes.test.ts",
-      "line": 45,
+      "line": 44,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19815,7 +19815,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/admin-domain-routes.test.ts",
-      "line": 49,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19825,7 +19825,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/admin-domain-routes.test.ts",
-      "line": 53,
+      "line": 52,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -19835,7 +19835,7 @@
     },
     {
       "file": "tests/unit/packages/api/domains/admin-domain-routes.test.ts",
-      "line": 61,
+      "line": 60,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25195,7 +25195,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 19,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25205,7 +25205,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 25,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25215,42 +25215,12 @@
     },
     {
       "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 33,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/identity.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 42,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
       "line": 56,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/round.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 60,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/github.mjs",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/identity.mjs",
       "category": "core-internal"
     },
     {
@@ -25260,62 +25230,22 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 72,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
-      "line": 77,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 16,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:fs",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 23,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/config.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 35,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
       "specifier": "../../../scripts/archon-factory/pack/.shared/archon.mjs",
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 43,
+      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
+      "line": 79,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/round.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
+      "line": 83,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25324,58 +25254,8 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 48,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/identity.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 56,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/git.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 60,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/runctx.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
-      "line": 64,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-boundary-freeze-caller.test.ts",
-      "line": 31,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/round.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-boundary-round.test.ts",
-      "line": 29,
+      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
+      "line": 88,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25384,67 +25264,17 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 47,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "node:fs",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 59,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/config.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 67,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/identity.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 76,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 90,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/round.mjs",
-      "category": "core-internal"
-    },
-    {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
       "line": 95,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "../../../scripts/archon-factory/pack/.shared/github.mjs",
+      "specifier": "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "file": "tests/unit/scripts/archon-admission-final-check.test.ts",
       "line": 100,
       "column": 1,
       "workspace": "tests",
@@ -25454,8 +25284,98 @@
       "category": "core-internal"
     },
     {
-      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 105,
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 21,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "node:fs",
+      "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 28,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/config.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 40,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/archon.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 48,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/github.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 53,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/identity.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 61,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/git.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 65,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/runctx.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-admission-observations-callers.test.ts",
+      "line": 69,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-boundary-freeze-caller.test.ts",
+      "line": 41,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/round.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-boundary-round.test.ts",
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25465,7 +25385,87 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 112,
+      "line": 52,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "node:fs",
+      "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 64,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/config.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 72,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/identity.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 81,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/archon.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 95,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/round.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 100,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/github.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 105,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 110,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/scripts/archon-identity-admission.test.ts",
+      "line": 117,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25475,7 +25475,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-admission.test.ts",
-      "line": 124,
+      "line": 129,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25485,7 +25485,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-callers.test.ts",
-      "line": 11,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25495,7 +25495,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-callers.test.ts",
-      "line": 20,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25505,7 +25505,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-entry.test.ts",
-      "line": 25,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25515,7 +25515,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-entry.test.ts",
-      "line": 31,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25525,7 +25525,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-entry.test.ts",
-      "line": 39,
+      "line": 44,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25535,7 +25535,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-identity-entry.test.ts",
-      "line": 47,
+      "line": 52,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25585,7 +25585,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-readiness-callers.test.ts",
-      "line": 23,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25595,7 +25595,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-readiness-callers.test.ts",
-      "line": 51,
+      "line": 66,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25605,7 +25605,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-readiness-callers.test.ts",
-      "line": 56,
+      "line": 71,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25615,7 +25615,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-readiness-callers.test.ts",
-      "line": 63,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25695,7 +25695,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-record-view-cleanup.test.ts",
-      "line": 14,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25705,7 +25705,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-record-view-cleanup.test.ts",
-      "line": 19,
+      "line": 43,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25715,7 +25715,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-record-view-cleanup.test.ts",
-      "line": 24,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25725,7 +25725,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-reservation-lifecycle.test.ts",
-      "line": 23,
+      "line": 26,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25735,7 +25735,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-reservation-lifecycle.test.ts",
-      "line": 28,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25745,7 +25745,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 41,
+      "line": 45,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25755,7 +25755,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 53,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25765,7 +25765,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 61,
+      "line": 65,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25775,7 +25775,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 68,
+      "line": 72,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25785,7 +25785,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 74,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25795,7 +25795,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 88,
+      "line": 92,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25805,7 +25805,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 92,
+      "line": 96,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25815,7 +25815,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 97,
+      "line": 101,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25825,7 +25825,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 102,
+      "line": 106,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25835,7 +25835,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-admission.test.ts",
-      "line": 106,
+      "line": 110,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25845,7 +25845,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 19,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25855,7 +25855,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 27,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25865,7 +25865,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 34,
+      "line": 47,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25875,7 +25875,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 55,
+      "line": 70,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25885,7 +25885,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 60,
+      "line": 75,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25895,7 +25895,7 @@
     },
     {
       "file": "tests/unit/scripts/archon-storage-delivery.test.ts",
-      "line": 70,
+      "line": 85,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25955,7 +25955,7 @@
     },
     {
       "file": "tests/unit/scripts/document-cutover-command-seam.test.ts",
-      "line": 43,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25965,7 +25965,7 @@
     },
     {
       "file": "tests/unit/scripts/document-cutover-command-seam.test.ts",
-      "line": 64,
+      "line": 63,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25985,7 +25985,7 @@
     },
     {
       "file": "tests/unit/scripts/document-cutover-reader-deadline.test.ts",
-      "line": 31,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -25995,7 +25995,7 @@
     },
     {
       "file": "tests/unit/scripts/document-cutover-reader-deadline.test.ts",
-      "line": 49,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

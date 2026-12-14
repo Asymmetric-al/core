@@ -1,13 +1,12 @@
 interface ImageLike {
-  onload: ((event?: unknown) => void) | null;
-  onerror: ((error?: unknown) => void) | null;
+  addEventListener: (type: "load" | "error", listener: () => void) => void;
   src: string;
 }
 
 type ImageFactory = () => ImageLike;
 
 function createBrowserImage(): ImageLike {
-  return new Image() as unknown as ImageLike;
+  return new Image();
 }
 
 export function preloadImageSource(
@@ -17,15 +16,12 @@ export function preloadImageSource(
   return new Promise<void>((resolve, reject) => {
     const image = createImage();
 
-    image.onload = () => {
+    image.addEventListener("load", () => {
       resolve();
-    };
-
-    image.onerror = (error) => {
-      reject(
-        error instanceof Error ? error : new Error("Failed to load image"),
-      );
-    };
+    });
+    image.addEventListener("error", () => {
+      reject(new Error("Failed to load image"));
+    });
 
     image.src = source;
   });

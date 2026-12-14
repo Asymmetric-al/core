@@ -23,10 +23,15 @@ import {
 // dedup is durable, so a refused or failed claim must leave the item in a state
 // whose next fire gets a NEW key.
 
+type WorkItemValue = Record<string, unknown> & {
+  issue: number;
+  assignment: { owner: string; profileDigest: string; policyRevision: string };
+};
+
 type Doc = {
   name: string;
   revision: number;
-  value: Record<string, any>;
+  value: WorkItemValue;
   lease: { runId: string; live: boolean } | null;
 };
 
@@ -53,7 +58,7 @@ function assign(overrides: Record<string, unknown> = {}) {
 }
 
 const doc = (
-  value: Record<string, any>,
+  value: WorkItemValue,
   revision = 1,
   lease: Doc["lease"] = null,
 ): Doc => ({ name: "core/issues/12", revision, value, lease });

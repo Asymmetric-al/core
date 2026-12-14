@@ -22,6 +22,11 @@ const PRIMARY_CLASSES =
  * keyboard and screen-reader users the same action and anchors the grid's
  * arrow-key navigation. Pass `render={<Link href="…" />}` for navigation.
  */
+const PRIMARY_MARKER: ComponentProps<"button"> &
+  Record<typeof DATA_GRID_ROW_PRIMARY_ATTRIBUTE, string> = {
+  [DATA_GRID_ROW_PRIMARY_ATTRIBUTE]: "",
+};
+
 export function DataGridRowPrimary({
   className,
   render,
@@ -38,7 +43,7 @@ export function DataGridRowPrimary({
         onClick: (event) => event.stopPropagation(),
       },
       props,
-      { [DATA_GRID_ROW_PRIMARY_ATTRIBUTE]: "" } as ComponentProps<"button">,
+      PRIMARY_MARKER,
     ),
   });
 }

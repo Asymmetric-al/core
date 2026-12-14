@@ -116,11 +116,16 @@ export function AccountMenu({
                 key={link.href}
                 render={
                   link.external ? (
-                    <a
-                      href={link.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    />
+                    ({ children: itemContent, ...itemProps }) => (
+                      <a
+                        {...itemProps}
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {itemContent}
+                      </a>
+                    )
                   ) : (
                     <Link href={link.href} />
                   )

@@ -1,7 +1,6 @@
 "use client";
 
 import { getCroppedImg } from "@asym/lib/image-utils";
-import type { CropArea } from "@asym/lib/image-utils";
 import {
   AlertCircle,
   Loader2,
@@ -19,6 +18,8 @@ import {
   preloadImageSource,
   shouldDisplayCropperPreloadFailure,
 } from "./image-cropper-helpers";
+import { runDetached } from "../../lib/detached";
+import { isNumeric } from "../../lib/guards";
 import { Button } from "../shadcn/button";
 import {
   Dialog,
@@ -111,7 +112,7 @@ function cropperReducer(
 function firstSliderValue(
   value: number | readonly number[],
 ): number | undefined {
-  return Array.isArray(value) ? value[0] : (value as number);
+  return isNumeric(value) ? value : value[0];
 }
 
 export function ImageCropper({
@@ -154,7 +155,7 @@ export function ImageCropper({
     try {
       const croppedImage = await getCroppedImg(
         image,
-        state.croppedAreaPixels as CropArea,
+        state.croppedAreaPixels,
         state.rotation,
         { horizontal: false, vertical: false },
         { outputFormat, quality },
@@ -191,14 +192,20 @@ export function ImageCropper({
     onCancel();
   }, [onCancel, state.isProcessing]);
 
+  const closeOnDismiss = (isOpen: boolean) => {
+    if (!isOpen) {
+      handleCancel();
+    }
+  };
+
   const handleMediaLoaded = useCallback(() => {
     cropperHasLoadedRef.current = true;
     dispatch({ type: "setImageError", imageError: false });
   }, []);
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!open || !image) {
-      return;
+      return undefined;
     }
 
     let isActive = true;
@@ -209,13 +216,10 @@ export function ImageCropper({
     cropperHasLoadedRef.current = false;
     dispatch({ type: "setImageError", imageError: false });
 
-    void preloadImageSource(image)
-      .then(() => {
-        if (isActive) {
-          dispatch({ type: "setImageError", imageError: false });
-        }
-      })
-      .catch(() => {
+    const preload = async () => {
+      try {
+        await preloadImageSource(image);
+      } catch {
         if (!isActive) {
           return;
         }
@@ -231,7 +235,16 @@ export function ImageCropper({
             dispatch({ type: "setImageError", imageError: true });
           }
         }, 150);
-      });
+
+        return;
+      }
+
+      if (isActive) {
+        dispatch({ type: "setImageError", imageError: false });
+      }
+    };
+
+    runDetached(preload());
 
     return () => {
       isActive = false;
@@ -244,7 +257,7 @@ export function ImageCropper({
 
   if (state.imageError) {
     return (
-      <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleCancel()}>
+      <Dialog open={open} onOpenChange={closeOnDismiss}>
         <DialogContent className="border-border bg-background p-6 sm:max-w-100">
           <DialogHeader className="sr-only">
             <DialogTitle>Image load error</DialogTitle>
@@ -272,7 +285,7 @@ export function ImageCropper({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && handleCancel()}>
+    <Dialog open={open} onOpenChange={closeOnDismiss}>
       <DialogContent className="border-border bg-background flex h-[90vh] max-h-175 flex-col overflow-hidden p-0 sm:max-w-150">
         <DialogHeader className="border-border/70 shrink-0 border-b p-4 sm:p-6">
           <DialogTitle className="flex items-center gap-2 text-lg font-bold uppercase tracking-tight sm:text-xl">
@@ -365,7 +378,9 @@ export function ImageCropper({
             </Button>
             <Button
               type="button"
-              onClick={handleSave}
+              onClick={() => {
+                runDetached(handleSave());
+              }}
               disabled={state.isProcessing || !state.croppedAreaPixels}
               focusableWhenDisabled={state.isProcessing}
               aria-labelledby={saveLabelId}

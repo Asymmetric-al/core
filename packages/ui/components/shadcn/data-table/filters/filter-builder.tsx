@@ -17,6 +17,8 @@ import {
   filterStateOfGroups,
   getDefaultOperator,
   getDefaultValue,
+  isFilterDateRange,
+  isFilterNumberRange,
 } from "./types";
 import type {
   AdvancedFilterState,
@@ -55,119 +57,223 @@ interface FilterBuilderProps {
   allowGroups?: boolean;
 }
 
-export function FilterBuilder({
-  fields,
-  value,
-  onChange,
-  className,
-  variant = "popover",
-  align = "start",
-  allowGroups = false,
-}: FilterBuilderProps) {
-  const activeCount = countActiveFilters(value);
-
-  const content = allowGroups ? (
-    <FilterGroupsContent fields={fields} value={value} onChange={onChange} />
-  ) : (
-    <FilterBuilderContent fields={fields} value={value} onChange={onChange} />
-  );
-
-  if (variant === "inline") {
-    return <div className={className}>{content}</div>;
-  }
-
-  if (variant === "sheet") {
-    return (
-      <Sheet>
-        <SheetTrigger
-          render={
-            <FilterTriggerButton
-              activeCount={activeCount}
-              className={className}
-            />
-          }
-        />
-        <SheetContent side="right" className="w-full sm:max-w-lg">
-          <SheetHeader>
-            <SheetTitle>Advanced Filters</SheetTitle>
-            <SheetDescription>
-              Add conditions to filter your data. Multiple conditions can be
-              combined with AND/OR logic.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">{content}</div>
-          <SheetFooter>
-            <Button
-              variant="outline"
-              onClick={() => onChange(createEmptyFilterState())}
-              disabled={activeCount === 0}
-            >
-              Clear All
-            </Button>
-          </SheetFooter>
-        </SheetContent>
-      </Sheet>
-    );
-  }
-
+function NoFiltersState({ onAdd }: { onAdd: () => void }) {
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <FilterTriggerButton
-            activeCount={activeCount}
-            className={className}
-          />
-        }
-      />
-      <PopoverContent className="w-100" align={align}>
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h4 className="font-medium text-sm">Filters</h4>
-            {activeCount > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onChange(createEmptyFilterState())}
-              >
-                Clear all
-              </Button>
-            )}
-          </div>
-          {content}
-        </div>
-      </PopoverContent>
-    </Popover>
+    <div className="flex flex-col items-center justify-center py-6 text-center">
+      <FilterIcon className="size-8 text-muted-foreground/50 mb-2" />
+      <p className="text-sm text-muted-foreground mb-3">No filters applied</p>
+      <Button variant="outline" size="sm" onClick={onAdd}>
+        <PlusIcon className="size-4 mr-1" />
+        Add filter
+      </Button>
+    </div>
   );
-}
-
-interface FilterTriggerButtonProps extends ComponentProps<typeof Button> {
-  activeCount: number;
 }
 
 /**
- * Used as a Base UI trigger `render` target; the trigger's merged props
- * (click handler, ARIA wiring, ref) arrive as regular props and must be
- * forwarded to the underlying `Button` or the trigger never opens.
+ * Adds an AND condition to a group. In a framed group the name says which
+ * group, since every group has one.
  */
-function FilterTriggerButton({
-  activeCount,
-  className,
-  ...props
-}: FilterTriggerButtonProps) {
+function AddConditionButton({
+  groupNumber,
+  onClick,
+}: {
+  groupNumber?: number;
+  onClick: () => void;
+}) {
   return (
-    <Button variant="outline" size="sm" className={className} {...props}>
-      <FilterIcon className="size-4" />
-      <span>Filters</span>
-      {activeCount > 0 && <Badge variant="secondary">{activeCount}</Badge>}
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={
+        groupNumber === undefined
+          ? undefined
+          : `Add condition to group ${groupNumber}`
+      }
+      onClick={onClick}
+    >
+      <PlusIcon aria-hidden="true" />
+      Add condition
     </Button>
   );
 }
 
-interface FilterBuilderContentProps {
-  fields: FilterFieldDefinition[];
-  value: AdvancedFilterState;
-  onChange: (filter: AdvancedFilterState) => void;
+/** The word joining the rows or groups on either side of it. */
+function LogicDivider({ label }: { label: "AND" | "OR" }) {
+  return (
+    <div className="flex items-center gap-2 py-1">
+      <Separator className="flex-1" />
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <Separator className="flex-1" />
+    </div>
+  );
+}
+
+/**
+ * The grouped builder: conditions in a group are joined by AND, groups by
+ * OR, so a row shows when it matches every condition of any one group.
+ * "And" adds a condition to its group; "Or" starts a new group. Removing a
+ * group's last condition removes the group.
+ */
+function FilterGroupsContent({
+  fields,
+  value,
+  onChange,
+}: FilterBuilderContentProps) {
+  const groups = filterGroupsOf(value);
+
+  const commit = (next: FilterConditionGroup[]) =>
+    onChange(filterStateOfGroups(next));
+
+  const newCondition = () => {
+    const firstField = fields[0];
+
+    return firstField ? createFilterCondition(firstField) : null;
+  };
+
+  const addToGroup = (groupId: string) => {
+    const condition = newCondition();
+
+    if (!condition) {
+      return;
+    }
+
+    commit(
+      groups.map((group) =>
+        group.id === groupId
+          ? { ...group, conditions: [...group.conditions, condition] }
+          : group,
+      ),
+    );
+  };
+
+  const addGroup = () => {
+    const condition = newCondition();
+
+    if (!condition) {
+      return;
+    }
+
+    commit([
+      ...groups,
+      { id: `group-${condition.id}`, conditions: [condition] },
+    ]);
+  };
+
+  const updateCondition = (
+    conditionId: string,
+    updates: Partial<FilterCondition>,
+  ) =>
+    commit(
+      groups.map((group) => ({
+        ...group,
+        conditions: group.conditions.map((condition) =>
+          condition.id === conditionId
+            ? { ...condition, ...updates }
+            : condition,
+        ),
+      })),
+    );
+
+  const removeCondition = (conditionId: string) =>
+    commit(
+      groups.map((group) => ({
+        ...group,
+        conditions: group.conditions.filter(
+          (condition) => condition.id !== conditionId,
+        ),
+      })),
+    );
+
+  const changeField = (conditionId: string, fieldId: string) => {
+    const field = fields.find((candidate) => candidate.id === fieldId);
+
+    if (!field) {
+      return;
+    }
+
+    const operator = field.defaultOperator ?? getDefaultOperator(field.type);
+    updateCondition(conditionId, {
+      field: fieldId,
+      operator,
+      value: getDefaultValue(field.type, operator),
+    });
+  };
+
+  const [firstGroup] = groups;
+
+  if (firstGroup === undefined) {
+    return <NoFiltersState onAdd={addGroup} />;
+  }
+
+  // One group reads as a plain list; frames and the rule only appear once
+  // there is an OR between groups to explain.
+  const framed = groups.length > 1;
+
+  return (
+    <div className="space-y-2">
+      {framed ? (
+        <p className="text-xs text-muted-foreground">
+          Shows rows that match every condition in at least one group.
+        </p>
+      ) : null}
+      {groups.map((group, groupIndex) => (
+        <Fragment key={group.id}>
+          {groupIndex > 0 ? <LogicDivider label="OR" /> : null}
+          <div
+            role={framed ? "group" : undefined}
+            aria-label={
+              framed
+                ? `Condition group ${groupIndex + 1} of ${groups.length}`
+                : undefined
+            }
+            className={cn(
+              "space-y-2",
+              framed && "rounded-lg border bg-muted/30 p-3",
+            )}
+          >
+            {group.conditions.map((condition, index) => (
+              <div key={condition.id}>
+                {index > 0 ? <LogicDivider label="AND" /> : null}
+                <FilterRow
+                  condition={condition}
+                  fields={fields}
+                  onFieldChange={(fieldId) =>
+                    changeField(condition.id, fieldId)
+                  }
+                  onOperatorChange={(operator) =>
+                    updateCondition(condition.id, { operator })
+                  }
+                  onValueChange={(next) =>
+                    updateCondition(condition.id, { value: next })
+                  }
+                  onRemove={() => removeCondition(condition.id)}
+                  showRemove
+                />
+              </div>
+            ))}
+            {framed ? (
+              <AddConditionButton
+                groupNumber={groupIndex + 1}
+                onClick={() => addToGroup(group.id)}
+              />
+            ) : null}
+          </div>
+        </Fragment>
+      ))}
+      {/* One group: both adds share a row. Several: each group adds its
+          own condition, and the OR group button follows them. */}
+      <div className="flex flex-wrap items-center gap-2">
+        {framed ? null : (
+          <AddConditionButton onClick={() => addToGroup(firstGroup.id)} />
+        )}
+        <Button variant="outline" size="sm" onClick={addGroup}>
+          <PlusIcon aria-hidden="true" />
+          Add OR group
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function FilterBuilderContent({
@@ -300,221 +406,119 @@ function FilterBuilderContent({
   );
 }
 
-function NoFiltersState({ onAdd }: { onAdd: () => void }) {
-  return (
-    <div className="flex flex-col items-center justify-center py-6 text-center">
-      <FilterIcon className="size-8 text-muted-foreground/50 mb-2" />
-      <p className="text-sm text-muted-foreground mb-3">No filters applied</p>
-      <Button variant="outline" size="sm" onClick={onAdd}>
-        <PlusIcon className="size-4 mr-1" />
-        Add filter
-      </Button>
-    </div>
-  );
-}
-
-/** The word joining the rows or groups on either side of it. */
-function LogicDivider({ label }: { label: "AND" | "OR" }) {
-  return (
-    <div className="flex items-center gap-2 py-1">
-      <Separator className="flex-1" />
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <Separator className="flex-1" />
-    </div>
-  );
-}
-
 /**
- * The grouped builder: conditions in a group are joined by AND, groups by
- * OR, so a row shows when it matches every condition of any one group.
- * "And" adds a condition to its group; "Or" starts a new group. Removing a
- * group's last condition removes the group.
+ * Used as a Base UI trigger `render` target; the trigger's merged props
+ * (click handler, ARIA wiring, ref) arrive as regular props and must be
+ * forwarded to the underlying `Button` or the trigger never opens.
  */
-function FilterGroupsContent({
+function FilterTriggerButton({
+  activeCount,
+  className,
+  ...props
+}: FilterTriggerButtonProps) {
+  return (
+    <Button variant="outline" size="sm" className={className} {...props}>
+      <FilterIcon className="size-4" />
+      <span>Filters</span>
+      {activeCount > 0 && <Badge variant="secondary">{activeCount}</Badge>}
+    </Button>
+  );
+}
+
+export function FilterBuilder({
   fields,
   value,
   onChange,
-}: FilterBuilderContentProps) {
-  const groups = filterGroupsOf(value);
+  className,
+  variant = "popover",
+  align = "start",
+  allowGroups = false,
+}: FilterBuilderProps) {
+  const activeCount = countActiveFilters(value);
 
-  const commit = (next: FilterConditionGroup[]) =>
-    onChange(filterStateOfGroups(next));
+  const content = allowGroups ? (
+    <FilterGroupsContent fields={fields} value={value} onChange={onChange} />
+  ) : (
+    <FilterBuilderContent fields={fields} value={value} onChange={onChange} />
+  );
 
-  const newCondition = () => {
-    const firstField = fields[0];
-
-    return firstField ? createFilterCondition(firstField) : null;
-  };
-
-  const addToGroup = (groupId: string) => {
-    const condition = newCondition();
-
-    if (!condition) {
-      return;
-    }
-
-    commit(
-      groups.map((group) =>
-        group.id === groupId
-          ? { ...group, conditions: [...group.conditions, condition] }
-          : group,
-      ),
-    );
-  };
-
-  const addGroup = () => {
-    const condition = newCondition();
-
-    if (!condition) {
-      return;
-    }
-
-    commit([
-      ...groups,
-      { id: `group-${condition.id}`, conditions: [condition] },
-    ]);
-  };
-
-  const updateCondition = (
-    conditionId: string,
-    updates: Partial<FilterCondition>,
-  ) =>
-    commit(
-      groups.map((group) => ({
-        ...group,
-        conditions: group.conditions.map((condition) =>
-          condition.id === conditionId
-            ? { ...condition, ...updates }
-            : condition,
-        ),
-      })),
-    );
-
-  const removeCondition = (conditionId: string) =>
-    commit(
-      groups.map((group) => ({
-        ...group,
-        conditions: group.conditions.filter(
-          (condition) => condition.id !== conditionId,
-        ),
-      })),
-    );
-
-  const changeField = (conditionId: string, fieldId: string) => {
-    const field = fields.find((candidate) => candidate.id === fieldId);
-
-    if (!field) {
-      return;
-    }
-
-    const operator = field.defaultOperator ?? getDefaultOperator(field.type);
-    updateCondition(conditionId, {
-      field: fieldId,
-      operator,
-      value: getDefaultValue(field.type, operator),
-    });
-  };
-
-  if (groups.length === 0) {
-    return <NoFiltersState onAdd={addGroup} />;
+  if (variant === "inline") {
+    return <div className={className}>{content}</div>;
   }
 
-  // One group reads as a plain list; frames and the rule only appear once
-  // there is an OR between groups to explain.
-  const framed = groups.length > 1;
+  if (variant === "sheet") {
+    return (
+      <Sheet>
+        <SheetTrigger
+          render={
+            <FilterTriggerButton
+              activeCount={activeCount}
+              className={className}
+            />
+          }
+        />
+        <SheetContent side="right" className="w-full sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>Advanced Filters</SheetTitle>
+            <SheetDescription>
+              Add conditions to filter your data. Multiple conditions can be
+              combined with AND/OR logic.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">{content}</div>
+          <SheetFooter>
+            <Button
+              variant="outline"
+              onClick={() => onChange(createEmptyFilterState())}
+              disabled={activeCount === 0}
+            >
+              Clear All
+            </Button>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
+    );
+  }
 
   return (
-    <div className="space-y-2">
-      {framed ? (
-        <p className="text-xs text-muted-foreground">
-          Shows rows that match every condition in at least one group.
-        </p>
-      ) : null}
-      {groups.map((group, groupIndex) => (
-        <Fragment key={group.id}>
-          {groupIndex > 0 ? <LogicDivider label="OR" /> : null}
-          <div
-            role={framed ? "group" : undefined}
-            aria-label={
-              framed
-                ? `Condition group ${groupIndex + 1} of ${groups.length}`
-                : undefined
-            }
-            className={cn(
-              "space-y-2",
-              framed && "rounded-lg border bg-muted/30 p-3",
+    <Popover>
+      <PopoverTrigger
+        render={
+          <FilterTriggerButton
+            activeCount={activeCount}
+            className={className}
+          />
+        }
+      />
+      <PopoverContent className="w-100" align={align}>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h4 className="font-medium text-sm">Filters</h4>
+            {activeCount > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onChange(createEmptyFilterState())}
+              >
+                Clear all
+              </Button>
             )}
-          >
-            {group.conditions.map((condition, index) => (
-              <div key={condition.id}>
-                {index > 0 ? <LogicDivider label="AND" /> : null}
-                <FilterRow
-                  condition={condition}
-                  fields={fields}
-                  onFieldChange={(fieldId) =>
-                    changeField(condition.id, fieldId)
-                  }
-                  onOperatorChange={(operator) =>
-                    updateCondition(condition.id, { operator })
-                  }
-                  onValueChange={(next) =>
-                    updateCondition(condition.id, { value: next })
-                  }
-                  onRemove={() => removeCondition(condition.id)}
-                  showRemove
-                />
-              </div>
-            ))}
-            {framed ? (
-              <AddConditionButton
-                groupNumber={groupIndex + 1}
-                onClick={() => addToGroup(group.id)}
-              />
-            ) : null}
           </div>
-        </Fragment>
-      ))}
-      {/* One group: both adds share a row. Several: each group adds its
-          own condition, and the OR group button follows them. */}
-      <div className="flex flex-wrap items-center gap-2">
-        {framed ? null : (
-          <AddConditionButton onClick={() => addToGroup(groups[0]!.id)} />
-        )}
-        <Button variant="outline" size="sm" onClick={addGroup}>
-          <PlusIcon aria-hidden="true" />
-          Add OR group
-        </Button>
-      </div>
-    </div>
+          {content}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
-/**
- * Adds an AND condition to a group. In a framed group the name says which
- * group, since every group has one.
- */
-function AddConditionButton({
-  groupNumber,
-  onClick,
-}: {
-  groupNumber?: number;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      aria-label={
-        groupNumber === undefined
-          ? undefined
-          : `Add condition to group ${groupNumber}`
-      }
-      onClick={onClick}
-    >
-      <PlusIcon aria-hidden="true" />
-      Add condition
-    </Button>
-  );
+interface FilterTriggerButtonProps extends ComponentProps<typeof Button> {
+  activeCount: number;
+}
+
+interface FilterBuilderContentProps {
+  fields: FilterFieldDefinition[];
+  value: AdvancedFilterState;
+  onChange: (filter: AdvancedFilterState) => void;
 }
 
 interface ActiveFiltersProps {
@@ -524,13 +528,104 @@ interface ActiveFiltersProps {
   className?: string;
 }
 
+function getOperatorLabel(operator: FilterOperator): string {
+  const labels: Record<FilterOperator, string> = {
+    equals: "=",
+    not_equals: "≠",
+    contains: "contains",
+    not_contains: "excludes",
+    starts_with: "starts",
+    ends_with: "ends",
+    is_empty: "empty",
+    is_not_empty: "not empty",
+    gt: ">",
+    gte: "≥",
+    lt: "<",
+    lte: "≤",
+    between: "between",
+    in: "in",
+    not_in: "not in",
+    before: "before",
+    after: "after",
+    on_or_before: "≤",
+    on_or_after: "≥",
+    is_true: "is true",
+    is_false: "is false",
+  };
+
+  return labels[operator] ?? operator;
+}
+
+function formatFilterValue(
+  value: FilterValue,
+  field: FilterFieldDefinition,
+  localeFormat: LocaleFormatters,
+): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return "none";
+    }
+
+    if (field.options) {
+      const labels = value
+        .map((v) => field.options?.find((o) => o.value === v)?.label ?? v)
+        .slice(0, 2);
+
+      if (value.length > 2) {
+        return `${labels.join(", ")} +${value.length - 2}`;
+      }
+
+      return labels.join(", ");
+    }
+
+    return (
+      value.slice(0, 2).join(", ") +
+      (value.length > 2 ? ` +${value.length - 2}` : "")
+    );
+  }
+
+  if (isFilterDateRange(value)) {
+    const from = value.from ? localeFormat.formatDate(value.from) : "...";
+    const to = value.to ? localeFormat.formatDate(value.to) : "...";
+
+    return `${from} - ${to}`;
+  }
+
+  if (isFilterNumberRange(value)) {
+    const min = value.min ?? "...";
+    const max = value.max ?? "...";
+
+    return `${min} - ${max}`;
+  }
+
+  if (value instanceof Date) {
+    return localeFormat.formatDate(value);
+  }
+
+  if (value === true || value === false) {
+    return value ? "Yes" : "No";
+  }
+
+  if (field.type === "select" && field.options) {
+    const option = field.options.find((o) => o.value === value);
+
+    return option?.label ?? String(value);
+  }
+
+  return String(value);
+}
+
 export function ActiveFilters({
   fields,
   value,
   onChange,
   className,
 }: ActiveFiltersProps) {
-  const { formatDate } = useLocaleFormat();
+  const localeFormat = useLocaleFormat();
 
   const removeCondition = useCallback(
     (conditionId: string) => {
@@ -570,7 +665,9 @@ export function ActiveFilters({
             <span className="text-muted-foreground mx-1">
               {getOperatorLabel(condition.operator)}
             </span>
-            <span>{formatFilterValue(condition.value, field, formatDate)}</span>
+            <span>
+              {formatFilterValue(condition.value, field, localeFormat)}
+            </span>
             <Button
               type="button"
               variant="ghost"
@@ -591,97 +688,4 @@ export function ActiveFilters({
       )}
     </div>
   );
-}
-
-function getOperatorLabel(operator: FilterOperator): string {
-  const labels: Record<FilterOperator, string> = {
-    equals: "=",
-    not_equals: "≠",
-    contains: "contains",
-    not_contains: "excludes",
-    starts_with: "starts",
-    ends_with: "ends",
-    is_empty: "empty",
-    is_not_empty: "not empty",
-    gt: ">",
-    gte: "≥",
-    lt: "<",
-    lte: "≤",
-    between: "between",
-    in: "in",
-    not_in: "not in",
-    before: "before",
-    after: "after",
-    on_or_before: "≤",
-    on_or_after: "≥",
-    is_true: "is true",
-    is_false: "is false",
-  };
-
-  return labels[operator] ?? operator;
-}
-
-function formatFilterValue(
-  value: FilterValue,
-  field: FilterFieldDefinition,
-  formatDate: LocaleFormatters["formatDate"],
-): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) {
-      return "none";
-    }
-
-    if (field.options) {
-      const labels = value
-        .map((v) => field.options?.find((o) => o.value === v)?.label ?? v)
-        .slice(0, 2);
-
-      if (value.length > 2) {
-        return `${labels.join(", ")} +${value.length - 2}`;
-      }
-
-      return labels.join(", ");
-    }
-
-    return (
-      value.slice(0, 2).join(", ") +
-      (value.length > 2 ? ` +${value.length - 2}` : "")
-    );
-  }
-
-  if (typeof value === "object") {
-    if ("from" in value && "to" in value) {
-      const from = value.from ? formatDate(value.from) : "...";
-      const to = value.to ? formatDate(value.to) : "...";
-
-      return `${from} - ${to}`;
-    }
-
-    if ("min" in value && "max" in value) {
-      const min = value.min === null ? "..." : value.min;
-      const max = value.max === null ? "..." : value.max;
-
-      return `${min} - ${max}`;
-    }
-  }
-
-  if (value instanceof Date) {
-    return formatDate(value);
-  }
-
-  if (typeof value === "boolean") {
-    return value ? "Yes" : "No";
-  }
-
-  if (field.type === "select" && field.options) {
-    const option = field.options.find((o) => o.value === value);
-
-    return option?.label ?? String(value);
-  }
-
-  return String(value);
 }

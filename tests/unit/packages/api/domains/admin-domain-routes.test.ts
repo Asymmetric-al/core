@@ -4,7 +4,6 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
-const TENANT_B = "00000000-0000-4000-8000-0000000000b2";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
 const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
 const USER_A = "00000000-0000-4000-9000-000000000001";

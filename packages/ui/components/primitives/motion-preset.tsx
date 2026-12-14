@@ -17,7 +17,33 @@ import type {
 import { transitionStandard } from "@asym/lib/motion-presets";
 import * as React from "react";
 
-type MotionComponent = keyof typeof m;
+type MotionComponent =
+  | "article"
+  | "aside"
+  | "div"
+  | "footer"
+  | "header"
+  | "main"
+  | "nav"
+  | "p"
+  | "section"
+  | "span";
+
+const MOTION_PRESET_ELEMENTS: Record<
+  MotionComponent,
+  React.ComponentType<HTMLMotionProps<"div">>
+> = {
+  article: m.article,
+  aside: m.aside,
+  div: m.div,
+  footer: m.footer,
+  header: m.header,
+  main: m.main,
+  nav: m.nav,
+  p: m.p,
+  section: m.section,
+  span: m.span,
+};
 
 interface MotionPresetProps {
   children?: React.ReactNode;
@@ -48,11 +74,6 @@ interface MotionPresetProps {
   >;
   ref?: React.Ref<HTMLDivElement | null>;
 }
-
-const motionComponents = m as unknown as Record<
-  MotionComponent,
-  React.ComponentType<HTMLMotionProps<"div">>
->;
 
 const EMPTY_MOTION_PROPS: MotionPresetProps["motionProps"] = {};
 
@@ -121,19 +142,16 @@ function buildMotionPresetVariants({
   slide,
   fade,
   zoom,
-}: Pick<MotionPresetProps, "blur" | "slide" | "fade" | "zoom">): {
-  hidden: Variant;
-  visible: Variant;
-} {
+}: Pick<MotionPresetProps, "blur" | "slide" | "fade" | "zoom">) {
   const hiddenVariant: Variant = {};
   const visibleVariant: Variant = {};
 
-  if (blur) {
+  if (blur !== undefined && blur !== false && blur !== "") {
     hiddenVariant.filter = blur === true ? "blur(10px)" : `blur(${blur})`;
     visibleVariant.filter = "blur(0px)";
   }
 
-  if (slide) {
+  if (slide !== undefined && slide !== false) {
     const offset = slide === true ? 100 : (slide.offset ?? 100);
     const direction = slide === true ? "left" : (slide.direction ?? "left");
     const axis = motionSlideAxis(direction);
@@ -142,12 +160,12 @@ function buildMotionPresetVariants({
     visibleVariant[axis] = 0;
   }
 
-  if (fade) {
+  if (fade !== undefined && fade !== false) {
     hiddenVariant.opacity = fade === true ? 0 : (fade.initialOpacity ?? 0);
     visibleVariant.opacity = fade === true ? 1 : (fade.opacity ?? 1);
   }
 
-  if (zoom) {
+  if (zoom !== undefined && zoom !== false) {
     hiddenVariant.scale = zoom === true ? 0.5 : (zoom.initialScale ?? 0.5);
     visibleVariant.scale = zoom === true ? 1 : (zoom.scale ?? 1);
   }
@@ -186,7 +204,7 @@ function MotionPreset({
 
   const isInView = !inView || inViewResult;
   const variants = buildMotionPresetVariants({ blur, slide, fade, zoom });
-  const MotionComponent = motionComponents[component] || m.div;
+  const MotionComponent = MOTION_PRESET_ELEMENTS[component];
 
   const effectiveTransition = mergeTransition(
     transition,

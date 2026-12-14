@@ -10,6 +10,8 @@ import {
   TableRow,
 } from "@asym/ui/components/shadcn/table";
 
+import { isEmptyNode } from "../../lib/react-node";
+
 import type { ReactNode } from "react";
 
 export interface NotificationChannel {
@@ -38,7 +40,7 @@ export function NotificationPreferencesMatrix({
 }: NotificationPreferencesMatrixProps) {
   return (
     <Table>
-      {caption ? <TableCaption>{caption}</TableCaption> : null}
+      {isEmptyNode(caption) ? null : <TableCaption>{caption}</TableCaption>}
       <TableHeader>
         <TableRow>
           <TableHead scope="col">Notification</TableHead>
@@ -57,14 +59,16 @@ export function NotificationPreferencesMatrix({
               className="px-2 py-3 text-left align-middle font-normal"
             >
               <div className="flex min-w-40 max-w-sm items-start gap-3 whitespace-normal">
-                {row.icon ? <span className="shrink-0">{row.icon}</span> : null}
+                {isEmptyNode(row.icon) ? null : (
+                  <span className="shrink-0">{row.icon}</span>
+                )}
                 <div className="min-w-0 space-y-1">
                   <div className="font-medium">{row.title}</div>
-                  {row.description ? (
+                  {isEmptyNode(row.description) ? null : (
                     <div className="text-muted-foreground text-sm">
                       {row.description}
                     </div>
-                  ) : null}
+                  )}
                 </div>
               </div>
             </th>

@@ -85,7 +85,7 @@ afterEach(() => {
 describe("DataTable devtoolsKey", () => {
   it("renders rows when a devtoolsKey is provided", () => {
     render(
-      <DataTable<Person, unknown>
+      <DataTable<Person>
         columns={columns}
         data={people}
         getRowId={(row) => row.id}
@@ -100,7 +100,7 @@ describe("DataTable devtoolsKey", () => {
 
   it("renders rows without a devtoolsKey", () => {
     render(
-      <DataTable<Person, unknown>
+      <DataTable<Person>
         columns={columns}
         data={people}
         getRowId={(row) => row.id}

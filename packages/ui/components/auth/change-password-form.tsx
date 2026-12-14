@@ -5,6 +5,8 @@ import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { CircleCheck } from "lucide-react";
 import * as React from "react";
 
+import { hasCodeText, hasErrorText, isOkBody } from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import { cn } from "../../lib/utils";
 import { LabeledField } from "../primitives/labeled-field";
 import { Button } from "../shadcn/button";
@@ -48,12 +50,12 @@ const SAVE_FALLBACK =
 const NOT_CHANGED =
   "Your password wasn’t changed. Reload the page and try again.";
 
-const FIELD_REFUSALS: Record<string, Field> = {
-  CURRENT_PASSWORD_REFUSED: "current",
-  CURRENT_PASSWORD_REQUIRED: "current",
-  PASSWORD_UNCHANGED: "next",
-  PASSWORD_TOO_SHORT: "next",
-};
+const FIELD_REFUSALS = new Map<string, Field>([
+  ["CURRENT_PASSWORD_REFUSED", "current"],
+  ["CURRENT_PASSWORD_REQUIRED", "current"],
+  ["PASSWORD_UNCHANGED", "next"],
+  ["PASSWORD_TOO_SHORT", "next"],
+]);
 
 type Outcome =
   | { kind: "saved" }
@@ -71,32 +73,24 @@ async function changePasswordThroughCore(
       body: JSON.stringify({ currentPassword, newPassword }),
     });
 
-    const { ok, status, body } = await readJsonBody<{
-      ok?: boolean;
-      code?: unknown;
-      error?: unknown;
-    }>(response);
+    const { ok, status, body } = await readJsonBody<unknown>(response);
 
-    if (ok && body?.ok === true) {
+    if (ok && isOkBody(body)) {
       return { kind: "saved" };
     }
 
-    if (
-      typeof body?.code !== "string" ||
-      typeof body.error !== "string" ||
-      !body.error.trim()
-    ) {
+    if (!hasCodeText(body) || !hasErrorText(body) || !body.error.trim()) {
       return {
         kind: "form",
         message: status >= 400 && status < 500 ? NOT_CHANGED : SAVE_FALLBACK,
       };
     }
 
-    const field = FIELD_REFUSALS[body.code];
+    const field = FIELD_REFUSALS.get(body.code);
 
-    return field
-      ? { kind: "field", field, message: body.error }
-      : { kind: "form", message: body.error };
+    return field === undefined
+      ? { kind: "form", message: body.error }
+      : { kind: "field", field, message: body.error };
   } catch {
     return { kind: "form", message: SAVE_FALLBACK };
   }
@@ -145,7 +139,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
     }
   }, [isSaving]);
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (isSaving) {
@@ -206,7 +200,9 @@ export function ChangePasswordForm({ className }: { className?: string }) {
       noValidate
       tabIndex={-1}
       aria-label="Change password"
-      onSubmit={handleSubmit}
+      onSubmit={(event) => {
+        runDetached(handleSubmit(event));
+      }}
       className={cn("outline-none", className)}
     >
       <div className="grid gap-4">

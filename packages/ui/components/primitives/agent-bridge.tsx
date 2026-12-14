@@ -2,6 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
+import { runDetached } from "../../lib/detached";
+import { isCallable } from "../../lib/guards";
+
 import type {
   AgentAction,
   createAgent,
@@ -97,25 +100,32 @@ async function decide(
   }
 
   try {
-    return (await confirm(request.confirm, { request, signal })) === true;
+    return await confirm(request.confirm, { request, signal });
   } catch {
     return false;
   }
 }
 
-function load(state: BridgeState): Promise<Loaded> {
-  return (state.loaded ??= import("@ui-sdk/react/agent").then(
-    ({ createAgent, registerTools }) => ({
-      agent: createAgent({
-        allow: (request, { signal }) => decide(state, request, signal),
-      }),
-      registerTools,
+async function importAgent(state: BridgeState): Promise<Loaded> {
+  let agentModule: typeof import("@ui-sdk/react/agent");
+
+  try {
+    agentModule = await import("@ui-sdk/react/agent");
+  } catch (error) {
+    state.loaded = undefined;
+    throw error;
+  }
+
+  return {
+    agent: agentModule.createAgent({
+      allow: (request, { signal }) => decide(state, request, signal),
     }),
-    (error: unknown) => {
-      state.loaded = undefined;
-      throw error;
-    },
-  ));
+    registerTools: agentModule.registerTools,
+  };
+}
+
+function load(state: BridgeState): Promise<Loaded> {
+  return (state.loaded ??= importAgent(state));
 }
 
 /** Resolves to the document's one bridge, loading UI SDK's agent entry on first call. Rejects outside the browser. */
@@ -133,7 +143,31 @@ function hasWebMcp() {
     modelContext?: { registerTool?: unknown };
   };
 
-  return typeof modelContext?.registerTool === "function";
+  return isCallable(modelContext?.registerTool);
+}
+
+async function registerBridgeTools(state: BridgeState) {
+  let loaded: Loaded;
+
+  try {
+    loaded = await load(state);
+  } catch {
+    state.registering = false;
+
+    return;
+  }
+
+  state.registering = false;
+
+  if (state.grants.size === 0 || state.unregisterTools) {
+    return;
+  }
+
+  // The agent's own `allow` has already run `decide`, confirm included;
+  // this re-checks the allowlist without asking the person twice.
+  state.unregisterTools = loaded.registerTools(loaded.agent, {
+    allow: (request) => grantsFor(state, request).length > 0,
+  });
 }
 
 function syncTools(state: BridgeState) {
@@ -149,24 +183,7 @@ function syncTools(state: BridgeState) {
   }
 
   state.registering = true;
-  load(state).then(
-    ({ agent, registerTools }) => {
-      state.registering = false;
-
-      if (state.grants.size === 0 || state.unregisterTools) {
-        return;
-      }
-
-      // The agent's own `allow` has already run `decide`, confirm included;
-      // this re-checks the allowlist without asking the person twice.
-      state.unregisterTools = registerTools(agent, {
-        allow: (request) => grantsFor(state, request).length > 0,
-      });
-    },
-    () => {
-      state.registering = false;
-    },
-  );
+  runDetached(registerBridgeTools(state));
 }
 
 function mountGrant(grant: Grant) {

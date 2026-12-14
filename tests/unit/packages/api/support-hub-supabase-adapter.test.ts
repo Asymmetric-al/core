@@ -206,11 +206,7 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       const qbMessages = createQueryMock({ data: [messageRow], error: null });
       const qbAttachments = createQueryMock({ data: [], error: null });
 
-      let callCount = 0;
-
       const fromSpy = vi.fn().mockImplementation((table: string) => {
-        callCount++;
-
         if (table === "support_messages") {
           return qbMessages;
         }
@@ -235,23 +231,6 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
   });
 
   describe("conversations.list", () => {
-    /**
-     * Build a minimal from-spy that returns empty data for all tables except
-     * support_conversations, where it returns `conversationRows`.
-     */
-    function buildListFromSpy(
-      conversationRows: unknown[],
-    ): ReturnType<typeof vi.fn> {
-      return vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          return createQueryMock({ data: conversationRows, error: null });
-        }
-
-        // Labels, agents, teams, conversation_labels — return empty.
-        return createQueryMock({ data: [], error: null });
-      });
-    }
-
     it("applies eq('status', ...) when status is not 'all'", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
 

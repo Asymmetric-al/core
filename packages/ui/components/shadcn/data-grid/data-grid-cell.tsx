@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import type { LocaleFormatters } from "@asym/lib/hooks/use-locale-format";
 import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
@@ -15,17 +16,24 @@ import {
   SelectValue,
 } from "../select";
 
-import type { DataGridCellType, DataGridColumnOption } from "./types";
+import { isNumeric } from "../../../lib/guards";
+import { isFalsyRowFieldValue, rowFieldText } from "../data-table/row-field";
+
+import type {
+  DataGridCellType,
+  DataGridCellValue,
+  DataGridColumnOption,
+} from "./types";
 
 interface DataGridCellProps {
   label: string;
-  value: unknown;
+  value: DataGridCellValue;
   cellType: DataGridCellType;
   isEditing: boolean;
   isSelected: boolean;
   options?: DataGridColumnOption[];
   placeholder?: string;
-  onChange: (value: unknown) => void;
+  onChange: (value: DataGridCellValue) => void;
   onStartEdit: () => void;
   onEndEdit: () => void;
   className?: string;
@@ -33,18 +41,18 @@ interface DataGridCellProps {
 
 function formatDataGridDisplayValue(
   cellType: DataGridCellType,
-  value: unknown,
-  formatDate: (value: string) => string,
+  value: DataGridCellValue,
+  localeFormat: LocaleFormatters,
 ): string {
   switch (cellType) {
     case "number": {
-      return typeof value === "number"
-        ? value.toLocaleString()
-        : String(value ?? "");
+      return isNumeric(value) ? value.toLocaleString() : rowFieldText(value);
     }
 
     case "date": {
-      return value ? formatDate(String(value)) : String(value ?? "");
+      return isFalsyRowFieldValue(value)
+        ? rowFieldText(value)
+        : localeFormat.formatDate(rowFieldText(value));
     }
 
     case "text":
@@ -52,7 +60,7 @@ function formatDataGridDisplayValue(
     case "checkbox":
     case "file":
     case "readonly": {
-      return String(value ?? "");
+      return rowFieldText(value);
     }
 
     default: {
@@ -95,12 +103,12 @@ function DataGridReadonlyCell({
   value,
   className,
 }: {
-  value: unknown;
+  value: DataGridCellValue;
   className: string;
 }) {
   return (
     <div className={cn(className, "cursor-default select-none")}>
-      {String(value ?? "")}
+      {rowFieldText(value)}
     </div>
   );
 }
@@ -112,8 +120,8 @@ function DataGridCheckboxCell({
   className,
 }: {
   label: string;
-  value: unknown;
-  onChange: (value: unknown) => void;
+  value: DataGridCellValue;
+  onChange: (value: DataGridCellValue) => void;
   className: string;
 }) {
   return (
@@ -139,11 +147,11 @@ function DataGridSelectCell({
   className,
 }: {
   label: string;
-  value: unknown;
+  value: DataGridCellValue;
   options: DataGridColumnOption[];
   placeholder?: string;
   isEditing: boolean;
-  onChange: (value: unknown) => void;
+  onChange: (value: DataGridCellValue) => void;
   onStartEdit: () => void;
   onEndEdit: () => void;
   className: string;
@@ -153,11 +161,12 @@ function DataGridSelectCell({
 
     return (
       <div
+        role="presentation"
         className={cn(className, "block cursor-pointer text-left")}
         onClick={onStartEdit}
         onDoubleClick={onStartEdit}
       >
-        {selectedOption?.label ?? String(value ?? "")}
+        {selectedOption?.label ?? rowFieldText(value)}
       </div>
     );
   }
@@ -168,7 +177,7 @@ function DataGridSelectCell({
         value: option.value,
         label: option.label,
       }))}
-      value={String(value ?? "")}
+      value={rowFieldText(value)}
       onValueChange={(val) => {
         if (val === null) {
           return;
@@ -178,7 +187,11 @@ function DataGridSelectCell({
         onEndEdit();
       }}
       open={isEditing}
-      onOpenChange={(open) => !open && onEndEdit()}
+      onOpenChange={(open) => {
+        if (!open) {
+          onEndEdit();
+        }
+      }}
     >
       <SelectTrigger
         aria-label={label}
@@ -208,21 +221,22 @@ function DataGridDisplayCell({
   onStartEdit,
   className,
 }: {
-  value: unknown;
+  value: DataGridCellValue;
   cellType: DataGridCellType;
   isSelected: boolean;
   onStartEdit: () => void;
   className: string;
 }) {
-  const { formatDate } = useLocaleFormat();
+  const localeFormat = useLocaleFormat();
 
   return (
     <div
+      role="presentation"
       className={cn(className, "block cursor-cell truncate text-left")}
       onDoubleClick={onStartEdit}
       onClick={isSelected ? onStartEdit : undefined}
     >
-      {formatDataGridDisplayValue(cellType, value, formatDate)}
+      {formatDataGridDisplayValue(cellType, value, localeFormat)}
     </div>
   );
 }
@@ -237,10 +251,10 @@ function DataGridEditingInput({
   className,
 }: {
   label: string;
-  value: unknown;
+  value: DataGridCellValue;
   cellType: DataGridCellType;
   placeholder?: string;
-  onChange: (value: unknown) => void;
+  onChange: (value: DataGridCellValue) => void;
   onEndEdit: () => void;
   className: string;
 }) {
@@ -268,11 +282,11 @@ function DataGridEditingInput({
       aria-label={label}
       ref={inputRef}
       type={dataGridInputType(cellType)}
-      value={String(value ?? "")}
+      value={rowFieldText(value)}
       onChange={(e) => {
         const newValue =
           cellType === "number"
-            ? parseFloat(e.target.value) || 0
+            ? Number.parseFloat(e.target.value) || 0
             : e.target.value;
 
         onChange(newValue);
