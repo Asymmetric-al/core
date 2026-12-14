@@ -21,6 +21,7 @@ import { Send, UserRound } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
+import { runDetached } from "../../lib/detached";
 import { Avatar, AvatarFallback, AvatarImage } from "../shadcn/avatar";
 import { Button } from "../shadcn/button";
 import {
@@ -186,7 +187,7 @@ export function CommentsDialog({
 
       if (result.persisted) {
         // Replace the optimistic row with the server's copy.
-        void queryClient.invalidateQueries({ queryKey });
+        runDetached(queryClient.invalidateQueries({ queryKey }));
       }
       // persisted:false (read-only demo): keep the optimistic comment.
     },
@@ -240,6 +241,83 @@ export function CommentsDialog({
     addComment.mutate(trimmed);
   };
 
+  let commentsBody: React.ReactNode;
+
+  if (isLoading) {
+    commentsBody = (
+      <div className="flex justify-center py-8">
+        <Spinner />
+      </div>
+    );
+  } else if (isError) {
+    commentsBody = (
+      <div className="flex flex-col items-center gap-3 py-8 text-center">
+        <p role="alert" className="text-sm text-foreground">
+          Couldn&apos;t load comments. Please try again.
+        </p>
+        <Button
+          ref={retryRef}
+          variant="outline"
+          disabled={isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            retrying.current = true;
+            runDetached(refetch());
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (comments.length === 0) {
+    commentsBody = (
+      <p className="py-8 text-center text-sm text-muted-foreground">
+        {canComment
+          ? "No comments yet. Be the first to comment!"
+          : "No comments yet."}
+      </p>
+    );
+  } else {
+    commentsBody = (
+      <div className="space-y-4">
+        {comments.map((comment) => (
+          <div key={comment.id} className="flex gap-3">
+            <Avatar className="size-8">
+              {comment.user?.avatar_url && (
+                <AvatarImage
+                  src={
+                    custodyImageSource(comment.user.avatar_url) ??
+                    comment.user.avatar_url
+                  }
+                />
+              )}
+              <AvatarFallback>
+                {commentInitials(comment) ?? (
+                  <UserRound aria-hidden className="size-4" />
+                )}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1">
+              <p className="text-sm">
+                <span className="font-semibold">
+                  {commentAuthorName(comment)}
+                </span>{" "}
+                {comment.content}
+              </p>
+              {comment.created_at && (
+                <p className="text-xs text-muted-foreground">
+                  {formatDistanceToNow(new Date(comment.created_at), {
+                    addSuffix: true,
+                  })}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
@@ -250,74 +328,7 @@ export function CommentsDialog({
             </DialogTitle>
           </DialogHeader>
 
-          <ScrollArea className="flex-1 pr-4">
-            {isLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner />
-              </div>
-            ) : isError ? (
-              <div className="flex flex-col items-center gap-3 py-8 text-center">
-                <p role="alert" className="text-sm text-foreground">
-                  Couldn&apos;t load comments. Please try again.
-                </p>
-                <Button
-                  ref={retryRef}
-                  variant="outline"
-                  disabled={isFetching}
-                  focusableWhenDisabled
-                  onClick={() => {
-                    retrying.current = true;
-                    void refetch();
-                  }}
-                >
-                  Try again
-                </Button>
-              </div>
-            ) : comments.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                {canComment
-                  ? "No comments yet. Be the first to comment!"
-                  : "No comments yet."}
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {comments.map((comment) => (
-                  <div key={comment.id} className="flex gap-3">
-                    <Avatar className="size-8">
-                      {comment.user?.avatar_url && (
-                        <AvatarImage
-                          src={
-                            custodyImageSource(comment.user.avatar_url) ??
-                            comment.user.avatar_url
-                          }
-                        />
-                      )}
-                      <AvatarFallback>
-                        {commentInitials(comment) ?? (
-                          <UserRound aria-hidden className="size-4" />
-                        )}
-                      </AvatarFallback>
-                    </Avatar>
-                    <div className="flex-1">
-                      <p className="text-sm">
-                        <span className="font-semibold">
-                          {commentAuthorName(comment)}
-                        </span>{" "}
-                        {comment.content}
-                      </p>
-                      {comment.created_at && (
-                        <p className="text-xs text-muted-foreground">
-                          {formatDistanceToNow(new Date(comment.created_at), {
-                            addSuffix: true,
-                          })}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
+          <ScrollArea className="flex-1 pr-4">{commentsBody}</ScrollArea>
 
           {canComment ? (
             <>
