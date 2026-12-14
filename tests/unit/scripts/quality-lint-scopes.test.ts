@@ -1255,7 +1255,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 3 rules RS-ui cleared from pending.json (VR-4)",
+    "enforces the 4 rules RS-ui cleared from pending.json (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1285,6 +1285,13 @@ describe("lint scopes through the real root config", () => {
           fail: "export function Title() {\n  return <h2 />;\n}\n",
           clean: "export function Title() {\n  return <h2>Partners</h2>;\n}\n",
         },
+        {
+          rule: "typescript/no-generated-empty-object-type",
+          file: "packages/probe/generated-empty-object.ts",
+          fail: 'export type Empty = Omit<{ id: string }, "id">;\n',
+          clean:
+            'export type Named = Pick<{ id: string; count: number }, "id">;\n',
+        },
       ];
 
       const run = (mode: "fail" | "clean") => {
@@ -1296,7 +1303,7 @@ describe("lint scopes through the real root config", () => {
         }
 
         const result = invoke(
-          ["--format", "json", ...seeds.map((item) => item.file)],
+          ["--typed", "--format", "json", ...seeds.map((item) => item.file)],
           directory,
           launcher,
         );
@@ -1315,7 +1322,7 @@ describe("lint scopes through the real root config", () => {
         })),
       ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
       expect(failed.status).toBe(1);
-      expect(run("clean")).toEqual({ status: 0, files: 3, findings: [] });
+      expect(run("clean")).toEqual({ status: 0, files: 4, findings: [] });
     },
     timeout,
   );

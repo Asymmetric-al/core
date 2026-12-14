@@ -1140,11 +1140,6 @@
     "count": 61
   },
   {
-    "rule": "typescript/no-generated-empty-object-type",
-    "task": "RS-typescript",
-    "count": 3
-  },
-  {
     "rule": "typescript/no-implied-eval",
     "workspace": "tests",
     "task": "RS-tests",
