@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "15078a56f90d8acca3958eddc122c300c3449717",
+  "revision": "a77b5e042f4ad436f5e0c9563884a1e53579f7f3",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -130,12 +130,6 @@
     },
     {
       "rule": "anti-slop/no-conditional-empty-object-spread",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "anti-slop/no-conditional-empty-object-spread",
       "workspace": "tests",
       "scope": "tests",
       "count": 197
@@ -175,12 +169,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 24
-    },
-    {
-      "rule": "anti-slop/no-known-value-widening",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "anti-slop/no-known-value-widening",
@@ -292,12 +280,6 @@
     },
     {
       "rule": "anti-slop/no-runtime-typeof",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 54
-    },
-    {
-      "rule": "anti-slop/no-runtime-typeof",
       "workspace": "tests",
       "scope": "tests",
       "count": 508
@@ -349,12 +331,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 27
-    },
-    {
-      "rule": "anti-slop/no-unknown-parameters",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 15
     },
     {
       "rule": "anti-slop/no-unknown-parameters",
@@ -448,12 +424,6 @@
     },
     {
       "rule": "anti-slop/no-unsafe-dictionary-type",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 7
-    },
-    {
-      "rule": "anti-slop/no-unsafe-dictionary-type",
       "workspace": "packages/ui",
       "scope": "product",
       "count": 9
@@ -485,12 +455,6 @@
     {
       "rule": "eslint/default-case",
       "workspace": "packages/auth",
-      "scope": "product",
-      "count": 3
-    },
-    {
-      "rule": "eslint/default-case",
-      "workspace": "packages/eve-runtime",
       "scope": "product",
       "count": 3
     },
@@ -772,12 +736,6 @@
     },
     {
       "rule": "eslint/no-nested-ternary",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 3
-    },
-    {
-      "rule": "eslint/no-nested-ternary",
       "workspace": "tests",
       "scope": "tests",
       "count": 244
@@ -979,12 +937,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 8
-    },
-    {
-      "rule": "eslint/no-use-before-define",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "eslint/no-use-before-define",
@@ -1696,12 +1648,6 @@
     },
     {
       "rule": "typescript/consistent-return",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 3
-    },
-    {
-      "rule": "typescript/consistent-return",
       "workspace": "tests",
       "scope": "tests",
       "count": 10
@@ -1732,12 +1678,6 @@
     },
     {
       "rule": "typescript/method-signature-style",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "typescript/method-signature-style",
       "workspace": "tests",
       "scope": "tests",
       "count": 95
@@ -1765,12 +1705,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 3
-    },
-    {
-      "rule": "typescript/no-base-to-string",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "typescript/no-base-to-string",
@@ -1831,12 +1765,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 2
-    },
-    {
-      "rule": "typescript/no-deprecated",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "typescript/no-deprecated",
@@ -1990,12 +1918,6 @@
     },
     {
       "rule": "typescript/no-non-null-assertion",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
       "count": 8468
@@ -2083,12 +2005,6 @@
       "workspace": "packages/database",
       "scope": "product",
       "count": 6
-    },
-    {
-      "rule": "typescript/no-unnecessary-type-assertion",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
@@ -2296,12 +2212,6 @@
     },
     {
       "rule": "typescript/no-unsafe-member-access",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unsafe-member-access",
       "workspace": "tests",
       "scope": "tests",
       "count": 5043
@@ -2374,12 +2284,6 @@
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 10
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "packages/lib",
       "scope": "product",
       "count": 3
@@ -2394,7 +2298,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6096
+      "count": 6097
     },
     {
       "rule": "typescript/no-useless-default-assignment",
@@ -2443,12 +2347,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 7
-    },
-    {
-      "rule": "typescript/parameter-properties",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "typescript/parameter-properties",
@@ -2614,12 +2512,6 @@
     },
     {
       "rule": "typescript/strict-boolean-expressions",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 24
-    },
-    {
-      "rule": "typescript/strict-boolean-expressions",
       "workspace": "tests",
       "scope": "tests",
       "count": 462
@@ -2692,12 +2584,6 @@
     },
     {
       "rule": "typescript/unbound-method",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 2
-    },
-    {
-      "rule": "typescript/unbound-method",
       "workspace": "tests",
       "scope": "tests",
       "count": 141
@@ -2737,12 +2623,6 @@
       "workspace": "packages/api",
       "scope": "tests",
       "count": 2
-    },
-    {
-      "rule": "unicorn/custom-error-definition",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
     },
     {
       "rule": "unicorn/custom-error-definition",
@@ -2974,12 +2854,6 @@
     },
     {
       "rule": "unicorn/no-useless-spread",
-      "workspace": "packages/eve-runtime",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/no-useless-spread",
       "workspace": "tests",
       "scope": "tests",
       "count": 82
@@ -3029,12 +2903,6 @@
     {
       "rule": "unicorn/no-useless-undefined",
       "workspace": "packages/database",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/no-useless-undefined",
-      "workspace": "packages/eve-runtime",
       "scope": "product",
       "count": 1
     },
@@ -3365,12 +3233,6 @@
     {
       "rule": "unicorn/prefer-type-error",
       "workspace": "packages/database",
-      "scope": "product",
-      "count": 1
-    },
-    {
-      "rule": "unicorn/prefer-type-error",
-      "workspace": "packages/eve-runtime",
       "scope": "product",
       "count": 1
     },
