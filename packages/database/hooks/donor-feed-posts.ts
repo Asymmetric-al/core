@@ -295,10 +295,10 @@ export function postCategory(post: DonorFeedPost): string | undefined {
 }
 
 const richTextNodeSchema = z.object({
-  type: z.string().optional(),
-  text: z.string().optional(),
+  type: z.string().nullish(),
+  text: z.string().nullish(),
   get content() {
-    return z.array(richTextNodeSchema).optional();
+    return z.array(richTextNodeSchema).nullish();
   },
 });
 
