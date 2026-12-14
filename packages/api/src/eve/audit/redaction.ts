@@ -170,6 +170,11 @@ function redactEveValue(
   return redacted;
 }
 
+export function redactEveAuditValue(value: string, depth?: number): string;
+export function redactEveAuditValue(
+  value: EveAuditJsonValue,
+  depth?: number,
+): Json;
 export function redactEveAuditValue(value: EveAuditJsonValue, depth = 0): Json {
   return redactEveValue(value, depth, false, false);
 }

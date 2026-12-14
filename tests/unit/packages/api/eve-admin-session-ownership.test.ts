@@ -71,7 +71,9 @@ function readClient(row: ReturnType<typeof ownershipRow> | null) {
   const select = vi.fn().mockReturnValue({ eq });
 
   return {
-    client: { from: vi.fn().mockReturnValue({ select }) },
+    client: {
+      from: vi.fn().mockReturnValue({ select }),
+    } as unknown as AdminSupabaseClient,
     eq,
   };
 }
@@ -388,7 +390,7 @@ describe("Eve admin auth and session ownership", () => {
       assertEveSessionOwnership({
         identity: adminIdentity(),
         sessionId: "session-owned",
-        supabaseAdmin: client as unknown as AdminSupabaseClient,
+        supabaseAdmin: client,
       }),
     ).resolves.toBeUndefined();
     expect(eq).toHaveBeenCalledWith("session_id", "session-owned");
@@ -408,7 +410,7 @@ describe("Eve admin auth and session ownership", () => {
       assertEveSessionOwnership({
         identity: adminIdentity(),
         sessionId: "session-owned",
-        supabaseAdmin: client as unknown as AdminSupabaseClient,
+        supabaseAdmin: client,
       }),
     ).rejects.toMatchObject({ status: 403 });
   });
@@ -421,8 +423,8 @@ describe("Eve admin auth and session ownership", () => {
     await expect(
       loadEveSessionOwnership({
         sessionId: "session-owned",
-        supabaseAdmin: client as unknown as AdminSupabaseClient,
+        supabaseAdmin: client,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/identity_mode|invalid/iu);
   });
 });

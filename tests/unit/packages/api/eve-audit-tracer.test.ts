@@ -151,22 +151,18 @@ describe("Eve audit tracer", () => {
     const shaped = "12345678-1234-1234-1234-123456789012";
     const unversioned = "12345678-1234-9234-8234-123456789012";
 
-    const redacted = String(
-      redactEveAuditValue(`call ${shaped} or ${unversioned}`),
-    );
+    const redacted = redactEveAuditValue(`call ${shaped} or ${unversioned}`);
 
     expect(redacted).not.toContain(shaped);
     expect(redacted).not.toContain(unversioned);
-    expect(
-      String(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")),
-    ).toBe("42b80fab-1a22-4096-9962-f76546e2dce9");
+    expect(redactEveAuditValue("42b80fab-1a22-4096-9962-f76546e2dce9")).toBe(
+      "42b80fab-1a22-4096-9962-f76546e2dce9",
+    );
   });
 
   it("AL-2681 late finding 1: a number in the identifier's shape that is no identifier is redacted alone, so a phone number beside it is still redacted whole", () => {
-    const redacted = String(
-      redactEveAuditValue(
-        "abcdefab-cdef-0abc-0abc-123456789012 555-123-4567, then 42b80fab-1a22-4096-9962-f76546e2dce9 555-123-4568",
-      ),
+    const redacted = redactEveAuditValue(
+      "abcdefab-cdef-0abc-0abc-123456789012 555-123-4567, then 42b80fab-1a22-4096-9962-f76546e2dce9 555-123-4568",
     );
 
     expect(redacted).not.toContain("123456789012");
@@ -181,7 +177,7 @@ describe("Eve audit tracer", () => {
 
     const splitInput = `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`;
 
-    const redacted = String(redactEveAuditValue(splitInput));
+    const redacted = redactEveAuditValue(splitInput);
 
     expect(redacted).not.toContain("+49");
     expect(redacted).not.toContain("30123456");
@@ -192,10 +188,8 @@ describe("Eve audit tracer", () => {
   it("AL-2681 carry 9 Fix R1: malformed UUID with trailing digits immediately before a formatted phone number does not leak trailing phone digits", () => {
     const validUuid = "42b80fab-1a22-4096-9962-f76546e2dce9";
 
-    const beforePhone = String(
-      redactEveAuditValue(
-        `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`,
-      ),
+    const beforePhone = redactEveAuditValue(
+      `+49 30123456-abcd-0abc-0abc-abcdefabcdef and ${validUuid}`,
     );
 
     expect(beforePhone).not.toContain("+49");
@@ -203,10 +197,8 @@ describe("Eve audit tracer", () => {
     expect(beforePhone).toContain("[redacted-phone]");
     expect(beforePhone).toContain(validUuid);
 
-    const trailingDigits = String(
-      redactEveAuditValue(
-        `deadbeef-abcd-0abc-0abc-abcdef123456 555-234-5678 and ${validUuid}`,
-      ),
+    const trailingDigits = redactEveAuditValue(
+      `deadbeef-abcd-0abc-0abc-abcdef123456 555-234-5678 and ${validUuid}`,
     );
 
     expect(trailingDigits).not.toContain("555");
