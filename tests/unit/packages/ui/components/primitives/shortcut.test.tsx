@@ -82,7 +82,7 @@ function Shortcut({
 }) {
   useShortcut(keys, onRun, options);
 
-  return <>{children}</>;
+  return children;
 }
 
 function ScopedShortcut({
@@ -142,7 +142,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
         <select aria-label="Country">
           <option>One</option>
         </select>
-        <div contentEditable aria-label="Editor" tabIndex={0} />
+        <div contentEditable aria-label="Editor" />
         <div role="textbox" aria-label="Custom editor" tabIndex={0} />
       </>,
     );
@@ -629,15 +629,13 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       useShortcut("mod+k", onRun, { overlay: input });
 
       return (
-        <>
-          <Dialog open>
-            <DialogContent>
-              <DialogTitle>Search</DialogTitle>
-              <DialogDescription>Find a page.</DialogDescription>
-              <input ref={input} aria-label="Query" />
-            </DialogContent>
-          </Dialog>
-        </>
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Search</DialogTitle>
+            <DialogDescription>Find a page.</DialogDescription>
+            <input ref={input} aria-label="Query" />
+          </DialogContent>
+        </Dialog>
       );
     }
 

@@ -47,6 +47,7 @@ import { Label } from "@asym/ui/components/shadcn/label";
 import {
   Select,
   SelectContent,
+  SelectControlLabel,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -715,7 +716,6 @@ function EveModelPolicyOverrideCard({
           }}
         >
           <div className="space-y-2">
-            <Label id="eve-override-scope-type-label">Scope type</Label>
             <Select
               items={{ role: "Role", subagent: "Subagent" }}
               value={overrideScopeType}
@@ -725,11 +725,8 @@ function EveModelPolicyOverrideCard({
                 }
               }}
             >
-              <SelectTrigger
-                id="eve-override-scope-type"
-                aria-labelledby="eve-override-scope-type-label"
-                className="w-full"
-              >
+              <SelectControlLabel>Scope type</SelectControlLabel>
+              <SelectTrigger id="eve-override-scope-type" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

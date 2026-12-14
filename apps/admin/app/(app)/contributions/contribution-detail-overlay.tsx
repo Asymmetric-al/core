@@ -444,10 +444,7 @@ export function ContributionDetailOverlay({
         postedChangeIntakeId={
           detailQuery.data?.canReviewPostedChanges ? validDonationId : null
         }
-        correctionRequests={detailQuery.data?.correctionRequests}
         detailRevision={detailQuery.data?.revision ?? null}
-        stagedGiftUpdatedAt={detailQuery.data?.stagedGift?.updatedAt ?? null}
-        receiptDelivery={detailQuery.data?.receiptDelivery ?? null}
         hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
         receiptAttempt={detailQuery.data?.receiptAttempt ?? null}
         receiptFileVisible={detailQuery.data?.receiptFileVisible === true}
@@ -455,7 +452,6 @@ export function ContributionDetailOverlay({
           detailQuery.data?.correctedReceiptPending === true
         }
         writeHold={detailReread}
-        onDecided={onActionSuccess}
         giftHolds={detailQuery.data?.stagedGift?.holds}
         canResolveGiftHolds={detailQuery.data?.canResolveHolds === true}
         isLoading={Boolean(validDonationId && detailQuery.isPending)}

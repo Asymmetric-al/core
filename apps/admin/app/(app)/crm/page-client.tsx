@@ -123,15 +123,15 @@ function useCrmUrlStateSync({
   const stateKey = crmUrlStateKey(state);
   const syncedKeyRef = useRef(urlKey);
 
-  const sync = useEffectEvent(() => {
-    if (urlKey === stateKey) {
-      syncedKeyRef.current = stateKey;
+  const sync = useEffectEvent((addressKey: string, listKey: string) => {
+    if (addressKey === listKey) {
+      syncedKeyRef.current = listKey;
 
       return;
     }
 
-    if (stateKey !== syncedKeyRef.current) {
-      syncedKeyRef.current = stateKey;
+    if (listKey !== syncedKeyRef.current) {
+      syncedKeyRef.current = listKey;
       const query = writeCrmUrlState(searchParams, state).toString();
       // The live address, tenant prefix included: the route path has none,
       // and Next.js takes a history write as the new address, so writing it
@@ -147,12 +147,12 @@ function useCrmUrlStateSync({
       return;
     }
 
-    syncedKeyRef.current = urlKey;
+    syncedKeyRef.current = addressKey;
     apply(urlState);
   });
 
   useEffect(() => {
-    sync();
+    sync(urlKey, stateKey);
   }, [stateKey, urlKey]);
 }
 

@@ -34,7 +34,10 @@ function Editor({
   return (
     <div ref={root} tabIndex={-1}>
       <a href="/crm">CRM</a>
-      <button onClick={() => requestAction(() => push("/reports"))}>
+      <button
+        type="button"
+        onClick={() => requestAction(() => push("/reports"))}
+      >
         Search result
       </button>
     </div>
@@ -131,7 +134,7 @@ describe("shell editor navigation", () => {
   it("moves focus into fullscreen and restores the previous control on exit", () => {
     const view = render(
       <ShellNavigationProvider>
-        <button>Full screen</button>
+        <button type="button">Full screen</button>
         <Editor dirty={false} />
       </ShellNavigationProvider>,
     );
@@ -140,7 +143,7 @@ describe("shell editor navigation", () => {
     trigger.focus();
     view.rerender(
       <ShellNavigationProvider>
-        <button>Full screen</button>
+        <button type="button">Full screen</button>
         <Editor dirty={false} fullscreen />
       </ShellNavigationProvider>,
     );
@@ -149,7 +152,7 @@ describe("shell editor navigation", () => {
     ).toBe(true);
     view.rerender(
       <ShellNavigationProvider>
-        <button>Full screen</button>
+        <button type="button">Full screen</button>
         <Editor dirty={false} />
       </ShellNavigationProvider>,
     );

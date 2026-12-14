@@ -36,7 +36,7 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
 }));
 
 vi.mock("@asym/ui/components/auth/SwitchAccountButton", () => ({
-  SwitchAccountButton: () => <button>Switch account</button>,
+  SwitchAccountButton: () => <button type="button">Switch account</button>,
 }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));

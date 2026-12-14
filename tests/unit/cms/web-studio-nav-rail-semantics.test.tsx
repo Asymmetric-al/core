@@ -122,8 +122,12 @@ afterEach(() => {
   resetFixture();
 });
 
-function NativeLink({ href, ...props }: LinkAdapterProps) {
-  return <a href={href} {...props} />;
+function NativeLink({ href, children, ...props }: LinkAdapterProps) {
+  return (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  );
 }
 
 function renderRail(pathname: string) {

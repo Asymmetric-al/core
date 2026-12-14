@@ -63,6 +63,7 @@ export interface SharedRowAllocationSource {
   fund_id: string | null;
   missionary_id: string | null;
   memo: string | null;
+  is_fee_cover?: boolean | null;
 }
 
 /**
@@ -355,6 +356,7 @@ type AllocationRow = {
   fund_id: string | null;
   missionary_id: string | null;
   memo: string | null;
+  is_fee_cover?: boolean | null;
 };
 
 async function loadContributionMissionaryLabels(
@@ -449,7 +451,9 @@ export async function loadSharedContributionRowInputs(
     stagedGiftIds.length > 0
       ? client
           .from("staged_gift_allocations")
-          .select("id, staged_gift_id, amount, fund_id, missionary_id, memo")
+          .select(
+            "id, staged_gift_id, amount, fund_id, missionary_id, memo, is_fee_cover",
+          )
           .eq("tenant_id", input.tenantId)
           .in("staged_gift_id", stagedGiftIds)
           .order("created_at", { ascending: true })
@@ -534,6 +538,7 @@ export async function loadSharedContributionRowInputs(
     fund_id: allocation.fund_id,
     missionary_id: allocation.missionary_id,
     memo: allocation.memo,
+    is_fee_cover: allocation.is_fee_cover ?? null,
   }));
 
   const { correctionsByDonationId, effectiveByDonationId } =
@@ -556,10 +561,6 @@ export async function loadSharedContributionRowInputs(
     extraMissionaryIds: input.extraMissionaryIds,
   });
 
-  // Tenant-scope the label lookups even though ids come from tenant rows:
-  // adjustment effective_values ids predate server-side reference validation,
-  // and this loader runs on the service-role client where RLS cannot backstop
-  // a foreign id (matches contribution-operations/operations.ts).
   const fundsResult =
     fundIds.length > 0
       ? await client
@@ -632,6 +633,7 @@ export async function loadSharedContributionRowInputs(
       fund_id: allocation.fund_id,
       missionary_id: allocation.missionary_id,
       memo: allocation.memo,
+      is_fee_cover: allocation.is_fee_cover,
     });
     allocationsByStagedGiftId.set(allocation.staged_gift_id, existing);
   }

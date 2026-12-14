@@ -52,7 +52,6 @@ vi.mock(
   }),
 );
 
-import { listEligibleApprovers } from "../../../../packages/api/src/admin/contribution-operations/approval-notifications";
 import { getSupportTicket } from "../../../../packages/api/src/admin/support/service";
 import { GET as usersGET } from "../../../../packages/api/src/admin/users";
 import { listEveNotificationRecipients } from "../../../../packages/api/src/eve/notifications/store";
@@ -115,7 +114,6 @@ function data(): FakeServiceData {
         last_name: "Person",
         created_at: "2026-11-17T00:00:00Z",
       })),
-      contribution_approval_notification_preferences: [],
       eve_notification_recipient_configs: [],
       support_tickets: [
         {
@@ -156,18 +154,6 @@ beforeEach(() => {
 const sorted = (ids: string[]) => [...ids].sort();
 
 describe("AL-2675 sweep: each tenant's people come from that tenant's memberships", () => {
-  it("approvers: the tenant administrators of each tenant, the two-tenant one in both, never a stale role", async () => {
-    const approvers = async (t: string) =>
-      sorted(
-        (await listEligibleApprovers(client as never, t)).map(
-          (a) => a.profileId,
-        ),
-      );
-
-    await expect(approvers(TA)).resolves.toEqual(sorted([P.admA, P.both]));
-    await expect(approvers(TB)).resolves.toEqual(sorted([P.admB, P.both]));
-  });
-
   it("assistant notification recipients: each tenant's administrators with an email", async () => {
     const recipients = async (t: string) =>
       sorted(

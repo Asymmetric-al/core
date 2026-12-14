@@ -29,7 +29,7 @@ import {
   MessageSquareText,
   PanelsTopLeft,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { ReactNode } from "react";
 
@@ -262,7 +262,6 @@ export function EveOperationsWorkspace({
   statusRow?: ReactNode;
 }) {
   const [tab, setTabState] = useState<EveTab>("overview");
-  const pendingSection = useRef<string | null>(null);
 
   // The chosen tab lives in the URL (?tab=), so a reload, a shared link or
   // the back button returns to it; a #section still wins on open.
@@ -284,7 +283,9 @@ export function EveOperationsWorkspace({
     return () => window.removeEventListener("popstate", fromQuery);
   }, []);
 
-  const [sectionRequest, setSectionRequest] = useState(0);
+  const [sectionRequest, setSectionRequest] = useState<{
+    sectionId: string;
+  } | null>(null);
 
   const scrollToSection = useCallback((sectionId: string) => {
     window.requestAnimationFrame(() => {
@@ -303,9 +304,8 @@ export function EveOperationsWorkspace({
       // ?tab= follows the section's tab, so it never names a tab other
       // than the one on screen; the #section stays for the scroll.
       writeTabToUrl(next, sectionId, mode);
-      pendingSection.current = sectionId;
       setTabState(next);
-      setSectionRequest((current) => current + 1);
+      setSectionRequest({ sectionId });
     },
     [],
   );
@@ -320,15 +320,12 @@ export function EveOperationsWorkspace({
   }, [openSection]);
 
   useEffect(() => {
-    const sectionId = pendingSection.current;
-
-    if (!sectionId) {
+    if (!sectionRequest) {
       return;
     }
 
-    pendingSection.current = null;
-    scrollToSection(sectionId);
-  }, [tab, sectionRequest, scrollToSection]);
+    scrollToSection(sectionRequest.sectionId);
+  }, [sectionRequest, scrollToSection]);
 
   return (
     <div className="flex flex-col gap-6">

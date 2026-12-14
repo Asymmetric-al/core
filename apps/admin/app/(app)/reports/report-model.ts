@@ -460,6 +460,12 @@ export function buildGivingSummaryText(
   return lines.join("\n");
 }
 
+export const FUND_GROUP_LABELS = {
+  singular: "fund",
+  plural: "funds",
+  title: "Funds",
+};
+
 export function reportGroupLabels(report: AdminCrmReportResponse | null) {
   switch (report?.slice) {
     case "missionaries": {

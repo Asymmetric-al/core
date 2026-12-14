@@ -178,8 +178,6 @@ describe.each([
     expect(provider.type).toBe(DocumentScopeProvider);
     expect(provider.props.scope).toEqual(SCOPE_B);
     expect(provider.props.segment).toBe(WEB_STUDIO_SEGMENT);
-    expect(renderToStaticMarkup(<>{element.props.children}</>)).toContain(
-      content,
-    );
+    expect(renderToStaticMarkup(element.props.children)).toContain(content);
   });
 });

@@ -520,9 +520,6 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
           relinkDonor: relinkSpy,
           createCorrectionRecord: vi.fn().mockResolvedValue("corr-1"),
           appendAuditEvent: vi.fn().mockResolvedValue("audit-1"),
-          sendCorrectionNotification: vi
-            .fn()
-            .mockResolvedValue({ decision: "suppressed", taskIds: [] }),
         },
       }),
     ).rejects.toMatchObject({ status: 409 });

@@ -7,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function SupportSettingsInboxPage() {
-  return (
-    <>
-      <InboxSettingsForm />
-    </>
-  );
+  return <InboxSettingsForm />;
 }

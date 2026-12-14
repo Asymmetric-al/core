@@ -79,8 +79,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function NativeLink({ href, ...props }: LinkAdapterProps) {
-  return <a href={href} {...props} />;
+function NativeLink({ href, children, ...props }: LinkAdapterProps) {
+  return (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  );
 }
 
 function withRouter(children: React.ReactNode) {

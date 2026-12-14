@@ -27,7 +27,6 @@ import type {
   ContributionActionType,
   ContributionCorrectionRecordInput,
   ContributionOperationAuditEventInput,
-  ContributionProviderOutcome,
   ExecuteContributionActionInput,
 } from "./types";
 
@@ -534,33 +533,4 @@ export function providerIdempotencyKey(
     400,
     `An idempotency key is required for ${commandActionType(input)}.`,
   );
-}
-
-export async function sendCorrectionNotification(
-  input: ExecuteContributionActionInput,
-  result: {
-    auditEventId: string;
-    correctionId: string | null;
-    providerOutcome?: ContributionProviderOutcome | null;
-    beforeSummary?: Record<string, unknown> | null;
-    afterSummary?: Record<string, unknown> | null;
-  },
-) {
-  const sendNotification = input.dependencies?.sendCorrectionNotification;
-
-  if (!sendNotification) {
-    return { decision: "not_required" as const, taskIds: [] };
-  }
-
-  return await sendNotification({
-    tenantId: input.tenantId,
-    actionType: commandActionType(input),
-    contributionId: input.contributionId,
-    correctionId: result.correctionId,
-    auditEventId: result.auditEventId,
-    actorProfileId: input.actorProfileId,
-    providerOutcome: result.providerOutcome ?? null,
-    beforeSummary: result.beforeSummary ?? null,
-    afterSummary: result.afterSummary ?? null,
-  });
 }

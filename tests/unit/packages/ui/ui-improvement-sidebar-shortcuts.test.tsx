@@ -55,12 +55,7 @@ function renderSidebar() {
       <select aria-label="Category">
         <option>General</option>
       </select>
-      <div
-        contentEditable
-        suppressContentEditableWarning
-        aria-label="Editor"
-        tabIndex={0}
-      >
+      <div contentEditable suppressContentEditableWarning aria-label="Editor">
         <span>Editable text</span>
       </div>
       <div role="textbox" aria-label="Custom editor" tabIndex={0} />

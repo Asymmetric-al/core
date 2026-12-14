@@ -209,7 +209,7 @@ function lifetimeGivingNote(
 function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
   switch (owner.status) {
     case "named": {
-      return <>{owner.label}</>;
+      return owner.label;
     }
 
     case "unavailable": {
