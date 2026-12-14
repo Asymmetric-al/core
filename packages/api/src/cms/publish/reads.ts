@@ -1,30 +1,7 @@
-type MaybeSingleResult = Promise<{
-  data: unknown;
-  error: { code?: string; message?: string } | null;
-}>;
+import type { Database } from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-type ListResult = Promise<{
-  data: unknown;
-  error: { code?: string; message?: string } | null;
-}>;
-
-type QueryChain = {
-  select: (columns: string) => QueryChain;
-  eq: (column: string, value: string) => QueryChain;
-  limit: (count: number) => ListResult;
-  maybeSingle: () => MaybeSingleResult;
-};
-
-export type PublishReadClient = {
-  from: (table: string) => QueryChain;
-  rpc?: (
-    name: string,
-    params: Record<string, unknown>,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
-};
+export type PublishReadClient = SupabaseClient<Database>;
 
 export type WithdrawalCause = "manual" | "worker_restriction";
 
@@ -71,7 +48,7 @@ async function readSiteLiveHost(
     return { ok: false };
   }
 
-  const host = (answer.data[0] as { host?: unknown } | undefined)?.host;
+  const host = answer.data[0]?.host;
 
   return {
     ok: true,
@@ -113,15 +90,7 @@ export async function readWebStudioReleaseHead(
     return { ok: false };
   }
 
-  const rawHead = headRes.data as {
-    id?: string;
-    status?: string;
-    path?: string | null;
-    release_id?: string | null;
-    head_revision?: number;
-    withdrawal_cause?: string | null;
-    updated_at?: string;
-  } | null;
+  const rawHead = headRes.data;
 
   let releaseInfo: {
     reach: "listed" | "link_only" | null;
@@ -147,12 +116,7 @@ export async function readWebStudioReleaseHead(
       return { ok: false };
     }
 
-    const rel = relRes.data as {
-      reach?: string;
-      doc_version_id?: string | null;
-      doc_updated_at?: string | null;
-      published_at?: string | null;
-    } | null;
+    const rel = relRes.data;
 
     if (rel) {
       releaseInfo = {
@@ -172,7 +136,7 @@ export async function readWebStudioReleaseHead(
     }
   }
 
-  const rawDefault = defaultRes.data as { default_reach?: string } | null;
+  const rawDefault = defaultRes.data;
 
   const orgDefaultReach =
     rawDefault?.default_reach === "listed" ||

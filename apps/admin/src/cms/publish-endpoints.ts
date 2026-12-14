@@ -26,7 +26,6 @@ import {
   readLiveSitePages,
   readPublishHosts,
 } from "./tenancy/core-session";
-import { toPublishReadClient } from "./tenancy/publish-read-client";
 
 import type { JsonBodyValue } from "../../lib/value-guards";
 import type {
@@ -665,7 +664,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
     }
 
     const [headRead, navDocs, latestPageVersion] = await Promise.all([
-      readWebStudioReleaseHead(toPublishReadClient(session.client), {
+      readWebStudioReleaseHead(session.client, {
         tenantId: actor.tenantId,
         siteId,
         docKind,

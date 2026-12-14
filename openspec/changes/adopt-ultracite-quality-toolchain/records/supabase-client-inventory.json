@@ -111,7 +111,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 143,
+    "line": 142,
     "column": 1,
     "kind": "wrapper",
     "name": "openSession",
@@ -120,7 +120,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 144,
+    "line": 143,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -129,7 +129,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 344,
+    "line": 343,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -138,7 +138,7 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 596,
+    "line": 595,
     "column": 27,
     "kind": "call",
     "name": "openSession",
@@ -147,25 +147,16 @@
   {
     "file": "apps/admin/src/cms/publish-endpoints.ts",
     "scope": "production",
-    "line": 655,
+    "line": 654,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",
     "database": "generated"
   },
   {
-    "file": "apps/admin/src/cms/publish-endpoints.ts",
-    "scope": "production",
-    "line": 668,
-    "column": 32,
-    "kind": "call",
-    "name": "toPublishReadClient",
-    "database": "structural"
-  },
-  {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 36,
+    "line": 35,
     "column": 1,
     "kind": "wrapper",
     "name": "createDefaultCoreSessionClient",
@@ -174,7 +165,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 41,
+    "line": 40,
     "column": 10,
     "kind": "factory",
     "name": "createServerClient",
@@ -184,7 +175,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 73,
+    "line": 72,
     "column": 1,
     "kind": "wrapper",
     "name": "openCoreSession",
@@ -193,38 +184,20 @@
   {
     "file": "apps/admin/src/cms/tenancy/core-session.ts",
     "scope": "production",
-    "line": 104,
+    "line": 103,
     "column": 18,
     "kind": "call",
     "name": "createDefaultCoreSessionClient",
     "database": "generated"
   },
   {
-    "file": "apps/admin/src/cms/tenancy/core-session.ts",
-    "scope": "production",
-    "line": 329,
-    "column": 36,
-    "kind": "call",
-    "name": "toPublishReadClient",
-    "database": "structural"
-  },
-  {
     "file": "apps/admin/src/cms/tenancy/page-rules.ts",
     "scope": "production",
-    "line": 329,
+    "line": 340,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
     "database": "generated"
-  },
-  {
-    "file": "apps/admin/src/cms/tenancy/publish-read-client.ts",
-    "scope": "production",
-    "line": 90,
-    "column": 1,
-    "kind": "wrapper",
-    "name": "toPublishReadClient",
-    "database": "structural"
   },
   {
     "file": "apps/admin/src/cms/tenancy/tenant-scoped.ts",
@@ -1600,52 +1573,6 @@
     "kind": "call",
     "name": "getAdminClient",
     "database": "generated"
-  },
-  {
-    "file": "packages/api/src/cms/publish/reads.ts",
-    "scope": "production",
-    "line": 74,
-    "column": 17,
-    "kind": "assertion",
-    "name": "as { host?: unknown } | undefined",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/cms/publish/reads.ts:65 rpc(web_studio_site_live_host)"
-    ]
-  },
-  {
-    "file": "packages/api/src/cms/publish/reads.ts",
-    "scope": "production",
-    "line": 116,
-    "column": 19,
-    "kind": "assertion",
-    "name": "as { id?: string; status?: string; path?: string | null; release_id?: string | null; head_revision?: number; withdrawal_cause?: string | null; updated_at?: string; } | null",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/cms/publish/reads.ts:93 from(site_release_heads)"
-    ]
-  },
-  {
-    "file": "packages/api/src/cms/publish/reads.ts",
-    "scope": "production",
-    "line": 150,
-    "column": 17,
-    "kind": "assertion",
-    "name": "as { reach?: string; doc_version_id?: string | null; doc_updated_at?: string | null; published_at?: string | null; } | null",
-    "database": "structural",
-    "reads": ["packages/api/src/cms/publish/reads.ts:139 from(site_releases)"]
-  },
-  {
-    "file": "packages/api/src/cms/publish/reads.ts",
-    "scope": "production",
-    "line": 175,
-    "column": 22,
-    "kind": "assertion",
-    "name": "as { default_reach?: string } | null",
-    "database": "structural",
-    "reads": [
-      "packages/api/src/cms/publish/reads.ts:104 from(publication_reach_defaults)"
-    ]
   },
   {
     "file": "packages/api/src/domains/operator-routes.ts",
@@ -7368,24 +7295,6 @@
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
-  },
-  {
-    "file": "tests/unit/apps/admin/al-2728-behavior-preservation.test.ts",
-    "scope": "test",
-    "line": 161,
-    "column": 23,
-    "kind": "call",
-    "name": "toPublishReadClient",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/apps/admin/al-2728-behavior-preservation.test.ts",
-    "scope": "test",
-    "line": 175,
-    "column": 23,
-    "kind": "call",
-    "name": "toPublishReadClient",
-    "database": "structural"
   },
   {
     "file": "tests/unit/apps/admin/web-studio-core-session-host.test.ts",

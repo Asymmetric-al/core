@@ -27,8 +27,8 @@ export type PageFamily = (typeof PAGE_FAMILIES)[number];
 const NO_SESSION =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
 
-const draftWrites = new WeakMap<object, boolean>();
-const restoreAsDrafts = new WeakMap<object, boolean>();
+const DRAFT_WRITE_KEY = "asym.cms.page-draft-write";
+const RESTORE_AS_DRAFT_KEY = "asym.cms.page-restore-as-draft";
 
 const beforeOperationSchema = z.object({
   operation: z.string(),
@@ -67,11 +67,11 @@ function payloadFlagIsSet(value: boolean | string | undefined): boolean {
 }
 
 function isRestoreAsDraft(req: PayloadRequest): boolean {
-  return restoreAsDrafts.get(req.context) === true;
+  return req.context[RESTORE_AS_DRAFT_KEY] === true;
 }
 
 function isDraftWrite(req: PayloadRequest): boolean {
-  return draftWrites.get(req.context) === true;
+  return req.context[DRAFT_WRITE_KEY] === true;
 }
 
 function isPageFamily(value: JsonBodyValue): value is PageFamily {
@@ -105,10 +105,11 @@ export const recordPageWriteMode: CollectionBeforeOperationHook = (hookArg) => {
       (draft === true || draft === "true") &&
       !payloadFlagIsSet(unpublishAllLocales);
 
-    draftWrites.set(req.context, isDraft);
-    restoreAsDrafts.set(req.context, operation === "restoreVersion" && isDraft);
+    req.context[DRAFT_WRITE_KEY] = isDraft;
+    req.context[RESTORE_AS_DRAFT_KEY] =
+      operation === "restoreVersion" && isDraft;
   } else if (operation === "create") {
-    restoreAsDrafts.set(req.context, false);
+    req.context[RESTORE_AS_DRAFT_KEY] = false;
   }
 
   return args;
@@ -224,14 +225,24 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async (
   }
 
   const parsedLock = lockDocumentSchema.safeParse(firstLock);
-  const lock = parsedLock.success ? parsedLock.data : {};
+
+  if (!parsedLock.success) {
+    throw new Locked(
+      `Document with ID ${parent} is locked by another editor, so none of its versions can be restored until they leave it.`,
+    );
+  }
+
+  const lock = parsedLock.data;
 
   const updatedAt =
     lock.updatedAt instanceof Date
       ? lock.updatedAt.getTime()
       : new Date(String(lock.updatedAt ?? "")).getTime();
 
-  const fresh = Date.now() - updatedAt <= lockSeconds(req) * 1000;
+  const fresh =
+    Number.isNaN(updatedAt) ||
+    Date.now() - updatedAt <= lockSeconds(req) * 1000;
+
   const holder = idOf(lock.user?.value);
 
   if (fresh && holder !== idOf(req.user?.id)) {

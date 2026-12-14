@@ -98,6 +98,14 @@ describe("a restore over another person's lock is refused (WP6 rest, pull reques
     await expect(restore(req)).rejects.toMatchObject({ status: 423 });
   });
 
+  it("fails closed when a lock document has an unexpected shape", async () => {
+    const { req } = makeReq({
+      locks: [{ unexpected: true }],
+    });
+
+    await expect(restore(req)).rejects.toMatchObject({ status: 423 });
+  });
+
   it("lets the holder restore", async () => {
     const { req } = makeReq({
       locks: [{ user: { value: ME }, updatedAt: secondsAgo(10) }],
@@ -242,6 +250,32 @@ describe("item zero #2839 #2: restoring a published page version writes a draft 
     expect(ruleCheck(createReq, "create", created)).toEqual([
       expect.objectContaining({ path: "_status" }),
     ]);
+  });
+
+  it("keeps draft write and restore-as-draft flags when Payload shallow-copies req.context on a nested find", () => {
+    const draftReq = { user: actorUser, context: {} };
+    runWriteMode(draftReq, "update", { id: PAGE, draft: true });
+    draftReq.context = {
+      ...draftReq.context,
+      _submittedAuthorshipFields: true,
+    };
+
+    expect(ruleCheck(draftReq, "update", { _status: "draft" })).toEqual([]);
+
+    const restoreReq = { user: actorUser, context: {} };
+    runWriteMode(restoreReq, "restoreVersion", { id: VERSION, draft: true });
+    restoreReq.context = {
+      ...restoreReq.context,
+      _submittedAuthorshipFields: true,
+    };
+
+    const coerced = runBeforeValidate(restoreReq, "update", {
+      _status: "published",
+      title: "Restored",
+    });
+
+    expect(coerced._status).toBe("draft");
+    expect(ruleCheck(restoreReq, "update", coerced)).toEqual([]);
   });
 
   it("wires coerceRestoreAsDraft onto Pages.hooks.beforeValidate", () => {

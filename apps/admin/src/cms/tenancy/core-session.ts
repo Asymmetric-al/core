@@ -12,7 +12,6 @@ import { createServerClient } from "@supabase/ssr";
 
 import { isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
-import { toPublishReadClient } from "./publish-read-client";
 
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database } from "@asym/database/types";
@@ -326,7 +325,7 @@ export async function hasLiveSiteHead(
   docKind: "page" | "navigation",
   docId: string,
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  return await readHasLiveSiteHead(toPublishReadClient(session.client), {
+  return await readHasLiveSiteHead(session.client, {
     tenantId: session.tenantId,
     docKind,
     docId,

@@ -1436,7 +1436,7 @@ describe("lint scopes through the real root config", () => {
         },
         {
           rule: "unicorn/prefer-import-meta-properties",
-          file: "apps/admin/probe/import-meta-properties.ts",
+          file: "scripts/probe/import-meta-properties.ts",
           fail: 'import { dirname } from "node:path";\nimport { fileURLToPath } from "node:url";\n\nexport const dir = dirname(fileURLToPath(import.meta.url));\n',
           clean: "export const dir = import.meta.dirname;\n",
         },
