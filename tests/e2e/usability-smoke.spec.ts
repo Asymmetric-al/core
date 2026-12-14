@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { getDemoRoleMap } from "./helpers/demo-auth";
 import { installDonorPhotoFixture } from "./helpers/donor-photo";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
 
 async function installDemoDonorSession(page: Page) {
   const { ok, status } = await installDemoSessionInBrowser(page, "donor");
@@ -27,7 +33,9 @@ test.describe("Donor usability smoke", () => {
 
     expect(response.ok()).toBeTruthy();
 
-    const roles = getDemoRoleMap(await response.json());
+    const roles = getDemoRoleMap(
+      demoAvailabilitySchema.parse(await response.json()),
+    );
 
     expect(roles?.donor).toBe(true);
   });

@@ -82,10 +82,18 @@ export function App() {
         }
         onReorder={(order) => {
           (window.__saved ??= []).push(order);
-          setColumns((current) => [
-            ...current.filter((column) => !column.movable),
-            ...order.map((id) => current.find((column) => column.id === id)!),
-          ]);
+          setColumns((current) => {
+            const byId = new Map(current.map((column) => [column.id, column]));
+
+            return [
+              ...current.filter((column) => !column.movable),
+              ...order.flatMap((id) => {
+                const found = byId.get(id);
+
+                return found ? [found] : [];
+              }),
+            ];
+          });
         }}
       />
       <output aria-label="Saved order">
@@ -119,7 +127,7 @@ export function App() {
 }
 
 if (typeof document !== "undefined") {
-  const root = document.getElementById("root");
+  const root = document.querySelector("#root");
 
   if (root) {
     hydrateRoot(root, <App />);

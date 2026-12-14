@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import {
   DEMO_AUTH_CONTRACT,
@@ -11,6 +13,22 @@ const requireDemoSetup = requireSetupUnder(
   test,
   process.env,
 );
+
+const checkoutConfigErrorSchema = z.object({
+  error: z.string(),
+});
+
+async function requireDonorDemoSession(page: Page) {
+  const session = await installDemoSessionInBrowser(page, "donor");
+
+  if (!session.ok) {
+    requireDemoSetup(
+      `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
+    );
+  }
+
+  return session;
+}
 
 test.describe("Donation flow", () => {
   test("signed-out checkout goes to sign-in, keeps the gift, and never reaches payment UI or API", async ({
@@ -51,13 +69,7 @@ test.describe("Donation flow", () => {
   test("with giving off, checkout on Core's name offers no payment: its config answers 503, and a synthetic demo session, which is no verified sign-in, is asked to sign in and makes no donate post", async ({
     page,
   }) => {
-    const session = await installDemoSessionInBrowser(page, "donor");
-
-    if (!session.ok) {
-      requireDemoSetup(
-        `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
-      );
-    }
+    const session = await requireDonorDemoSession(page);
 
     test.skip(
       !session.synthetic,
@@ -95,7 +107,7 @@ test.describe("Donation flow", () => {
     ).toHaveCount(0);
     expect(configPosts).toHaveLength(0);
 
-    const config = await page.evaluate(async () => {
+    const configRaw = await page.evaluate(async () => {
       const response = await fetch("/api/checkout/config", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -105,10 +117,13 @@ test.describe("Donation flow", () => {
         }),
       });
 
-      return { status: response.status, body: await response.json() };
+      return { status: response.status, text: await response.text() };
     });
 
-    expect(config).toEqual({
+    expect({
+      status: configRaw.status,
+      body: checkoutConfigErrorSchema.parse(JSON.parse(configRaw.text)),
+    }).toEqual({
       status: 503,
       body: { error: "giving_unavailable" },
     });
@@ -118,13 +133,7 @@ test.describe("Donation flow", () => {
   test("with giving off, a verified demo session on Core's name is told giving is unavailable: each config post answers 503, and it makes no donate post", async ({
     page,
   }) => {
-    const session = await installDemoSessionInBrowser(page, "donor");
-
-    if (!session.ok) {
-      requireDemoSetup(
-        `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
-      );
-    }
+    const session = await requireDonorDemoSession(page);
 
     test.skip(
       session.synthetic,

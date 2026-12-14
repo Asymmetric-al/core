@@ -2,10 +2,11 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect } from "@playwright/test";
 import type { Locator, Page, Request } from "@playwright/test";
-import pg from "pg";
+import { Client } from "pg";
+import { z } from "zod";
 
 import { pressCoreLink } from "./helpers/auth-mail-core";
 import { test } from "./helpers/content-policy";
@@ -68,21 +69,155 @@ const WORDS = {
   toMissionary: "Your gift goes to a missionary of this ministry.",
 };
 
+type JsonPrimitive = string | number | boolean | null;
+
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
+
+type JsonObject = { [key: string]: JsonValue };
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
+const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
+  z.string(),
+  jsonValueSchema,
+);
+
+const donatePostSchema = z.looseObject({
+  key: z.string().optional(),
+  paymentMethod: z.string().optional(),
+  isAnonymous: z.boolean().optional(),
+  surface: z.string().optional(),
+  mode: z.string().optional(),
+  sourceSiteId: z.string().optional(),
+  coverFees: z.boolean().optional(),
+  repeatDecision: z.string().optional(),
+  challengeToken: z.string().optional(),
+  contact: z.record(z.string(), z.string()).optional(),
+  lines: z
+    .array(
+      z.object({
+        fundId: z.string().optional(),
+        missionaryId: z.string().optional(),
+        amountCents: z.number().optional(),
+      }),
+    )
+    .optional(),
+});
+
+type DonatePost = z.infer<typeof donatePostSchema>;
+
+const intakeRequestSchema = z.object({
+  key: z.string().optional(),
+  repeatDecision: z.string().optional(),
+  lines: z.array(z.object({ amountCents: z.number().optional() })).optional(),
+});
+
+const intakeAnswerSchema = z.object({
+  clientSecret: z.string().optional(),
+  connectedAccountId: z.string().optional(),
+  amountCents: z.number().optional(),
+});
+
+type IntakeAnswer = z.infer<typeof intakeAnswerSchema>;
+
+const claimRefusalCodeSchema = z.object({ code: z.string() });
+
+type StubLog = {
+  loads: { key: string; options: JsonObject }[];
+  elements: JsonObject[];
+  confirms: {
+    clientSecret?: string;
+    confirmParams?: {
+      payment_method_data?: { billing_details?: { email?: string } };
+    };
+  }[];
+  refused: string[];
+  retrieves: number;
+};
+
+declare global {
+  interface Window {
+    turnstile?: { reset: (widget?: string) => void };
+    __resets?: number;
+    __issuedTokens?: string[];
+    __stripeStubPlan?: JsonObject;
+    __stripeStub?: StubLog;
+  }
+}
+
+function createDeferred() {
+  let resolveDeferred: () => void = () => undefined;
+
+  const promise = new Promise<void>((resolve) => {
+    resolveDeferred = resolve;
+  });
+
+  return { promise, resolve: resolveDeferred };
+}
+
+function toError(caught: unknown): Error {
+  return caught instanceof Error ? caught : new Error(String(caught));
+}
+
+function writeEvidenceJson(filename: string, payload: unknown) {
+  if (EVIDENCE) {
+    writeFileSync(
+      path.join(EVIDENCE, filename),
+      JSON.stringify(payload, null, 2),
+    );
+  }
+}
+
+async function requireHref(locator: Locator): Promise<string> {
+  await expect(locator, "link href").toHaveAttribute("href", /.+/);
+  const href = await locator.getAttribute("href");
+
+  if (!href) {
+    throw new Error("Expected link to have an href attribute.");
+  }
+
+  return href;
+}
+
+function requireBox(
+  box: { x: number; y: number; width: number; height: number } | null,
+  label: string,
+) {
+  expect(box, label).toBeTruthy();
+
+  if (!box) {
+    throw new Error(`Missing bounding box for ${label}.`);
+  }
+
+  return box;
+}
+
 async function waitForChallenge(page: Page) {
   await page.waitForFunction(
     () =>
-      Array.from(
-        document.querySelectorAll<HTMLInputElement>(
+      [
+        ...document.querySelectorAll<HTMLInputElement>(
           'input[name="cf-turnstile-response"]',
         ),
-      ).some((input) => input.value.length > 0),
+      ].some((input) => input.value.length > 0),
     undefined,
     { timeout: 120_000 },
   );
 }
 
-let db: pg.Client;
+let db: Client;
+let dbConnected = false;
 let world: GivingWorld;
+let worldCreated = false;
 
 function proofAccounts(): GivingAccounts {
   return {
@@ -99,8 +234,9 @@ test.beforeAll(async () => {
     !DB_URL,
     "GUEST_GIVING_E2E_DB_URL names the local stack's database",
   );
-  db = new pg.Client({ connectionString: DB_URL });
+  db = new Client({ connectionString: DB_URL });
   await db.connect();
+  dbConnected = true;
   const accounts = LEVEL_2 ? proofAccounts() : journeyAccounts();
 
   if (LEVEL_2) {
@@ -108,15 +244,16 @@ test.beforeAll(async () => {
   }
 
   world = await createGivingWorld(db, accounts);
+  worldCreated = true;
 });
 
 test.afterAll(async () => {
-  if (!db) {
+  if (!dbConnected) {
     return;
   }
 
   try {
-    if (world && LEVEL_2 && EVIDENCE) {
+    if (worldCreated && LEVEL_2 && EVIDENCE) {
       writeFileSync(
         path.join(EVIDENCE, "db-readback.json"),
         JSON.stringify(
@@ -128,7 +265,7 @@ test.afterAll(async () => {
     }
   } finally {
     try {
-      if (world) {
+      if (worldCreated) {
         await removeGivingWorld(db, world);
       }
     } finally {
@@ -150,6 +287,7 @@ async function withDonorLogin(
   const email = `${name}-${Date.now()}@example.test`;
   const password = `Journey-${Date.now()}-pass!`;
   const login = await createDonorLogin(email, password);
+  let primaryError: Error | null = null;
 
   try {
     if (donorOf) {
@@ -158,42 +296,49 @@ async function withDonorLogin(
     }
 
     await run(email, password, login);
-  } finally {
-    let cleanupError: unknown;
+  } catch (error: unknown) {
+    primaryError = toError(error);
+  }
 
-    try {
-      await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
-        login,
-      ]);
-    } catch (error) {
-      cleanupError = error;
-    }
+  const cleanupErrors: Error[] = [];
 
-    try {
-      await removeDonorLogin(login);
-    } catch (error) {
-      cleanupError = cleanupError
-        ? new AggregateError(
-            [cleanupError, error],
-            "Failed to clean up donor login",
-          )
-        : error;
-    }
+  try {
+    await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
+      login,
+    ]);
+  } catch (error: unknown) {
+    cleanupErrors.push(toError(error));
+  }
 
-    if (cleanupError) {
-      throw cleanupError;
-    }
+  try {
+    await removeDonorLogin(login);
+  } catch (error: unknown) {
+    cleanupErrors.push(toError(error));
+  }
+
+  if (primaryError !== null) {
+    throw primaryError;
+  }
+
+  if (cleanupErrors.length === 1 && cleanupErrors[0] !== undefined) {
+    throw cleanupErrors[0];
+  }
+
+  if (cleanupErrors.length > 1) {
+    throw new AggregateError(cleanupErrors, "Failed to clean up donor login");
   }
 }
 
 function configReads(page: Page) {
-  const reads: Record<string, unknown>[] = [];
+  const reads: JsonObject[] = [];
   page.on("request", (request: Request) => {
     if (
       request.method() === "POST" &&
       new URL(request.url()).pathname === "/api/checkout/config"
     ) {
-      reads.push(JSON.parse(request.postData() ?? "{}"));
+      reads.push(
+        jsonObjectSchema.parse(JSON.parse(request.postData() ?? "{}")),
+      );
     }
   });
 
@@ -201,49 +346,43 @@ function configReads(page: Page) {
 }
 
 function donatePosts(page: Page) {
-  const posts: Record<string, unknown>[] = [];
+  const posts: DonatePost[] = [];
   page.on("request", (request: Request) => {
     if (
       request.method() === "POST" &&
       new URL(request.url()).pathname === "/api/donate"
     ) {
-      posts.push(JSON.parse(request.postData() ?? "{}"));
+      posts.push(
+        donatePostSchema.parse(JSON.parse(request.postData() ?? "{}")),
+      );
     }
   });
 
   return posts;
 }
 
-type Challenged = Window & {
-  turnstile?: { reset: (widget?: string) => void };
-  __resets?: number;
-};
-
 async function countResets(page: Page) {
-  await page.waitForFunction(
-    () => Boolean((window as Challenged).turnstile),
-    undefined,
-    { timeout: 120_000 },
-  );
+  await page.waitForFunction(() => Boolean(window.turnstile), undefined, {
+    timeout: 120_000,
+  });
   await page.evaluate(() => {
-    const counted = window as Challenged;
-    const api = counted.turnstile!;
-    const reset = api.reset.bind(api);
-    counted.__resets = 0;
-    api.reset = (widget?: string) => {
-      counted.__resets = (counted.__resets ?? 0) + 1;
+    const api = window.turnstile;
 
-      return reset(widget);
+    if (!api) {
+      throw new Error("Missing window.turnstile.");
+    }
+
+    const reset = api.reset.bind(api);
+    window.__resets = 0;
+    api.reset = (widget?: string) => {
+      window.__resets = (window.__resets ?? 0) + 1;
+      reset(widget);
     };
   });
 }
 
 async function waitForReset(page: Page) {
-  await page.waitForFunction(() => {
-    const resets: unknown = Reflect.get(window, "__resets");
-
-    return typeof resets === "number" && resets >= 1;
-  });
+  await page.waitForFunction(() => (window.__resets ?? 0) >= 1);
 }
 
 const NUMBERED_CHALLENGE = `(() => {
@@ -300,13 +439,7 @@ async function numberChallenges(page: Page) {
 }
 
 async function issuedTokens(page: Page): Promise<string[]> {
-  return await page.evaluate(() => {
-    const issued: unknown = Reflect.get(window, "__issuedTokens");
-
-    return Array.isArray(issued)
-      ? issued.filter((token): token is string => typeof token === "string")
-      : [];
-  });
+  return await page.evaluate(() => [...(window.__issuedTokens ?? [])]);
 }
 
 async function expectNoSeriousAxeViolations(page: Page) {
@@ -336,6 +469,23 @@ async function typeGuest(
   await page.getByLabel("Last name").fill(names[1]);
 }
 
+async function verifyBusyStateOnFirstRepeat(
+  page: Page,
+  give: Locator,
+  releaseFirst: () => void,
+) {
+  try {
+    await expect(
+      page.locator('[data-checkout-gift][aria-busy="true"]'),
+    ).toBeAttached();
+    await expect(give).toHaveAttribute("aria-disabled", "true");
+    await expect(page.locator("#checkout-amount")).toBeDisabled();
+    await expectNoSeriousAxeViolations(page);
+  } finally {
+    releaseFirst();
+  }
+}
+
 async function answerIntake(
   page: Page,
   account: string,
@@ -347,10 +497,9 @@ async function answerIntake(
       return route.continue();
     }
 
-    const body = JSON.parse(route.request().postData() ?? "{}") as {
-      key?: string;
-      lines?: { amountCents?: number }[];
-    };
+    const body = intakeRequestSchema.parse(
+      JSON.parse(route.request().postData() ?? "{}"),
+    );
 
     const key = String(body.key);
 
@@ -382,38 +531,24 @@ async function answerIntake(
   });
 }
 
-async function planStripe(
-  page: Page,
-  plan: Record<string, unknown>,
-  thisPageOnly = false,
-) {
-  const install = (value: Record<string, unknown>) => {
-    (window as Window & { __stripeStubPlan?: unknown }).__stripeStubPlan =
-      value;
+async function planStripe(page: Page, plan: JsonObject, thisPageOnly = false) {
+  const install = (value: JsonObject) => {
+    window.__stripeStubPlan = value;
   };
 
-  if (thisPageOnly) {
-    await page.addInitScript(install, plan);
-  } else {
-    await page.context().addInitScript(install, plan);
-  }
+  const target = thisPageOnly ? page : page.context();
+  await target.addInitScript(install, plan);
 }
 
-type StubLog = {
-  confirms: {
-    clientSecret?: string;
-    confirmParams?: {
-      payment_method_data?: { billing_details?: { email?: string } };
-    };
-  }[];
-  refused: string[];
-  retrieves: number;
-};
+async function stubLog(page: Page): Promise<StubLog> {
+  const log = await page.evaluate(() => window.__stripeStub);
 
-const stubLog = (page: Page) =>
-  page.evaluate(
-    () => (window as Window & { __stripeStub?: StubLog }).__stripeStub!,
-  );
+  if (!log) {
+    throw new Error("Missing window.__stripeStub.");
+  }
+
+  return log;
+}
 
 const DECLINED = { error: { type: "card_error", code: "card_declined" } };
 const LOST = { error: { type: "api_connection_error" } };
@@ -422,9 +557,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test.skip(LEVEL_2, "Level 2 runs the real Payment Element instead");
 
   let escaped: string[] = [];
+
   test.beforeEach(async ({ page }) => {
     escaped = await stubStripeAtTheNetwork(page);
   });
+
   test.afterEach(() => {
     expect(escaped, "no request left for Stripe").toEqual([]);
   });
@@ -456,17 +593,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       page.locator('meta[name="referrer"][content="no-referrer"]'),
     ).toHaveCount(1);
 
-    const stub = await page.evaluate(
-      () =>
-        (
-          window as Window & {
-            __stripeStub?: {
-              loads: { key: string; options: Record<string, unknown> }[];
-              elements: Record<string, unknown>[];
-            };
-          }
-        ).__stripeStub,
-    );
+    const stub = await page.evaluate(() => window.__stripeStub);
 
     expect(stub?.loads[0]?.options).toEqual({
       stripeAccount: world.accounts.A1,
@@ -498,7 +625,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     );
     const giveSignedIn = page.getByRole("link", { name: "Give signed in" });
     await expect(giveSignedIn).toBeVisible();
-    const handOff = new URL((await giveSignedIn.getAttribute("href"))!);
+    const handOff = new URL(await requireHref(giveSignedIn));
     expect(`${handOff.origin}${handOff.pathname}`).toBe(
       `${core()}/auth/hand-off`,
     );
@@ -582,21 +709,36 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     page,
   }) => {
     await page.context().addInitScript(() => {
-      const setItem = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (
-        this: Storage,
-        key: string,
-        value: string,
-      ) {
-        if (this === window.localStorage && key.startsWith("asym.checkout.")) {
-          throw new DOMException(
-            "The quota has been exceeded.",
-            "QuotaExceededError",
-          );
-        }
+      const originalLocalSetItem = Storage.prototype.setItem.bind(
+        window.localStorage,
+      );
 
-        return setItem.call(this, key, value);
-      };
+      const originalSessionSetItem = Storage.prototype.setItem.bind(
+        window.sessionStorage,
+      );
+
+      Object.defineProperty(Storage.prototype, "setItem", {
+        configurable: true,
+        value(this: Storage, key: string, value: string) {
+          if (
+            this === window.localStorage &&
+            key.startsWith("asym.checkout.")
+          ) {
+            throw new DOMException(
+              "The quota has been exceeded.",
+              "QuotaExceededError",
+            );
+          }
+
+          if (this === window.localStorage) {
+            originalLocalSetItem(key, value);
+
+            return;
+          }
+
+          originalSessionSetItem(key, value);
+        },
+      });
     });
     await answerIntake(page, world.accounts.A1);
     const posts = donatePosts(page);
@@ -680,7 +822,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       isAnonymous: false,
       surface: "website",
     });
-    expect(Object.keys(posts[0]?.contact as object).sort()).toEqual([
+    expect(Object.keys(posts[0]?.contact ?? {}).sort()).toEqual([
       "email",
       "firstName",
       "lastName",
@@ -758,7 +900,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   }) => {
     const heldSecret = ["pi_journey", "secret", "held"].join("_");
     await page.addInitScript(() => {
-      (window as Window & { __stripeStubPlan?: unknown }).__stripeStubPlan = {
+      window.__stripeStubPlan = {
         confirm: { error: { type: "api_connection_error" } },
         retrieve: { paymentIntent: { status: "succeeded" } },
       };
@@ -798,11 +940,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
       `${core()}/auth/hand-off?site=${world.sites.siteA}&to=claim`,
     );
     expect(
-      await page.evaluate(
-        () =>
-          (window as Window & { __stripeStub?: { retrieves: number } })
-            .__stripeStub?.retrieves ?? 0,
-      ),
+      await page.evaluate(() => window.__stripeStub?.retrieves ?? 0),
     ).toBeGreaterThanOrEqual(1);
     expect(sent.filter((line) => line.includes(heldSecret))).toEqual([]);
     expect(page.url()).not.toContain("secret");
@@ -846,8 +984,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [DECLINED] });
     const posts = donatePosts(page);
-    const config = Promise.withResolvers<void>();
-    const stripeScript = Promise.withResolvers<void>();
+    const config = createDeferred();
+    const stripeScript = createDeferred();
     await page.route("**/api/checkout/config", async (route) => {
       await config.promise;
       await route.fallback();
@@ -907,9 +1045,11 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
 
     expect(posts).toHaveLength(1);
     const log = await stubLog(page);
+    const firstSecret = log.confirms[0]?.clientSecret;
+    expect(firstSecret).toBeDefined();
     expect(log.confirms.map((c) => c.clientSecret)).toEqual([
-      log.confirms[0]!.clientSecret,
-      log.confirms[0]!.clientSecret,
+      firstSecret,
+      firstSecret,
     ]);
   });
 
@@ -937,8 +1077,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     expect(posts[1]?.key).not.toBe(posts[0]?.key);
     const log = await stubLog(page);
     expect(log.confirms).toHaveLength(2);
-    expect(log.confirms[1]!.clientSecret).not.toBe(
-      log.confirms[0]!.clientSecret,
+    expect(log.confirms[1]?.clientSecret).not.toBe(
+      log.confirms[0]?.clientSecret,
     );
   });
 
@@ -1110,7 +1250,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         await page.goto(checkoutUrl(world.hosts.siteA, terms));
         const giveSignedIn = page.getByRole("link", { name: "Give signed in" });
         await expect(giveSignedIn).toBeVisible();
-        const handOff = new URL((await giveSignedIn.getAttribute("href"))!);
+        const handOff = new URL(await requireHref(giveSignedIn));
         expect(Object.fromEntries(handOff.searchParams)).toEqual({
           site: world.sites.siteA,
           to: "checkout",
@@ -1279,13 +1419,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await expect(thanks).toBeInViewport();
     await expect(thanks).toBeFocused();
 
-    const nav = await page
-      .getByRole("banner")
-      .locator(":scope > :not(a)")
-      .boundingBox();
+    const nav = requireBox(
+      await page.getByRole("banner").locator(":scope > :not(a)").boundingBox(),
+      "banner nav",
+    );
 
-    const box = await thanks.boundingBox();
-    expect(box!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height - 1);
+    const box = requireBox(await thanks.boundingBox(), "thank-you banner");
+    expect(box.y).toBeGreaterThanOrEqual(nav.y + nav.height - 1);
     await expect(page.getByLabel("Amount (USD)")).toHaveCount(0);
     await page.evaluate(() =>
       window.scrollTo(0, document.documentElement.scrollHeight),
@@ -1424,10 +1564,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           return route.continue();
         }
 
-        const body = JSON.parse(route.request().postData() ?? "{}") as {
-          repeatDecision?: string;
-          lines?: { amountCents?: number }[];
-        };
+        const body = intakeRequestSchema.parse(
+          JSON.parse(route.request().postData() ?? "{}"),
+        );
 
         const cents = body.lines?.[0]?.amountCents ?? 0;
 
@@ -1517,7 +1656,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test("item 61 fix round on Core's donor name: each of the prompt's three states and the busy state (last list C2) is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment (AL-2671 N5 part 2 PR 2, carry item 3)", async ({
     page,
   }) => {
-    let releaseFirst = () => {};
+    let releaseFirst: () => void = () => undefined;
 
     const firstAnswer = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -1547,7 +1686,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           let answered = 0;
           await page.context().route("**/api/donate", async (route) => {
             if (route.request().method() !== "POST") {
-              return await route.continue();
+              await route.continue();
+
+              return;
             }
 
             const repeatCheck = states[Math.min(answered, states.length - 1)];
@@ -1557,7 +1698,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
               await firstAnswer;
             }
 
-            return await route.fulfill({
+            await route.fulfill({
               status: 200,
               contentType: "application/json",
               body: JSON.stringify({ repeatCheck }),
@@ -1576,27 +1717,19 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           });
 
           const attempts = [
-            ["Don't give again", "Enter"],
-            ["Don't give again", "Escape"],
-            ["Stop here", "Enter"],
+            [
+              "Don't give again",
+              "Enter",
+              () => verifyBusyStateOnFirstRepeat(page, give, releaseFirst),
+            ],
+            ["Don't give again", "Escape", () => Promise.resolve()],
+            ["Stop here", "Enter", () => Promise.resolve()],
           ] as const;
 
-          for (const [attempt, [stop, key]] of attempts.entries()) {
+          for (const [stop, key, beforePanel] of attempts) {
             await waitForChallenge(page);
             await give.click();
-
-            if (attempt === 0) {
-              try {
-                await expect(
-                  page.locator('[data-checkout-gift][aria-busy="true"]'),
-                ).toBeAttached();
-                await expect(give).toHaveAttribute("aria-disabled", "true");
-                await expect(page.locator("#checkout-amount")).toBeDisabled();
-                await expectNoSeriousAxeViolations(page);
-              } finally {
-                releaseFirst();
-              }
-            }
+            await beforePanel();
 
             await expect(panel).toBeVisible();
             await expect(panel).toBeFocused();
@@ -1632,12 +1765,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     const left = await createGivingWorld(db, journeyAccounts());
     await removeLeftWorlds(db, left.accounts);
 
-    const remaining = await db.query(
+    const remaining = await db.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
       [[left.tenants.A, left.tenants.B]],
     );
 
-    expect(remaining.rows[0].n).toBe(0);
+    expect(remaining.rows[0]?.n).toBe(0);
     const foreign = await createGivingWorld(db, journeyAccounts());
     const slug = `ministry-${foreign.tenants.A.slice(0, 8)}`;
     await db.query("UPDATE public.tenants SET slug = $2 WHERE id = $1", [
@@ -1650,12 +1783,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         `the TEST account ${foreign.accounts.A1} is already bound in tenant ${slug}, which this proof did not make`,
       );
 
-      const kept = await db.query(
+      const kept = await db.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM public.tenants WHERE id = ANY($1::uuid[])",
         [[foreign.tenants.A, foreign.tenants.B]],
       );
 
-      expect(kept.rows[0].n).toBe(2);
+      expect(kept.rows[0]?.n).toBe(2);
     } finally {
       await removeGivingWorld(db, foreign);
     }
@@ -1684,11 +1817,18 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
     }
 
     stub = await mailStub(`http://127.0.0.1:${MAIL_PORT}`);
-    savedHosts = (
+
+    const savedHostsRow = (
       await db.query<{ rows: string }>(
         "SELECT coalesce(json_agg(h)::text, '[]') AS rows FROM private.core_surface_hosts h",
       )
-    ).rows[0]!.rows;
+    ).rows[0];
+
+    if (!savedHostsRow) {
+      throw new Error("Expected core_surface_hosts snapshot row.");
+    }
+
+    savedHosts = savedHostsRow.rows;
     await db.query(
       "INSERT INTO private.core_surface_hosts (surface, host) VALUES ('donor_account', $1) ON CONFLICT (surface) DO UPDATE SET host = excluded.host",
       [`${CORE_DONOR_HOST}:${GUEST_GIVING_PORTS.donor}`],
@@ -1708,7 +1848,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
     await stub?.close();
     stub = null;
 
-    if (!RUN_KEY || !db) {
+    if (!RUN_KEY || !dbConnected) {
       return;
     }
 
@@ -1734,12 +1874,20 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
         tenant,
       ]);
 
-      const party = (
+      const partyRow = (
         await db.query<{ p: string }>(
           "SELECT public.donor_party_for_insert($1, null, 'Claim giver', $2) AS p",
           [tenant, email],
         )
-      ).rows[0]!.p;
+      ).rows[0];
+
+      if (!partyRow) {
+        throw new Error(
+          "Expected donor_party_for_insert to return a party id.",
+        );
+      }
+
+      const party = partyRow.p;
 
       await db.query(
         "SELECT private.insert_giver_donor($1, $2, 'Claim giver', $3, null)",
@@ -1807,13 +1955,19 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await expect
         .poll(() => mailTo(email).length, { timeout: 120_000 })
         .toBe(1);
-      expect(stub!.refused, "every mail request was well formed").toEqual([]);
-      const sent = mailTo(email)[0]!;
-      expect(sent.authorization).toBe(`Bearer ${SENDER_KEY}`);
-      expect(sent.body.from).toBe(`${SENDER_NAME} <${SENDER_EMAIL}>`);
-      expect(sent.body.subject).toBe("Add your giving history to your account");
-      const link = /open this link: (\S+)/.exec(sent.body.text)?.[1] ?? "";
-      expect(sent.body.html).toContain(`href="${link}"`);
+      expect(stub?.refused, "every mail request was well formed").toEqual([]);
+      const [sent] = mailTo(email);
+      expect(sent).toBeDefined();
+      expect(sent?.authorization).toBe(`Bearer ${SENDER_KEY}`);
+      expect(sent?.body.from).toBe(`${SENDER_NAME} <${SENDER_EMAIL}>`);
+      expect(sent?.body.subject).toBe(
+        "Add your giving history to your account",
+      );
+
+      const link =
+        /open this link: (\S+)/.exec(sent?.body.text ?? "")?.[1] ?? "";
+
+      expect(sent?.body.html).toContain(`href="${link}"`);
       const url = new URL(link);
       expect(url.origin).toBe(core());
       expect(url.pathname).toMatch(/^\/auth\/link\/[A-Za-z0-9_-]{43}$/);
@@ -1905,11 +2059,14 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
 
           return {
             status: response.status,
-            code: (await response.json()).code,
+            body: (await response.json()) as unknown,
           };
         });
 
-        expect(refused).toEqual({ status: 401, code: "CLAIM_SIGN_IN" });
+        expect({
+          status: refused.status,
+          code: claimRefusalCodeSchema.parse(refused.body).code,
+        }).toEqual({ status: 401, code: "CLAIM_SIGN_IN" });
       } finally {
         await elsewhere.close();
       }
@@ -1921,8 +2078,9 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
 
 async function enterCard(page: Page, number: string) {
   const frame = page
-    .frameLocator('iframe[title="Secure payment input frame"]')
-    .first();
+    .locator('iframe[title="Secure payment input frame"]')
+    .first()
+    .contentFrame();
 
   await frame.locator('input[name="number"]').fill(number);
   await frame.locator('input[name="expiry"]').fill("12 / 34");
@@ -2002,12 +2160,6 @@ async function giveWithCard(
   await page.getByRole("button", { name: /^Give \$/ }).click();
 }
 
-type IntakeAnswer = {
-  clientSecret?: unknown;
-  connectedAccountId?: unknown;
-  amountCents?: unknown;
-};
-
 function intakeAnswers(page: Page) {
   const answers: Promise<IntakeAnswer>[] = [];
   page.on("response", (response) => {
@@ -2016,7 +2168,16 @@ function intakeAnswers(page: Page) {
       new URL(response.url()).pathname === "/api/donate" &&
       response.status() === 200
     ) {
-      answers.push(response.json().catch(() => ({})) as Promise<IntakeAnswer>);
+      answers.push(
+        response
+          .json()
+          .then((raw: unknown) => {
+            const parsed = intakeAnswerSchema.safeParse(raw);
+
+            return parsed.success ? parsed.data : {};
+          })
+          .catch(() => ({})),
+      );
     }
   });
 
@@ -2053,6 +2214,23 @@ const NAMES_B1 = `SELECT
     WHERE o.tenant_id = ANY($1::uuid[])
       AND (o.fund_id = $2 OR o.provider_account_ref = $3)) AS provider_requests`;
 
+type RecordedPaidRow = {
+  status: string;
+  provider_account_ref: string;
+  livemode: boolean;
+  amount: number;
+  currency: string;
+  paid_on: string | null;
+};
+
+async function readRecordedPaidRows(
+  intent: string,
+): Promise<RecordedPaidRow[]> {
+  return (
+    await db.query<RecordedPaidRow>(RECORDED_PAID, [intent, world.tenants.A])
+  ).rows;
+}
+
 async function expectRecordedPaid(
   answers: Promise<IntakeAnswer>[],
   account: string,
@@ -2065,13 +2243,11 @@ async function expectRecordedPaid(
     expect(answer.connectedAccountId).toBe(account);
   }
 
-  const intents = new Map<string, unknown>();
+  const intents = new Map<string, number | undefined>();
 
   for (const answer of received) {
-    intents.set(
-      String(answer.clientSecret ?? "").split("_secret_")[0]!,
-      answer.amountCents,
-    );
+    const [intent = ""] = (answer.clientSecret ?? "").split("_secret_");
+    intents.set(intent, answer.amountCents);
   }
 
   expect(intents.size).toBe(gifts);
@@ -2079,11 +2255,7 @@ async function expectRecordedPaid(
   for (const [intent, amount] of intents) {
     expect(intent).toMatch(/^pi_[A-Za-z0-9]+$/);
     await expect
-      .poll(
-        async () =>
-          (await db.query(RECORDED_PAID, [intent, world.tenants.A])).rows,
-        { timeout: 120_000 },
-      )
+      .poll(() => readRecordedPaidRows(intent), { timeout: 120_000 })
       .toEqual([
         {
           status: "completed",
@@ -2194,7 +2366,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       await waitForChallenge(tab);
     }
 
-    let releaseFirst!: () => void;
+    let releaseFirst: () => void = () => undefined;
 
     const firstHeld = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -2205,7 +2377,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
         await firstHeld;
       }
 
-      return await route.continue();
+      await route.continue();
     });
 
     const firstSent = page.waitForRequest(
@@ -2259,21 +2431,12 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
     await shot(second, "c17-second-tab-after-received");
 
-    if (EVIDENCE) {
-      writeFileSync(
-        path.join(EVIDENCE, "c17-observed.json"),
-        JSON.stringify(
-          {
-            firstTab: WORDS.received,
-            secondTabWhileClaimed: WORDS.openElsewhere,
-            secondTabAfter: WORDS.alreadyReceived,
-            inView,
-          },
-          null,
-          2,
-        ),
-      );
-    }
+    writeEvidenceJson("c17-observed.json", {
+      firstTab: WORDS.received,
+      secondTabWhileClaimed: WORDS.openElsewhere,
+      secondTabAfter: WORDS.alreadyReceived,
+      inView,
+    });
 
     const third = await page.context().newPage();
     const thirdPosts = donatePosts(third);
@@ -2354,23 +2517,14 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       (url) => new URL(url).hostname !== world.hosts.siteA,
     );
 
-    if (EVIDENCE) {
-      writeFileSync(
-        path.join(EVIDENCE, "card-check-navigation.json"),
-        JSON.stringify(
-          {
-            leftThePage: left,
-            mainFrameAddresses: pages.map((url) => {
-              const parsed = new URL(url);
+    writeEvidenceJson("card-check-navigation.json", {
+      leftThePage: left,
+      mainFrameAddresses: pages.map((url) => {
+        const parsed = new URL(url);
 
-              return `${parsed.origin}${parsed.pathname}`;
-            }),
-          },
-          null,
-          2,
-        ),
-      );
-    }
+        return `${parsed.origin}${parsed.pathname}`;
+      }),
+    });
 
     expect(page.url()).not.toContain("client_secret");
     await expectRecordedPaid(answers, world.accounts.A1, 1);

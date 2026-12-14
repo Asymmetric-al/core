@@ -1,11 +1,16 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import { getDemoRoleMap } from "./helpers/demo-auth";
-import type { DemoAvailabilityPayload } from "./helpers/demo-auth";
 import { demoTenantPath } from "./helpers/tenant-address";
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 import { buildTenantPrefix } from "../../packages/auth/tenant-address";
+
+const demoAvailabilitySchema = z.looseObject({
+  roles: z.record(z.string(), z.boolean()).optional(),
+  availableRoles: z.record(z.string(), z.boolean()).optional(),
+});
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -18,7 +23,7 @@ async function loginAsAdminDemo(page: Page, protectedPath: string) {
   });
 
   if (availability.ok()) {
-    const payload = (await availability.json()) as DemoAvailabilityPayload;
+    const payload = demoAvailabilitySchema.parse(await availability.json());
     const roles = getDemoRoleMap(payload) ?? {};
 
     if (roles.admin) {
@@ -73,7 +78,7 @@ test.describe("Mission Control contributions live query", () => {
   test("resolves the contributions table shell", async ({ page }) => {
     await loginAsAdminDemo(page, "/contributions");
 
-    await page.waitForSelector('[data-testid="mc-contributions-live"]', {
+    await expect(page.getByTestId("mc-contributions-live")).toBeVisible({
       timeout: 90_000,
     });
   });
@@ -97,7 +102,7 @@ test.describe("Mission Control contributions live query", () => {
     await expect(
       page.getByRole("heading", { name: /^Contributions$/ }),
     ).toBeVisible({ timeout: 90_000 });
-    await page.waitForSelector('[data-testid="mc-contributions-live"]', {
+    await expect(page.getByTestId("mc-contributions-live")).toBeVisible({
       timeout: 90_000,
     });
   });
@@ -113,15 +118,16 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
     async (route) => {
       if (route.request().method() === "POST") {
         decisions.push(route.request().postDataJSON());
-
-        return await route.fulfill(
+        await route.fulfill(
           decisions.length === 1
             ? { status: 409, json: { error: "Review the current evidence." } }
             : { json: { outcome: "retried" } },
         );
+
+        return;
       }
 
-      return await route.fulfill({
+      await route.fulfill({
         json: {
           items:
             decisions.length === 2
@@ -156,16 +162,17 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
   ).toHaveText("Review the current evidence.");
   await submit.click();
   await expect(page.getByText("No parked payments.")).toBeVisible();
-  expect(decisions).toEqual(
-    Array(2).fill({
-      kind: "operation",
-      id,
-      generation: 3,
-      action: "retry",
-      reason: "Reviewed the failed attempt",
-      confirmed: true,
-    }),
-  );
+
+  const expectedDecision = {
+    kind: "operation",
+    id,
+    generation: 3,
+    action: "retry",
+    reason: "Reviewed the failed attempt",
+    confirmed: true,
+  };
+
+  expect(decisions).toEqual([expectedDecision, expectedDecision]);
 });
 
 test("adopts only when staff allocations equal the verified partial capture", async ({
@@ -176,6 +183,13 @@ test("adopts only when staff allocations equal the verified partial capture", as
   const fundId = "00000000-0000-4000-8000-000000000530";
 
   const decisions: unknown[] = [];
+
+  const fundLookups: {
+    id: string | null;
+    event: string | null;
+    candidates: string | null;
+  }[] = [];
+
   await page.route("**/api/admin/funds?*", (route) =>
     route.fulfill({
       json: { funds: [{ id: fundId, name: "Community fund" }] },
@@ -185,9 +199,11 @@ test("adopts only when staff allocations equal the verified partial capture", as
     const lookup = new URL(route.request().url()).searchParams;
 
     if (lookup.get("target") === "fund") {
-      expect(lookup.get("id")).toBe(id);
-      expect(lookup.get("event")).toBe(eventId);
-      expect(lookup.get("candidates")).toBe(fundId);
+      fundLookups.push({
+        id: lookup.get("id"),
+        event: lookup.get("event"),
+        candidates: lookup.get("candidates"),
+      });
 
       return route.fulfill({ json: [fundId] });
     }
@@ -239,6 +255,11 @@ test("adopts only when staff allocations equal the verified partial capture", as
   await page.getByLabel("Amount (USD)", { exact: true }).fill("78.00");
   await submit.click();
   await expect(page.getByText("No parked payments.")).toBeVisible();
+  expect(fundLookups).toContainEqual({
+    id,
+    event: eventId,
+    candidates: fundId,
+  });
   expect(decisions).toEqual([
     {
       kind: "operation",
@@ -269,20 +290,21 @@ test("retires a dead-lettered cancel when the signed payment succeeded", async (
 
     return route.fulfill({
       json: {
-        items: sent
-          ? []
-          : [
-              {
-                id,
-                kind: "operation",
-                state: "dead_letter",
-                generation: 1,
-                requestKind: "cancel_payment",
-                evidenceStatus: "succeeded",
-                evidenceEventId: eventId,
-                createdAt: "2027-01-01T01:00:00Z",
-              },
-            ],
+        items:
+          sent === undefined
+            ? [
+                {
+                  id,
+                  kind: "operation",
+                  state: "dead_letter",
+                  generation: 1,
+                  requestKind: "cancel_payment",
+                  evidenceStatus: "succeeded",
+                  evidenceEventId: eventId,
+                  createdAt: "2027-01-01T01:00:00Z",
+                },
+              ]
+            : [],
         next: null,
       },
     });

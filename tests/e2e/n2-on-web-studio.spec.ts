@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { z } from "zod";
 
 import {
   bumpGeneration,
@@ -18,6 +19,30 @@ test.skip(!proofReady(), "run through `bun run test:e2e:n2-on`");
 
 const STALE_MESSAGE =
   "This page was opened for a different organization. Reload the page to continue; nothing was saved.";
+
+const sitePresentationsSchema = z.object({
+  docs: z.array(z.object({ id: z.string() })),
+});
+
+const createdPageSchema = z.object({
+  doc: z.object({ id: z.union([z.string(), z.number()]) }).optional(),
+});
+
+const templateResponseSchema = z.object({
+  id: z.string().optional(),
+});
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+function requirePageId(id: string | null): string {
+  if (!id) {
+    throw new Error("Expected created page id");
+  }
+
+  return id;
+}
 
 async function documentFetchInPlace(page: Page) {
   await expect(page.locator("[data-web-studio-scope]")).toBeAttached();
@@ -64,66 +89,56 @@ async function enterWebStudio(page: Page) {
 async function createDraftPage(page: Page, title: string): Promise<string> {
   await documentFetchInPlace(page);
 
-  return await page.evaluate(async (pageTitle) => {
+  const sitesText = await page.evaluate(async () => {
     const sites = await fetch(
       "/admin/web-studio/api/site-presentations?limit=1&depth=0&sort=id",
     );
 
-    const site = ((await sites.json()) as { docs: { id: string }[] }).docs[0]
-      ?.id;
+    return await sites.text();
+  });
 
-    const created = await fetch("/admin/web-studio/api/pages?draft=true", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: pageTitle,
-        slug: pageTitle.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
-        site,
-        family: "standard",
-        _status: "draft",
-      }),
-    });
+  const site = sitePresentationsSchema.parse(JSON.parse(sitesText)).docs[0]?.id;
 
-    const body = (await created.json()) as { doc?: { id: string | number } };
+  const created = await page.evaluate(
+    async ({ pageTitle, siteId }) => {
+      const response = await fetch("/admin/web-studio/api/pages?draft=true", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: pageTitle,
+          slug: pageTitle.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"),
+          site: siteId,
+          family: "standard",
+          _status: "draft",
+        }),
+      });
 
-    if (!created.ok || !body.doc) {
-      throw new Error(`create failed: ${created.status}`);
-    }
+      return {
+        ok: response.ok,
+        status: response.status,
+        text: await response.text(),
+      };
+    },
+    { pageTitle: title, siteId: site },
+  );
 
-    return String(body.doc.id);
-  }, title);
+  const parsed = createdPageSchema.safeParse(JSON.parse(created.text));
+
+  if (!created.ok || !parsed.success || !parsed.data.doc) {
+    throw new Error(`create failed: ${created.status}`);
+  }
+
+  return String(parsed.data.doc.id);
 }
 
 function titleOf(id: string): string {
   return sql(`SELECT title FROM cms.pages WHERE id::text = '${id}'`);
 }
 
-async function deletePageAfter(
-  page: Page,
-  id: string,
-  body: () => Promise<void>,
-) {
-  let failure: unknown = null;
-
-  try {
-    await body();
-  } catch (error) {
-    failure = error;
-  }
-
-  try {
-    await deletePage(page, id);
-  } catch (error) {
-    failure ??= error;
-  }
-
-  if (failure !== null) {
-    throw failure;
-  }
-}
-
 async function deletePage(page: Page, id: string) {
-  page.on("dialog", (dialog) => void dialog.accept());
+  page.on("dialog", (dialog) => {
+    dialog.accept().catch(() => undefined);
+  });
   await page.goto("/admin/web-studio");
   await documentFetchInPlace(page);
 
@@ -137,6 +152,30 @@ async function deletePage(page: Page, id: string) {
 
   expect(status).toBe(200);
   expect(titleOf(id)).toBe("");
+}
+
+async function deletePageAfter(
+  page: Page,
+  id: string,
+  body: () => Promise<void>,
+) {
+  let failure: Error | null = null;
+
+  try {
+    await body();
+  } catch (error) {
+    failure = toError(error);
+  }
+
+  try {
+    await deletePage(page, id);
+  } catch (error) {
+    failure ??= toError(error);
+  }
+
+  if (failure !== null) {
+    throw failure;
+  }
 }
 
 test("a choice in Web Studio's chooser enters by a document load; the API tab shows the JSON and offers no new-tab link; the REST address opened as a page is refused", async ({
@@ -197,7 +236,7 @@ test("a choice in Web Studio's chooser enters by a document load; the API tab sh
 });
 
 async function createFromTemplate(page: Page, stamp: string) {
-  return await page.evaluate(async (suffix) => {
+  const result = await page.evaluate(async (suffix) => {
     const response = await fetch(
       "/admin/web-studio/api/web-studio/create-from-template",
       {
@@ -211,14 +250,32 @@ async function createFromTemplate(page: Page, stamp: string) {
       },
     );
 
-    const body = (await response.json().catch(() => ({}))) as { id?: string };
-
     return {
       status: response.status,
       refusal: response.headers.get("x-asym-web-studio-refusal"),
-      id: body.id ?? null,
+      text: await response.text().catch(() => ""),
     };
   }, stamp);
+
+  let id: string | null = null;
+
+  if (result.text) {
+    try {
+      const parsed = templateResponseSchema.safeParse(JSON.parse(result.text));
+
+      if (parsed.success && parsed.data.id) {
+        id = parsed.data.id;
+      }
+    } catch {
+      id = null;
+    }
+  }
+
+  return {
+    status: result.status,
+    refusal: result.refusal,
+    id,
+  };
 }
 
 function pagesWithSlug(slug: string): string {
@@ -229,8 +286,11 @@ test("Web Studio left open after the name's generation moved refuses a page made
   page,
 }) => {
   await enterWebStudio(page);
-  await page.waitForLoadState("networkidle");
+  await page.waitForLoadState("load");
   await documentFetchInPlace(page);
+  await expect(
+    page.getByRole("region", { name: "Your documents" }).getByRole("tabpanel"),
+  ).toBeVisible();
 
   const fresh = `${Date.now()}a`;
   const made = await createFromTemplate(page, fresh);
@@ -247,7 +307,7 @@ test("Web Studio left open after the name's generation moved refuses a page made
     });
 
     return response.status;
-  }, made.id!);
+  }, requirePageId(made.id));
 
   expect(removed).toBe(200);
   expect(pagesWithSlug(`n2-on-template-${fresh}`)).toBe("0");
@@ -284,7 +344,10 @@ test("Web Studio left open after the name's generation moved refuses a list read
       await page.goto(`/admin/web-studio/collections/pages/${id}`);
       const field = page.getByRole("textbox", { name: /^Title/ }).first();
       await expect(field).toHaveValue(title);
-      await page.waitForLoadState("networkidle");
+      await documentFetchInPlace(page);
+      await expect(
+        page.getByRole("button", { name: /^Save Draft$/i }),
+      ).toBeEnabled();
 
       const moved = String(bumpGeneration());
       await field.fill(`${title} changed`);
