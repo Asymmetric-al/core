@@ -45,11 +45,12 @@ class DraftStore {
   private sequence = 0;
   private epoch = 0;
   private active: boolean;
+  private readonly owned: boolean;
+  private writable: boolean;
 
-  constructor(
-    private readonly owned: boolean,
-    private writable: boolean,
-  ) {
+  constructor(owned: boolean, writable: boolean) {
+    this.owned = owned;
+    this.writable = writable;
     this.active = owned;
   }
 

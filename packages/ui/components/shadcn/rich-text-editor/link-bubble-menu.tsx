@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isText } from "../../../lib/guards";
 import { Button } from "../button";
 import { Input } from "../input";
 import { useEditorContext } from "./editor-context";
@@ -88,10 +89,10 @@ export function LinkBubbleMenu() {
           return DEFAULT_LINK_BUBBLE_STATE;
         }
 
+        const href: unknown = currentEditor.getAttributes("link").href;
+
         return {
-          href:
-            (currentEditor.getAttributes("link").href as string | undefined) ??
-            "",
+          href: isText(href) ? href : "",
           isLink: currentEditor.isActive("link"),
         };
       },

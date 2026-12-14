@@ -5,6 +5,7 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isText } from "../../../lib/guards";
 import { EditorContext, useOptionalEditorContext } from "./editor-context";
 import { createDefaultExtensions } from "./extensions";
 import { parseContent } from "./helpers";
@@ -48,145 +49,160 @@ export interface RichTextEditorProps {
   children: React.ReactNode;
 }
 
-export const EditorRoot = React.forwardRef<HTMLDivElement, RichTextEditorProps>(
-  function EditorRoot(
-    {
-      "aria-label": ariaLabel,
-      "aria-describedby": ariaDescribedBy,
-      value,
-      onChange,
-      disabled,
-      readOnly,
-      placeholder,
-      className,
+export function EditorRoot({
+  ref,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
+  value,
+  onChange,
+  disabled,
+  readOnly,
+  placeholder,
+  className,
+  editorClassName,
+  variant = "default",
+  proseInvert = true,
+  extraExtensions,
+  children,
+}: RichTextEditorProps & { ref?: React.Ref<HTMLDivElement> }) {
+  const extensions = React.useMemo(
+    () => [
+      ...createDefaultExtensions({ placeholder }),
+      ...(extraExtensions ?? []),
+    ],
+    [placeholder, extraExtensions],
+  );
+
+  const lastSyncedValueRef = React.useRef(value);
+  const editable = !disabled && !readOnly;
+
+  const editorAttributes = new Map([
+    ["role", "textbox"],
+    ["aria-multiline", "true"],
+  ]);
+
+  if (ariaLabel) {
+    editorAttributes.set("aria-label", ariaLabel);
+  }
+
+  if (ariaDescribedBy) {
+    editorAttributes.set("aria-describedby", ariaDescribedBy);
+  }
+
+  if (placeholder) {
+    editorAttributes.set("aria-placeholder", placeholder);
+  }
+
+  if (disabled) {
+    editorAttributes.set("aria-disabled", "true");
+  }
+
+  if (readOnly) {
+    editorAttributes.set("aria-readonly", "true");
+  }
+
+  editorAttributes.set(
+    "class",
+    cn(
+      "tiptap prose prose-sm sm:prose-base focus:outline-none max-w-none min-h-37.5 p-4",
+      proseInvert && "dark:prose-invert",
+      variant === "feed" &&
+        "py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base text-foreground placeholder:text-muted-foreground min-h-25 sm:min-h-35 leading-relaxed",
       editorClassName,
-      variant = "default",
-      proseInvert = true,
-      extraExtensions,
-      children,
+    ),
+  );
+
+  const editor = useEditor({
+    extensions,
+    content: parseContent(value),
+    editable,
+    onUpdate: ({ editor: ed, transaction }) => {
+      // setEditable also emits "update"; only real edits reach onChange.
+      if (!transaction.docChanged) {
+        return;
+      }
+
+      const nextValue = JSON.stringify(ed.getJSON());
+
+      if (nextValue !== lastSyncedValueRef.current) {
+        lastSyncedValueRef.current = nextValue;
+        onChange(nextValue);
+      }
     },
-    ref,
-  ) {
-    const extensions = React.useMemo(
-      () => [
-        ...createDefaultExtensions({ placeholder }),
-        ...(extraExtensions ?? []),
-      ],
-      [placeholder, extraExtensions],
-    );
+    editorProps: {
+      attributes: Object.fromEntries(editorAttributes),
+    },
+    immediatelyRender: false,
+  });
 
-    const lastSyncedValueRef = React.useRef(value);
-    const editable = !disabled && !readOnly;
+  React.useEffect(() => {
+    if (!editor || editor.isEditable === editable) {
+      return;
+    }
 
-    const editor = useEditor({
-      extensions,
-      content: parseContent(value),
-      editable,
-      onUpdate: ({ editor: ed, transaction }) => {
-        // setEditable also emits "update"; only real edits reach onChange.
-        if (!transaction.docChanged) {
-          return;
-        }
+    editor.setEditable(editable);
+  }, [editable, editor]);
 
-        const nextValue = JSON.stringify(ed.getJSON());
+  React.useEffect(() => {
+    if (!editor) {
+      return;
+    }
 
-        if (nextValue !== lastSyncedValueRef.current) {
-          lastSyncedValueRef.current = nextValue;
-          onChange(nextValue);
-        }
-      },
-      editorProps: {
-        attributes: {
-          role: "textbox",
-          "aria-multiline": "true",
-          ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
-          ...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {}),
-          ...(placeholder ? { "aria-placeholder": placeholder } : {}),
-          ...(disabled ? { "aria-disabled": "true" } : {}),
-          ...(readOnly ? { "aria-readonly": "true" } : {}),
-          class: cn(
-            "tiptap prose prose-sm sm:prose-base focus:outline-none max-w-none min-h-37.5 p-4",
-            proseInvert && "dark:prose-invert",
-            variant === "feed" &&
-              "py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base text-foreground placeholder:text-muted-foreground min-h-25 sm:min-h-35 leading-relaxed",
-            editorClassName,
-          ),
-        },
-      },
-      immediatelyRender: false,
-    });
-
-    React.useEffect(() => {
-      if (!editor || editor.isEditable === editable) {
-        return;
-      }
-
-      editor.setEditable(editable);
-    }, [editable, editor]);
-
-    React.useEffect(() => {
-      if (!editor) {
-        return;
-      }
-
-      if (!value) {
-        if (lastSyncedValueRef.current === value) {
-          return;
-        }
-
-        editor.commands.clearContent(false);
-        lastSyncedValueRef.current = value;
-
-        return;
-      }
-
+    if (!value) {
       if (lastSyncedValueRef.current === value) {
         return;
       }
 
-      const parsed = parseContent(value);
-      const current = editor.getJSON();
+      editor.commands.clearContent(false);
+      lastSyncedValueRef.current = value;
 
-      if (typeof parsed === "object") {
-        if (JSON.stringify(parsed) !== JSON.stringify(current)) {
-          editor.commands.setContent(parsed, { emitUpdate: false });
-        }
-      } else if (parsed !== editor.getText()) {
+      return;
+    }
+
+    if (lastSyncedValueRef.current === value) {
+      return;
+    }
+
+    const parsed = parseContent(value);
+    const current = editor.getJSON();
+
+    if (isText(parsed)) {
+      if (parsed !== editor.getText()) {
         editor.commands.setContent(parsed, { emitUpdate: false });
       }
+    } else if (JSON.stringify(parsed) !== JSON.stringify(current)) {
+      editor.commands.setContent(parsed, { emitUpdate: false });
+    }
 
-      lastSyncedValueRef.current = value;
-    }, [value, editor]);
+    lastSyncedValueRef.current = value;
+  }, [value, editor]);
 
-    const contextValue = React.useMemo(
-      () => ({ editor, disabled, readOnly }),
-      [editor, disabled, readOnly],
-    );
+  const contextValue = React.useMemo(
+    () => ({ editor, disabled, readOnly }),
+    [editor, disabled, readOnly],
+  );
 
-    return (
-      <EditorContext.Provider value={contextValue}>
-        <div
-          ref={ref}
-          data-slot="rich-text-editor"
-          data-disabled={disabled ? "" : undefined}
-          data-readonly={readOnly ? "" : undefined}
-          className={cn(
-            "relative flex w-full flex-col overflow-hidden rounded-md border border-input shadow-xs transition-shadow",
-            // The ring follows the text area, not the toolbar buttons beside it.
-            "has-[.ProseMirror-focused]:border-ring has-[.ProseMirror-focused]:ring-3 has-[.ProseMirror-focused]:ring-ring/50",
-            disabled && "cursor-not-allowed opacity-50",
-            className,
-          )}
-        >
-          {children}
-          <LinkBubbleMenu />
-        </div>
-      </EditorContext.Provider>
-    );
-  },
-);
-
-EditorRoot.displayName = "EditorRoot";
+  return (
+    <EditorContext.Provider value={contextValue}>
+      <div
+        ref={ref}
+        data-slot="rich-text-editor"
+        data-disabled={disabled ? "" : undefined}
+        data-readonly={readOnly ? "" : undefined}
+        className={cn(
+          "relative flex w-full flex-col overflow-hidden rounded-md border border-input shadow-xs transition-shadow",
+          // The ring follows the text area, not the toolbar buttons beside it.
+          "has-[.ProseMirror-focused]:border-ring has-[.ProseMirror-focused]:ring-3 has-[.ProseMirror-focused]:ring-ring/50",
+          disabled && "cursor-not-allowed opacity-50",
+          className,
+        )}
+      >
+        {children}
+        <LinkBubbleMenu />
+      </div>
+    </EditorContext.Provider>
+  );
+}
 
 /** Compound root — alias for {@link EditorRoot}. */
 export const RichTextEditor = EditorRoot;

@@ -3,6 +3,7 @@
 import { Field } from "@base-ui/react/field";
 import * as React from "react";
 
+import { isEmptyNode } from "../../lib/react-node";
 import { cn } from "../../lib/utils";
 import { FieldError, FieldLabel } from "../shadcn/field";
 
@@ -24,6 +25,34 @@ export function LabeledField({
   const controlId = `${id}-control`;
   const errorId = `${id}-error`;
   const descriptionId = `${id}-description`;
+  let describedBy: string | undefined;
+  let message: React.ReactNode = null;
+
+  if (error) {
+    describedBy = errorId;
+    message = (
+      <Field.Error id={errorId} match render={<FieldError />}>
+        {error}
+      </Field.Error>
+    );
+  } else if (!isEmptyNode(description)) {
+    describedBy = descriptionId;
+    // A block, not a paragraph: descriptions may hold their own
+    // paragraphs or a counter row.
+    message = (
+      <Field.Description
+        id={descriptionId}
+        render={
+          <div
+            data-slot="field-description"
+            className="text-sm leading-normal text-muted-foreground"
+          />
+        }
+      >
+        {description}
+      </Field.Description>
+    );
+  }
 
   return (
     <Field.Root
@@ -38,31 +67,9 @@ export function LabeledField({
         render={children}
         aria-invalid={Boolean(error)}
         aria-errormessage={error ? errorId : undefined}
-        aria-describedby={
-          error ? errorId : description ? descriptionId : undefined
-        }
+        aria-describedby={describedBy}
       />
-      <div className="min-h-4">
-        {error ? (
-          <Field.Error id={errorId} match render={<FieldError />}>
-            {error}
-          </Field.Error>
-        ) : description ? (
-          // A block, not a paragraph: descriptions may hold their own
-          // paragraphs or a counter row.
-          <Field.Description
-            id={descriptionId}
-            render={
-              <div
-                data-slot="field-description"
-                className="text-sm leading-normal text-muted-foreground"
-              />
-            }
-          >
-            {description}
-          </Field.Description>
-        ) : null}
-      </div>
+      <div className="min-h-4">{message}</div>
     </Field.Root>
   );
 }

@@ -9,6 +9,15 @@ import {
 } from "react";
 import type { RefObject } from "react";
 
+import { runDetached } from "../lib/detached";
+import { isObjectValue } from "../lib/guards";
+
+type RefetchResult = { readonly isError: boolean };
+
+type RefetchSettlement = RefetchResult | readonly RefetchResult[] | undefined;
+
+type RetryAction = (() => void) | (() => PromiseLike<RefetchSettlement>);
+
 /** Nothing holds focus: it is on the page body, or nowhere. */
 export function focusIsLost(): boolean {
   const active = document.activeElement;
@@ -111,17 +120,18 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 // or a query collection's list of them, carries `isError`. A failure only
 // ends the retry without waiting a task; the page's own `error` decides how
 // it went.
-function refetchFailed(result: unknown): boolean {
-  if (Array.isArray(result)) {
-    return result.some(refetchFailed);
+function isRefetchList(
+  settlement: RefetchSettlement,
+): settlement is readonly RefetchResult[] {
+  return Array.isArray(settlement);
+}
+
+function refetchFailed(settlement: RefetchSettlement): boolean {
+  if (isRefetchList(settlement)) {
+    return settlement.some(refetchFailed);
   }
 
-  return (
-    typeof result === "object" &&
-    result !== null &&
-    "isError" in result &&
-    result.isError === true
-  );
+  return isObjectValue(settlement) && settlement.isError;
 }
 
 type Press<E> = {
@@ -213,7 +223,7 @@ export function useLoadRetry<E>({
 }: {
   error: E | false | null | undefined;
   loading: boolean;
-  onRetry: (() => unknown) | undefined;
+  onRetry: RetryAction | undefined;
   landing: (from: HTMLElement | null) => HTMLElement | null | undefined;
   retryRef?: RefObject<HTMLButtonElement | null>;
 }) {
@@ -329,10 +339,21 @@ export function useLoadRetry<E>({
         setTimeout(() => update(true), 0);
       };
 
-      result.then(
-        (value) => settle(refetchFailed(value)),
-        () => settle(true),
-      );
+      const settleAfter = async (pending: PromiseLike<RefetchSettlement>) => {
+        let settlement: RefetchSettlement;
+
+        try {
+          settlement = await pending;
+        } catch {
+          settle(true);
+
+          return;
+        }
+
+        settle(refetchFailed(settlement));
+      };
+
+      runDetached(settleAfter(result));
     },
     [attempt, failure, onRetry, retryRef],
   );
