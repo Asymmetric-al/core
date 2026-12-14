@@ -11,9 +11,7 @@ import {
   NAME,
   resetOnMode,
   SITE_A,
-  TA,
   TB,
-  UNKNOWN,
 } from "./fixtures";
 
 import type { Answer } from "./fixtures";

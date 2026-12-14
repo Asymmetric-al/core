@@ -59,10 +59,7 @@ vi.mock(
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
-import {
-  applyContributionCorrection,
-  loadContributionDetailFromSupabase,
-} from "../../../../../packages/api/src/admin/contribution-operations/operations";
+import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 

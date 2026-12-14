@@ -4,7 +4,7 @@ import path from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { expect } from "@playwright/test";
-import type { Locator, Page, Request, Response } from "@playwright/test";
+import type { Locator, Page, Request } from "@playwright/test";
 import pg from "pg";
 
 import { pressCoreLink } from "./helpers/auth-mail-core";
@@ -2052,10 +2052,6 @@ const NAMES_B1 = `SELECT
   (SELECT count(*)::int FROM public.donation_saga_outbox AS o
     WHERE o.tenant_id = ANY($1::uuid[])
       AND (o.fund_id = $2 OR o.provider_account_ref = $3)) AS provider_requests`;
-
-const isIntake = (response: Response) =>
-  response.request().method() === "POST" &&
-  new URL(response.url()).pathname === "/api/donate";
 
 async function expectRecordedPaid(
   answers: Promise<IntakeAnswer>[],

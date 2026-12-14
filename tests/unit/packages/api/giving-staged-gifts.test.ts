@@ -5,31 +5,6 @@ import {
   rejectRetiredCrmPostingRetry,
   stageGiftFromStripeDonation,
 } from "../../../../packages/api/src/giving/staged-gifts";
-import type { StagedGiftRow } from "../../../../packages/api/src/giving/staged-gifts";
-
-const gift: StagedGiftRow = {
-  allocationStatus: "single_allocation",
-  amount: 12_345,
-  crmOutboundJobId: null,
-  crmPostStatus: "not_required",
-  currency: "usd",
-  donationId: "donation-1",
-  donorId: "donor-1",
-  donorMatchStatus: "matched",
-  fundId: "fund-1",
-  id: "staged-gift-1",
-  metadata: {},
-  missionaryId: "missionary-1",
-  receiptStatus: "pending",
-  reviewReason: null,
-  status: "received",
-  stripeChargeId: "ch_1",
-  stripeEventId: "evt_1",
-  stripePaymentIntentId: "pi_1",
-  stripeRawEventId: "raw-1",
-  tenantId: "tenant-1",
-  twentyRecordId: null,
-};
 
 describe("giving staged gift helpers", () => {
   it("allows review-safe transitions and blocks terminal churn", () => {
@@ -90,64 +65,6 @@ const baseStageInput = {
   stripePaymentIntentId: "pi_abc",
   stripeChargeId: "ch_abc",
 };
-
-/**
- * Chainable Supabase mock that routes calls per table. Each table handler
- * supplies the result of the `single`/`maybeSingle` terminals; every other
- * method, including `insert`, returns the chain.
- */
-function buildSupabaseMock(
-  tableHandlers: Record<
-    string,
-    () => {
-      data?: unknown;
-      error?: { message: string; code?: string } | null;
-    }
-  >,
-) {
-  const insertCalls: Record<string, unknown[][]> = {};
-  const selectCalls: Record<string, unknown[]> = {};
-
-  const mock = {
-    from: vi.fn((table: string) => {
-      const handler = tableHandlers[table];
-
-      if (!handler) {
-        throw new Error(`Unexpected table in mock: ${table}`);
-      }
-
-      if (!insertCalls[table]) {
-        insertCalls[table] = [];
-      }
-
-      if (!selectCalls[table]) {
-        selectCalls[table] = [];
-      }
-
-      const chain: Record<string, unknown> = {};
-      const terminal = () => Promise.resolve(handler());
-
-      chain.select = vi.fn(() => chain);
-      chain.insert = vi.fn((row: unknown) => {
-        insertCalls[table].push(row as unknown[]);
-
-        return chain;
-      });
-      chain.update = vi.fn(() => chain);
-      chain.delete = vi.fn(() => chain);
-      chain.eq = vi.fn(() => chain);
-      chain.limit = vi.fn(() => chain);
-      chain.single = terminal;
-      chain.maybeSingle = terminal;
-      chain.then = undefined;
-
-      return chain;
-    }),
-    _insertCalls: insertCalls,
-  };
-
-  return mock;
-}
 
 describe("stageGiftFromStripeDonation resilience", () => {
   it("repairs a missing allocation on webhook retry (second call inserts allocation)", async () => {

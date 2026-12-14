@@ -91,10 +91,6 @@ const second = {
 
 const rows = [first, second];
 
-function label(row: SupportConversation) {
-  return `Select ${row.subject} from ${row.externalContactName}`;
-}
-
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,

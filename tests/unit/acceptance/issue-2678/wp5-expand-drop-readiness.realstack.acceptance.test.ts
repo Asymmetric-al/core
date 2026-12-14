@@ -98,9 +98,6 @@ const PIN_DIGEST = `md5(concat_ws(E'\\n', p.prosrc, pg_catalog.oidvectortypes(p.
   coalesce(array_to_string(p.proargnames, ','), ''), coalesce(array_to_string(p.proargmodes, ','), ''),
   p.prosecdef::text, coalesce(array_to_string(p.proconfig, ','), '')))`;
 
-const PIN_CHANGED =
-  "A pinned dynamic-SQL routine changed, or one builds SQL from values without a pin: read each named routine again, then update its digest and reason in DYNAMIC_SQL_ROUTINES";
-
 const ROUTINES = `FROM pg_catalog.pg_proc AS p
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
            JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
