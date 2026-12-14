@@ -245,11 +245,14 @@ export function buildPsqlQueryInvocation({
   connection,
   sql,
   platform = process.platform,
+  noPassword = false,
 }) {
+  const head = noPassword ? [connection, "--no-password"] : [connection];
+
   if (platform === "win32" && sql.length > WIN32_PSQL_ARG_THRESHOLD) {
     return {
       args: [
-        connection,
+        ...head,
         "-X",
         "-q",
         "-v",
@@ -264,7 +267,7 @@ export function buildPsqlQueryInvocation({
   }
 
   return {
-    args: [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
+    args: [...head, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-c", sql],
     input: undefined,
   };
 }
@@ -273,8 +276,15 @@ export function buildPsqlQueryInvocation({
  * Runs one SQL command with psql in unaligned, tuples-only mode and returns
  * its standard output. Throws with psql's error output when it fails.
  */
-export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
-  const { connection, env } = psqlConnection(databaseUrl);
+export function runPsqlQuery({
+  databaseUrl,
+  sql,
+  psqlBin = "psql",
+  cwd,
+  baseEnv = process.env,
+  noPassword = false,
+}) {
+  const { connection, env } = psqlConnection(databaseUrl, baseEnv);
 
   if (env.PGREQUIREAUTH) {
     requirePsqlHonoursRequireAuth({
@@ -284,7 +294,7 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
     });
   }
 
-  const invocation = buildPsqlQueryInvocation({ connection, sql });
+  const invocation = buildPsqlQueryInvocation({ connection, sql, noPassword });
 
   const options = {
     cwd,
