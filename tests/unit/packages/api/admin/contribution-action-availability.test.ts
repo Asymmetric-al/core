@@ -115,7 +115,7 @@ describe("admin/contribution-operations/action-availability", () => {
     }
   });
 
-  it("advertises refund now that the shared route can execute it (AL-265)", () => {
+  it("blocks legacy direct refund on non-posted and legacy gifts with posted-gift guidance (AL-2681)", () => {
     const entries = buildContributionActionAvailability({
       stagedGift: null,
       paymentStatus: "completed",
@@ -127,10 +127,73 @@ describe("admin/contribution-operations/action-availability", () => {
     });
 
     expect(availabilityFor(entries, "refund")).toMatchObject({
-      available: true,
-      blockedReason: null,
-      nextStep: null,
+      available: false,
+      blockedReason: expect.stringMatching(/retired/i),
+      nextStep: expect.stringMatching(/Posted gift requests/i),
     });
+  });
+
+  it("blocks all seven legacy correction action types with clear guidance across legacy, unposted, and posted gifts", () => {
+    const sevenCorrectionTypes = [
+      "amount_correction",
+      "designation_correction",
+      "fund_correction",
+      "allocation_correction",
+      "receipt_correction",
+      "statement_correction",
+      "payment_state_correction",
+    ] as const;
+
+    const legacyEntries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-legacy",
+        status: "posted",
+        receiptStatus: "sent",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: false,
+      isPostedLineBasedGift: false,
+    });
+
+    const unpostedEntries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-unposted",
+        status: "needs_review",
+        receiptStatus: "pending",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: false,
+    });
+
+    const postedEntries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-posted",
+        status: "posted",
+        receiptStatus: "sent",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
+    });
+
+    for (const actionType of sevenCorrectionTypes) {
+      expect(availabilityFor(legacyEntries, actionType)).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(/retired/i),
+        nextStep: expect.stringMatching(/Posted gift requests/i),
+      });
+      expect(availabilityFor(unpostedEntries, actionType)).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(/allocation review/i),
+        nextStep: expect.stringMatching(/allocation review/i),
+      });
+      expect(availabilityFor(postedEntries, actionType)).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(/Posted gift requests/i),
+        nextStep: expect.stringMatching(/Posted gift requests/i),
+      });
+    }
   });
 
   it("labels every entry with the policy risk level", () => {
@@ -224,10 +287,7 @@ describe("admin/contribution-operations/action-availability", () => {
       expect(entry.blockedReason).toMatch(/already fully refunded/i);
     });
 
-    it("keeps partially refunded gifts refundable when an adjustment lowered the effective amount", () => {
-      // Original charge 50.00 with 20.00 refunded; a correction lowered the
-      // effective amount to 10.00. The remaining 30.00 is still refundable
-      // against the original provider charge.
+    it("blocks partially refunded legacy gifts with retired guidance instead of advertising a 410 refund button", () => {
       const detail = buildContributionDetail({
         donation: detailDonation({
           refundAmount: 2000,
@@ -247,7 +307,11 @@ describe("admin/contribution-operations/action-availability", () => {
         ],
       });
 
-      expect(refundEntryFor(detail).available).toBe(true);
+      expect(refundEntryFor(detail)).toMatchObject({
+        available: false,
+        blockedReason: expect.stringMatching(/retired/i),
+        nextStep: expect.stringMatching(/Posted gift requests/i),
+      });
     });
   });
 });

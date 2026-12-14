@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
+import {
+  buildContributionActionAvailability,
+  LEGACY_REFUND_RETIRED_REASON,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import { isInlineContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
 import { buildSharedContributionRowFields } from "../../../../../packages/api/src/admin/contribution-shared/row-contract";
 import { buildContributionGridRow } from "../../../../../packages/api/src/admin/contributions/model";
 import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
@@ -42,7 +46,6 @@ const FULL_CAPABILITIES = [
   "contributions.request_corrections",
   "contributions.apply_corrections",
   "contributions.manage_receipts",
-  "contributions.retry_crm_post",
   "contributions.run_refunds",
   "contributions.use_provider_actions",
 ];
@@ -331,7 +334,6 @@ describe("admin/crm/detail/gift-history", () => {
         "contributions.request_corrections",
         "contributions.apply_corrections",
         "contributions.manage_receipts",
-        "contributions.retry_crm_post",
         "contributions.run_refunds",
         "contributions.use_provider_actions",
       ],
@@ -353,7 +355,9 @@ describe("admin/crm/detail/gift-history", () => {
       },
     });
 
-    for (const detailEntry of detailAvailability) {
+    for (const detailEntry of detailAvailability.filter((candidate) =>
+      isInlineContributionActionType(candidate.actionType),
+    )) {
       expect(
         row.inlineActions.entries.find(
           (entry) => entry.actionType === detailEntry.actionType,
@@ -387,25 +391,29 @@ describe("admin/crm/detail/gift-history", () => {
       ],
     });
 
-    // PaymentIntent-only proof satisfies the refund executor, so the inline
-    // entry advertises refund exactly like contribution detail (AL-265).
     expect(
       row.inlineActions.entries.find((entry) => entry.actionType === "refund"),
     ).toMatchObject({
       actionType: "refund",
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason: LEGACY_REFUND_RETIRED_REASON,
     });
   });
 
   it.each([
-    [7500, 7500, "partial_refund", "completed", true],
-    [7500, 8000, "partial_refund", "completed", true],
-    [15_000, 10_000, "refunded", "refunded", false],
-    [7500, 0, "none", "completed", true],
+    [7500, 7500, "partial_refund", "completed", LEGACY_REFUND_RETIRED_REASON],
+    [7500, 8000, "partial_refund", "completed", LEGACY_REFUND_RETIRED_REASON],
+    [
+      15_000,
+      10_000,
+      "refunded",
+      "refunded",
+      "This gift is already fully refunded.",
+    ],
+    [7500, 0, "none", "completed", LEGACY_REFUND_RETIRED_REASON],
   ] as const)(
     "classifies CRM refunds on the original charge with corrected %i and refunded %i",
-    (amount, refunded, refundState, paymentStatus, available) => {
+    (amount, refunded, refundState, paymentStatus, blockedReason) => {
       const row = buildCrmGiftHistoryRow({
         donation: { ...donation, amount, refund_amount: refunded },
         donor,
@@ -426,15 +434,11 @@ describe("admin/crm/detail/gift-history", () => {
         row.inlineActions.entries.find(
           (entry) => entry.actionType === "refund",
         ),
-      ).toMatchObject({ available });
+      ).toMatchObject({ available: false, blockedReason });
     },
   );
 
-  it("keeps inline refunds available on the original basis when an adjustment lowered the effective amount (#265)", () => {
-    // $50.00 charge, $20.00 refunded, amount correction lowered the
-    // effective amount to $10.00. The CRM detail service feeds EFFECTIVE
-    // values into donation.amount, so without the original refund basis the
-    // inline entry would wrongly report the gift as fully refunded.
+  it("distinguishes retired legacy refund guidance from fully-refunded status on the original basis (#265)", () => {
     const row = buildCrmGiftHistoryRow({
       donation: {
         ...donation,
@@ -447,8 +451,6 @@ describe("admin/crm/detail/gift-history", () => {
       stagedGift: { ...stagedGift, twenty_record_id: null },
       provider: { stripePaymentIntentId: "pi_1", stripeChargeId: "ch_1" },
       refundBasis: { originalAmountCents: 5000 },
-      // Approval-gated refunds require the requester to hold BOTH the refund
-      // and correction-request capabilities (#270 authorization parity).
       viewerCapabilities: [
         "contributions.view_detail",
         "contributions.run_refunds",
@@ -461,12 +463,10 @@ describe("admin/crm/detail/gift-history", () => {
     );
 
     expect(refundEntry).toMatchObject({
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason: LEGACY_REFUND_RETIRED_REASON,
     });
 
-    // Parity with the contribution detail derivation on the same original
-    // basis (detail-read-model feeds donation.amount, the raw original).
     const detailAvailability = buildContributionActionAvailability({
       stagedGift: {
         id: stagedGift.id,
@@ -546,12 +546,10 @@ describe("admin/crm/detail/gift-history", () => {
       (entry) => entry.actionType === "refund",
     );
 
-    // The detail read model treats a payment intent as refundable provider
-    // proof; the CRM adapter must produce the identical entry.
     expect(inlineRefund).toEqual(detailRefund);
     expect(inlineRefund).toMatchObject({
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason: LEGACY_REFUND_RETIRED_REASON,
     });
   });
 
@@ -568,7 +566,6 @@ describe("admin/crm/detail/gift-history", () => {
         "contributions.request_corrections",
         "contributions.apply_corrections",
         "contributions.manage_receipts",
-        "contributions.retry_crm_post",
         "contributions.run_refunds",
         "contributions.use_provider_actions",
       ],
@@ -599,15 +596,13 @@ describe("admin/crm/detail/gift-history", () => {
       nextStep: expect.stringMatching(/valid/i),
     });
 
-    // Refund does not require a staged gift; with a completed payment and
-    // provider proof it stays available even on no-staged-gift rows (AL-265).
     const refundEntry = row.inlineActions.entries.find(
       (entry) => entry.actionType === "refund",
     );
 
     expect(refundEntry).toMatchObject({
-      available: true,
-      blockedReason: null,
+      available: false,
+      blockedReason: LEGACY_REFUND_RETIRED_REASON,
     });
   });
 

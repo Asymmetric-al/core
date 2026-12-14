@@ -10,7 +10,6 @@
   "contributions.manage_settings",
   "contributions.manage_table_preferences",
   "contributions.request_corrections",
-  "contributions.retry_crm_post",
   "contributions.run_refunds",
   "contributions.use_provider_actions",
   "contributions.view_detail",

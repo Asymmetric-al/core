@@ -203,10 +203,15 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const inserted = await admin.query(
-          "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
-          [f.tenant, f.author, linked ? f.ministry : null],
-        );
+        const inserted = linked
+          ? await admin.query(
+              "insert into public.posts (tenant_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
+              [f.tenant, f.ministry],
+            )
+          : await admin.query(
+              "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, null, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
+              [f.tenant, f.author],
+            );
 
         expect(inserted.rows[0].ministry_assignment_id).toBe(
           linked ? f.ministry : null,
@@ -343,8 +348,8 @@ describe.skipIf(!ADMIN_URL)(
       withFixture(false, async (f, post, [restrictor, acceptor, observer]) => {
         const keyedPost = (
           await observer.query(
-            "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
-            [f.tenant, f.author, f.ministry],
+            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+            [f.tenant, f.ministry, f.author],
           )
         ).rows[0].id as string;
 
@@ -384,8 +389,8 @@ describe.skipIf(!ADMIN_URL)(
       withFixture(false, async (f, post, [acceptor, restrictor, observer]) => {
         const keyedPost = (
           await observer.query(
-            "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
-            [f.tenant, f.author, f.ministry],
+            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+            [f.tenant, f.ministry, f.author],
           )
         ).rows[0].id as string;
 

@@ -59,7 +59,6 @@ vi.mock(
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { buildInlineContributionActions } from "../../../../../packages/api/src/admin/contribution-operations/inline-actions";
-import { applyContributionCorrection } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
@@ -580,7 +579,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     }
   });
 
-  it("keeps refund available for a paid unposted line-based gift and leaves legacy gifts unchanged", () => {
+  it("blocks legacy refund and correction availability on unposted line-based and legacy gifts", () => {
     const unpostedDetail = buildTestDetail({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
@@ -594,8 +593,12 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(
       unpostedProjected.actionAvailability.find(
         (entry) => entry.actionType === "refund",
-      )?.available,
-    ).toBe(true);
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/retired/i),
+      nextStep: expect.stringMatching(/Posted gift requests/i),
+    });
 
     const legacyDetail = buildTestDetail({
       intakeFormat: "legacy",
@@ -610,21 +613,31 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(
       legacyProjected.actionAvailability.find(
         (entry) => entry.actionType === "refund",
-      )?.available,
-    ).toBe(true);
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/retired/i),
+      nextStep: expect.stringMatching(/Posted gift requests/i),
+    });
     expect(
       legacyProjected.actionAvailability.find(
         (entry) => entry.actionType === "amount_correction",
-      )?.available,
-    ).toBe(true);
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/retired/i),
+    });
     expect(
       legacyProjected.actionAvailability.find(
         (entry) => entry.actionType === "fund_correction",
-      )?.available,
-    ).toBe(true);
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: expect.stringMatching(/retired/i),
+    });
   });
 
-  it("refuses direct POST refund and correction requests on a posted line-based gift with 409 before touching Stripe or writing adjustments", async () => {
+  it("refuses direct POST refund and correction requests on a posted line-based gift with 410 before touching Stripe or writing adjustments", async () => {
     const admin = makeAdminStub({
       intakeFormat: "line_based",
       stagedStatus: "posted",
@@ -675,7 +688,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
       ),
     );
 
-    expect(correctionResponse.status).toBe(409);
+    expect(correctionResponse.status).toBe(410);
 
     const correctionBody = (await correctionResponse.json()) as {
       error?: string;
@@ -683,58 +696,14 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
     expect(correctionBody.error).toMatch(/posted gift/i);
     expect(correctionBody.error).toMatch(/corrections/i);
+    expect(correctionBody.error).toMatch(/retired/i);
     expect(mocks.loadTenantStripeSecretKey).not.toHaveBeenCalled();
     expect(admin.adjustmentInserts).toHaveLength(0);
     expect(admin.requestInserts).toHaveLength(0);
     expect(admin.refundAttemptInserts).toHaveLength(0);
   });
 
-  it("refuses applyContributionCorrection directly on posted line-based gifts", async () => {
-    const admin = makeAdminStub({
-      intakeFormat: "line_based",
-      stagedStatus: "posted",
-      hasPostedGiftRow: true,
-    });
-
-    await expect(
-      applyContributionCorrection({
-        supabaseAdmin: admin.client,
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        actionType: "amount_correction",
-        payload: { amount: 8000 },
-        reason: "Direct correction",
-        actorProfileId: PROFILE_ID,
-        sourceSurface: "contribution_hub",
-      }),
-    ).rejects.toThrow(/posted gift/i);
-    expect(admin.adjustmentInserts).toHaveLength(0);
-  });
-
-  it("allows correction on a legacy gift", async () => {
-    const legacyAdmin = makeAdminStub({
-      intakeFormat: "legacy",
-      stagedStatus: "posted",
-      hasPostedGiftRow: false,
-      receiptStatus: "not_required",
-    });
-
-    const applied = await applyContributionCorrection({
-      supabaseAdmin: legacyAdmin.client,
-      tenantId: TENANT_ID,
-      contributionId: DONATION_ID,
-      actionType: "amount_correction",
-      payload: { amount: 8000 },
-      reason: "Legacy gift adjustment",
-      actorProfileId: PROFILE_ID,
-      sourceSurface: "contribution_hub",
-    });
-
-    expect(applied.status).toBe("applied");
-    expect(legacyAdmin.adjustmentInserts).toHaveLength(1);
-  });
-
-  it("A1: refuses amount and fund corrections on unposted line-based gifts in availability, detail, inline, POST, and direct apply with plain words pointing to allocation review", async () => {
+  it("A1: refuses amount and fund corrections on unposted line-based gifts in availability, detail, inline, and POST with plain words pointing to allocation review", async () => {
     const unpostedDetail = buildTestDetail({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
@@ -811,24 +780,10 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     );
 
     const postBody = (await postResp.json()) as { error?: string };
-    expect(postResp.status, JSON.stringify(postBody)).toBe(409);
+    expect(postResp.status, JSON.stringify(postBody)).toBe(410);
     expect(postBody.error).toMatch(/allocation review/i);
     expect(unpostedAdmin.adjustmentInserts).toHaveLength(0);
     expect(unpostedAdmin.requestInserts).toHaveLength(0);
-
-    await expect(
-      applyContributionCorrection({
-        supabaseAdmin: unpostedAdmin.client,
-        tenantId: TENANT_ID,
-        contributionId: DONATION_ID,
-        actionType: "amount_correction",
-        payload: { amount: 8000 },
-        reason: "Direct unposted line-based adjustment",
-        actorProfileId: PROFILE_ID,
-        sourceSurface: "contribution_hub",
-      }),
-    ).rejects.toThrow(/allocation review/i);
-    expect(unpostedAdmin.adjustmentInserts).toHaveLength(0);
   });
 
   it("A1: marks approve_staged_gift unavailable on an unposted line-based gift when a refund attempt is reserved, pending, or done", () => {

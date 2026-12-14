@@ -4,24 +4,16 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { RETIRED_CRM_POSTING_REASON } from "./action-availability";
 import { executeContributionAction } from "./actions";
 import type {
   ContributionActionAnswer,
   ContributionDetailAnswer,
-  CorrectionDecisionAnswer,
 } from "./answers";
-import { recordCorrectionApprovalOutcome } from "./approval-notifications";
 import { parseContributionCommand } from "./command";
-import {
-  DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
-  decideContributionCorrectionRequest,
-  loadContributionCorrectionRequest,
-  loadCorrectionApprovalPolicy,
-} from "./correction-requests";
 import { createContributionActionDependencies } from "./dependencies";
 import {
   currentLegacyReceiptEligible,
+  loadCorrectionApprovalPolicy,
   loadReceiptDeliveryContext,
 } from "./operations";
 import {
@@ -52,7 +44,6 @@ import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
 import { revalidateAdminContributionsCache } from "../../shared/cache-tags";
 import {
   ApiHttpError,
-  ApiOperatorRefusal,
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
@@ -68,19 +59,6 @@ import type { OperationRouteContext } from "../../shared/with-operation";
 export { projectContributionActionResultForViewer } from "./viewer-projection";
 
 const actionTypeSchema = z.enum(CONTRIBUTION_ACTION_TYPES);
-
-function assertContributionRouteActionSupported(actionType: string): void {
-  if (actionType === "retry_staged_gift" || actionType === "crm_repost") {
-    throw new ApiHttpError(501, RETIRED_CRM_POSTING_REASON);
-  }
-
-  if (actionType === "metadata_update") {
-    throw new ApiHttpError(
-      501,
-      "metadata_update is not supported by this route yet.",
-    );
-  }
-}
 
 const sourceSurfaceSchema = z.enum(CONTRIBUTION_SOURCE_SURFACES);
 
@@ -211,15 +189,9 @@ export const GET = withPlatformOperation(
         { approvalPolicy },
       );
 
-      // The same tenant policy also drives correction-request decidability
-      // (#263) for viewers on gifts that have pending requests.
       const correctionRequests =
         projected.correctionRequests.length > 0
-          ? projectCorrectionRequestsForViewer(projected.correctionRequests, {
-              policy: approvalPolicy,
-              viewerProfileId: auth.profileId,
-              viewerCapabilities,
-            })
+          ? projectCorrectionRequestsForViewer(projected.correctionRequests)
           : [];
 
       const receiptContext = await loadReceiptDeliveryContext({
@@ -623,122 +595,6 @@ export const POST = withPlatformOperation(
       return toErrorResponse(
         error,
         "Failed to execute contribution action.",
-        requestId,
-      );
-    }
-  },
-  { capability: "admin.gifts.manage" },
-);
-
-export const decisionRequestSchema = z.object({
-  decision: z.enum(["approve", "reject"]),
-  reason: z.string().max(1000).nullable().optional(),
-  expectedRevision: z.string().max(200).nullable().optional(),
-  expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
-});
-
-export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
-  async ({ request, supabaseAdmin, auth, requestId, routeContext }) => {
-    try {
-      const correctionRequestId = await getRouteParam(
-        routeContext,
-        "requestId",
-        "Missing correction request id.",
-      );
-
-      const body = decisionRequestSchema.parse(await ensureJsonBody(request));
-      let sessionClient: RequestSessionClient | undefined;
-
-      if (body.decision === "approve") {
-        const correctionRequest = await loadContributionCorrectionRequest({
-          supabaseAdmin,
-          tenantId: auth.tenantId,
-          requestId: correctionRequestId,
-        });
-
-        const refusal = await requireRefundProof(
-          correctionRequest.actionType,
-          request,
-          auth,
-        );
-
-        if (refusal) {
-          return refusal;
-        }
-
-        assertContributionRouteActionSupported(correctionRequest.actionType);
-
-        if (correctionRequest.actionType === "donor_relink") {
-          throw new ApiOperatorRefusal(
-            501,
-            DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE,
-          );
-        }
-
-        const callerSession = await resolveCallerSessionForAction({
-          actionType: correctionRequest.actionType,
-          request,
-          auth,
-        });
-
-        if (!callerSession.ok) {
-          return callerSession.response;
-        }
-
-        sessionClient = callerSession.sessionClient;
-      }
-
-      const viewerCapabilities = resolveContributionCapabilities(auth);
-
-      // The decision service intentionally checks for an idempotent replay
-      // before lazily loading tenant policy. Do not pre-load policy here.
-      const outcome = await decideContributionCorrectionRequest({
-        supabaseAdmin,
-        tenantId: auth.tenantId,
-        requestId: correctionRequestId,
-        decision: body.decision,
-        reason: body.reason ?? null,
-        expectedRevision: body.expectedRevision ?? null,
-        expectedStagedGiftUpdatedAt: body.expectedStagedGiftUpdatedAt ?? null,
-        deciderProfileId: auth.profileId,
-        deciderCapabilities: viewerCapabilities,
-        dependencies: createContributionActionDependencies(supabaseAdmin, {
-          sessionClient,
-        }),
-        recordOutcome: recordCorrectionApprovalOutcome,
-      });
-
-      if (
-        outcome.result?.approvalStatus === "applied" &&
-        !outcome.idempotentReplay &&
-        !outcome.result.idempotentReplay
-      ) {
-        revalidateAdminContributionsCache(auth.tenantId);
-      }
-
-      // Consistency with GET / POST actions: project provider identifiers for
-      // the viewer. Not a leak today (deciders already hold
-      // contributions.use_provider_actions) but kept defense-in-depth.
-      const projectedResult = outcome.result
-        ? projectContributionActionResultForViewer(
-            outcome.result,
-            viewerCapabilities,
-            {
-              approvalPolicy: outcome.approvalPolicy,
-            },
-          )
-        : null;
-
-      return NextResponse.json({
-        request: outcome.request,
-        result: projectedResult,
-        idempotentReplay: outcome.idempotentReplay ?? false,
-        requestId,
-      } satisfies CorrectionDecisionAnswer);
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to decide correction request.",
         requestId,
       );
     }

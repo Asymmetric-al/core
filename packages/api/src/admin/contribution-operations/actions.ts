@@ -9,16 +9,15 @@
 
 import {
   executeApproveStagedGift,
-  executeCorrection,
   executeDonorRelink,
   executeResendReceipt,
 } from "./action-handlers";
 import {
-  applyApprovedCorrectionRequest,
   assertActorPermissions,
   assertReasonAndConfirmation,
   commandActionType,
   isApprovalRequestAction,
+  isCorrectionAction,
   normalizeActionInput,
   requiresCorrectionApproval,
 } from "./action-runtime";
@@ -30,33 +29,39 @@ import type {
   ExecuteContributionActionInput,
 } from "./types";
 
+const RETIRED_LEGACY_REFUND_MESSAGE =
+  "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.";
+
+const RETIRED_LEGACY_CORRECTION_MESSAGE =
+  "Legacy contribution corrections are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift corrections, or allocation review before posting.";
+
 export async function executeContributionAction<TContribution = unknown>(
   rawInput: ExecuteContributionActionInput<TContribution>,
 ): Promise<ContributionActionResult<TContribution>> {
+  const actionType = commandActionType(rawInput);
+
   const policy = getContributionActionPolicy({
-    actionType: commandActionType(rawInput),
+    actionType,
     organizationSettings: rawInput.organizationSettings,
     userPreferences: rawInput.userPreferences,
   });
 
   const actionRequiresApproval =
-    isApprovalRequestAction(commandActionType(rawInput)) &&
-    requiresCorrectionApproval(rawInput);
+    isApprovalRequestAction(actionType) && requiresCorrectionApproval(rawInput);
 
   assertActorPermissions(rawInput, {
     requiresApproval: actionRequiresApproval,
   });
 
-  if (commandActionType(rawInput) === "refund") {
-    throw new ApiHttpError(
-      410,
-      "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.",
-    );
+  if (actionType === "refund") {
+    throw new ApiHttpError(410, RETIRED_LEGACY_REFUND_MESSAGE);
   }
 
-  const input = normalizeActionInput(
-    await applyApprovedCorrectionRequest(rawInput),
-  );
+  if (isCorrectionAction(actionType)) {
+    throw new ApiHttpError(410, RETIRED_LEGACY_CORRECTION_MESSAGE);
+  }
+
+  const input = normalizeActionInput(rawInput);
 
   assertReasonAndConfirmation(input, policy);
 
@@ -74,10 +79,7 @@ export async function executeContributionAction<TContribution = unknown>(
     }
 
     case "refund": {
-      throw new ApiHttpError(
-        410,
-        "Legacy direct refunds are retired. Use the Posted gift requests panel on the contribution detail screen for posted-gift refunds.",
-      );
+      throw new ApiHttpError(410, RETIRED_LEGACY_REFUND_MESSAGE);
     }
 
     case "amount_correction":
@@ -87,7 +89,7 @@ export async function executeContributionAction<TContribution = unknown>(
     case "receipt_correction":
     case "statement_correction":
     case "payment_state_correction": {
-      return await executeCorrection(input);
+      throw new ApiHttpError(410, RETIRED_LEGACY_CORRECTION_MESSAGE);
     }
 
     default: {

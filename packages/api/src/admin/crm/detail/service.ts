@@ -6,7 +6,7 @@ import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { loadPostedEffectiveLinesForStaff } from "../../../shared/line-based-gifts";
 import type { PostedEffectiveLineForStaff } from "../../../shared/line-based-gifts";
 import { linkedLoginsByParty } from "../../../shared/queries";
-import { loadCorrectionApprovalPolicy } from "../../contribution-operations/correction-requests";
+import { loadCorrectionApprovalPolicy } from "../../contribution-operations/operations";
 import { loadSharedContributionRowInputs } from "../../contribution-shared/row-inputs";
 import { loadCrmMissionaryLabels } from "../member-labels";
 

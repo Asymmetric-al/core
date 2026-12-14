@@ -1,7 +1,4 @@
-import {
-  canDecideCorrectionRequest,
-  resolveCorrectionApprovalPolicy,
-} from "./approval-policy";
+import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import { stripeDashboardUrls } from "./provider-dashboard";
 import {
   buildCorrectionActionAvailability,
@@ -108,27 +105,13 @@ export type ProjectContributionDetailOptions =
 const REDACTED_HISTORICAL_CRM_ERROR =
   "Historical CRM posting failed. Provider details are available to authorized operators.";
 
-/**
- * Pure per-request decision projection (#263). Mirrors the decision
- * endpoint's server-side enforcement so the UI never shows approve/reject
- * affordances the server would refuse.
- */
+/** Mirrors the retired legacy decision endpoint: every legacy request answers `viewerCanDecide: false`. */
 export function projectCorrectionRequestsForViewer(
   requests: ContributionDetail["correctionRequests"],
-  viewer: {
-    policy: CorrectionApprovalPolicy;
-    viewerProfileId: string | null;
-    viewerCapabilities: string[];
-  },
 ): ViewerProjectedCorrectionRequest[] {
   return requests.map((request) => ({
     ...request,
-    viewerCanDecide: canDecideCorrectionRequest({
-      policy: viewer.policy,
-      request: { requestedByProfileId: request.requestedByProfileId },
-      deciderProfileId: viewer.viewerProfileId,
-      deciderCapabilities: viewer.viewerCapabilities,
-    }),
+    viewerCanDecide: false,
   }));
 }
 
