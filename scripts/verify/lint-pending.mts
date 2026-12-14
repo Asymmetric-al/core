@@ -119,18 +119,6 @@ export const oneTimeAdditions: readonly Pending[] = [
     task: "RS-scripts",
     count: 6,
   },
-  {
-    rule: "eslint/no-unused-vars",
-    workspace: "tests",
-    task: "RS-tests",
-    count: 57,
-  },
-  {
-    rule: "typescript/no-explicit-any",
-    workspace: "tests",
-    task: "RS-tests",
-    count: 185,
-  },
 ];
 
 export function readPending(): Pending[] {
