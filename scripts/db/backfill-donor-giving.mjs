@@ -85,7 +85,7 @@ export function parseArguments(argv) {
       continue;
     }
 
-    if (flag in NUMERIC) {
+    if (Object.hasOwn(NUMERIC, flag)) {
       const key = NUMERIC[flag];
       const [min, max] = BOUNDS[key];
 
@@ -174,15 +174,18 @@ export function admitDatabase(env = process.env) {
 export function batchStatement({ tenantId, after, batchSize, lockTimeout }) {
   const afterSql = after ? `'${after}'::uuid` : "NULL::uuid";
 
-  return `BEGIN;
+  return `BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL lock_timeout = '${lockTimeout}ms';
 DO $batch$
 BEGIN
   PERFORM pg_catalog.set_config('asym.backfill_cursor',
     COALESCE(private.rebuild_donor_giving('${tenantId}'::uuid, ${afterSql}, ${batchSize})::text, ''), true);
   PERFORM pg_catalog.set_config('asym.backfill_state', 'ok', true);
-EXCEPTION WHEN OTHERS THEN
-  PERFORM pg_catalog.set_config('asym.backfill_state', SQLSTATE, true);
+EXCEPTION
+  WHEN query_canceled THEN
+    PERFORM pg_catalog.set_config('asym.backfill_state', '57014', true);
+  WHEN OTHERS THEN
+    PERFORM pg_catalog.set_config('asym.backfill_state', SQLSTATE, true);
 END
 $batch$;
 SELECT pg_catalog.current_setting('asym.backfill_state') || ' '
@@ -200,7 +203,7 @@ const COUNTS = [
 ];
 
 export function checkStatement({ tenantId, checkTimeout }) {
-  return `BEGIN;
+  return `BEGIN ISOLATION LEVEL READ COMMITTED;
 SET LOCAL statement_timeout = '${checkTimeout}ms';
 DO $check$
 DECLARE
@@ -232,6 +235,11 @@ const lastLine = (out) =>
 
 const resumeHint = (tenantId, cursor) =>
   `resume with --tenant-id ${tenantId}${cursor ? ` --after-donor ${cursor}` : ""}, or run again`;
+
+const CANCELLED = /\bcanceling statement due to\b/;
+
+const stoppedBeforeCheck = (tenantId) =>
+  `stopped: before checking organization ${tenantId}; not verified; check with --tenant-id ${tenantId} --verify-only, or run again.`;
 
 export async function backfill(options, { run, log, sleep, stopRequested }) {
   let tenants;
@@ -288,10 +296,14 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
                 lockTimeout: options.lockTimeout,
               }),
             );
-          } catch {
+          } catch (error) {
             if (stopRequested()) {
               log(
                 `stopped: organization ${tenantId}; ${resumeHint(tenantId, cursor)}.`,
+              );
+            } else if (CANCELLED.test(String(error?.message ?? ""))) {
+              log(
+                `error: organization ${tenantId}: batch after ${cursor ?? "the start"} was cancelled (SQLSTATE 57014); ${resumeHint(tenantId, cursor)}.`,
               );
             } else {
               unreachable(`organization ${tenantId}`);
@@ -313,6 +325,15 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
               `organization ${tenantId}: batch after ${cursor ?? "the start"} met SQLSTATE ${state}; retry ${attempt} of ${options.maxRetries}.`,
             );
             await sleep(Math.min(100 * attempt, 2000));
+
+            if (stopRequested()) {
+              log(
+                `stopped: organization ${tenantId}; ${resumeHint(tenantId, cursor)}.`,
+              );
+
+              return 1;
+            }
+
             continue;
           }
 
@@ -346,6 +367,12 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
   let allComplete = true;
 
   for (const tenantId of tenants) {
+    if (stopRequested()) {
+      log(stoppedBeforeCheck(tenantId));
+
+      return 1;
+    }
+
     let out;
 
     try {
@@ -353,7 +380,11 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
         checkStatement({ tenantId, checkTimeout: options.checkTimeout }),
       );
     } catch {
-      unreachable(`checking organization ${tenantId}`);
+      if (stopRequested()) {
+        log(stoppedBeforeCheck(tenantId));
+      } else {
+        unreachable(`checking organization ${tenantId}`);
+      }
 
       return 1;
     }
@@ -397,12 +428,18 @@ export async function backfill(options, { run, log, sleep, stopRequested }) {
   return allComplete ? 0 : 1;
 }
 
-export function databaseRunner(databaseUrl, env = process.env) {
+export function databaseRunner(
+  databaseUrl,
+  env = process.env,
+  query = runPsqlQuery,
+) {
   return async (sql) =>
-    runPsqlQuery({
+    query({
       databaseUrl,
       sql,
       psqlBin: env.PSQL_BIN?.trim() || "psql",
+      baseEnv: env,
+      noPassword: true,
     });
 }
 
