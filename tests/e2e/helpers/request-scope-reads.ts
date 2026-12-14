@@ -293,14 +293,13 @@ export async function addFixtures(
     // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
     {
       await db.query(
-        `insert into public.donors (id, tenant_id, party_id, name, email, missionary_id, ministry_assignment_id, giving_preferences)
-         values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, $6, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
+        `insert into public.donors (id, tenant_id, party_id, name, email, ministry_assignment_id, giving_preferences)
+         values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
         [
           partner,
           tenant,
           name,
           `${partner}@example.test`,
-          missionary.userId,
           tenant === DEMO ? f.missionaryInDemo : f.missionaryInSecond,
         ],
       );

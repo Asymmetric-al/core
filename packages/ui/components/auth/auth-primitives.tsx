@@ -100,6 +100,8 @@ export function AuthCard({
   return <Card className={cn("w-full max-w-md", className)} {...props} />;
 }
 
+const DEFAULT_AUTH_MARK_ICON = <LockKeyhole />;
+
 /**
  * The small icon tile above an auth card title. Neutral on purpose: the
  * organization is not known before sign-in, so no initials or logo. Takes an
@@ -107,7 +109,7 @@ export function AuthCard({
  * boundary.
  */
 export function AuthMark({
-  icon = <LockKeyhole />,
+  icon = DEFAULT_AUTH_MARK_ICON,
 }: {
   /** An icon element, e.g. `<KeyRound />`. Sized to 20px. */
   icon?: React.ReactNode;
@@ -139,13 +141,16 @@ export function AuthCardHeader({
 
 export function AuthCardTitle({
   className,
+  children,
   ...props
 }: React.ComponentProps<"h1">) {
   return (
     <h1
       className={cn("text-xl font-semibold tracking-tight", className)}
       {...props}
-    />
+    >
+      {children}
+    </h1>
   );
 }
 
@@ -180,16 +185,27 @@ export const AuthInput = React.forwardRef<
 
 AuthInput.displayName = "AuthInput";
 
-export const AuthLabel = React.forwardRef<
-  HTMLLabelElement,
-  React.LabelHTMLAttributes<HTMLLabelElement>
->((props, ref) => <Label ref={ref} {...props} />);
-
-AuthLabel.displayName = "AuthLabel";
+export function AuthLabel({
+  htmlFor,
+  children,
+  ...props
+}: React.ComponentProps<"label">) {
+  return (
+    <Label htmlFor={htmlFor} {...props}>
+      {children}
+    </Label>
+  );
+}
 
 export function AuthSeparator({ className }: { className?: string }) {
   return <Separator className={className} />;
 }
+
+const AUTH_MESSAGE_VARIANT = {
+  error: "destructive",
+  success: "success",
+  info: "info",
+} as const;
 
 /**
  * An inline result message. Errors interrupt (role="alert"); notices and
@@ -208,13 +224,7 @@ export function AuthMessage({
     <Alert
       id={id}
       role={tone === "error" ? "alert" : "status"}
-      variant={
-        tone === "error"
-          ? "destructive"
-          : tone === "success"
-            ? "success"
-            : "info"
-      }
+      variant={AUTH_MESSAGE_VARIANT[tone]}
     >
       <AlertDescription>{children}</AlertDescription>
     </Alert>
@@ -242,7 +252,7 @@ export function AuthCheckbox({
         id={id}
         checked={checked}
         defaultChecked={defaultChecked}
-        onCheckedChange={(value) => onCheckedChange?.(value === true)}
+        onCheckedChange={(value) => onCheckedChange?.(value)}
         disabled={disabled}
       />
       <Label htmlFor={id}>{label}</Label>

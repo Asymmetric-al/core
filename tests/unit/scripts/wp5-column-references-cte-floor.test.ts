@@ -66,6 +66,7 @@ const RETIRED: readonly Pair[] = Object.entries(
 );
 
 const KEPT_WITH_COLUMN: Readonly<Record<string, Relation>> = {
+  missionary_id: relation("public", "donations"),
   profile_id: relation("public", "notification_queue"),
   role: relation("authz", "memberships"),
   tenant_id: relation("public", "parties"),
@@ -76,11 +77,16 @@ const KEPT: readonly Pair[] = Object.entries(KEPT_WITH_COLUMN).map(
 );
 
 const CATALOG = {
+  donations: ["id", "tenant_id", "donor_id", "missionary_id"],
   donors: ["id", "tenant_id", "party_id", "profile_id", "missionary_id"],
+  follower_requests: ["id", "tenant_id", "donor_id", "missionary_id"],
+  follows: ["id", "tenant_id", "donor_id", "missionary_id"],
   memberships: ["id", "user_id", "tenant_id", "role"],
   missionaries: ["id", "tenant_id", "party_id", "profile_id"],
+  missionary_tasks: ["id", "tenant_id", "donor_id", "missionary_id"],
   notification_queue: ["id", "tenant_id", "profile_id"],
   parties: ["id", "tenant_id", "display_name"],
+  posts: ["id", "tenant_id", "missionary_id"],
   profiles: ["id", "email", "role", "tenant_id"],
 };
 
@@ -419,6 +425,13 @@ const QUOTED_ALIAS_READERS: readonly {
 const KNOWN_LIMITS: readonly { label: string; limit: string }[] = [];
 
 const ALL_OWNERS: Readonly<Record<string, readonly string[]>> = {
+  missionary_id: [
+    "donors",
+    "follower_requests",
+    "follows",
+    "missionary_tasks",
+    "posts",
+  ],
   profile_id: ["donors", "missionaries"],
   role: ["profiles"],
   tenant_id: ["profiles"],

@@ -9,6 +9,7 @@ import {
 } from "@asym/ui/components/shadcn/select";
 
 import { useDataGridPanelShowsCards } from "./data-grid-panel-layout";
+import { isText } from "../../lib/guards";
 
 type DataGridSort = { id: string; desc: boolean };
 
@@ -33,7 +34,7 @@ export function dataGridSortValue(
 export function DataGridSortSelect({
   label,
   options,
-  extraOptions = {},
+  extraOptions,
   fallback,
   sorting,
   onSortingChange,
@@ -54,7 +55,7 @@ export function DataGridSortSelect({
   }
 
   const value = dataGridSortValue(sorting, fallback);
-  const extraLabel = options[value] ? null : extraOptions[value];
+  const extraLabel = options[value] ? null : extraOptions?.[value];
   const items = extraLabel ? { [value]: extraLabel, ...options } : options;
 
   return (
@@ -62,7 +63,7 @@ export function DataGridSortSelect({
       items={items}
       value={value}
       onValueChange={(next) => {
-        if (typeof next !== "string") {
+        if (!isText(next)) {
           return;
         }
 

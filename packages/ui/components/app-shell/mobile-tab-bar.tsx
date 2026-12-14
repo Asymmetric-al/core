@@ -2,6 +2,7 @@
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 
+import { isEmptyNode } from "../../lib/react-node";
 import { cn } from "../../lib/utils";
 
 import type { LucideIcon } from "lucide-react";
@@ -14,11 +15,11 @@ export type MobileTabItem = {
   count?: number;
 };
 
-const COLUMNS: Record<number, string> = {
-  3: "grid-cols-3",
-  4: "grid-cols-4",
-  5: "grid-cols-5",
-};
+const COLUMNS = new Map([
+  [3, "grid-cols-3"],
+  [4, "grid-cols-4"],
+  [5, "grid-cols-5"],
+]);
 
 /**
  * Phone navigation: up to five labelled destinations fixed to the bottom of
@@ -40,7 +41,7 @@ export function MobileTabBar({
       aria-label={label}
       className="safe-area-bottom fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background md:hidden"
     >
-      <ul className={cn("grid", COLUMNS[items.length] ?? "grid-cols-5")}>
+      <ul className={cn("grid", COLUMNS.get(items.length) ?? "grid-cols-5")}>
         {items.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
@@ -63,12 +64,13 @@ export function MobileTabBar({
                     className="size-5"
                     strokeWidth={active ? 2.25 : 1.75}
                   />
-                  {item.count ? (
+                  {item.count === undefined ||
+                  isEmptyNode(item.count) ? null : (
                     <span className="absolute -top-1.5 -right-2.5 min-w-4 rounded-full bg-destructive px-1 text-center text-xs leading-4 font-semibold text-destructive-foreground">
                       {item.count > 9 ? "9+" : item.count}
                       <span className="sr-only"> new</span>
                     </span>
-                  ) : null}
+                  )}
                 </span>
                 <span className="max-w-full truncate">{item.label}</span>
               </Link>

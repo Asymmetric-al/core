@@ -66,11 +66,10 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/correction-requests",
-  () => ({
+  "../../../../../packages/api/src/admin/contribution-operations/operations",
+  async (importOriginal) => ({
+    ...(await importOriginal<Record<string, unknown>>()),
     loadCorrectionApprovalPolicy: vi.fn(async () => ({})),
-    loadContributionCorrectionRequest: vi.fn(),
-    decideContributionCorrectionRequest: vi.fn(),
   }),
 );
 

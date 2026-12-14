@@ -278,7 +278,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     });
 
     const postRow = await db.query<{ id: string }>(
-      "insert into public.posts(tenant_id, ministry_assignment_id, missionary_id, author_user_id, title, content, status, visibility, worker_withheld) values ($1, $2, $3, $3, 'Update', '<p>Hi</p>', 'published', 'public', false) returning id",
+      "insert into public.posts(tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility, worker_withheld) values ($1, $2, $3, 'Update', '<p>Hi</p>', 'published', 'public', false) returning id",
       [id.TA, id.mA, id.UM],
     );
 

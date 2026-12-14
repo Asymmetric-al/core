@@ -121,6 +121,14 @@ function nodes(plan: Plan): Plan[] {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
 }
 
+function indexName(scan: Plan) {
+  const bitmapIndex = scan.Plans?.find(
+    (child) => child["Node Type"] === "Bitmap Index Scan",
+  );
+
+  return scan["Index Name"] ?? bitmapIndex?.["Index Name"];
+}
+
 function keyedByGift(scan: Plan) {
   const keys =
     scan["Index Cond"] ??
@@ -137,7 +145,7 @@ function keyedByDonor(scan: Plan) {
     "";
 
   return (
-    scan["Index Name"] === "posted_gifts_tenant_donor_date_idx" &&
+    indexName(scan) === "posted_gifts_tenant_donor_date_idx" &&
     /\btenant_id\b/.test(keys) &&
     /\bdonor_id\b/.test(keys)
   );
@@ -149,13 +157,15 @@ function keyedByWorkerOrFund(scan: Plan) {
     scan.Plans?.map((child) => child["Index Cond"]).find(Boolean) ??
     "";
 
+  const name = indexName(scan);
+
   const usesMissionary =
-    scan["Index Name"] === "posted_gift_lines_tenant_missionary_idx" &&
+    name === "posted_gift_lines_tenant_missionary_idx" &&
     /\btenant_id\b/.test(keys) &&
     /\bmissionary_id\b/.test(keys);
 
   const usesFund =
-    scan["Index Name"] === "posted_gift_lines_tenant_fund_idx" &&
+    name === "posted_gift_lines_tenant_fund_idx" &&
     /\btenant_id\b/.test(keys) &&
     /\bfund_id\b/.test(keys);
 
@@ -1898,9 +1908,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.replays, `${label} replays`).toBe(0);
 
           for (const c of result.summaries) {
-            expect(c.hasExpectedIndex, `${label} call ${c.call} index`).toBe(
-              true,
-            );
+            expect(
+              c.hasExpectedIndex,
+              `${label} call ${c.call} reads through the keyed index, as an index scan or a bitmap scan on it`,
+            ).toBe(true);
             expect(c.unkeyedEntries, `${label} call ${c.call} entries`).toEqual(
               [],
             );

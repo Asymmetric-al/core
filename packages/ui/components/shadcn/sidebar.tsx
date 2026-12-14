@@ -24,14 +24,18 @@ import {
 import { Skeleton } from "./skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
+import type { CssVariableStyle } from "../../lib/css-variables";
+import { isCallable, isText } from "../../lib/guards";
 import { useShortcut, useShortcutHint } from "../primitives/shortcut";
 
-const SIDEBAR_COOKIE_NAME = "sidebar_state";
-const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = "13rem";
 const SIDEBAR_WIDTH_MOBILE = "16rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "mod+b";
+
+const MOBILE_SIDEBAR_STYLE: CssVariableStyle = {
+  "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+};
 
 const mobileSheet = () =>
   document.querySelector('[data-sidebar="sidebar"][data-mobile="true"]');
@@ -81,16 +85,13 @@ function SidebarProvider({
 
   const setOpen = React.useCallback(
     (value: boolean | ((value: boolean) => boolean)) => {
-      const openState = typeof value === "function" ? value(open) : value;
+      const openState = isCallable(value) ? value(open) : value;
 
       if (setOpenProp) {
         setOpenProp(openState);
       } else {
         setInternalOpen(openState);
       }
-
-      // This sets the cookie to keep the sidebar state.
-      document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
     },
     [setOpenProp, open],
   );
@@ -98,7 +99,9 @@ function SidebarProvider({
   // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(
     () =>
-      isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open),
+      isMobile
+        ? setOpenMobile((wasOpen) => !wasOpen)
+        : setOpen((wasOpen) => !wasOpen),
     [isMobile, setOpen, setOpenMobile],
   );
 
@@ -187,11 +190,7 @@ function Sidebar({
           data-mobile="true"
           className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0"
           showCloseButton={false}
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
+          style={MOBILE_SIDEBAR_STYLE}
           side={side}
         >
           <SheetHeader className="sr-only">
@@ -571,15 +570,11 @@ function SidebarMenuButton({
     },
   });
 
-  if (!tooltip) {
+  if (tooltip === undefined || tooltip === "") {
     return button;
   }
 
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
-    };
-  }
+  const tooltipProps = isText(tooltip) ? { children: tooltip } : tooltip;
 
   // Only the collapsed desktop rail shows these tooltips. Disabled (not just
   // hidden) otherwise, so a focused menu item's tooltip never opens unseen
@@ -593,7 +588,7 @@ function SidebarMenuButton({
         side="right"
         align="center"
         hidden={tooltipDisabled}
-        {...tooltip}
+        {...tooltipProps}
       />
     </Tooltip>
   );
@@ -668,10 +663,12 @@ function SidebarMenuSkeleton({
   const width = React.useMemo(() => {
     const hash = id
       .split("")
-      .reduce((acc, char) => acc + char.charCodeAt(0), 0);
+      .reduce((acc, char) => acc + (char.codePointAt(0) ?? 0), 0);
 
     return `${(hash % 40) + 50}%`;
   }, [id]);
+
+  const skeletonStyle: CssVariableStyle = { "--skeleton-width": width };
 
   return (
     <div
@@ -689,11 +686,7 @@ function SidebarMenuSkeleton({
       <Skeleton
         className="h-4 max-w-(--skeleton-width) flex-1"
         data-sidebar="menu-skeleton-text"
-        style={
-          {
-            "--skeleton-width": width,
-          } as React.CSSProperties
-        }
+        style={skeletonStyle}
       />
     </div>
   );

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { LEGACY_CORRECTION_RETIRED_REASON } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import { isContributionOperationActionType } from "../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
 const REQUEST_CAPABLE_STAFF = [
@@ -131,8 +133,8 @@ describe("admin/contribution-operations/viewer-projection", () => {
         ),
       ).toMatchObject({
         actionType,
-        available: true,
-        blockedReason: null,
+        available: false,
+        blockedReason: LEGACY_CORRECTION_RETIRED_REASON,
         riskLevel: "high",
       });
     }
@@ -171,13 +173,13 @@ describe("admin/contribution-operations/viewer-projection", () => {
       "contributions.view_detail",
       "contributions.request_corrections",
       "contributions.apply_corrections",
-      "contributions.retry_crm_post",
       "contributions.manage_receipts",
       "contributions.run_refunds",
     ]);
 
     const baseEntries = detail.actionAvailability.filter(
       (entry) =>
+        isContributionOperationActionType(entry.actionType) &&
         entry.actionType !== "amount_correction" &&
         entry.actionType !== "fund_correction",
     );

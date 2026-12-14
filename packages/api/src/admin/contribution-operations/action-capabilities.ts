@@ -22,7 +22,6 @@ export type ContributionCapability =
   | "contributions.approve_corrections"
   | "contributions.manage_receipts"
   | "contributions.run_refunds"
-  | "contributions.retry_crm_post"
   | "contributions.use_provider_actions"
   | "contributions.manage_settings"
   | "contributions.manage_table_preferences"
@@ -68,12 +67,12 @@ const CONTRIBUTION_ACTION_POLICY: Record<
     providerGranular: false,
   },
   retry_staged_gift: {
-    directCapability: "contributions.retry_crm_post",
+    directCapability: "contributions.apply_corrections",
     approvalRequestable: false,
     providerGranular: false,
   },
   crm_repost: {
-    directCapability: "contributions.retry_crm_post",
+    directCapability: "contributions.apply_corrections",
     approvalRequestable: false,
     providerGranular: false,
   },
@@ -176,7 +175,6 @@ export const CONTRIBUTION_CAPABILITY_NAMES: readonly ContributionCapability[] =
     "contributions.approve_corrections",
     "contributions.manage_receipts",
     "contributions.run_refunds",
-    "contributions.retry_crm_post",
     "contributions.use_provider_actions",
     "contributions.manage_settings",
     "contributions.manage_table_preferences",

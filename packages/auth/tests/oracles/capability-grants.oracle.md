@@ -5,8 +5,8 @@
 The promise that a request's capabilities come only from the grant sources that
 apply to it: the active sources of its own tenant, under one assignment, with
 tenant overrides dormant, through the bundle table, while judging sealed care,
-widening approval and the default holders ADR-0210 lists without reading that
-table. It owns `resolveEffectiveCapabilities` and
+widening approval, the retired CRM posting capability and the default holders
+ADR-0210 lists without reading that table. It owns `resolveEffectiveCapabilities` and
 `resolveAssignmentCapabilities` in `capabilities/effective-capabilities.ts`.
 
 ## The contract at a glance
@@ -37,7 +37,7 @@ resolveAssignmentCapabilities({
   membershipRole: "staff",
   staffRole: null,
   isTenantAdmin: false,
-}); // → no care.access and no permissions.approve_widening
+}); // → no care.access, no permissions.approve_widening and no contributions.retry_crm_post
 resolveAssignmentCapabilities({
   assignmentId: "assignment-1",
   tenantId: "a",
@@ -116,6 +116,9 @@ lets it through.
 - `capabilities.widening.no-holder-until-phase-12`:
   `permissions.approve_widening` has no holder across all legal hats and
   unspecialized staff, with or without tenant administration.
+- `capabilities.crm-post.no-holder-after-twenty-retirement`:
+  `contributions.retry_crm_post` has no holder across all legal hats and
+  unspecialized staff, with or without tenant administration.
 - `capabilities.holders.default-holders-exactly`: each of the eleven
   capabilities ADR-0210 lists with default holders is granted to an assignment
   exactly when the assignment is one of the holders listed for it.
@@ -131,7 +134,9 @@ a flag on a staff membership), `identity-and-access` (tenant isolation;
 sensitive actions resolve from role, sub-role and memberships) and
 `platform-boundaries` (Member Care is sealed; `tenant_admin` does not receive
 `care.access` by default; limited-role surfaces never perform admin-depth or
-tenant-wide administration actions). When a law breaks, a request holds a
+tenant-wide administration actions), ADR-0001 (Twenty CRM is retired as a
+product dependency) and `contribution-operations` (no retired Twenty posting,
+repost or synchronization action is queued). When a law breaks, a request holds a
 capability that no applicable grant gave it, or loses a ratified grant.
 
 ## Model
@@ -160,14 +165,16 @@ capability that no applicable grant gave it, or loses a ratified grant.
   union without the override.
 - `owedForAssignment` owes the hat's subject, plus the tenant administrator
   subject only when the row is staff and carries the flag.
-- `owedCare`, `owedNoWideningApproval` and `owedDefaultHolders` do not read the
-  bundle table at all: each derives its expected capabilities directly from the
+- `owedCare`, `owedNoWideningApproval`, `owedNoCrmPost` and
+  `owedDefaultHolders` do not read the bundle table at all: each derives its expected capabilities directly from the
   cited accepted clauses. `owedDefaultHolders` keeps the eleven capabilities
   with one rule each (the tenant administrator, every staff sub-role, or the
   one hat the ADR names) and owes exactly those whose rule the assignment
-  meets. `owedCare` and `owedNoWideningApproval` also allow refusal on
-  unspecialized staff (`staffRole: null`). `owedForAssignment`,
-  `owedDefaultHolders`, `owedCare` and `owedNoWideningApproval` all allow
+  meets. `owedNoCrmPost` owes `contributions.retry_crm_post` to no one.
+  `owedCare`, `owedNoWideningApproval` and `owedNoCrmPost` also allow refusal
+  on unspecialized staff (`staffRole: null`). `owedForAssignment`,
+  `owedDefaultHolders`, `owedCare`, `owedNoWideningApproval` and
+  `owedNoCrmPost` all allow
   refusal for a donor or missionary row that carries the flag, so a resolver
   that refuses that row passes every law and one that elevates it passes none.
 
@@ -175,10 +182,10 @@ For the union, foreign, inactive, multi-assignment, unknown-subject,
 dormant-override and hat-and-flag laws, the bundle table
 (`ROLE_DEFAULT_BUNDLES`, `CAPABILITY_BUNDLES`) and the capability registry
 (`CAPABILITY_REGISTRY`) are imported as data that ADR-0210 makes authoritative,
-so those models trust them and do not judge them. The three holder-and-denial
-laws (`care.access`, `permissions.approve_widening` and the default holders)
-judge the resolved output directly from accepted text without reading the
-bundle table.
+so those models trust them and do not judge them. The four holder-and-denial
+laws (`care.access`, `permissions.approve_widening`,
+`contributions.retry_crm_post` and the default holders) judge the resolved
+output directly from accepted text without reading the bundle table.
 
 ## Histories
 
@@ -235,14 +242,16 @@ bundle table.
 - `assignmentWithUnspecializedCases` enumerates every legal hat plus
   unspecialized staff (`staffRole: null`) with the flag off and on;
   `assignmentWithUnspecializedStates` reports unspecialized staff and each flag
-  position.
+  position. The care, widening and retired CRM posting laws run every one of
+  them.
 
 ## Driver and check
 
 `resolveContext`, `resolveUntypedContext` and `resolveWithOverride` call
 `resolveEffectiveCapabilities` once; `resolveAssignment`,
-`resolveUntypedAssignment`, `resolveCare`, `resolveWideningApproval` and
-`resolveDefaultHolders` call `resolveAssignmentCapabilities` once. Each records the capabilities returned
+`resolveUntypedAssignment`, `resolveCare`, `resolveWideningApproval`,
+`resolveCrmPost` and `resolveDefaultHolders` call
+`resolveAssignmentCapabilities` once. Each records the capabilities returned
 (sorted or projected to the law's capability set) or the refusal. The driver checks for an array before sorting a copy. An empty string is an invalid result even when the expected union is empty. Only a
 `CapabilityResolutionError` counts as a refusal. Any other thrown value is
 recorded as unexpected, so a crash, or a plain error that borrows the
@@ -250,8 +259,8 @@ refusal's name, is an observation the check rejects. The calibration throws that
 
 `checkUnion`, `checkForeign`, `checkInactive`, `checkRows`, `checkUnknown`,
 `checkNoTenant`, `checkDormantOverride`, `checkAssignment`,
-`checkInvalidAssignment`, `checkCare`, `checkWideningApproval` and
-`checkDefaultHolders` accept the observation only when it equals a member of
+`checkInvalidAssignment`, `checkCare`, `checkWideningApproval`,
+`checkNoCrmPost` and `checkDefaultHolders` accept the observation only when it equals a member of
 the model's allowed set. A refusal must be a
 `CapabilityResolutionError`; any other error is a violation, and no specific
 error code is asserted. A duplicate capability shows in the sorted list and
@@ -269,7 +278,8 @@ honouring it on a donor row, substituting a fallback tenant or granting a donor
 row's sub-role on an assignment, giving care access to tenant administration or
 unspecialized staff or losing it on member care, granting
 `permissions.approve_widening` to tenant administration or unspecialized staff,
-giving `partners.add` to a donor or taking it from a missionary, letting
+letting finance staff or tenant administration still retry CRM posting, giving
+`partners.add` to a donor or taking it from a missionary, letting
 finance staff erase people or an HR row publish, dropping `people.erase` from a
 staff tenant administrator, and letting the flag make a donor an administrator.
 
@@ -277,9 +287,9 @@ staff tenant administrator, and letting the flag make a donor an administrator.
 
 - The bundle table and the registry are trusted for the union, isolation,
   liveness, single-assignment, unknown-subject, dormant-override and
-  hat-and-flag laws; only `care.access`, `permissions.approve_widening` and the
-  eleven capabilities ADR-0210 lists with default holders are judged directly
-  from accepted text. No law says who holds any other capability. For
+  hat-and-flag laws; only `care.access`, `permissions.approve_widening`,
+  `contributions.retry_crm_post` and the eleven capabilities ADR-0210 lists
+  with default holders are judged directly from accepted text. No law says who holds any other capability. For
   `contributions.run_refunds`, `contributions.use_provider_actions` and
   `contributions.approve_corrections` accepted texts disagree (#2983).
 - ADR-0210 lists each of the eleven capabilities "with their default holders".
@@ -299,6 +309,15 @@ staff tenant administrator, and letting the flag make a donor an administrator.
   Eve command or read checks it: a verified platform operator on an aal2
   session is the only human Eve actor, and the notification and retention
   workers act under `service_role`. The default-holders law does not judge it.
+- `contributions.retry_crm_post` left the registry and every bundle with
+  AL-2681. ADR-0001 retires Twenty as a product dependency and the
+  contribution-operations spec queues no Twenty posting, repost or
+  synchronization action; the capability named exactly those actions
+  ("Retry staged gifts and repost contributions to the CRM"), and the law
+  reads the retirement as leaving it with no holder. That reading is this
+  oracle's, not a quoted rule. The law does not say whether a retired
+  capability keeps a registry entry (`eve.manage` keeps one, with no holder),
+  and it does not judge the route and batch refusals of the retired actions.
 - A donor or missionary row that carries the tenant administrator flag may be
   refused or resolved without the flag. The accepted text forbids the
   elevation and does not choose between the two.

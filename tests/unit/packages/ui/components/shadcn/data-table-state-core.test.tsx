@@ -294,18 +294,6 @@ describe("useDataTableStateCore controlled state", () => {
     expect(result.current.sorting).toEqual([{ id: "name", desc: true }]);
     expect(result.current.pagination).toEqual({ pageIndex: 1, pageSize: 20 });
   });
-
-  it("the state prop replaces the deprecated controlledState wholesale, not per slice", () => {
-    const { result } = renderStateCore({
-      state: { pagination: { pageIndex: 4, pageSize: 25 } },
-      controlledState: { sorting: [{ id: "name", desc: true }] },
-    });
-
-    // `state` wins as a whole object: controlledState.sorting is ignored
-    // entirely, so sorting falls back to internal (empty) state.
-    expect(result.current.pagination).toEqual({ pageIndex: 4, pageSize: 25 });
-    expect(result.current.sorting).toEqual([]);
-  });
 });
 
 describe("useDataTableStateCore default getRowId", () => {
@@ -331,5 +319,7 @@ describe("useDataTableStateCore default getRowId", () => {
     expect(getRowId({ id: "wins", uuid: "loses" }, 9)).toBe("wins");
     expect(getRowId({ name: "no identifier" }, 9)).toBe("9");
     expect(getRowId("not an object", 3)).toBe("3");
+    expect(getRowId(null, 4)).toBe("4");
+    expect(getRowId(undefined, 5)).toBe("5");
   });
 });

@@ -1,7 +1,5 @@
 "use client";
 
-import { forwardRef } from "react";
-
 import { LegacyUnlayerEmailEditor } from "./UnlayerEmailEditor";
 import type {
   LegacyUnlayerEmailEditorProps,
@@ -15,11 +13,10 @@ export type LegacyUnlayerDocumentEditorProps = Omit<
   "mode"
 >;
 
-export const LegacyUnlayerDocumentEditor = forwardRef<
-  LegacyUnlayerDocumentEditorHandle,
-  LegacyUnlayerDocumentEditorProps
->(function LegacyUnlayerDocumentEditor(props, ref) {
-  return <LegacyUnlayerEmailEditor {...props} ref={ref} mode="document" />;
-});
+export function LegacyUnlayerDocumentEditor(
+  props: LegacyUnlayerDocumentEditorProps,
+) {
+  return <LegacyUnlayerEmailEditor {...props} mode="document" />;
+}
 
 export default LegacyUnlayerDocumentEditor;

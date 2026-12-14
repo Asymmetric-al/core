@@ -369,8 +369,8 @@ export function identityKeysFixture() {
         [ids.plW, ids.plV, TA, ids.dGiver, ids.mW, ids.mV],
       );
       await db.query(
-        "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $3, $4, $6, 'From W', 'public', 'published'), ($2, $3, $5, $7, 'From X', 'public', 'published')",
-        [ids.postW, ids.postX, TA, worker.W, worker.X, ids.mW, ids.mX],
+        "insert into public.posts (id, tenant_id, ministry_assignment_id, content, visibility, status) values ($1, $3, $4, 'From W', 'public', 'published'), ($2, $3, $5, 'From X', 'public', 'published')",
+        [ids.postW, ids.postX, TA, ids.mW, ids.mX],
       );
       await db.query(
         "update public.posts set review_state = 'approved' where id = any($1::uuid[])",

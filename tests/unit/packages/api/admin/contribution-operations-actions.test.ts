@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { LEGACY_CORRECTION_ACTION_TYPES } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 
@@ -539,7 +540,6 @@ describe("contribution operations action executor", () => {
         after: { donorId: "donor_new" },
       });
 
-      const createCorrectionRequest = vi.fn();
       const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
       const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
 
@@ -562,7 +562,6 @@ describe("contribution operations action executor", () => {
         approvalPolicy,
         dependencies: {
           relinkDonor,
-          createCorrectionRequest,
           createCorrectionRecord,
           appendAuditEvent,
           loadContributionDetail,
@@ -570,7 +569,6 @@ describe("contribution operations action executor", () => {
       });
 
       expect(relinkDonor).toHaveBeenCalledOnce();
-      expect(createCorrectionRequest).not.toHaveBeenCalled();
       expect(createCorrectionRecord).toHaveBeenCalledOnce();
       expect(result.correctionId).toBe("correction_1");
       expect(result.correctionRequestId).toBeUndefined();
@@ -580,7 +578,6 @@ describe("contribution operations action executor", () => {
 
   it("refuses donor relink for request-only staff even under separation_of_duties", async () => {
     const relinkDonor = vi.fn();
-    const createCorrectionRequest = vi.fn();
 
     await expect(
       executeContributionAction({
@@ -597,7 +594,6 @@ describe("contribution operations action executor", () => {
         approvalPolicy: resolveCorrectionApprovalPolicy(null),
         dependencies: {
           relinkDonor,
-          createCorrectionRequest,
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),
         },
@@ -605,15 +601,13 @@ describe("contribution operations action executor", () => {
     ).rejects.toThrow(/apply_corrections/);
 
     expect(relinkDonor).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).not.toHaveBeenCalled();
   });
 
-  it("refuses legacy direct refund actions cleanly with 410 without filing a correction request under any policy", async () => {
+  it("refuses legacy direct refund actions cleanly with 410 without writing records under any policy", async () => {
     for (const approvalPolicy of [
       resolveCorrectionApprovalPolicy(null),
       APPROVAL_SUPPRESSED_POLICY,
     ]) {
-      const createCorrectionRequest = vi.fn();
       const createCorrectionRecord = vi.fn();
       const appendAuditEvent = vi.fn();
 
@@ -634,7 +628,6 @@ describe("contribution operations action executor", () => {
           payload: { amount: 500 },
           approvalPolicy,
           dependencies: {
-            createCorrectionRequest,
             createCorrectionRecord,
             appendAuditEvent,
             loadContributionDetail: vi.fn(),
@@ -642,7 +635,6 @@ describe("contribution operations action executor", () => {
         }),
       ).rejects.toMatchObject({ status: 410 });
 
-      expect(createCorrectionRequest).not.toHaveBeenCalled();
       expect(createCorrectionRecord).not.toHaveBeenCalled();
       expect(appendAuditEvent).not.toHaveBeenCalled();
     }
@@ -707,426 +699,50 @@ describe("contribution operations action executor", () => {
     expect(idempotencyKeys[2]).not.toBe(idempotencyKeys[0]);
   });
 
-  it("applies amount corrections before writing correction and audit records", async () => {
-    const applyCorrection = vi.fn().mockResolvedValue({
-      before: { amount: 1000 },
-      after: { amount: 1200 },
-    });
+  it.each(LEGACY_CORRECTION_ACTION_TYPES)(
+    "refuses retired legacy %s actions cleanly with 410 under any policy without writing records",
+    async (actionType) => {
+      for (const approvalPolicy of [
+        resolveCorrectionApprovalPolicy(null),
+        APPROVAL_SUPPRESSED_POLICY,
+      ]) {
+        const createCorrectionRecord = vi.fn();
+        const appendAuditEvent = vi.fn();
+        const loadContributionDetail = vi.fn();
 
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+        await expect(
+          executeContributionAction({
+            tenantId: "tenant_1",
+            actorProfileId: "profile_1",
+            actorPermissions: ["finance:manage_contributions"],
+            actorCapabilities: [
+              "contributions.request_corrections",
+              "contributions.apply_corrections",
+              "contributions.approve_corrections",
+            ],
+            sourceSurface: "contribution_hub",
+            contributionId: "donation_1",
+            actionType,
+            reason: "Legacy correction attempt",
+            confirmationToken: "confirm",
+            payload: { amount: 1200 },
+            approvalPolicy,
+            dependencies: {
+              createCorrectionRecord,
+              appendAuditEvent,
+              loadContributionDetail,
+            },
+          }),
+        ).rejects.toMatchObject({ status: 410 });
 
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-      amount: { value: 1200 },
-    });
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Corrected imported check amount",
-      confirmationToken: "confirm",
-      payload: { amount: 1200 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        applyCorrection,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(applyCorrection).toHaveBeenCalledWith({
-      actionType: "amount_correction",
-      contributionId: "donation_1",
-      payload: { amount: 1200 },
-      tenantId: "tenant_1",
-      reason: "Corrected imported check amount",
-      actorProfileId: "profile_1",
-      sourceSurface: "contribution_hub",
-      expectedRevision: null,
-      idempotencyKey: expect.stringMatching(
-        /^correction\/tenant_1\/donation_1\/amount_correction\/confirmation-[0-9a-f]{32}$/,
-      ),
-    });
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        beforeSummary: { amount: 1000 },
-        afterSummary: { amount: 1200 },
-        correctionType: "amount_correction",
-        status: "applied",
-      }),
-    );
-  });
-
-  it("records correction and audit context when receipt delivery fails after correction", async () => {
-    const receiptOutcome = {
-      status: "failed" as const,
-      reason:
-        "The updated receipt email could not be sent. Check email send logs for provider details.",
-      snapshotId: "snap-1",
-      affectedFields: ["amount"],
-      requested: { choice: "email" as const },
-      confirmed: { choice: "email" as const },
-    };
-
-    const applyCorrection = vi.fn().mockResolvedValue({
-      before: { amount: 1000 },
-      after: { amount: 1200 },
-      status: "applied",
-      adjustmentId: "adj-1",
-      idempotentReplay: false,
-      receiptOutcome,
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-      amount: { value: 1200 },
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Corrected imported check amount",
-      confirmationToken: "confirm",
-      payload: { amount: 1200 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        applyCorrection,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        beforeSummary: { amount: 1000 },
-        afterSummary: { amount: 1200 },
-        correctionType: "amount_correction",
-        status: "applied",
-      }),
-    );
-    expect(appendAuditEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        correctionId: "correction_1",
-        downstreamEffects: expect.objectContaining({
-          receiptOutcome: "failed",
-          receiptAffectedFields: ["amount"],
-          receiptSnapshotId: "snap-1",
-          receiptDeliveryRequested: { choice: "email" },
-          receiptDeliveryConfirmed: { choice: "email" },
-        }),
-      }),
-    );
-    expect(result.correctionId).toBe("correction_1");
-    expect(result.auditEventId).toBe("audit_1");
-    expect(result.receiptOutcome).toEqual(receiptOutcome);
-  });
-
-  it("normalizes and scopes direct correction fallback idempotency keys", async () => {
-    const applyCorrection = vi.fn().mockResolvedValue({
-      before: { amount: 1000 },
-      after: { amount: 1200 },
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const sharedDependencies = {
-      applyCorrection,
-      createCorrectionRecord,
-      appendAuditEvent,
-      loadContributionDetail,
-    };
-
-    const baseInput = {
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.apply_corrections"],
-      sourceSurface: "contribution_hub" as const,
-      contributionId: "donation_1",
-      actionType: "amount_correction" as const,
-      reason: "Corrected imported check amount",
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: sharedDependencies,
-    };
-
-    await executeContributionAction({
-      ...baseInput,
-      confirmationToken: " confirm ",
-      payload: { amount: 1200 },
-    });
-    await executeContributionAction({
-      ...baseInput,
-      actorProfileId: "profile_2",
-      confirmationToken: "confirm",
-      expectedRevision: "rev_retry",
-      payload: { amount: 1200 },
-      reason: "Retry after ambiguous provider response",
-      sourceSurface: "api",
-    });
-    await executeContributionAction({
-      ...baseInput,
-      confirmationToken: "confirm",
-      payload: { amount: 1300 },
-    });
-
-    const idempotencyKeys = applyCorrection.mock.calls.map(
-      ([call]) => call.idempotencyKey,
-    );
-
-    expect(idempotencyKeys[0]).toMatch(
-      /^correction\/tenant_1\/donation_1\/amount_correction\/confirmation-[0-9a-f]{32}$/,
-    );
-    expect(idempotencyKeys[1]).toBe(idempotencyKeys[0]);
-    expect(idempotencyKeys[2]).not.toBe(idempotencyKeys[0]);
-  });
-
-  it("requires an idempotency key before direct generic corrections", async () => {
-    const applyCorrection = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.apply_corrections"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "allocation_correction",
-        reason: "Split between two funds",
-        payload: { allocations: [{ fundId: "fund_2", amount: 500 }] },
-        dependencies: {
-          applyCorrection,
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/idempotency key/);
-
-    expect(applyCorrection).not.toHaveBeenCalled();
-  });
-
-  it("validates approved correction requests and applies the persisted payload", async () => {
-    const validateApprovedCorrectionRequest = vi.fn().mockResolvedValue({
-      payload: { amount: 1200 },
-      reason: "Approved correction request",
-    });
-
-    const applyCorrection = vi.fn().mockResolvedValue({
-      before: { amount: 1000 },
-      after: { amount: 1200 },
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-      amount: { value: 1200 },
-    });
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "approver_1",
-      actorPermissions: [],
-      actorCapabilities: [
-        "contributions.approve_corrections",
-        "contributions.apply_corrections",
-      ],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Caller supplied override",
-      approvedRequestId: "request_1",
-      payload: { amount: 9999 },
-      dependencies: {
-        validateApprovedCorrectionRequest,
-        applyCorrection,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(validateApprovedCorrectionRequest).toHaveBeenCalledWith({
-      tenantId: "tenant_1",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      approvedRequestId: "request_1",
-      actorProfileId: "approver_1",
-      actorCapabilities: [
-        "contributions.approve_corrections",
-        "contributions.apply_corrections",
-      ],
-      expectedRevision: null,
-      requestedPayload: { amount: 9999 },
-    });
-    expect(applyCorrection).toHaveBeenCalledWith(
-      expect.objectContaining({
-        payload: { amount: 1200 },
-        reason: "Approved correction request",
-        idempotencyKey:
-          "approved-correction/tenant_1/donation_1/amount_correction/request_1",
-      }),
-    );
-  });
-
-  it("requires the approval capability before applying an approved request", async () => {
-    const validateApprovedCorrectionRequest = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "approver_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.apply_corrections"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "amount_correction",
-        confirmationToken: "confirm",
-        approvedRequestId: "request_1",
-        payload: { amount: 1200 },
-        dependencies: {
-          validateApprovedCorrectionRequest,
-          applyCorrection: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/approve_corrections/);
-
-    expect(validateApprovedCorrectionRequest).not.toHaveBeenCalled();
-  });
-
-  it("requires the direct apply capability before applying approved donor relinks", async () => {
-    const validateApprovedCorrectionRequest = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "approver_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.approve_corrections"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "donor_relink",
-        approvedRequestId: "request_relink",
-        payload: { donorId: "donor_new" },
-        dependencies: {
-          validateApprovedCorrectionRequest,
-          relinkDonor: vi.fn(),
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/apply_corrections/);
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "approver_1",
-        actorPermissions: [],
-        actorCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "donor_relink",
-        approvedRequestId: "request_relink",
-        payload: { donorId: "donor_new" },
-        dependencies: {
-          validateApprovedCorrectionRequest,
-          relinkDonor: vi.fn(),
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toMatchObject({ status: 400 });
-
-    expect(validateApprovedCorrectionRequest).not.toHaveBeenCalled();
-  });
-
-  it("requires provider capabilities before applying approved provider requests", async () => {
-    const validateApprovedCorrectionRequest = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "approver_1",
-        actorPermissions: [],
-        actorCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "refund",
-        reason: "Approved refund request",
-        confirmationToken: "confirm",
-        approvedRequestId: "request_refund",
-        payload: { amount: 500 },
-        dependencies: {
-          validateApprovedCorrectionRequest,
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/run_refunds/);
-
-    expect(validateApprovedCorrectionRequest).not.toHaveBeenCalled();
-  });
-
-  it("requires approved request validation before bypassing request creation", async () => {
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "approver_1",
-        actorPermissions: [],
-        actorCapabilities: [
-          "contributions.approve_corrections",
-          "contributions.apply_corrections",
-        ],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "amount_correction",
-        confirmationToken: "confirm",
-        approvedRequestId: "request_1",
-        payload: { amount: 1200 },
-        dependencies: {
-          applyCorrection: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/validateApprovedCorrectionRequest/);
-  });
+        expect(createCorrectionRecord).not.toHaveBeenCalled();
+        expect(appendAuditEvent).not.toHaveBeenCalled();
+        expect(loadContributionDetail).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("rejects refund requests from request-only staff", async () => {
-    const createCorrectionRequest = vi.fn();
-
     await expect(
       executeContributionAction({
         tenantId: "tenant_1",
@@ -1141,14 +757,11 @@ describe("contribution operations action executor", () => {
         payload: { amount: 500 },
         approvalPolicy: resolveCorrectionApprovalPolicy(null),
         dependencies: {
-          createCorrectionRequest,
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),
         },
       }),
     ).rejects.toThrow(/contributions\.run_refunds/);
-
-    expect(createCorrectionRequest).not.toHaveBeenCalled();
   });
 
   it("requires the run_refunds capability for direct refunds when approval is suppressed", async () => {
@@ -1196,324 +809,7 @@ describe("contribution operations action executor", () => {
     ).rejects.toThrow(/run_refunds/);
   });
 
-  it("creates a correction request instead of applying high-risk corrections under default policy", async () => {
-    const applyCorrection = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Donor reported the wrong amount",
-      confirmationToken: "confirm",
-      payload: { amount: 1500 },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        applyCorrection,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(applyCorrection).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tenantId: "tenant_1",
-        contributionId: "donation_1",
-        actionType: "amount_correction",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/amount_correction\/confirmation-[0-9a-f]{32}$/,
-        ),
-        payload: { amount: 1500 },
-        reason: "Donor reported the wrong amount",
-        requestedByProfileId: "profile_1",
-        sourceSurface: "donor_crm_record",
-      }),
-    );
-    expect(result.correctionRequestId).toBe("request_1");
-    expect(result.approvalStatus).toBe("pending_approval");
-    expect(result.correctionId).toBeFalsy();
-  });
-
-  it("does not store an array receiptDelivery as a pending proposal", async () => {
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_array");
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Donor reported the wrong amount",
-      confirmationToken: "confirm",
-      payload: { amount: 1500, receiptDelivery: [] },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        applyCorrection: vi.fn(),
-        createCorrectionRequest,
-        appendAuditEvent: vi.fn().mockResolvedValue("audit_1"),
-        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
-      },
-    });
-
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        receiptDeliveryProposal: null,
-      }),
-    );
-  });
-
-  it("drops unvalidated receiptDelivery from new pending correction requests and stores no proposal (N4)", async () => {
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_n4");
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Donor reported the wrong amount",
-      confirmationToken: "confirm",
-      payload: {
-        amount: 1500,
-        receiptDelivery: { choice: "email", unvalidated: "ignored" },
-      },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        applyCorrection: vi.fn(),
-        createCorrectionRequest,
-        appendAuditEvent: vi.fn().mockResolvedValue("audit_1"),
-        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
-      },
-    });
-
-    expect(createCorrectionRequest).toHaveBeenCalledOnce();
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        payload: { amount: 1500 },
-        receiptDeliveryProposal: null,
-      }),
-    );
-  });
-
-  it("keeps stronger approval categories gated in the executor even when suppressed (#261)", async () => {
-    const applyCorrection = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_9");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    // The tenant tried to relax everything: no approval required AND the
-    // amount gate suppressed. A stronger approval category still wins and
-    // the executor routes to a correction request instead of applying.
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Donor reported the wrong amount",
-      confirmationToken: "confirm",
-      payload: { amount: 1500 },
-      approvalPolicy: resolveCorrectionApprovalPolicy({
-        ownership_mode: "no_approval_required",
-        suppressed_gates: ["amount_correction"],
-        stronger_approval_categories: ["amount_correction"],
-      }),
-      dependencies: {
-        applyCorrection,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(applyCorrection).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenCalled();
-    expect(result.approvalStatus).toBe("pending_approval");
-    expect(result.correctionRequestId).toBe("request_9");
-  });
-
-  it("includes request context in confirmation-token correction request idempotency", async () => {
-    const applyCorrection = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_2");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const sharedDependencies = {
-      applyCorrection,
-      createCorrectionRequest,
-      appendAuditEvent,
-      loadContributionDetail,
-    };
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Donor reported the wrong amount",
-      confirmationToken: "confirm",
-      payload: { amount: 1500 },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: sharedDependencies,
-    });
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_2",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "amount_correction",
-      reason: "Different requester with the same acknowledgement token",
-      confirmationToken: "confirm",
-      payload: { amount: 1500 },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: sharedDependencies,
-    });
-
-    expect(applyCorrection).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/amount_correction\/confirmation-[0-9a-f]{32}$/,
-        ),
-      }),
-    );
-    expect(createCorrectionRequest).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/amount_correction\/confirmation-[0-9a-f]{32}$/,
-        ),
-      }),
-    );
-    const firstKey = createCorrectionRequest.mock.calls[0]?.[0]?.idempotencyKey;
-
-    const secondKey =
-      createCorrectionRequest.mock.calls[1]?.[0]?.idempotencyKey;
-
-    expect(secondKey).not.toBe(firstKey);
-  });
-
-  it("derives context-specific idempotency for pending correction requests without confirmation tokens", async () => {
-    const applyCorrection = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_2");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "allocation_correction",
-      reason: "Split between two funds",
-      payload: {
-        allocations: [
-          { fundId: "fund_2", amount: 500 },
-          { amount: 250, fundId: "fund_3" },
-        ],
-      },
-      approvalPolicy: resolveCorrectionApprovalPolicy({
-        ownership_mode: "separation_of_duties",
-        suppressed_gates: [],
-        stronger_approval_categories: ["allocation_correction"],
-      }),
-      dependencies: {
-        applyCorrection,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_2",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "allocation_correction",
-      reason: "Same allocation requested by another staff member",
-      payload: {
-        allocations: [
-          { fundId: "fund_2", amount: 500 },
-          { amount: 250, fundId: "fund_3" },
-        ],
-      },
-      approvalPolicy: resolveCorrectionApprovalPolicy({
-        ownership_mode: "separation_of_duties",
-        suppressed_gates: [],
-        stronger_approval_categories: ["allocation_correction"],
-      }),
-      dependencies: {
-        applyCorrection,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(applyCorrection).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        actionType: "allocation_correction",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/allocation_correction\/context-[0-9a-f]{32}$/,
-        ),
-      }),
-    );
-    expect(createCorrectionRequest).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        actionType: "allocation_correction",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/allocation_correction\/context-[0-9a-f]{32}$/,
-        ),
-      }),
-    );
-    const firstKey = createCorrectionRequest.mock.calls[0]?.[0]?.idempotencyKey;
-
-    const secondKey =
-      createCorrectionRequest.mock.calls[1]?.[0]?.idempotencyKey;
-
-    expect(secondKey).not.toBe(firstKey);
-  });
-
-  it("requires the request capability to open a correction request", async () => {
+  it("requires the request capability before returning 410 for approval-gated legacy corrections", async () => {
     await expect(
       executeContributionAction({
         tenantId: "tenant_1",
@@ -1531,7 +827,6 @@ describe("contribution operations action executor", () => {
           stronger_approval_categories: ["allocation_correction"],
         }),
         dependencies: {
-          createCorrectionRequest: vi.fn(),
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),
         },
@@ -1539,7 +834,7 @@ describe("contribution operations action executor", () => {
     ).rejects.toThrow(/request_corrections/);
   });
 
-  it("requires the apply capability for direct high-risk corrections when approval is suppressed", async () => {
+  it("requires the apply capability before returning 410 for legacy corrections when approval is suppressed", async () => {
     await expect(
       executeContributionAction({
         tenantId: "tenant_1",
@@ -1554,7 +849,6 @@ describe("contribution operations action executor", () => {
         payload: { amount: 100 },
         approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
         dependencies: {
-          applyCorrection: vi.fn(),
           createCorrectionRecord: vi.fn(),
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),

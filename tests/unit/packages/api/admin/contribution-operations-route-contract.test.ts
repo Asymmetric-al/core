@@ -3,13 +3,11 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
   POST,
   actionRequestSchema,
-  decisionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
@@ -103,18 +101,9 @@ describe("admin/contribution-operations route contract", () => {
     expect(parsed.data?.actionType).toBe("refund");
   });
 
-  it("accepts correction decision payloads and strips retired receiptDelivery choices (N4)", () => {
-    const parsed = decisionRequestSchema.parse({
-      decision: "approve",
-      reason: "Finance reviewed the request",
-      receiptDelivery: { choice: "defer", deferReason: "Batch later" },
-    });
-
-    expect(parsed).toEqual({
-      decision: "approve",
-      reason: "Finance reviewed the request",
-    });
-    expect("receiptDelivery" in parsed).toBe(false);
+  it("removes POST_CORRECTION_REQUEST_DECISION and decisionRequestSchema from the legacy route", () => {
+    expect(routeSource).not.toContain("POST_CORRECTION_REQUEST_DECISION");
+    expect(routeSource).not.toContain("decisionRequestSchema");
   });
 
   it("removes GET_RECEIPT_SNAPSHOT_PDF and keeps receiptFileVisible gated by tenant PDF capability", () => {
@@ -177,7 +166,7 @@ describe("admin/contribution-operations GET payload projections", () => {
     receiptAffectedFields: ["amount"],
   };
 
-  it("carries receiptDeliveryProposal and viewerCanDecide per correction request", () => {
+  it("carries receiptDeliveryProposal and answers viewerCanDecide false for every legacy correction request", () => {
     const detail = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
@@ -186,34 +175,16 @@ describe("admin/contribution-operations GET payload projections", () => {
       "contributions.view_detail",
     ]);
 
-    const policy = resolveCorrectionApprovalPolicy(null);
-
-    const approverView = projectCorrectionRequestsForViewer(
+    const projectedRequests = projectCorrectionRequestsForViewer(
       projected.correctionRequests,
-      {
-        policy,
-        viewerProfileId: "profile-2",
-        viewerCapabilities: ["contributions.approve_corrections"],
-      },
     );
 
-    expect(approverView[0]).toMatchObject({
+    expect(projectedRequests[0]).toMatchObject({
       id: "req-1",
       receiptDeliveryProposal: { choice: "pdf" },
       receiptAffectedFields: ["amount"],
-      viewerCanDecide: true,
+      viewerCanDecide: false,
     });
-
-    const requesterView = projectCorrectionRequestsForViewer(
-      projected.correctionRequests,
-      {
-        policy,
-        viewerProfileId: "profile-1",
-        viewerCapabilities: ["contributions.approve_corrections"],
-      },
-    );
-
-    expect(requesterView[0].viewerCanDecide).toBe(false);
   });
 
   it("keeps the concurrency revision stable when display-only receipt fields change", () => {

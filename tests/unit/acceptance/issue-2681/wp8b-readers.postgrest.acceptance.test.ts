@@ -280,18 +280,12 @@ describe.skipIf(!ready)(
         ids.namedDonor = (
           await db.query(
             `INSERT INTO public.donors
-               (tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, status,
+               (tenant_id, party_id, ministry_assignment_id, name, email, status,
                 total_given, gift_count, last_gift_date, giving_preferences)
-             VALUES ($1, $2, $3, $5, 'Named Donor', $4, 'active', 2500, 1, now(),
+             VALUES ($1, $2, $4, 'Named Donor', $3, 'active', 2500, 1, now(),
                      '{"defaultAnonymousToRecipient": false}'::jsonb)
              RETURNING id`,
-            [
-              fx.A.tenant,
-              donorPartyA,
-              logins.workerA!.id,
-              logins.donorA!.email,
-              ids.workerA,
-            ],
+            [fx.A.tenant, donorPartyA, logins.donorA!.email, ids.workerA],
           )
         ).rows[0].id as string;
 
@@ -308,18 +302,12 @@ describe.skipIf(!ready)(
         ids.anonDonor = (
           await db.query(
             `INSERT INTO public.donors
-               (tenant_id, party_id, missionary_id, ministry_assignment_id, name, email, status,
+               (tenant_id, party_id, ministry_assignment_id, name, email, status,
                 total_given, gift_count, giving_preferences)
-             VALUES ($1, $2, $3, $5, 'Anonymous Donor', $4, 'active', 0, 0,
+             VALUES ($1, $2, $4, 'Anonymous Donor', $3, 'active', 0, 0,
                      '{"defaultAnonymousToRecipient": false}'::jsonb)
              RETURNING id`,
-            [
-              fx.A.tenant,
-              anonPartyA,
-              logins.workerA!.id,
-              anonEmail,
-              ids.workerA,
-            ],
+            [fx.A.tenant, anonPartyA, anonEmail, ids.workerA],
           )
         ).rows[0].id as string;
 

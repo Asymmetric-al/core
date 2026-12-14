@@ -15,9 +15,11 @@ import type { KeyboardEvent, MouseEvent, TouchEvent } from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isText } from "../../../lib/guards";
 import { Button } from "../button";
 import {
   IMAGE_RESIZE_MIN_PX,
+  isImageWidthAttribute,
   normalizeImageWidth,
   resolveImageResizeAriaValues,
 } from "./image-resize";
@@ -29,7 +31,7 @@ type ImageMeasurements = {
 };
 
 function initialImageBounds({ width, image, parent }: ImageMeasurements) {
-  const pixels = width.match(/^(\d+(?:\.\d+)?)px$/);
+  const pixels = /^(\d+(?:\.\d+)?)px$/.exec(width);
 
   const currentWidthPx = pixels
     ? Number(pixels[1])
@@ -114,7 +116,7 @@ export function ResizableImageView({
   const [resizing, setResizing] = useState(false);
 
   const resizeState = useRef({
-    side: "right" as "left" | "right",
+    side: "right",
     startX: 0,
     startWidth: 0,
   });
@@ -161,9 +163,9 @@ export function ResizableImageView({
     updateAttributes({ width: `${newWidth}px` });
   }
 
-  useEffect(() => {
+  useEffect((): (() => void) | undefined => {
     if (!resizing) {
-      return;
+      return undefined;
     }
 
     const parentWidth =
@@ -209,7 +211,15 @@ export function ResizableImageView({
   }, [resizing, updateAttributes]);
 
   const isEditable = editor?.isEditable;
-  const currentWidth = normalizeImageWidth(node.attrs.width);
+  const widthAttribute: unknown = node.attrs.width;
+  const sourceAttribute: unknown = node.attrs.src;
+  const altAttribute: unknown = node.attrs.alt;
+  const titleAttribute: unknown = node.attrs.title;
+
+  const currentWidth = normalizeImageWidth(
+    isImageWidthAttribute(widthAttribute) ? widthAttribute : null,
+  );
+
   const mounted = useRef(false);
 
   const [ariaValues, measure] = useReducer(
@@ -245,9 +255,12 @@ export function ResizableImageView({
         {/* Intentional raw img: TipTap needs a DOM ref for resize handles; uploads provide image URLs and base64 is disabled in extensions.ts. */}
         <img
           ref={imgRef}
-          src={custodyImageSource(node.attrs.src) ?? node.attrs.src}
-          alt={node.attrs.alt ?? ""}
-          title={node.attrs.title ?? undefined}
+          src={
+            custodyImageSource(sourceAttribute) ??
+            (isText(sourceAttribute) ? sourceAttribute : undefined)
+          }
+          alt={isText(altAttribute) ? altAttribute : ""}
+          title={isText(titleAttribute) ? titleAttribute : undefined}
           className="rounded-lg w-full h-auto block"
           decoding="async"
           draggable={false}

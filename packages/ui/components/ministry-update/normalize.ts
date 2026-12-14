@@ -9,6 +9,8 @@
  * Server-safe: no React, no browser APIs.
  */
 
+import { isNumeric } from "../../lib/guards";
+
 /** The reactions a viewer can leave on a Ministry Update. */
 export type ReactionKind = "love" | "prayer" | "fire";
 
@@ -87,22 +89,11 @@ export interface EngagementSnapshot {
   commentCount: number;
 }
 
-/** Coerce a candidate count; non-finite / non-number values fall through. */
-function toCount(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return undefined;
-  }
-
-  return Math.max(0, Math.trunc(value));
-}
-
 /** First usable count from a precedence-ordered candidate list, else 0. */
 function firstCount(...candidates: readonly unknown[]): number {
   for (const candidate of candidates) {
-    const count = toCount(candidate);
-
-    if (count !== undefined) {
-      return count;
+    if (isNumeric(candidate) && Number.isFinite(candidate)) {
+      return Math.max(0, Math.trunc(candidate));
     }
   }
 

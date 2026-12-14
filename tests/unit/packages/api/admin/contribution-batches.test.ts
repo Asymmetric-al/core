@@ -393,6 +393,45 @@ describe("bulk contribution preview and execution", () => {
     expect(parsed.success).toBe(false);
   });
 
+  it.each(["allocation_correction", "payment_state_correction"] as const)(
+    "rejects retired %s batch inputs and skips them in preview",
+    async (actionType) => {
+      process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
+      const { batchRequestSchema } =
+        await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
+      const parsed = batchRequestSchema.safeParse({
+        actionType,
+        confirmationToken: "12345678-0000-4000-8000-123456789abc",
+        reason: "Bulk retired correction attempt",
+        records: [
+          {
+            id: "00000000-0000-4000-8000-000000000001",
+            stagedGiftId: null,
+            payload: {},
+          },
+        ],
+      });
+
+      expect(parsed.success).toBe(false);
+
+      const preview = createContributionBatchPreview({
+        actionType,
+        records: [{ id: "donation_1", stagedGiftId: null, payload: {} }],
+      });
+
+      expect(preview.affectedRecords).toEqual([]);
+      expect(preview.skippedRecords).toEqual([
+        {
+          contributionId: "donation_1",
+          reason: `${actionType} is not supported for bulk batch execution.`,
+        },
+      ]);
+    },
+  );
+
   it("accepts seeded gift ids the single-action endpoint accepts", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
@@ -735,7 +774,7 @@ describe("bulk contribution preview and execution", () => {
       batchId: "batch_1",
       actorProfileId: "actor_1",
       actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.retry_crm_post"],
+      actorCapabilities: ["contributions.apply_corrections"],
       executeContributionAction,
     });
 

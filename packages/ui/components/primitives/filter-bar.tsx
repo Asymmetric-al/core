@@ -5,6 +5,8 @@ import * as React from "react";
 
 import { cn } from "@asym/ui/lib/utils";
 
+import { isEmptyNode } from "../../lib/react-node";
+
 import { Badge } from "../shadcn/badge";
 import { Button } from "../shadcn/button";
 import {
@@ -31,7 +33,15 @@ interface FilterBarProps {
   className?: string;
 }
 
-const EMPTY_ACTIVE_FILTERS: { label: string; onRemove: () => void }[] = [];
+type ActiveFilter = { label: string; onRemove: () => void };
+
+type PendingFocus = {
+  index: number;
+  filters: readonly ActiveFilter[];
+  searchValue: string | undefined;
+};
+
+const EMPTY_ACTIVE_FILTERS: ActiveFilter[] = [];
 
 export function FilterBar({
   search,
@@ -48,15 +58,22 @@ export function FilterBar({
   // Removing a chip (or Clear all) unmounts the focused button. Once the
   // filters update, move focus to the next chip's remove control, else the
   // search field, else the bar itself, so keyboard users keep their place.
-  const pendingFocusIndex = React.useRef<number | null>(null);
-  React.useEffect(() => {
-    const index = pendingFocusIndex.current;
+  const pendingFocus = React.useRef<PendingFocus | null>(null);
+  const searchValue = search?.value;
 
-    if (index === null) {
+  React.useEffect(() => {
+    const pending = pendingFocus.current;
+
+    if (
+      pending === null ||
+      (pending.filters === activeFilters && pending.searchValue === searchValue)
+    ) {
       return;
     }
 
-    pendingFocusIndex.current = null;
+    pendingFocus.current = null;
+
+    const { index } = pending;
 
     const removeButtons =
       chipsRef.current?.querySelectorAll<HTMLButtonElement>(
@@ -65,7 +82,7 @@ export function FilterBar({
 
     const next = removeButtons[Math.min(index, removeButtons.length - 1)];
     (next ?? searchRef.current ?? rootRef.current)?.focus();
-  }, [activeFilters, search?.value, searchRef]);
+  }, [activeFilters, searchValue, searchRef]);
 
   return (
     <div
@@ -92,12 +109,12 @@ export function FilterBar({
             </div>
           )}
 
-          {filters && (
+          {isEmptyNode(filters) ? null : (
             <div className="flex flex-wrap items-center gap-2">{filters}</div>
           )}
         </div>
 
-        {actions && (
+        {isEmptyNode(actions) ? null : (
           <div className="flex w-full flex-wrap items-center justify-end gap-3 md:w-auto">
             {actions}
           </div>
@@ -108,7 +125,11 @@ export function FilterBar({
         <div ref={chipsRef} className="flex flex-wrap items-center gap-2">
           {activeFilters.map((filter, index) => {
             const handleFilterOnRemove = () => {
-              pendingFocusIndex.current = index;
+              pendingFocus.current = {
+                index,
+                filters: activeFilters,
+                searchValue,
+              };
               filter.onRemove();
             };
 
@@ -135,7 +156,11 @@ export function FilterBar({
               variant="ghost"
               size="sm"
               onClick={() => {
-                pendingFocusIndex.current = Number.MAX_SAFE_INTEGER;
+                pendingFocus.current = {
+                  index: Number.MAX_SAFE_INTEGER,
+                  filters: activeFilters,
+                  searchValue,
+                };
                 onReset();
               }}
             >
