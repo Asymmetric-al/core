@@ -8373,26 +8373,6 @@
     "generic": null
   },
   {
-    "file": "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 31,
-    "column": 14,
-    "kind": "factory",
-    "name": "createClient",
-    "database": "untyped",
-    "generic": null
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2678/assignment-keys.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 423,
-    "column": 22,
-    "kind": "factory",
-    "name": "createClient",
-    "database": "untyped",
-    "generic": null
-  },
-  {
     "file": "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
     "scope": "test",
     "line": 28,
@@ -8549,7 +8529,7 @@
   {
     "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 95,
+    "line": 94,
     "column": 18,
     "kind": "factory",
     "name": "createClient",
@@ -8559,7 +8539,7 @@
   {
     "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 878,
+    "line": 877,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
@@ -8569,7 +8549,7 @@
   {
     "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 890,
+    "line": 889,
     "column": 23,
     "kind": "call",
     "name": "rpcClient",

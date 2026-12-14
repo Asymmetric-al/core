@@ -1916,12 +1916,14 @@ describe("TENANT_RLS_CATALOG_SQL", () => {
     // reads (N6 tie-off) read the deparsed SQL-standard body; none fewer.
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );
     expect(TENANT_RLS_CATALOG_SQL).toContain("aclexplode(att.attacl)");
     expect(TENANT_RLS_CATALOG_SQL).toContain("or c.relkind not in ('r', 'p')");
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'callable_definers'");
+    expect(TENANT_RLS_CATALOG_SQL).toContain("'reaches_request_role'");
   });
 
   it("selects command rows by schema or by the guard owner, the wrappers outside the command schemas, and the unadmitted table grants", () => {
