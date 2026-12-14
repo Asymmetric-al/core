@@ -19,9 +19,28 @@ import { summarizeRun } from "../../../scripts/verify-e2e.mjs";
 
 import type {
   JSONReport,
+  JSONReportSpec,
+  JSONReportSuite,
   JSONReportTest,
   JSONReportTestResult,
 } from "@playwright/test/reporter";
+
+type ReportEntry =
+  | JSONReportSuite
+  | JSONReportSpec
+  | JSONReportTest
+  | JSONReportTestResult;
+
+type ReportCorruption = {
+  status?: string | undefined;
+  specs?: Record<string, never>;
+  suites?:
+    | Record<string, never>
+    | { title: string; specs: Record<string, never> }[];
+  tests?: Record<string, never>;
+  results?: Record<string, never> | (string | number | never[] | null)[];
+  attachments?: ({ name: number; path: number } | null)[];
+};
 
 const repoRoot = process.cwd();
 const wrapperPath = path.join(repoRoot, "scripts", "verify-e2e.mjs");
@@ -170,9 +189,19 @@ describe("summarizeRun", () => {
     return JSON.stringify({ ...parsed, stats: { ...parsed.stats, ...stats } });
   };
 
-  const mutate = (text: string, fn: (r: any) => void) => {
-    const parsed = JSON.parse(text);
-    fn(parsed);
+  const mutate = (
+    text: string,
+    pick: (r: JSONReport) => ReportEntry | undefined,
+    corruption: ReportCorruption,
+  ) => {
+    const parsed: JSONReport = JSON.parse(text);
+    const entry = pick(parsed);
+
+    if (entry === undefined) {
+      throw new Error("The report fixture has no entry at that path");
+    }
+
+    Object.assign(entry, corruption);
 
     return JSON.stringify(parsed);
   };
@@ -247,8 +276,8 @@ describe("summarizeRun", () => {
   it.each(["interrupted", "passed", "failed", "timedOut", undefined])(
     "#2239 item 2: aggregate test status %s is rejected",
     (status) => {
-      const text = mutate(PASS, (r) => {
-        r.suites[0].specs[0].tests[0].status = status;
+      const text = mutate(PASS, (r) => r.suites[0]?.specs[0]?.tests[0], {
+        status,
       });
 
       expect(reportMessages(0, text)).toEqual([
@@ -258,29 +287,37 @@ describe("summarizeRun", () => {
   );
 
   it.each([
-    ["specs: {}", (r: any) => (r.suites[0].specs = {}), "suites[0].specs"],
+    [
+      "specs: {}",
+      () => mutate(PASS, (r) => r.suites[0], { specs: {} }),
+      "suites[0].specs",
+    ],
     [
       "nested suites: {}",
-      (r: any) => (r.suites[0].suites = {}),
+      () => mutate(PASS, (r) => r.suites[0], { suites: {} }),
       "suites[0].suites",
     ],
     [
       "nested specs: {}",
-      (r: any) => (r.suites[0].suites = [{ title: "d", specs: {} }]),
+      () =>
+        mutate(PASS, (r) => r.suites[0], {
+          suites: [{ title: "d", specs: {} }],
+        }),
       "suites[0].suites[0].specs",
     ],
     [
       "tests: {}",
-      (r: any) => (r.suites[0].specs[0].tests = {}),
+      () => mutate(PASS, (r) => r.suites[0]?.specs[0], { tests: {} }),
       "suites[0].specs[0].tests",
     ],
     [
       "results: {}",
-      (r: any) => (r.suites[0].specs[0].tests[0].results = {}),
+      () =>
+        mutate(PASS, (r) => r.suites[0]?.specs[0]?.tests[0], { results: {} }),
       "suites[0].specs[0].tests[0].results",
     ],
-  ] as const)("#2239 item 3: %s fails cleanly", (_l, fn, field) => {
-    expect(reportMessages(0, mutate(PASS, fn))).toEqual([
+  ] as const)("#2239 item 3: %s fails cleanly", (_l, corrupted, field) => {
+    expect(reportMessages(0, corrupted())).toEqual([
       `Invalid Playwright JSON report: ${field}`,
     ]);
   });
@@ -289,8 +326,8 @@ describe("summarizeRun", () => {
   it.each([null, "x", 1, []])(
     "#2239 item 3: unexpected test result entry %j fails cleanly",
     (entry) => {
-      const text = mutate(FAILED, (r) => {
-        r.suites[0].specs[0].tests[0].results = [entry];
+      const text = mutate(FAILED, (r) => r.suites[0]?.specs[0]?.tests[0], {
+        results: [entry],
       });
 
       expect(reportMessages(1, text)).toEqual([
@@ -300,9 +337,11 @@ describe("summarizeRun", () => {
   );
 
   it("#2239 item 3: a non-object attachment entry does not crash", () => {
-    const text = mutate(FAILED, (r) => {
-      r.suites[0].specs[0].tests[0].results[1].attachments = [null];
-    });
+    const text = mutate(
+      FAILED,
+      (r) => r.suites[0]?.specs[0]?.tests[0]?.results[1],
+      { attachments: [null] },
+    );
 
     const { summary, exit } = run(1, text);
     expect([summary.ok, exit]).toEqual([false, 1]);
@@ -313,11 +352,11 @@ describe("summarizeRun", () => {
   });
 
   it("#2239 item 3: a non-string attachment name or path does not crash", () => {
-    const text = mutate(FAILED, (r) => {
-      r.suites[0].specs[0].tests[0].results[1].attachments = [
-        { name: 1, path: 2 },
-      ];
-    });
+    const text = mutate(
+      FAILED,
+      (r) => r.suites[0]?.specs[0]?.tests[0]?.results[1],
+      { attachments: [{ name: 1, path: 2 }] },
+    );
 
     const { summary, exit } = run(1, text);
     expect([summary.ok, exit]).toEqual([false, 1]);

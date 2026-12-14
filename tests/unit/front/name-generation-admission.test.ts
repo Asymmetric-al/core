@@ -11,19 +11,11 @@ import {
   vi,
 } from "vitest";
 
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  resetFrontConfigLogForTests,
-  signFrontStamp,
-} from "../../../packages/auth/front";
-import { answerAdmittedRedirect } from "../../../packages/auth/legacy-redirects";
+import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
 const USER = "00000000-0000-4000-8000-0000000000d1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
-const TC = "0000000a-000b-400c-800d-00000000000e";
-const NAME = "x-asym-name-tenant";
 const NAME_GEN = "x-asym-name-generation";
 const CLAIM = "x-asym-scope-generation";
 
@@ -182,13 +174,6 @@ vi.mock("next/cache", () => ({ revalidateTag: vi.fn(), updateTag: vi.fn() }));
 
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
-const donorModule = await import("../../../apps/donor/proxy");
-const locations = await import("../../../packages/api/src/admin/locations");
-
-const followerRequests =
-  await import("../../../packages/api/src/follower-requests");
-
-const posts = await import("../../../packages/api/src/posts");
 
 function home(
   tenantId: string,
@@ -211,18 +196,10 @@ function home(
   };
 }
 
-const ORIGIN = "http://a.test";
-const HOST = "a.test";
 const ADMIN_INTERNAL = "http://localhost:25361";
 const MISSIONARY_INTERNAL = "http://localhost:25362";
 
 type App = "admin" | "missionary";
-
-type Init = {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-};
 
 let keys: Record<App, string>;
 
@@ -243,73 +220,8 @@ function selectApp(app: App) {
   vi.stubEnv("FRONT_STAMP_KEY", keys[app]);
 }
 
-async function stamped(app: App, path: string, init: Init = {}) {
-  selectApp(app);
-  const stamp = await signFrontStamp(ORIGIN, `/${app}`, keys[app]);
-  const internal = internalOf(app);
-
-  const request = new NextRequest(`${internal}/${app}${path}`, {
-    ...init,
-    headers: {
-      host: internal.slice("http://".length),
-      [FRONT_ORIGIN_HEADER]: ORIGIN,
-      [FRONT_STAMP_HEADER]: stamp,
-      ...init.headers,
-    },
-    nextConfig: { basePath: `/${app}` },
-  });
-
-  return await proxyOf(app)(request);
-}
-
 function forwarded(response: Response, name: string) {
   return response.headers.get(`x-middleware-request-${name}`);
-}
-
-function forwardedHeaders(response: Response): Headers {
-  const names = (response.headers.get("x-middleware-override-headers") ?? "")
-    .split(",")
-    .filter(Boolean);
-
-  const headers = new Headers();
-
-  for (const name of names) {
-    const value = forwarded(response, name);
-
-    if (value !== null) {
-      headers.set(name, value);
-    }
-  }
-
-  return headers;
-}
-
-function handed(response: Response, url: string, init: Init = {}) {
-  expect(response.headers.get("x-middleware-next")).toBe("1");
-
-  return new NextRequest(url, {
-    method: init.method,
-    body: init.body,
-    headers: forwardedHeaders(response),
-  });
-}
-
-function expectNotFound(response: Response, label = "") {
-  expect(response.status, label).toBe(404);
-  expect(response.headers.get("cache-control"), label).toBe("no-store");
-  expect(response.headers.get("location"), label).toBeNull();
-  expect(response.headers.get("set-cookie"), label).toBeNull();
-}
-
-function expectRedirect(
-  response: Response,
-  status: number,
-  location: string,
-  label = "",
-) {
-  expect(response.status, label).toBe(status);
-  expect(response.headers.get("location"), label).toBe(location);
-  expect(response.headers.get("set-cookie"), label).toBeNull();
 }
 
 beforeEach(() => {

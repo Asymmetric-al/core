@@ -168,6 +168,8 @@ describe("integrated catalog Core contracts", () => {
       "$CLI instructions:babysit-skill --harness cursor --interactive",
     );
     expect(babysit).toContain("keep driving `$CLI run:iterate`");
+    expect(askMatt).not.toContain("/to-questionnaire");
+    expect(askMatt).not.toContain("/wait-what");
   });
 
   it.each(explicit)(

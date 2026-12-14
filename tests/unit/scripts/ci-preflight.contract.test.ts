@@ -16,7 +16,6 @@ import {
   runTeed,
   selectStages,
   stagePassLine,
-  touchesInputs,
 } from "../../../scripts/verify/ci-preflight.mjs";
 
 const PREFLIGHT_PATH = "scripts/verify/ci-preflight.mjs";

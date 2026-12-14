@@ -16,8 +16,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import * as executorModule from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
 
-const { executeCandidateCheck, removeLabeledContainers } =
-  executorModule as Record<string, any>;
+const { executeCandidateCheck, removeLabeledContainers } = executorModule;
 
 import type { spawn as nodeSpawn } from "node:child_process";
 

@@ -425,7 +425,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           for (const role of ["donor", "missionary"] as const) {
-            for (const [tenant, where] of [
+            for (const [tenant] of [
               [A, "the organization"],
               [B, "another organization"],
             ] as const) {

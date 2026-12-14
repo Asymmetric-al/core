@@ -9,7 +9,31 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ round: null as any, result: null as any }));
+type RecordRound = {
+  runId: string;
+  issue: number;
+  assignment: string;
+  runDir: string;
+  artifacts: string;
+  paths: { views: string };
+  limits: Record<string, number>;
+  config: { executor: { docker: string } };
+  now: () => string;
+  ledger: {
+    all: () => Record<string, string>;
+    write: (...args: unknown[]) => void;
+  };
+  archon: {
+    get: () => Promise<{ value: { cleanup?: { receipt: object } } }>;
+  };
+};
+
+type Settled = { outcome: string; next: string; cleanupPending: boolean };
+
+const state = vi.hoisted(() => ({
+  round: null as RecordRound | null,
+  result: null as Settled | null,
+}));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   openRound: () => state.round,
@@ -59,7 +83,10 @@ it.each(["pending", "stored", "unavailable", "clear"])(
       limits: {},
       config: { executor: { docker: path.join(root, "docker") } },
       now: () => "2026-11-12T00:00:00Z",
-      ledger: { all: () => ({}), write: vi.fn() },
+      ledger: {
+        all: () => ({}),
+        write: vi.fn<(...args: unknown[]) => void>(),
+      },
       archon: {
         get: async () => {
           if (mode === "unavailable") {
