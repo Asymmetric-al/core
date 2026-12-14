@@ -27,6 +27,14 @@
 -- takes SHARE ROW EXCLUSIVE on the four ledger tables, bounded by a short
 -- lock wait.
 --
+-- A stored row can be trusted only while these triggers have existed without
+-- a break since it was filled. Creating them therefore marks every stored row
+-- not ready, under the same locks, so that no ledger write falls in between:
+-- the first write to a key, or a rebuild, fills it from the whole ledger. On
+-- a first apply the table is empty. After a Down and a second apply, this is
+-- what keeps a later change from being added to a figure that missed the
+-- writes made while the triggers were gone.
+--
 -- Down drops the triggers, the new functions and their row type, and
 -- restores the reducer and the rebuild from 20270183010000.
 -- Down begins
@@ -1009,5 +1017,7 @@ CREATE TRIGGER posted_gift_successors_donor_giving
   AFTER INSERT ON public.posted_gift_successors
   REFERENCING NEW TABLE AS new_rows
   FOR EACH STATEMENT EXECUTE FUNCTION private.donor_giving_after_successors();
+
+UPDATE private.donor_giving SET ready = false WHERE ready;
 
 COMMIT;
