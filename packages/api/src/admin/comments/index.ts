@@ -10,8 +10,8 @@ import type { ModerationCommentsAnswer } from "../moderation-answers";
 export const GET = withOperation(
   async ({ auth, sessionClient, request }) => {
     const { searchParams } = new URL(request.url);
-    const limit = parseInt(searchParams.get("limit") || "50");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const limit = Number.parseInt(searchParams.get("limit") || "50", 10);
+    const offset = Number.parseInt(searchParams.get("offset") || "0", 10);
     const postId = searchParams.get("postId");
 
     let query = sessionClient

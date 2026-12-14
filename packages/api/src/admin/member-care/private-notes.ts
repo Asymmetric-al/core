@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { createCarePrivateNote, privateNoteSchema } from "./mutations";
 import { toMutationErrorResponse } from "./route-helpers";
@@ -14,7 +15,7 @@ export const POST = withOperation(
       return NextResponse.json(
         {
           error: "Invalid request payload.",
-          details: parsed.error.flatten(),
+          details: z.flattenError(parsed.error),
         },
         { status: 422 },
       );

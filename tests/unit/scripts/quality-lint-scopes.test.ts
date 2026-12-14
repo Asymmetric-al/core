@@ -1673,4 +1673,29 @@ describe("lint scopes through the real root config", () => {
     },
     2 * timeout,
   );
+
+  it(
+    "enforces the 2 rules RS-api-admin-ops cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "eslint/logical-assignment-operators",
+          file: "packages/probe/rs-api-admin-ops-logical-assignment.ts",
+          fail: 'export function fallback(initial: string | undefined): string {\n  let value = initial;\n\n  value = value ?? "default";\n\n  return value;\n}\n',
+          clean:
+            'export function fallback(initial: string | undefined): string {\n  let value = initial;\n\n  value ??= "default";\n\n  return value;\n}\n',
+        },
+        {
+          rule: "eslint/no-new",
+          file: "packages/probe/rs-api-admin-ops-no-new.ts",
+          fail: 'export function checkTimeZone(timeZone: string): void {\n  new Intl.DateTimeFormat("en-US", { timeZone });\n}\n',
+          clean:
+            'export function checkTimeZone(timeZone: string): string {\n  return Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()\n    .timeZone;\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
 });

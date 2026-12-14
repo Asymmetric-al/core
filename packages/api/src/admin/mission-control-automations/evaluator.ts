@@ -29,7 +29,7 @@ export function evaluateAutomationRule(input: {
   record: AutomationRecord;
 }) {
   const matches =
-    input.rule.enabled !== false &&
+    input.rule.enabled &&
     triggerMatches(input.rule, input.record) &&
     input.rule.conditions.length > 0 &&
     input.rule.conditions.every((condition) =>

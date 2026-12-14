@@ -32,22 +32,22 @@ function escapeSearchValue(value: string) {
 }
 
 function normalizeIds(ids: Iterable<string>) {
-  return Array.from(new Set(ids)).filter(Boolean);
+  return [...new Set(ids)].filter(Boolean);
 }
 
 interface DonorQueryBuilder<TSelf> {
-  in(column: "type" | "status", values: readonly string[]): TSelf;
-  overlaps(column: "tags", value: readonly string[]): TSelf;
-  not(column: "profile_id", operator: "is", value: null): TSelf;
-  is(column: DonorColumn | "profile_id", value: null): TSelf;
-  order(
+  in: (column: "type" | "status", values: readonly string[]) => TSelf;
+  overlaps: (column: "tags", value: readonly string[]) => TSelf;
+  not: (column: "profile_id", operator: "is", value: null) => TSelf;
+  is: (column: DonorColumn | "profile_id", value: null) => TSelf;
+  order: (
     column: DonorColumn,
     options?: { ascending?: boolean; nullsFirst?: boolean },
-  ): TSelf;
-  or(filters: string): TSelf;
-  gt(column: "id", value: string): TSelf;
-  lt(column: "id", value: string): TSelf;
-  limit(count: number): TSelf;
+  ) => TSelf;
+  or: (filters: string) => TSelf;
+  gt: (column: "id", value: string) => TSelf;
+  lt: (column: "id", value: string) => TSelf;
+  limit: (count: number) => TSelf;
 }
 
 function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
@@ -55,35 +55,43 @@ function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
   params: AdminCrmParams,
 ): TQuery {
   const { filters } = params;
+  let nextQuery = query;
 
   // Writers stored these columns in several spellings (`at_risk`, `At Risk`),
   // so each filter value matches all of them.
   if (filters.recordTypes.length > 0) {
-    query = query.in("type", expandStoredValueSpellings(filters.recordTypes));
+    nextQuery = nextQuery.in(
+      "type",
+      expandStoredValueSpellings(filters.recordTypes),
+    );
   }
 
   if (filters.lifecycleStatuses.length > 0) {
-    query = query.in(
+    nextQuery = nextQuery.in(
       "status",
       expandStoredValueSpellings(filters.lifecycleStatuses),
     );
   }
 
   if (filters.tags.length > 0) {
-    query = query.overlaps("tags", filters.tags);
+    nextQuery = nextQuery.overlaps("tags", filters.tags);
   }
 
   if (filters.hasPortal === true) {
-    query = query.not("profile_id", "is", null);
+    nextQuery = nextQuery.not("profile_id", "is", null);
   } else if (filters.hasPortal === false) {
-    query = query.is("profile_id", null);
+    nextQuery = nextQuery.is("profile_id", null);
   }
 
-  return query;
+  return nextQuery;
+}
+
+function isNumber(value: string | number): value is number {
+  return typeof value === "number";
 }
 
 function cursorLiteral(value: string | number) {
-  if (typeof value === "number") {
+  if (isNumber(value)) {
     return String(value);
   }
 
@@ -98,12 +106,13 @@ function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
   const column = SORT_COLUMN_BY_FIELD[sort.field];
   const ascending = sort.direction === "asc";
   const nullsFirst = column === "last_gift_date" && ascending;
-  query = query
+
+  const orderedQuery = query
     .order(column, { ascending, nullsFirst })
     .order("id", { ascending });
 
   if (!cursor) {
-    return query;
+    return orderedQuery;
   }
 
   const after = ascending ? "gt" : "lt";
@@ -111,36 +120,40 @@ function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
 
   if (cursor.value === null) {
     return nullsFirst
-      ? query.or(`${column}.not.is.null,and(${column}.is.null,${afterId})`)
-      : query.is(column, null)[after]("id", cursor.id);
+      ? orderedQuery.or(
+          `${column}.not.is.null,and(${column}.is.null,${afterId})`,
+        )
+      : orderedQuery.is(column, null)[after]("id", cursor.id);
   }
 
   const value = cursorLiteral(cursor.value);
   const later = `${column}.${after}.${value},and(${column}.eq.${value},${afterId})`;
 
-  return query.or(nullsFirst ? later : `${later},${column}.is.null`);
+  return orderedQuery.or(nullsFirst ? later : `${later},${column}.is.null`);
 }
 
 function getCursorValue(donor: DonorRow, field: CrmSortField) {
-  const value = donor[SORT_COLUMN_BY_FIELD[field]];
+  if (field === "lifetimeGiving") {
+    const value = donor.total_given;
 
-  return field === "lifetimeGiving" && typeof value === "string"
-    ? Number(value) || 0
-    : value;
+    if (value === null) {
+      return null;
+    }
+
+    return Number(value) || 0;
+  }
+
+  return donor[SORT_COLUMN_BY_FIELD[field]];
 }
 
 function toWholeCents(value: number | string | null | undefined): number {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : 0;
+  if (value === null || value === undefined) {
+    return 0;
   }
 
-  if (typeof value === "string") {
-    const parsed = Number(value);
+  const parsed = Number(value);
 
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-
-  return 0;
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function newerIsoTimestamp(
@@ -412,9 +425,9 @@ export async function listAdminCrmRecords(
   });
 
   let nextCursor: string | null = null;
+  const last = enrichedPageRows.at(-1);
 
-  if (hasMore && enrichedPageRows.length > 0) {
-    const last = enrichedPageRows[enrichedPageRows.length - 1]!;
+  if (hasMore && last) {
     nextCursor = encodeCrmCursor({
       id: last.id,
       field: params.sort.field,

@@ -92,7 +92,7 @@ export const createBodySchema = z.strictObject({
 });
 
 export const inviteBodySchema = z.strictObject({
-  email: z.string().trim().email().max(320),
+  email: z.string().trim().max(320).pipe(z.email()),
   reason,
 });
 
@@ -200,9 +200,13 @@ export function inviteNotPermittedText(
     return INVITE_PERMISSIONS_CHANGED_TEXT;
   }
 
-  const labels = INVITE_CAPABILITIES.filter((capability) =>
-    missing.includes(capability),
-  ).map((capability) => INVITE_PERMISSION_LABELS[capability]);
+  const labels: string[] = [];
+
+  for (const capability of INVITE_CAPABILITIES) {
+    if (missing.includes(capability)) {
+      labels.push(INVITE_PERMISSION_LABELS[capability]);
+    }
+  }
 
   return labels.length === 1
     ? `Inviting a worker to sign in needs the ${labels[0]} permission.`
@@ -250,7 +254,7 @@ async function reportWorkersFailure(
   code: string | null,
   requestId: string,
 ): Promise<void> {
-  const failure = new Error();
+  const failure = new Error(`admin.workers.${operation}`);
   const reported = code === null ? failure : Object.assign(failure, { code });
   await reportOperationFailure(
     `admin.workers.${operation}`,
@@ -290,24 +294,28 @@ export async function workersOutcomeUnknown(
 }
 
 export interface RpcError {
-  code?: unknown;
-  message?: unknown;
+  code?: string | null;
+  message?: string | null;
 }
 
 function refusalOf(error: RpcError): WorkerErrorCode | null {
-  const code = typeof error.code === "string" ? error.code : null;
-  const message = typeof error.message === "string" ? error.message : "";
+  const code = error.code ?? null;
+  const message = error.message ?? "";
 
   if (code === "42501") {
     return "NOT_PERMITTED";
   }
 
   if (code === "P0002") {
-    return message === "No private identity for that worker"
-      ? "NO_IDENTITY"
-      : message === "No legal entity with that id in this organization"
-        ? "LEGAL_ENTITY_NOT_FOUND"
-        : "NOT_FOUND";
+    if (message === "No private identity for that worker") {
+      return "NO_IDENTITY";
+    }
+
+    if (message === "No legal entity with that id in this organization") {
+      return "LEGAL_ENTITY_NOT_FOUND";
+    }
+
+    return "NOT_FOUND";
   }
 
   if (code === "22023") {
@@ -397,11 +405,7 @@ export async function refusal(
     return workerError(known);
   }
 
-  return await workersFailure(
-    operation,
-    typeof error.code === "string" ? error.code : null,
-    requestId,
-  );
+  return await workersFailure(operation, error.code ?? null, requestId);
 }
 
 export function isBlank(value: string): boolean {
@@ -442,15 +446,18 @@ export async function assignmentIdOf(context?: {
   return parsed.success ? parsed.data : null;
 }
 
-async function jsonBody(
-  response: Response,
-): Promise<Record<string, unknown> | null> {
-  try {
-    const body: unknown = await response.clone().json();
+const refusalBodySchema = z.object({
+  code: z.string().optional(),
+  requestId: z.string().optional(),
+});
 
-    return typeof body === "object" && body !== null
-      ? (body as Record<string, unknown>)
-      : null;
+type RefusalBody = z.infer<typeof refusalBodySchema>;
+
+async function jsonBody(response: Response): Promise<RefusalBody | null> {
+  try {
+    const parsed = refusalBodySchema.safeParse(await response.clone().json());
+
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -473,16 +480,19 @@ export function withWorkersWrite<Args extends unknown[]>(
       }
 
       if (body?.code !== "NOT_PERMITTED") {
-        return NextResponse.json(
-          {
-            error: WORKER_ERRORS.NOT_PERMITTED.text,
-            code: "NOT_PERMITTED",
-            ...(typeof body?.requestId === "string"
-              ? { requestId: body.requestId }
-              : {}),
-          } satisfies WorkerRefusal,
-          { status: 403, headers: { "Cache-Control": NO_STORE } },
-        );
+        const payload: WorkerRefusal = {
+          error: WORKER_ERRORS.NOT_PERMITTED.text,
+          code: "NOT_PERMITTED",
+        };
+
+        if (body?.requestId !== undefined) {
+          payload.requestId = body.requestId;
+        }
+
+        return NextResponse.json(payload, {
+          status: 403,
+          headers: { "Cache-Control": NO_STORE },
+        });
       }
     }
 
@@ -499,16 +509,20 @@ export interface WorkersRpcResult {
 }
 
 export interface WorkersRpcQuery extends PromiseLike<WorkersRpcResult> {
-  order(column: string): WorkersRpcQuery;
-  range(from: number, to: number): WorkersRpcQuery;
+  order: (column: string) => WorkersRpcQuery;
+  range: (from: number, to: number) => WorkersRpcQuery;
+}
+
+export interface WorkerRecordsRpcArgs {
+  p_assignment_id?: string;
 }
 
 export interface WorkersRpcClient {
-  rpc(
-    fn: string,
-    args: Record<string, unknown>,
+  rpc: (
+    fn: "worker_records",
+    args: WorkerRecordsRpcArgs,
     options?: { count?: "exact"; head?: boolean },
-  ): WorkersRpcQuery;
+  ) => WorkersRpcQuery;
 }
 
 export function rpcClient(client: RequestSessionClient): RequestSessionClient {
@@ -523,11 +537,11 @@ async function readDirectory(
   client: RequestSessionClient | WorkersRpcClient,
   pageSize: number,
 ): Promise<WorkerRowsRead> {
-  const failed: { error: RpcError | null } = { error: null };
-  let data: unknown[];
+  let failedError: RpcError | null = null;
+  let rows: WorkerRow[];
 
   try {
-    data = await readAllPages<unknown>(async (from, to) => {
+    rows = await readAllPages<WorkerRow>(async (from, to) => {
       const page = await ("from" in client
         ? client
             .rpc("worker_records", {})
@@ -540,31 +554,31 @@ async function readDirectory(
             .order("assignment_id")
             .range(from, to));
 
-      if (page.error || !Array.isArray(page.data)) {
-        failed.error = page.error;
+      if (page.error) {
+        failedError = page.error;
 
         return { data: null, error: { message: "worker_records page" } };
       }
 
-      return { data: page.data as unknown[], error: null };
+      const parsedPage = workerRowsSchema.safeParse(page.data);
+
+      if (!parsedPage.success) {
+        return { data: null, error: { message: "worker_records page" } };
+      }
+
+      return { data: parsedPage.data, error: null };
     }, pageSize);
   } catch {
-    return { ok: false, error: failed.error };
+    return { ok: false, error: failedError };
   }
 
-  const parsed = workerRowsSchema.safeParse(data);
+  const ids = new Set(rows.map((row) => row.assignment_id));
 
-  if (!parsed.success) {
+  if (ids.size !== rows.length) {
     return { ok: false, error: null };
   }
 
-  const ids = new Set(parsed.data.map((row) => row.assignment_id));
-
-  if (ids.size !== parsed.data.length) {
-    return { ok: false, error: null };
-  }
-
-  return { ok: true, rows: parsed.data };
+  return { ok: true, rows };
 }
 
 export async function readWorkerRows(

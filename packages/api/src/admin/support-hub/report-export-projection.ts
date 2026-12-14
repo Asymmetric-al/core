@@ -19,6 +19,17 @@ const allowedFields = ["key", "label", "value", "secondary"] as const;
 
 type AllowedField = (typeof allowedFields)[number];
 
+type ProjectedReportRow = Partial<Record<AllowedField, string | number | null>>;
+
+interface SupportReportJsonEnvelope {
+  slice: ServerSupportReportSeries["slice"];
+  generatedAt: string;
+  unit: ServerSupportReportSeries["unit"];
+  total?: number;
+  columns: AllowedField[];
+  buckets: ProjectedReportRow[];
+}
+
 export interface SerializedSupportReportExport {
   body: string;
   columns: string[];
@@ -69,7 +80,7 @@ export function serializeSupportReportExport(
   const columns: AllowedField[] =
     selectedColumns.length > 0 ? selectedColumns : [...admittedKeys];
 
-  const records: Record<string, unknown>[] = [];
+  const records: ProjectedReportRow[] = [];
 
   for (const bucket of report.buckets) {
     const recordId = `${report.slice}:${bucket.key}`;
@@ -138,7 +149,7 @@ export function serializeSupportReportExport(
       throw new Error("A support report bucket failed its binding");
     }
 
-    const projected: Record<string, unknown> = {};
+    const projected: ProjectedReportRow = {};
 
     for (const col of columns) {
       if (Object.hasOwn(resolved.projection, col)) {
@@ -150,14 +161,17 @@ export function serializeSupportReportExport(
   }
 
   if (format === "json") {
-    const envelope: Record<string, unknown> = {
+    const envelope: SupportReportJsonEnvelope = {
       slice: report.slice,
       generatedAt: report.generatedAt,
       unit: report.unit,
-      ...(admittedSet.has("value") ? { total: report.total } : {}),
       columns,
       buckets: records,
     };
+
+    if (admittedSet.has("value")) {
+      envelope.total = report.total;
+    }
 
     return {
       body: JSON.stringify(envelope, null, 2),
@@ -168,9 +182,7 @@ export function serializeSupportReportExport(
 
   const lines = [
     columns,
-    ...records.map((record) =>
-      columns.map((col) => (record[col] == null ? "" : record[col])),
-    ),
+    ...records.map((record) => columns.map((col) => record[col] ?? "")),
   ];
 
   return {

@@ -28,16 +28,6 @@ export function validateMoveReason(reason: string): string | null {
   return trimmed;
 }
 
-interface ConversationMoveRow {
-  id: string;
-  tenant_id: string;
-  inbox_id: string;
-  status: string;
-  assignee_agent_id: string | null;
-  snoozed_until: string | null;
-  priority: string;
-}
-
 export type MoveFailureCode =
   | "reason_invalid"
   | "conversation_not_found"
@@ -133,7 +123,7 @@ export async function moveSupportConversation(
     return failure(input.conversationId, "conversation_not_found");
   }
 
-  const conversation = conversationRow as ConversationMoveRow;
+  const conversation = conversationRow;
 
   if (!input.destinationValidated) {
     const { data: destination, error: destinationError } = await client
@@ -175,7 +165,7 @@ export async function moveSupportConversation(
       return failure(input.conversationId, "move_failed");
     }
 
-    assigneeCleared = !agent || agent.is_active === false;
+    assigneeCleared = !agent || !agent.is_active;
   }
 
   const patch: TablesUpdate<"support_conversations"> = {
@@ -494,9 +484,13 @@ export async function retryFailedBulkMove(
     ? parsedItems.data
     : [];
 
-  const failedIds = previousItems
-    .filter((item) => item.status !== "moved")
-    .map((item) => item.conversationId);
+  const failedIds: string[] = [];
+
+  for (const item of previousItems) {
+    if (item.status !== "moved") {
+      failedIds.push(item.conversationId);
+    }
+  }
 
   if (failedIds.length === 0) {
     return { status: "nothing_to_retry" };
@@ -518,10 +512,10 @@ export async function retryFailedBulkMove(
       {
         tenantId: input.tenantId,
         conversationIds: failedIds,
-        destinationInboxId: String(batchRow.destination_inbox_id),
+        destinationInboxId: batchRow.destination_inbox_id,
         // Bulk Move Retry Reason Reuse: no new reason; the retry audit links
         // back to the original batch via batchOperationId + isRetry.
-        reason: String(batchRow.reason),
+        reason: batchRow.reason,
         actorProfileId: input.actorProfileId,
         confirmResolved: input.confirmResolved ?? false,
       },

@@ -51,8 +51,7 @@ const INVITATION_HEADERS = {
   "Referrer-Policy": "no-referrer",
 } as const;
 
-const codeOf = (error: RpcError | null) =>
-  error && typeof error.code === "string" ? error.code : null;
+const codeOf = (error: RpcError | null) => error?.code ?? null;
 
 type Prepared<T> =
   | {

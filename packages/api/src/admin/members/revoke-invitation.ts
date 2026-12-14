@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { invitationRevokeAnswerSchema } from "./command-answers";
 import type { InvitationRevokeAnswer } from "./command-answers";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import {
@@ -10,7 +11,7 @@ import {
 } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
-const invitationIdSchema = z.string().uuid("A valid invitation id is required");
+const invitationIdSchema = z.uuid("A valid invitation id is required");
 
 const revokeInvitationBodySchema = z.object({
   reason: z
@@ -19,20 +20,6 @@ const revokeInvitationBodySchema = z.object({
     .refine((value) => value.length > 0, "A reason is required")
     .refine((value) => value.length <= 500, "Reason is too long"),
 });
-
-interface RevokeInvitationRpcClient {
-  rpc(
-    fn: "revoke_membership_invitation",
-    args: {
-      p_tenant_id: string;
-      p_invitation_id: string;
-      p_reason: string;
-    },
-  ): Promise<{
-    data: InvitationRevokeAnswer["result"] | null;
-    error: { code?: string; message?: string } | null;
-  }>;
-}
 
 type RevokeInvitationRouteContext = {
   params: Promise<{ invitationId: string }>;
@@ -79,15 +66,16 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
       );
     }
 
-    const client = sessionClient as unknown as RevokeInvitationRpcClient;
+    const { data, error } = await sessionClient.rpc(
+      "revoke_membership_invitation",
+      {
+        p_tenant_id: ctx.tenantId,
+        p_invitation_id: idParsed.data,
+        p_reason: parsed.data.reason,
+      },
+    );
 
-    const { data, error } = await client.rpc("revoke_membership_invitation", {
-      p_tenant_id: ctx.tenantId,
-      p_invitation_id: idParsed.data,
-      p_reason: parsed.data.reason,
-    });
-
-    if (error || !data) {
+    if (error || data === null) {
       const staffRefusal = databaseStaffRefusal(error);
 
       if (staffRefusal) {
@@ -132,10 +120,19 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
       );
     }
 
-    return NextResponse.json(
-      { result: data } satisfies InvitationRevokeAnswer,
-      { status: 200, headers: NO_STORE_HEADERS },
-    );
+    const answer = invitationRevokeAnswerSchema.safeParse({ result: data });
+
+    if (!answer.success) {
+      return NextResponse.json(
+        { error: "Could not revoke invitation" },
+        { status: 500, headers: NO_STORE_HEADERS },
+      );
+    }
+
+    return NextResponse.json(answer.data satisfies InvitationRevokeAnswer, {
+      status: 200,
+      headers: NO_STORE_HEADERS,
+    });
   },
   { freshProof: true, capability: "people.manage_members" },
 );

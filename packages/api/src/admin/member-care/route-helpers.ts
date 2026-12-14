@@ -1,34 +1,46 @@
+import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import type { ZodType } from "zod";
 
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 
-type JsonResult<T = unknown> =
+type JsonResult<T> =
   | { ok: true; body: T }
   | { ok: false; response: NextResponse };
 
-function getPgErrorCode(error: unknown): string | null {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof (error as { code?: unknown }).code === "string"
-  ) {
-    return (error as { code: string }).code;
-  }
-
-  return null;
+function isPgCodedError(value: unknown): value is { code: string } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "code" in value &&
+    typeof value.code === "string"
+  );
 }
 
-export async function readJsonBody<T = unknown>(
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getPgErrorCode(cause: unknown): string | null {
+  return isPgCodedError(cause) ? cause.code : null;
+}
+
+export async function readJsonBody<T>(
+  request: Request,
+  schema: ZodType<T>,
+): Promise<JsonResult<T>>;
+export async function readJsonBody(
+  request: Request,
+): Promise<JsonResult<JsonObject>>;
+export async function readJsonBody<T>(
   request: Request,
   schema?: ZodType<T>,
-): Promise<JsonResult<T>> {
+): Promise<JsonResult<T | JsonObject>> {
   try {
     const body = await ensureJsonBody(request);
 
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
+    if (!isJsonObject(body)) {
       return {
         ok: false,
         response: NextResponse.json(
@@ -47,7 +59,7 @@ export async function readJsonBody<T = unknown>(
           response: NextResponse.json(
             {
               error: "Invalid request payload.",
-              details: parsed.error.flatten(),
+              details: z.flattenError(parsed.error),
             },
             { status: 422 },
           ),
@@ -57,7 +69,7 @@ export async function readJsonBody<T = unknown>(
       return { ok: true, body: parsed.data };
     }
 
-    return { ok: true, body: body as T };
+    return { ok: true, body };
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 415) {
       return {
@@ -77,25 +89,25 @@ export async function readJsonBody<T = unknown>(
 }
 
 export function toApiErrorResponse(
-  error: unknown,
+  cause: unknown,
   fallbackMessage: string,
   status = 500,
 ): NextResponse {
-  if (error instanceof ZodError) {
+  if (cause instanceof ZodError) {
     return NextResponse.json(
       {
         error: "Invalid request payload.",
-        details: error.flatten(),
+        details: z.flattenError(cause),
       },
       { status: 422 },
     );
   }
 
-  if (getPgErrorCode(error) === "42501") {
+  if (getPgErrorCode(cause) === "42501") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  if (getPgErrorCode(error) === "P0002") {
+  if (getPgErrorCode(cause) === "P0002") {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
@@ -103,15 +115,15 @@ export function toApiErrorResponse(
 }
 
 export function toMutationErrorResponse(
-  error: unknown,
+  cause: unknown,
   fallbackMessage: string,
 ): NextResponse {
-  if (getPgErrorCode(error) === "22023") {
+  if (getPgErrorCode(cause) === "22023") {
     return NextResponse.json(
       { error: "Invalid request payload." },
       { status: 422 },
     );
   }
 
-  return toApiErrorResponse(error, fallbackMessage, 500);
+  return toApiErrorResponse(cause, fallbackMessage, 500);
 }

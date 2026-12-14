@@ -1,6 +1,7 @@
 import { requestScopeOf } from "@asym/auth/context";
 import { isSameOriginDownload } from "@asym/auth/request-headers";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import {
   serializeSupportReportExport,
@@ -11,26 +12,14 @@ import {
   buildServerSupportReportSeries,
   SUPPORT_REPORT_SLICES,
 } from "./report-series";
-import type {
-  SupportReportExportParams,
-  SupportReportGroupBy,
-  SupportReportScopeKind,
-  SupportReportSlice,
-} from "./report-series";
+import type { SupportReportExportParams } from "./report-series";
 import { loadFieldPolicies } from "../../field-policies/reader";
 import { ApiHttpError, reportOperationFailure } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
-const VALID_SLICES = new Set<string>(SUPPORT_REPORT_SLICES);
-const VALID_GROUP_BY = new Set<string>(["day", "week", "month"]);
-
-const VALID_SCOPE_KINDS = new Set<string>([
-  "all",
-  "inbox",
-  "agent",
-  "team",
-  "label",
-]);
+const sliceSchema = z.enum(SUPPORT_REPORT_SLICES);
+const groupBySchema = z.enum(["day", "week", "month"]);
+const scopeKindSchema = z.enum(["all", "inbox", "agent", "team", "label"]);
 
 function isValidTimeZone(timeZone: string): boolean {
   if (!timeZone || timeZone.length > 100) {
@@ -38,7 +27,7 @@ function isValidTimeZone(timeZone: string): boolean {
   }
 
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone });
+    Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions();
 
     return true;
   } catch {
@@ -53,9 +42,11 @@ type ParseExportParamsResult =
 function parseExportParams(
   searchParams: URLSearchParams,
 ): ParseExportParamsResult {
-  const sliceRaw = searchParams.get("slice") ?? "volume";
+  const sliceParsed = sliceSchema.safeParse(
+    searchParams.get("slice") ?? "volume",
+  );
 
-  if (!VALID_SLICES.has(sliceRaw)) {
+  if (!sliceParsed.success) {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
@@ -77,15 +68,19 @@ function parseExportParams(
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
-  const groupByRaw = searchParams.get("groupBy") ?? "day";
+  const groupByParsed = groupBySchema.safeParse(
+    searchParams.get("groupBy") ?? "day",
+  );
 
-  if (!VALID_GROUP_BY.has(groupByRaw)) {
+  if (!groupByParsed.success) {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
-  const scopeKindRaw = searchParams.get("scopeKind") ?? "all";
+  const scopeKindParsed = scopeKindSchema.safeParse(
+    searchParams.get("scopeKind") ?? "all",
+  );
 
-  if (!VALID_SCOPE_KINDS.has(scopeKindRaw)) {
+  if (!scopeKindParsed.success) {
     return { ok: false, status: 422, error: "Invalid export parameters." };
   }
 
@@ -108,12 +103,12 @@ function parseExportParams(
   return {
     ok: true,
     params: {
-      slice: sliceRaw as SupportReportSlice,
+      slice: sliceParsed.data,
       format: formatRaw,
       from: fromRaw,
       to: toRaw,
-      groupBy: groupByRaw as SupportReportGroupBy,
-      scopeKind: scopeKindRaw as SupportReportScopeKind,
+      groupBy: groupByParsed.data,
+      scopeKind: scopeKindParsed.data,
       scopeId: searchParams.get("scopeId") || null,
       businessHoursOnly: searchParams.get("businessHoursOnly") === "true",
       tz,
