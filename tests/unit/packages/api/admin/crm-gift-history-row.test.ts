@@ -244,7 +244,6 @@ describe("admin/crm/detail/gift-history", () => {
       stagedGift: {
         ...stagedGift,
         review_reason: null,
-        receipt_send_log_id: null,
       },
       designationSet,
     });
@@ -306,7 +305,6 @@ describe("admin/crm/detail/gift-history", () => {
       stagedGift: {
         ...stagedGift,
         review_reason: null,
-        receipt_send_log_id: null,
       },
       corrections,
     });

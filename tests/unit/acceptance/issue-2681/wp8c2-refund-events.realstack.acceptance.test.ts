@@ -402,21 +402,39 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const before = (await recordsOf(db, f.A.tenant))[0]!;
         expect(before.status).toBe(variant === "sent" ? "sent" : "submitting");
 
-        const correctionLinks = async () =>
-          (
+        const correctionLinks = async () => ({
+          corrections: (
             await db.query(
-              `select g.donation_id, f.facts_version, f.total_amount_cents::int as cents
-             from private.refund_receipt_corrections c
-             join public.gift_receipt_facts f on f.tenant_id=c.tenant_id and f.id=c.facts_id
-             join public.posted_gifts g on g.tenant_id=f.tenant_id and g.id=f.posted_gift_id
-             where c.tenant_id=$1 and c.delivery_id=$2`,
+              "select count(*)::int n from private.refund_receipt_corrections where tenant_id=$1 and delivery_id=$2",
               [f.A.tenant, before.id],
             )
-          ).rows;
+          ).rows[0].n as number,
+          targets: (
+            await db.query(
+              `select g.donation_id, f.facts_version, f.total_amount_cents::int as cents,
+                    q.mail_reason, q.mail_disposition
+             from private.receipt_reissues q
+             join public.gift_receipt_facts f on f.tenant_id=q.tenant_id and f.id=q.successor_facts_id
+             join public.posted_gifts g on g.tenant_id=f.tenant_id and g.id=f.posted_gift_id
+             where q.tenant_id=$1 and g.donation_id=$2 and q.previous_facts_id is null
+               and f.facts_version > 1`,
+              [f.A.tenant, f.donation],
+            )
+          ).rows,
+        });
 
-        const successor = [
-          { donation_id: f.donation, facts_version: 2, cents: 6000 },
-        ];
+        const successor = {
+          corrections: 0,
+          targets: [
+            {
+              donation_id: f.donation,
+              facts_version: 2,
+              cents: 6000,
+              mail_reason: "money",
+              mail_disposition: "held",
+            },
+          ],
+        };
 
         const a = await commit(async () => {
           const e = await event(f.A, f.pi, 4000);

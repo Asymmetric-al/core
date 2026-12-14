@@ -162,10 +162,6 @@ export interface ContributionActionResult<TContribution = unknown> {
   /** True when an idempotent retry returned the previously applied adjustment. */
   idempotentReplay?: boolean;
   decisionRecorded?: boolean;
-  notification?: {
-    decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
-    taskIds?: string[];
-  };
   taskIds: string[];
   providerOutcome?: ContributionProviderOutcome | null;
 }
@@ -198,20 +194,6 @@ export interface ContributionActionDependencies<TContribution = unknown> {
   }) => Promise<{
     before?: Record<string, unknown> | null;
     after?: Record<string, unknown> | null;
-  }>;
-  sendCorrectionNotification?: (input: {
-    tenantId: string;
-    actionType: ContributionActionType;
-    contributionId: string;
-    correctionId: string | null;
-    auditEventId: string;
-    actorProfileId: string | null;
-    providerOutcome?: ContributionProviderOutcome | null;
-    beforeSummary?: Record<string, unknown> | null;
-    afterSummary?: Record<string, unknown> | null;
-  }) => Promise<{
-    decision: "sent" | "suppressed" | "blocked" | "failed" | "not_required";
-    taskIds?: string[];
   }>;
   appendAuditEvent?: (
     input: ContributionOperationAuditEventInput,

@@ -1,6 +1,7 @@
 import {
   normalizeSharedCurrencyCode,
   resolveSharedFundDisplayName,
+  SHARED_FEE_COVER_FUND_NAME,
   SHARED_GENERAL_FUND_NAME,
 } from "./row-contract";
 
@@ -39,6 +40,7 @@ export interface DesignationAllocationInput {
   fund_id: string | null;
   missionary_id: string | null;
   memo: string | null;
+  is_fee_cover?: boolean | null;
 }
 
 export interface BuildContributionDesignationSetInput {
@@ -108,6 +110,38 @@ export function deriveFundType(
   return "general";
 }
 
+function reservedFeeCoverFund(id: string): DesignationFundInput {
+  return {
+    id,
+    name: SHARED_FEE_COVER_FUND_NAME,
+    missionary_id: null,
+    goal_amount: null,
+    start_date: null,
+    end_date: null,
+    system_purpose: "fee_cover",
+    fund_kind: "system",
+  };
+}
+
+function allocationFund(
+  allocation: DesignationAllocationInput,
+  funds: Map<string, DesignationFundInput>,
+): DesignationFundInput | null {
+  if (!allocation.fund_id) {
+    return null;
+  }
+
+  const fund = funds.get(allocation.fund_id);
+
+  if (fund) {
+    return fund;
+  }
+
+  return allocation.is_fee_cover === true
+    ? reservedFeeCoverFund(allocation.fund_id)
+    : null;
+}
+
 function buildLine(input: {
   id: string;
   amountCents: number;
@@ -156,9 +190,7 @@ export function buildContributionDesignationSet(
 
   if (input.allocations.length > 0) {
     lines = input.allocations.map((allocation) => {
-      const fund = allocation.fund_id
-        ? (input.funds.get(allocation.fund_id) ?? null)
-        : null;
+      const fund = allocationFund(allocation, input.funds);
 
       if (!allocation.fund_id) {
         issues.push(

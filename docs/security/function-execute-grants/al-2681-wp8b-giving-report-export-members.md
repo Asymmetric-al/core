@@ -1,0 +1,9 @@
+## AL-2681 WP8b giving report export and members
+
+| Function                                                                                       | Security | EXECUTE grantees (exact)            |
+| ---------------------------------------------------------------------------------------------- | -------- | ----------------------------------- |
+| `private.giving_report_request(text, date, date, jsonb, integer)`                              | INVOKER  | `postgres` (owner)                  |
+| `public.staff_giving_report(text, date, date, jsonb, text, integer)`                           | DEFINER  | `postgres` (owner), `authenticated` |
+| `public.staff_giving_report_members(text, text, text, date, date, jsonb, text, uuid, integer)` | DEFINER  | `postgres` (owner), `authenticated` |
+
+Migration `20270195010000_al2681_giving_report_export_members.sql` adds the export form of the staff giving report and the gifts behind one report row. `private.giving_report_request` checks a report call's slice, period, page size and filters and resolves the caller's two donor audiences, so the report and its members read them from one place. It is new, owned by `postgres`, and revoked from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard`. `public.staff_giving_report` is replaced with the same signature, marks, owner and grant: it resolves the caller's organization with `authz.current_tenant_id()` and refuses with `42501` unless the caller has staff read access and holds both `admin.reports.view` and `admin.crm.manage`; only `authenticated` may execute it. `public.staff_giving_report_members` is new: it applies the same check and also requires `admin.gifts.manage`; only `authenticated` may execute it, and it is listed on `AUTHENTICATED_DEFINERS`. Its Down drops both new functions and restores `public.staff_giving_report` as `20270189010000_al2681_giving_report_aggregate.sql` created it.

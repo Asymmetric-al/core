@@ -23,6 +23,9 @@ const MIGRATION =
 const UPKEEP =
   "supabase/migrations/20270187010000_al2681_donor_giving_upkeep.sql";
 
+const BACKFILL =
+  "supabase/migrations/20270196010000_al2681_donor_giving_backfill.sql";
+
 const TABLE = "private.donor_giving";
 const SNAPSHOT = "private.compute_donor_giving_snapshot(uuid,uuid[])";
 const REBUILD = "private.rebuild_donor_giving(uuid,uuid,integer)";
@@ -776,18 +779,12 @@ describe.skipIf(!ADMIN_URL)(
         await rebuildAll(f.A.tenant);
         expect(await stamped(f.B.tenant)).toEqual(other);
 
-        const first = await summaries(f.A.tenant);
+        const first = await stamped(f.A.tenant);
+        expect(first.length).toBeGreaterThan(0);
         await db.query("SELECT pg_sleep(0.01)");
         await rebuildAll(f.B.tenant);
 
-        expect(await summaries(f.A.tenant)).toEqual(first);
-
-        const stamps = await db.query(
-          "SELECT count(DISTINCT updated_at)::int AS n FROM private.donor_giving WHERE tenant_id = $1",
-          [f.A.tenant],
-        );
-
-        expect(stamps.rows[0].n).toBeGreaterThan(0);
+        expect(await stamped(f.A.tenant)).toEqual(first);
 
         expect(await summary(f.B.tenant, f.otherGiver, "usd")).toEqual({
           ...zero(f.otherGiver, "usd"),
@@ -1159,7 +1156,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("locks each batch's rows before it reads any line, entry or successor of the ledger", () =>
+    it("locks each batch's rows before it reads any line, entry or successor of the ledger (D-18, AL-2681: the settings are reset only after the rebuild returns, so cleanup on an aborted transaction never hides the rebuild's own error)", () =>
       inTx(db, async () => {
         const f = await ledger();
 
@@ -1202,15 +1199,21 @@ describe.skipIf(!ADMIN_URL)(
           SET LOCAL client_min_messages='log'; SET LOCAL auto_explain.log_min_duration=0`);
         db.on("notice", collect);
 
+        let rebuilt = false;
+
         try {
           await db.query("SELECT private.rebuild_donor_giving($1, NULL, 200)", [
             f.A.tenant,
           ]);
+          rebuilt = true;
         } finally {
           db.off("notice", collect);
-          await db.query(
-            "SET LOCAL auto_explain.log_min_duration=-1; SET LOCAL client_min_messages='notice'",
-          );
+
+          if (rebuilt) {
+            await db.query(
+              "SET LOCAL auto_explain.log_min_duration=-1; SET LOCAL client_min_messages='notice'",
+            );
+          }
         }
 
         const lock = logged.findIndex((s) => s.lock);
@@ -1235,23 +1238,36 @@ describe.skipIf(!ADMIN_URL)(
         expect(ledgerReads.filter((s) => s.i < lock)).toEqual([]);
       }));
 
-    it("waits for a writer holding a donor's row and then replaces what that writer committed", async () => {
+    it("waits for a writer holding a donor's row and then replaces what that writer committed (D-18, AL-2681: a server-side lock timeout bounds the waiting rebuild, and cleanup releases the writer, settles the pending rebuild and rolls back, so a failed step never hangs or hides its own error; clients connect and the organizations are seeded and committed inside the protected block)", async () => {
       const other = new pg.Client({ connectionString: ADMIN_URL });
       const watcher = new pg.Client({ connectionString: ADMIN_URL });
-      await other.connect();
-      await watcher.connect();
-      await role(db, null);
-      const fx = await seedTwoTenants(db);
+      let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
+      let key = "";
 
       try {
-        await usd(fx.A);
-        const key = await donor(fx.A);
-        expect(await rebuild(fx.A.tenant)).toBe(key);
+        await other.connect();
+        await watcher.connect();
+        await role(db, null);
+        await db.query("BEGIN");
+
+        try {
+          const seeded = await seedTwoTenants(db);
+          await usd(seeded.A);
+          key = await donor(seeded.A);
+          expect(await rebuild(seeded.A.tenant)).toBe(key);
+          await db.query("COMMIT");
+          fx = seeded;
+        } catch (error) {
+          await db.query("ROLLBACK");
+          throw error;
+        }
+
+        const tenant = fx.A.tenant;
 
         await other.query("BEGIN");
         await other.query(
           "SELECT 1 FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2 FOR UPDATE",
-          [fx.A.tenant, key],
+          [tenant, key],
         );
 
         await db.query("BEGIN");
@@ -1262,7 +1278,7 @@ describe.skipIf(!ADMIN_URL)(
           const timedOut = await attempt(
             db,
             "SELECT private.rebuild_donor_giving($1, NULL, 200)",
-            [fx.A.tenant],
+            [tenant],
           );
 
           expect(timedOut).toMatchObject({ ok: false, code: "55P03" });
@@ -1273,18 +1289,21 @@ describe.skipIf(!ADMIN_URL)(
         await other.query(
           `UPDATE private.donor_giving SET designated_cents = 999, named_designated_cents = 999, ready = false
             WHERE tenant_id = $1 AND donor_id = $2`,
-          [fx.A.tenant, key],
+          [tenant, key],
         );
 
         const pid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0]
           .pid as number;
 
         await db.query("BEGIN");
+        await db.query("SET LOCAL lock_timeout = '60s'");
+
+        let pending: Promise<pg.QueryResult> | undefined;
 
         try {
-          const pending = db.query(
+          pending = db.query(
             "SELECT private.rebuild_donor_giving($1, NULL, 200)::text AS last",
-            [fx.A.tenant],
+            [tenant],
           );
 
           let waiting = false;
@@ -1301,26 +1320,29 @@ describe.skipIf(!ADMIN_URL)(
           expect(waiting).toBe(true);
           await other.query("COMMIT");
           expect((await pending).rows[0].last).toBe(key);
-          expect(await summary(fx.A.tenant, key, "usd")).toEqual(
-            zero(key, "usd"),
-          );
+          expect(await summary(tenant, key, "usd")).toEqual(zero(key, "usd"));
         } finally {
+          await other.query("ROLLBACK").catch(() => undefined);
+          await pending?.catch(() => undefined);
           await db.query("ROLLBACK");
         }
       } finally {
         await other.query("ROLLBACK").catch(() => undefined);
-        await other.end();
-        await watcher.end();
-        await role(db, null);
-        await db.query(
-          "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
-          [[fx.A.tenant, fx.B.tenant]],
-        );
-        await removeTwoTenants(db, fx);
+        await other.end().catch(() => undefined);
+        await watcher.end().catch(() => undefined);
+
+        if (fx) {
+          await role(db, null);
+          await db.query(
+            "DELETE FROM private.donor_giving WHERE tenant_id = ANY($1::uuid[])",
+            [[fx.A.tenant, fx.B.tenant]],
+          );
+          await removeTwoTenants(db, fx);
+        }
       }
     });
 
-    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the upkeep migration's Down runs first and its Up last, because its triggers and functions depend on this table)", () =>
+    it("drops exactly the table, its keys and indexes and both functions on Down, and reapplies Up to the same catalog (D-18, AL-2681: the backfill and upkeep migrations' Downs run first and their Ups last, newest outermost, because their check, triggers and functions depend on this table)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1362,10 +1384,13 @@ describe.skipIf(!ADMIN_URL)(
           true,
         );
 
+        const backfillDown = downBody(BACKFILL);
         const upkeepDown = downBody(UPKEEP);
         const down = downBody();
+        expect(backfillDown).toBeTruthy();
         expect(upkeepDown).toBeTruthy();
         expect(down).toBeTruthy();
+        await db.query(backfillDown!);
         await db.query(upkeepDown!);
         await db.query(down!);
 
@@ -1382,6 +1407,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upBody());
         await db.query(upBody(UPKEEP));
+        await db.query(upBody(BACKFILL));
         expect(await catalog()).toEqual(live);
       }));
   },

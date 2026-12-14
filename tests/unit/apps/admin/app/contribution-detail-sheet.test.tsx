@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
-import { QueryProvider } from "@asym/database/providers";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   createLocaleFormatters,
   LocaleFormatProvider,
@@ -22,6 +22,7 @@ import {
   vi,
 } from "vitest";
 
+import { fullContributionDetail } from "./contribution-detail-fixture";
 import {
   flushContributionTestDomEffects,
   installContributionTestDom,
@@ -29,12 +30,16 @@ import {
 } from "./contribution-test-dom";
 import type { ContributionTestDom } from "./contribution-test-dom";
 
+type ContributionDetailOverlayComponent =
+  typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay").ContributionDetailOverlay;
+
 type ContributionDetailSheetComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet").ContributionDetailSheet;
 
 type ContributionsDataModule =
   typeof import("../../../../../apps/admin/app/(app)/contributions/data");
 
+let ContributionDetailOverlay: ContributionDetailOverlayComponent;
 let ContributionDetailSheet: ContributionDetailSheetComponent;
 let boneyardContributionsFixture: ContributionsDataModule["boneyardContributionsFixture"];
 
@@ -47,17 +52,21 @@ let testDom: ContributionTestDom | undefined;
 beforeAll(async () => {
   testDom = installContributionTestDom();
 
-  const [detailSheetModule, dataModule] = await Promise.all([
-    import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet"),
-    import("../../../../../apps/admin/app/(app)/contributions/data"),
-  ]);
+  const [detailOverlayModule, detailSheetModule, dataModule] =
+    await Promise.all([
+      import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay"),
+      import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet"),
+      import("../../../../../apps/admin/app/(app)/contributions/data"),
+    ]);
 
+  ContributionDetailOverlay = detailOverlayModule.ContributionDetailOverlay;
   ContributionDetailSheet = detailSheetModule.ContributionDetailSheet;
   boneyardContributionsFixture = dataModule.boneyardContributionsFixture;
 });
 
 afterEach(async () => {
   cleanup();
+  getQueryClient().clear();
   await flushContributionTestDomEffects();
 });
 
@@ -1983,6 +1992,114 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
       } else {
         Reflect.deleteProperty(globalThis, "fetch");
       }
+    }
+  });
+});
+
+describe("ContributionDetailSheet posted vs retired legacy approval panel", () => {
+  it("mounts PostedGiftApprovalPanel when postedChangeIntakeId is set", async () => {
+    const giftId = "10000000-0000-4000-8000-000000000501";
+
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        giftId,
+        currency: "USD",
+        imported: false,
+        funds: [],
+        canRequest: false,
+        canRefund: false,
+        requests: [],
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={boneyardContributionsFixture[0]!}
+          onClose={vi.fn()}
+          postedChangeIntakeId={giftId}
+        />,
+      );
+
+      const region = await view.findByRole("region", {
+        name: "Posted gift requests",
+      });
+
+      await expect(
+        within(region).findByText("No change requests."),
+      ).resolves.toBeTruthy();
+      expect(view.queryByTestId("correction-approval-panel")).toBeNull();
+      expect(fetchMock).toHaveBeenCalledWith(
+        `/api/admin/contribution-operations/posted-changes?donationId=${encodeURIComponent(giftId)}`,
+        expect.anything(),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("renders no legacy approval panel and posts nothing when a gift carries only legacy pending requests", async () => {
+    const donationId = "10000000-0000-4000-8000-000000000502";
+    const base = fullContributionDetail(donationId);
+
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        requestId: "req-legacy-only",
+        contribution: {
+          ...base,
+          canReviewPostedChanges: false,
+          correctionRequests: [
+            {
+              id: "10000000-0000-4000-8000-000000000503",
+              actionType: "amount_correction",
+              status: "pending",
+              reason: "Legacy pending request",
+              requestedByProfileId: "profile-requester",
+              requestedByName: "Staff Requester",
+              createdAt: "2026-12-01T07:30:00.000Z",
+              proposedChange: [
+                { label: "Amount", from: "$250.00", to: "$200.00" },
+              ],
+              receiptDeliveryProposal: null,
+              receiptAffectedFields: ["amount"],
+              viewerCanDecide: true,
+            },
+          ],
+        },
+      }),
+    );
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const view = render(
+        <ContributionDetailOverlay
+          donationId={donationId}
+          sourceSurface="contribution_hub"
+          onClose={vi.fn()}
+        />,
+      );
+
+      await view.findByText("Shell Donor");
+      expect(view.queryByTestId("correction-approval-panel")).toBeNull();
+      expect(
+        view.queryByRole("heading", { name: /correction approvals/i }),
+      ).toBeNull();
+      expect(
+        view.queryByRole("region", { name: "Posted gift requests" }),
+      ).toBeNull();
+      expect(view.queryByRole("button", { name: /^approve$/i })).toBeNull();
+      expect(view.queryByRole("button", { name: /^reject$/i })).toBeNull();
+      expect(
+        fetchMock.mock.calls.filter(
+          ([, init]) =>
+            ((init as RequestInit | undefined)?.method ?? "GET") !== "GET",
+        ),
+      ).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
