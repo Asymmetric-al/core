@@ -3081,8 +3081,18 @@ is `coverage: complete` and the script exits `0`. Anything else, including a
 check that runs past its timeout ("not verified"), exits non-zero. To check
 again without rebuilding, add `--verify-only`.
 
-Until a later release creates a zero row with each new donor, a donor created
-after a run shows as one missing key, and the next run fills it.
+Donor creation writes each new donor a ready row at zero in every currency of
+its organization's legal entities, so a donor created after a run needs no
+second run. A currency added to an organization later gets its rows not by a
+trigger: run the script again for that organization. After any Down and a
+second apply of the upkeep migration on a real environment, run the backfill
+job again before any reader trusts the table. The backfill job is not started
+while the upkeep migration is being rolled back or applied again; a run that
+overlapped one is run again from the start afterwards. An apply of the upkeep
+migration that fails with `40P01` or `55P03` has left nothing behind; it is run
+again. If the zero-rows migration (`20270197010000`) is itself rolled back,
+donors created before it is applied again have no stored row; the backfill job
+is run again after it is applied again.
 
 ### The database's certificate
 

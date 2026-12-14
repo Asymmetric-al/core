@@ -9,21 +9,15 @@ import {
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
-  claimEvent,
-  existingDonor,
   feeFund,
-  giftIntake,
-  giftOf,
   inTx,
-  outcomeOf,
-  pay,
   removeTwoTenants,
   role,
   seedTwoTenants,
-  staff,
-  storeEvent,
 } from "./wp8a-rest2a-harness";
-import type { Fixture, Line, Side, Staff } from "./wp8a-rest2a-harness";
+import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
+
+import { postingKit } from "./donor-giving-posting-harness";
 
 const UPKEEP =
   "supabase/migrations/20270187010000_al2681_donor_giving_upkeep.sql";
@@ -33,6 +27,9 @@ const SUMMARY =
 
 const BACKFILL =
   "supabase/migrations/20270196010000_al2681_donor_giving_backfill.sql";
+
+const ZERO_ROWS =
+  "supabase/migrations/20270197010000_al2681_donor_giving_zero_rows.sql";
 
 const NET_POSTING =
   "supabase/migrations/20270181010000_al2681_net_initial_receipt_posting.sql";
@@ -103,17 +100,6 @@ const downOf = (file: string) => {
 type Books = { entity: string; currency: string; fund: string; fee: string };
 
 type Gift = { id: string; lines: string[] };
-
-type Giver = { id: string; email: string; last: string };
-
-type Stage = {
-  side: Side;
-  who: Staff;
-  giver: Giver;
-  pi: string;
-  donation: string;
-  stageId: string;
-};
 
 const LAW = `
   WITH gifts AS MATERIALIZED (
@@ -188,14 +174,17 @@ describe.skipIf(!ADMIN_URL)(
 
     let clock = 0;
 
-    async function law(tenants: string[], zeros = false, q = db) {
+    async function law(tenants: string[], zeros = true, q = db) {
       await role(q, null);
 
       return (await q.query(LAW, [tenants, zeros])).rows;
     }
 
-    async function holds(tenants: string[], zeros = false, q = db) {
-      expect(await law(tenants, zeros, q)).toEqual([]);
+    async function holds(tenants: string[], zeros = true, q = db) {
+      expect(
+        await law(tenants, zeros, q),
+        "D-18, AL-2681: every donor has a ready row in each currency of its organization from creation, so the law counts those keys too",
+      ).toEqual([]);
     }
 
     async function rowsOf(tenant: string, q = db) {
@@ -213,224 +202,17 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    function resultOf<T>(answer: { rows: Record<string, unknown>[] }): T {
-      expect(answer.rows).toHaveLength(1);
-
-      return answer.rows[0]?.r as T;
-    }
-
-    async function machine(sql: string, args: unknown[]) {
-      await role(db, null);
-      await db.query("select set_config('app.current_tenant_id','',true)");
-      await role(db, "service_role");
-      const result = await attempt(db, sql, args);
-      await role(db, null);
-      expect(result.ok, result.message).toBe(true);
-
-      return resultOf<Record<string, unknown>>(result);
-    }
-
-    async function world() {
-      const fx = await seedTwoTenants(db);
-
-      for (const side of [fx.A, fx.B]) {
-        await db.query(
-          "update public.legal_entities set tax_id='99-0011223' where id=$1",
-          [side.entity],
-        );
-      }
-
-      return {
-        ...fx,
-        admin: await staff(db, fx.A, "admin"),
-        other: await staff(db, fx.A, "admin"),
-        adminB: await staff(db, fx.B, "admin"),
-      };
-    }
-
-    async function giver(side: Side): Promise<Giver> {
-      const last = `Giver${randomUUID().slice(0, 8)}`;
-      const email = `${randomUUID()}@example.test`;
-      const id = await existingDonor(db, side, { name: `Ada ${last}`, email });
-
-      return { id, email, last };
-    }
-
-    async function split(side: Side, first = 6000): Promise<Line[]> {
-      return [
-        { amount: first },
-        { amount: 3900 },
-        { amount: 100, fund: await feeFund(db, side), fee: true },
-      ];
-    }
-
-    async function stage(
-      side: Side,
-      who: Staff,
-      options: { lines?: Line[]; giver?: Giver; anonymous?: boolean } = {},
-    ): Promise<Stage> {
-      const person = options.giver ?? (await giver(side));
-
-      const intake = await giftIntake(db, side, {
-        lines: options.lines ?? (await split(side)),
-        contact: { email: person.email, first: "Ada", last: person.last },
-        anonymous: options.anonymous,
-      });
-
-      const { pi } = await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
-      expect(row.donor_id).toBe(person.id);
-
-      return {
-        side,
-        who,
-        giver: person,
-        pi,
-        donation: intake.donationId,
-        stageId: row.id as string,
-      };
-    }
-
-    async function revisionOfStage(s: Stage) {
-      return (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [s.stageId],
-        )
-      ).rows[0].rev as string;
-    }
-
-    async function approve(
-      s: Stage,
-      key = randomUUID(),
-      q = db,
-      expected?: string,
-    ) {
-      const rev = expected ?? (await revisionOfStage(s));
-
-      const r = await asCaller(
-        q,
-        s.who,
-        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
-        [s.side.tenant, s.stageId, rev, key, "Post giving fixture"],
-      );
-
-      expect(r.ok, r.message).toBe(true);
-
-      return resultOf<{ posted_gift_id: string; duplicate: boolean }>(r);
-    }
-
-    async function autoPost(s: Stage) {
-      const lane = (enabled: boolean) =>
-        asCaller(
-          db,
-          s.who,
-          "select public.set_auto_posting_enabled($1,$2,$3) r",
-          [s.side.tenant, enabled, "Configure posting lane"],
-        );
-
-      outcomeOf(await lane(true));
-
-      const r = await machine("select public.auto_post_staged_gift($1) r", [
-        s.stageId,
-      ]);
-
-      expect(r).toMatchObject({ outcome: "posted" });
-      outcomeOf(await lane(false));
-
-      return r.posted_gift_id as string;
-    }
-
-    async function event(
-      s: Stage,
-      kind: "refund" | "dispute",
-      status: string,
-      amount: number,
-      id = (kind === "refund" ? "re_" : "dp_") +
-        randomUUID().replaceAll("-", ""),
-    ) {
-      const type =
-        kind === "dispute"
-          ? "charge.dispute.updated"
-          : status === "failed"
-            ? "refund.failed"
-            : "refund.updated";
-
-      const e = await storeEvent(db, s.side, {
-        type,
-        payload: (base) => ({
-          ...base,
-          data: {
-            object: {
-              object: kind,
-              id,
-              status,
-              amount,
-              currency: "usd",
-              livemode: false,
-              payment_intent: s.pi,
-            },
-          },
-        }),
-      });
-
-      const c = await claimEvent(db, e.id);
-      await machine("select public.defer_payment_event($1,$2) r", [
-        e.id,
-        c.attempt,
-      ]);
-
-      const job = await machine(`select public.claim_deferred_${kind}($1) r`, [
-        e.id,
-      ]);
-
-      const reduced = await machine(
-        `select public.reduce_deferred_${kind}($1,$2) r`,
-        [e.id, job.attempt],
-      );
-
-      return { id, reduced };
-    }
-
-    async function revision(tenant: string, gift: string) {
-      return (
-        await db.query(
-          "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
-          [tenant, gift],
-        )
-      ).rows[0].revision as number;
-    }
-
-    async function directCorrections(who: Staff) {
-      outcomeOf(
-        await asCaller(
-          db,
-          who,
-          "select public.set_contribution_approval_policy('one_approver','{}','{}','Reviewed test policy',true) r",
-        ),
-      );
-    }
-
-    async function correct(
-      who: Staff,
-      gift: string,
-      action: string,
-      proposal: object,
-      key = randomUUID(),
-    ) {
-      const r = await asCaller(
-        db,
-        who,
-        "select public.correct_posted_gift($1,$2,$3,$4,$5,'Reviewed correction',true) r",
-        [gift, await revision(who.tenant, gift), key, action, proposal],
-      );
-
-      expect(r.ok, r.message).toBe(true);
-      const applied = resultOf<Record<string, unknown>>(r);
-      expect(applied.status).toBe("applied");
-
-      return applied;
-    }
+    const {
+      resultOf,
+      world,
+      stage,
+      revisionOfStage,
+      approve,
+      autoPost,
+      event,
+      directCorrections,
+      correct,
+    } = postingKit(db);
 
     async function linesOf(gift: string) {
       return (
@@ -656,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(`SET CONSTRAINTS ${deferred.join(", ")} DEFERRED`);
     }
 
-    it("installs exactly four AFTER INSERT statement triggers with transition rows, each calling an owner-only definer entry", () =>
+    it("installs exactly four AFTER INSERT statement triggers with transition rows on the ledger, each calling an owner-only definer entry (D-18, AL-2681: the zero-rows migration adds a fifth on donors and one BEFORE DELETE row trigger, pinned apart)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -666,12 +448,13 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_trigger t
              JOIN pg_class c ON c.oid = t.tgrelid
              JOIN pg_proc p ON p.oid = t.tgfoid
-            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving'
+            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 0
             ORDER BY 1`,
         );
 
         expect(found.rows).toEqual(
           [
+            ["donors", "private.donor_giving_after_donors()"],
             ["posted_gift_entries", "private.donor_giving_after_entries()"],
             ["posted_gift_lines", "private.donor_giving_after_lines()"],
             [
@@ -689,6 +472,27 @@ describe.skipIf(!ADMIN_URL)(
             old_rows: null,
           })),
         );
+
+        const rowLevel = await db.query(
+          `SELECT c.oid::regclass::text AS "table", t.tgname AS name, t.tgfoid::regprocedure::text AS fn,
+                  t.tgtype::int AS type, t.tgenabled::text AS enabled, t.tgnewtable AS new_rows, t.tgoldtable AS old_rows
+             FROM pg_trigger t
+             JOIN pg_class c ON c.oid = t.tgrelid
+             JOIN pg_proc p ON p.oid = t.tgfoid
+            WHERE NOT t.tgisinternal AND p.prosrc ~ 'donor_giving' AND (t.tgtype & 1) = 1`,
+        );
+
+        expect(rowLevel.rows).toEqual([
+          {
+            table: "donors",
+            name: "donors_donor_giving_delete",
+            fn: "private.donor_giving_before_donor_delete()",
+            type: 11,
+            enabled: "O",
+            new_rows: null,
+            old_rows: null,
+          },
+        ]);
 
         for (const [signature, definer, volatility] of FUNCTIONS) {
           const marks = await db.query(
@@ -1441,7 +1245,7 @@ describe.skipIf(!ADMIN_URL)(
         await holds([w.A.tenant, w.B.tenant]);
       }));
 
-    it("fills an unready or missing row from the whole ledger once, adds a ready row's delta, and fails closed instead of clamping", () =>
+    it("fills an unready or missing row from the whole ledger once, adds a ready row's delta, and fails closed instead of clamping (D-18, AL-2681: donor creation writes a ready row at zero, so the missing row is deleted and the unready row is written over it)", () =>
       inTx(db, async () => {
         const w = await world();
         const books = await usd(w.A);
@@ -1457,6 +1261,13 @@ describe.skipIf(!ADMIN_URL)(
         await triggers(true);
 
         await role(db, null);
+
+        const created = await db.query(
+          "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = ANY($2::uuid[]) AND ready AND gift_count = 0",
+          [w.A.tenant, [unready, missing]],
+        );
+
+        expect(created.rowCount).toBe(2);
         await db.query(
           `INSERT INTO private.donor_giving (tenant_id, donor_id, currency, designated_cents, gift_count,
              last_gift_date, last_gift_id, last_designated_cents, last_fee_cover_cents, ready)
@@ -1561,7 +1372,84 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT previous_release");
       }));
 
-    it("drops exactly its triggers, functions and row type on Down, restores the summary's reducer and rebuild, and reapplies Up to the same catalog (D-18, AL-2681: the backfill migration's Down runs first and its Up last, because it closes this migration's row type)", () =>
+    it("marks a stored row not ready when the upkeep is applied again after a Down and a write, so a later full refund of that write is recorded and the row is filled from the whole ledger, not refused with 23514 for a figure that missed the write", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const books = await usd(fx.A);
+        const d = await donor(fx.A);
+        await post(fx.A, books, d, "2026-01-01", [{ amount: 1000 }]);
+        expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+          designated_cents: "1000",
+          ready: true,
+        });
+
+        await role(db, null);
+        await db.query(downOf(UPKEEP));
+
+        const missed = await post(fx.A, books, d, "2026-02-01", [
+          { amount: 500 },
+        ]);
+
+        await db.query(upOf(UPKEEP));
+
+        expect(
+          await rowOf(fx.A.tenant, d),
+          "the Up cannot trust a row filled before its triggers' break",
+        ).toMatchObject({ designated_cents: "1000", ready: false });
+
+        const refunded = await attempt(
+          db,
+          `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
+             currency,entry_kind,amount_delta_cents,source_key)
+           VALUES($1,$2,$3,$4,'usd','refund_reversal',-500,gen_random_uuid()::text)`,
+          [fx.A.tenant, missed.id, missed.lines[0], books.entity],
+        );
+
+        expect(
+          refunded,
+          "a refund of the write the stale figure missed is not refused",
+        ).toMatchObject({ ok: true });
+        expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+          designated_cents: "1000",
+          gift_count: "1",
+          ready: true,
+        });
+        await holds([fx.A.tenant, fx.B.tenant]);
+      }));
+
+    it("does not backfill: a gift posted before the triggers exist has no stored row after the Up until its donor's first write, which fills the row from the whole ledger", () =>
+      inTx(db, async () => {
+        const fx = await seedTwoTenants(db);
+        const books = await usd(fx.A);
+
+        await role(db, null);
+        await db.query(downOf(UPKEEP));
+        const d = await donor(fx.A);
+        await db.query(
+          "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2",
+          [fx.A.tenant, d],
+        );
+        await post(fx.A, books, d, "2026-01-01", [{ amount: 800 }]);
+        await db.query(upOf(UPKEEP));
+
+        expect(
+          await rowOf(fx.A.tenant, d),
+          "the Up writes no row for a gift posted before it",
+        ).toBeUndefined();
+        expect(
+          (await law([fx.A.tenant])).map((r) => [r.side, r.donor_id]),
+        ).toEqual([["missing", d]]);
+
+        await post(fx.A, books, d, "2026-03-01", [{ amount: 200 }]);
+        expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+          designated_cents: "1000",
+          gift_count: "2",
+          ready: true,
+        });
+        await holds([fx.A.tenant, fx.B.tenant]);
+      }));
+
+    it("drops exactly its triggers, functions and row type on Down, restores the summary's reducer and rebuild, and reapplies Up to the same catalog (D-18, AL-2681: the zero-rows and backfill migrations' Downs run first and their Ups last, newest outermost, because the backfill closes this migration's row type and the zero-rows triggers write this table)", () =>
       inTx(db, async () => {
         await role(db, null);
 
@@ -1591,7 +1479,23 @@ describe.skipIf(!ADMIN_URL)(
         const reducer =
           /^proc private\.(compute_donor_giving_snapshot|rebuild_donor_giving)\(/;
 
+        const full = await catalog();
+
+        const zeroRows = [
+          "proc private.donor_giving_after_donors(",
+          "proc private.donor_giving_before_donor_delete(",
+          "trigger donors donors_donor_giving ",
+          "trigger donors donors_donor_giving_delete ",
+        ];
+
+        expect(
+          zeroRows.map((p) => full.filter((x) => x.startsWith(p)).length),
+        ).toEqual([1, 1, 1, 1]);
+        await db.query(downOf(ZERO_ROWS));
         const live = await catalog();
+        expect(live).toEqual(
+          full.filter((x) => !zeroRows.some((p) => x.startsWith(p))),
+        );
         const ours = live.filter((x) => OURS.test(x));
         expect(ours.filter((x) => x.startsWith("trigger "))).toHaveLength(4);
         expect(ours.filter((x) => x.startsWith("proc "))).toHaveLength(7);
@@ -1623,6 +1527,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(await catalog()).toEqual(unwound);
         await db.query(upOf(BACKFILL));
         expect(await catalog()).toEqual(live);
+        await db.query(upOf(ZERO_ROWS));
+        expect(await catalog()).toEqual(full);
       }));
 
     describe("two clients", () => {
@@ -1718,6 +1624,128 @@ describe.skipIf(!ADMIN_URL)(
           lines: () => lines(side, books, id, [{ amount }], c),
         };
       }
+
+      it("makes an Up wait for a rebuild left open across it and fail with 55P03 at its own lock wait, leaving no trigger, so the row that rebuild made ready is marked not ready by the Up that follows and a later full refund of a write made in the break is recorded and filled from the whole ledger", async () => {
+        const { fx, books } = await committedWorld();
+        const [open1] = await open(1);
+        const a = open1!.c;
+        const fixture = [fx.A.tenant, fx.B.tenant];
+        let backfillDown = false;
+        let upkeepDown = false;
+        let found: Record<string, unknown>[] = [];
+
+        try {
+          const d = await committed(async () => {
+            const id = await donor(fx.A);
+            await post(fx.A, books, id, "2026-01-01", [{ amount: 1000 }]);
+            await db.query(
+              "DELETE FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2",
+              [fx.A.tenant, id],
+            );
+
+            return id;
+          });
+
+          found = (
+            await db.query(
+              "SELECT tenant_id, donor_id, currency FROM private.donor_giving WHERE ready AND NOT tenant_id = ANY($1::uuid[])",
+              [fixture],
+            )
+          ).rows;
+
+          await committed(async () => {
+            await db.query(downOf(BACKFILL));
+            await db.query(downOf(UPKEEP));
+          });
+          backfillDown = true;
+          upkeepDown = true;
+
+          await a.query("BEGIN");
+          await a.query("SELECT private.rebuild_donor_giving($1, NULL, 200)", [
+            fx.A.tenant,
+          ]);
+          expect(
+            (
+              await a.query(
+                "SELECT designated_cents::text AS cents, ready FROM private.donor_giving WHERE tenant_id = $1 AND donor_id = $2",
+                [fx.A.tenant, d],
+              )
+            ).rows,
+          ).toEqual([{ cents: "1000", ready: true }]);
+
+          const missed = await committed(() =>
+            post(fx.A, books, d, "2026-02-01", [{ amount: 500 }]),
+          );
+
+          await db.query("BEGIN");
+          const blocked = await attempt(db, upOf(UPKEEP));
+          await db.query("ROLLBACK");
+
+          expect(
+            blocked,
+            "the Up waits for the open rebuild's writes to the table and stops at its own lock wait",
+          ).toMatchObject({ ok: false, code: "55P03" });
+          expect(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'posted_gifts_donor_giving'",
+              )
+            ).rows,
+          ).toEqual([{ n: 0 }]);
+
+          await a.query("COMMIT");
+          await committed(() => db.query(upOf(UPKEEP)));
+          upkeepDown = false;
+
+          expect(
+            await rowOf(fx.A.tenant, d),
+            "the row the open rebuild made ready before the triggers existed is not trusted",
+          ).toMatchObject({ designated_cents: "1000", ready: false });
+
+          await committed(async () => {
+            const refunded = await attempt(
+              db,
+              `INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,posted_gift_line_id,legal_entity_id,
+                 currency,entry_kind,amount_delta_cents,source_key)
+               VALUES($1,$2,$3,$4,'usd','refund_reversal',-500,gen_random_uuid()::text)`,
+              [fx.A.tenant, missed.id, missed.lines[0], books.entity],
+            );
+
+            expect(
+              refunded,
+              "a refund of the write made in the break is not refused",
+            ).toMatchObject({ ok: true });
+          });
+
+          expect(await rowOf(fx.A.tenant, d)).toMatchObject({
+            designated_cents: "1000",
+            gift_count: "1",
+            ready: true,
+          });
+          await holds(fixture);
+        } finally {
+          await a.query("ROLLBACK").catch(() => undefined);
+          await a.end().catch(() => undefined);
+          await db.query("ROLLBACK").catch(() => undefined);
+          await role(db, null);
+
+          if (upkeepDown) {
+            await committed(() => db.query(upOf(UPKEEP)));
+          }
+
+          if (backfillDown) {
+            await committed(() => db.query(upOf(BACKFILL)));
+          }
+
+          await db.query(
+            `UPDATE private.donor_giving AS g SET ready = true
+               FROM jsonb_to_recordset($1::jsonb) AS k(tenant_id uuid, donor_id uuid, currency text)
+              WHERE (g.tenant_id, g.donor_id, g.currency) = (k.tenant_id, k.donor_id, k.currency) AND NOT g.ready`,
+            [JSON.stringify(found)],
+          );
+          await cleanup(fx, []);
+        }
+      });
 
       it("serializes two gifts of one donor without a lost update, lets an unrelated donor pass, and survives a failed first transaction", async () => {
         const { fx, books } = await committedWorld();

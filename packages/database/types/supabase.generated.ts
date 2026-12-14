@@ -15944,6 +15944,10 @@ export type Database = {
         Args: { p_fund_id: string; p_reason: string; p_tenant_id: string };
         Returns: Json;
       };
+      close_returned_staged_gift: {
+        Args: { p_staged_gift_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
       compare_provider_payments: {
         Args: { p_account_id: string; p_page: Json };
         Returns: Json;
