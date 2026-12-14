@@ -1,5 +1,19 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
+/** The main area's placeholder inside the frame. */
+function DonorPortalContentSkeleton() {
+  return (
+    <div role="status" aria-busy="true" aria-label="Loading your portal">
+      <Skeleton className="h-8 w-64" />
+      <Skeleton className="mt-3 h-4 w-96 max-w-full" />
+      <div className="mt-10 space-y-4">
+        <Skeleton className="h-32 w-full rounded-xl" />
+        <Skeleton className="h-32 w-full rounded-xl" />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Shown while the request's donor membership resolves. The portal header
  * renders inside the scoped document with the pages (WP2b, AL-2675), so this
@@ -31,19 +45,5 @@ export function DonorPortalFrameSkeleton() {
         </main>
       </div>
     </>
-  );
-}
-
-/** The main area's placeholder inside the frame. */
-function DonorPortalContentSkeleton() {
-  return (
-    <div role="status" aria-busy="true" aria-label="Loading your portal">
-      <Skeleton className="h-8 w-64" />
-      <Skeleton className="mt-3 h-4 w-96 max-w-full" />
-      <div className="mt-10 space-y-4">
-        <Skeleton className="h-32 w-full rounded-xl" />
-        <Skeleton className="h-32 w-full rounded-xl" />
-      </div>
-    </div>
   );
 }

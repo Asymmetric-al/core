@@ -61,12 +61,13 @@ function calculateTimeAgo(
 }
 
 function useNow(updateInterval?: number): number {
-  const intervalMs = updateInterval && updateInterval > 0 ? updateInterval : 0;
+  const intervalMs =
+    updateInterval !== undefined && updateInterval > 0 ? updateInterval : 0;
 
   const subscribe = useCallback(
     (onStoreChange: () => void) => {
       if (intervalMs <= 0) {
-        return () => {};
+        return () => undefined;
       }
 
       const timer = window.setInterval(onStoreChange, intervalMs);

@@ -125,34 +125,95 @@ export type SavedWords = Pick<
   "title" | "content" | "post_type" | "visibility" | "status" | "media"
 >;
 
-export function answeredWithRow(post: Pick<Post, "created_at" | "updated_at">) {
+type CanonicalJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly CanonicalJsonValue[]
+  | { readonly [key: string]: CanonicalJsonValue };
+
+type CanonicalJsonObject = { readonly [key: string]: CanonicalJsonValue };
+
+function isStringValue(value: string | null | undefined): value is string {
+  return typeof value === "string";
+}
+
+function isCanonicalJsonValue(value: unknown): value is CanonicalJsonValue {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+
+  if (Array.isArray(value)) {
+    return value.every(isCanonicalJsonValue);
+  }
+
+  if (typeof value === "object") {
+    return Object.values(value).every(isCanonicalJsonValue);
+  }
+
+  return false;
+}
+
+function isCanonicalJsonObject(
+  value: CanonicalJsonValue,
+): value is CanonicalJsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isStoredDocObject(value: unknown): value is CanonicalJsonObject {
   return (
-    typeof post.created_at === "string" || typeof post.updated_at === "string"
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    (value as { type?: unknown }).type === "doc" &&
+    isCanonicalJsonValue(value)
   );
 }
 
-function sortedJson(value: unknown) {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item !== null && typeof item === "object" && !Array.isArray(item)
-      ? Object.fromEntries(
-          Object.entries(item).sort(([a], [b]) => a.localeCompare(b)),
-        )
-      : item,
-  );
+function canonicalizeJson(value: CanonicalJsonValue): CanonicalJsonValue {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeJson);
+  }
+
+  if (isCanonicalJsonObject(value)) {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, entryValue]) => [key, canonicalizeJson(entryValue)]),
+    );
+  }
+
+  return value;
 }
 
-function storedContent(content: string): unknown {
+export function answeredWithRow(post: Pick<Post, "created_at" | "updated_at">) {
+  return isStringValue(post.created_at) || isStringValue(post.updated_at);
+}
+
+function sortedJson(value: CanonicalJsonValue) {
+  return JSON.stringify(canonicalizeJson(value));
+}
+
+function storedContent(content: string): CanonicalJsonValue {
   try {
     const parsed: unknown = JSON.parse(content);
 
-    return parsed !== null &&
-      typeof parsed === "object" &&
-      (parsed as { type?: unknown }).type === "doc"
-      ? parsed
-      : content;
+    return isStoredDocObject(parsed) ? parsed : content;
   } catch {
     return content;
   }
+}
+
+function canonicalMediaList(items: readonly MediaItem[]): CanonicalJsonValue {
+  return items.map((item) => ({ ...item }));
 }
 
 export function holdsSavedWords(row: Post, saved: SavedWords) {
@@ -164,7 +225,8 @@ export function holdsSavedWords(row: Post, saved: SavedWords) {
     normalizeVisibility(row.visibility) ===
       normalizeVisibility(saved.visibility) &&
     row.status === saved.status &&
-    sortedJson(row.media ?? []) === sortedJson(saved.media ?? [])
+    sortedJson(canonicalMediaList(row.media ?? [])) ===
+      sortedJson(canonicalMediaList(saved.media ?? []))
   );
 }
 
@@ -201,10 +263,18 @@ export const LEDGER_GONE_LIMIT = 50;
 function onlyEntry<Value>(
   record: Readonly<Record<string, Value>>,
   key: string | null,
-): Record<string, Value> {
-  return key !== null && Object.hasOwn(record, key)
-    ? { [key]: record[key] as Value }
-    : {};
+) {
+  if (key === null) {
+    return Object.fromEntries<Value>([]);
+  }
+
+  for (const [entryKey, entryValue] of Object.entries(record)) {
+    if (entryKey === key) {
+      return Object.fromEntries<Value>([[entryKey, entryValue]]);
+    }
+  }
+
+  return Object.fromEntries<Value>([]);
 }
 
 export function boundLedger(ledger: Ledger, open: string | null): Ledger {

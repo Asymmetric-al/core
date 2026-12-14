@@ -2,6 +2,7 @@
 // run detail (node states + lifecycle events) and cancellation. Usable as a
 // fetch transport in unit tests and behind the loopback e2e fixture server.
 import { RUN } from "./factory-fixture";
+import type { FixtureDocument } from "./state-fixture";
 
 type NodeState = "pending" | "running" | "completed" | "failed" | "skipped";
 
@@ -11,7 +12,7 @@ type EngineEvent = {
   event_type: string;
   step_index: number | null;
   step_name: string | null;
-  data: Record<string, unknown>;
+  data: FixtureDocument;
   created_at: string;
 };
 
@@ -31,7 +32,7 @@ type EngineRun = {
   last_activity_at: string | null;
   user_message: string;
   parent_run_id: string | null;
-  metadata: Record<string, unknown>;
+  metadata: FixtureDocument;
   attention: null;
   owner_observation: "reachable" | null;
   nodes: { node_id: string; state: NodeState; error?: string }[];
@@ -56,7 +57,7 @@ export function createEngine({
     type: string,
     step: string | null,
     minutes: number,
-    data: Record<string, unknown> = {},
+    data: FixtureDocument = {},
   ): EngineEvent => ({
     id: `event-${(sequence += 1)}`,
     workflow_run_id: run,
@@ -92,7 +93,7 @@ export function createEngine({
     node: string,
     start: number,
     end: number,
-    data: Record<string, unknown> = {},
+    data: FixtureDocument = {},
   ) => [
     event(run, "node_started", node, start, data),
     event(run, "node_completed", node, end, {
@@ -244,7 +245,7 @@ export function createEngine({
   });
 
   const json = (value: unknown, status = 200) =>
-    new Response(JSON.stringify(value), {
+    Response.json(value, {
       status,
       headers: { "Content-Type": "application/json" },
     });
@@ -290,14 +291,10 @@ export function createEngine({
 
       run.status = status;
       run.completed_at = new Date().toISOString();
+      const settled = status === "completed" ? "completed" : "failed";
       run.nodes = run.nodes.map((node) => ({
         ...node,
-        state:
-          node.state === "running"
-            ? status === "completed"
-              ? "completed"
-              : "failed"
-            : node.state,
+        state: node.state === "running" ? settled : node.state,
       }));
     },
     cancel(id: string) {

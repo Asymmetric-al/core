@@ -24,11 +24,11 @@ describe("contribution operations action executor", () => {
         tenantId: "tenant_1",
         actorProfileId: "profile_1",
         actorPermissions: ["finance:manage_contributions"],
-        actorCapabilities: ["contributions.run_refunds"],
+        actorCapabilities: ["contributions.apply_corrections"],
         sourceSurface: "contribution_hub",
         contributionId: "donation_1",
-        actionType: "refund",
-        payload: { amount: 1000 },
+        actionType: "donor_relink",
+        payload: { donorId: "donor_2" },
         approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
         dependencies: {},
       }),
@@ -525,47 +525,127 @@ describe("contribution operations action executor", () => {
     expect(result.auditEventId).toBe("audit_1");
   });
 
-  it("routes donor relinks through correction requests under default approval policy", async () => {
+  it("executes donor relinks directly without filing a correction request under separation_of_duties and stronger-approval policies", async () => {
+    for (const approvalPolicy of [
+      resolveCorrectionApprovalPolicy(null),
+      resolveCorrectionApprovalPolicy({
+        ownership_mode: "separation_of_duties",
+        suppressed_gates: [],
+        stronger_approval_categories: ["donor_relink"],
+      }),
+    ]) {
+      const relinkDonor = vi.fn().mockResolvedValue({
+        before: { donorId: "donor_old" },
+        after: { donorId: "donor_new" },
+      });
+
+      const createCorrectionRequest = vi.fn();
+      const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
+      const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
+      const loadContributionDetail = vi.fn().mockResolvedValue({
+        id: "donation_1",
+        donor: { id: "donor_new" },
+      });
+
+      const result = await executeContributionAction({
+        tenantId: "tenant_1",
+        actorProfileId: "profile_1",
+        actorPermissions: [],
+        actorCapabilities: ["contributions.apply_corrections"],
+        sourceSurface: "donor_crm_record",
+        contributionId: "donation_1",
+        actionType: "donor_relink",
+        reason: "Merged duplicate donor",
+        confirmationToken: "confirm",
+        payload: { donorId: "donor_new" },
+        approvalPolicy,
+        dependencies: {
+          relinkDonor,
+          createCorrectionRequest,
+          createCorrectionRecord,
+          appendAuditEvent,
+          loadContributionDetail,
+        },
+      });
+
+      expect(relinkDonor).toHaveBeenCalledOnce();
+      expect(createCorrectionRequest).not.toHaveBeenCalled();
+      expect(createCorrectionRecord).toHaveBeenCalledOnce();
+      expect(result.correctionId).toBe("correction_1");
+      expect(result.correctionRequestId).toBeUndefined();
+      expect(result.approvalStatus).not.toBe("pending_approval");
+    }
+  });
+
+  it("refuses donor relink for request-only staff even under separation_of_duties", async () => {
     const relinkDonor = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_7");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+    const createCorrectionRequest = vi.fn();
 
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.request_corrections"],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "donor_relink",
-      reason: "Merged duplicate donor",
-      confirmationToken: "confirm",
-      payload: { donorId: "donor_new" },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        relinkDonor,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
+    await expect(
+      executeContributionAction({
+        tenantId: "tenant_1",
+        actorProfileId: "profile_1",
+        actorPermissions: [],
+        actorCapabilities: ["contributions.request_corrections"],
+        sourceSurface: "donor_crm_record",
+        contributionId: "donation_1",
+        actionType: "donor_relink",
+        reason: "Merged duplicate donor",
+        confirmationToken: "confirm",
+        payload: { donorId: "donor_new" },
+        approvalPolicy: resolveCorrectionApprovalPolicy(null),
+        dependencies: {
+          relinkDonor,
+          createCorrectionRequest,
+          appendAuditEvent: vi.fn(),
+          loadContributionDetail: vi.fn(),
+        },
+      }),
+    ).rejects.toThrow(/apply_corrections/);
 
     expect(relinkDonor).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionType: "donor_relink",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
-        ),
-        payload: { donorId: "donor_new" },
-      }),
-    );
-    expect(result.approvalStatus).toBe("pending_approval");
-    expect(result.correctionRequestId).toBe("request_7");
+    expect(createCorrectionRequest).not.toHaveBeenCalled();
+  });
+
+  it("refuses legacy direct refund actions cleanly with 410 without filing a correction request under any policy", async () => {
+    for (const approvalPolicy of [
+      resolveCorrectionApprovalPolicy(null),
+      APPROVAL_SUPPRESSED_POLICY,
+    ]) {
+      const createCorrectionRequest = vi.fn();
+      const createCorrectionRecord = vi.fn();
+      const appendAuditEvent = vi.fn();
+
+      await expect(
+        executeContributionAction({
+          tenantId: "tenant_1",
+          actorProfileId: "profile_1",
+          actorPermissions: [],
+          actorCapabilities: [
+            "contributions.run_refunds",
+            "contributions.request_corrections",
+          ],
+          sourceSurface: "contribution_hub",
+          contributionId: "donation_1",
+          actionType: "refund",
+          reason: "Donor requested a refund",
+          confirmationToken: "confirm",
+          payload: { amount: 500 },
+          approvalPolicy,
+          dependencies: {
+            createCorrectionRequest,
+            createCorrectionRecord,
+            appendAuditEvent,
+            loadContributionDetail: vi.fn(),
+          },
+        }),
+      ).rejects.toMatchObject({ status: 410 });
+
+      expect(createCorrectionRequest).not.toHaveBeenCalled();
+      expect(createCorrectionRecord).not.toHaveBeenCalled();
+      expect(appendAuditEvent).not.toHaveBeenCalled();
+    }
   });
 
   it("uses normalized donor IDs for direct fallback idempotency keys", async () => {
@@ -961,6 +1041,30 @@ describe("contribution operations action executor", () => {
       }),
     ).rejects.toThrow(/apply_corrections/);
 
+    await expect(
+      executeContributionAction({
+        tenantId: "tenant_1",
+        actorProfileId: "approver_1",
+        actorPermissions: [],
+        actorCapabilities: [
+          "contributions.approve_corrections",
+          "contributions.apply_corrections",
+        ],
+        sourceSurface: "contribution_hub",
+        contributionId: "donation_1",
+        actionType: "donor_relink",
+        approvedRequestId: "request_relink",
+        payload: { donorId: "donor_new" },
+        dependencies: {
+          validateApprovedCorrectionRequest,
+          relinkDonor: vi.fn(),
+          createCorrectionRecord: vi.fn(),
+          appendAuditEvent: vi.fn(),
+          loadContributionDetail: vi.fn(),
+        },
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
     expect(validateApprovedCorrectionRequest).not.toHaveBeenCalled();
   });
 
@@ -985,7 +1089,6 @@ describe("contribution operations action executor", () => {
         payload: { amount: 500 },
         dependencies: {
           validateApprovedCorrectionRequest,
-          refundContribution: vi.fn(),
           createCorrectionRecord: vi.fn(),
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),
@@ -994,58 +1097,6 @@ describe("contribution operations action executor", () => {
     ).rejects.toThrow(/run_refunds/);
 
     expect(validateApprovedCorrectionRequest).not.toHaveBeenCalled();
-  });
-
-  it("uses the approved request id as the idempotency key for approved provider applies", async () => {
-    const validateApprovedCorrectionRequest = vi.fn().mockResolvedValue({
-      payload: { amount: 500 },
-      reason: "Approved refund request",
-    });
-
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "succeeded",
-      referenceId: "refund_1",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "approver_1",
-      actorPermissions: [],
-      actorCapabilities: [
-        "contributions.approve_corrections",
-        "contributions.run_refunds",
-      ],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      approvedRequestId: "request_refund",
-      payload: { amount: 999 },
-      dependencies: {
-        validateApprovedCorrectionRequest,
-        refundContribution,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(refundContribution).toHaveBeenCalledWith(
-      expect.objectContaining({
-        amount: 500,
-        reason: "Approved refund request",
-        confirmationToken: "request_refund",
-        idempotencyKey:
-          "approved-contribution-action/tenant_1/donation_1/refund/request_refund",
-      }),
-    );
   });
 
   it("requires approved request validation before bypassing request creation", async () => {
@@ -1073,493 +1124,7 @@ describe("contribution operations action executor", () => {
     ).rejects.toThrow(/validateApprovedCorrectionRequest/);
   });
 
-  it("records failed provider outcomes for refund attempts", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "failed",
-      errorCode: "card_error",
-      errorMessage: "Refund failed for donor@example.com",
-      raw: { cardholderName: "Sensitive Name" },
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: ["finance:manage_contributions"],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Duplicate payment",
-      confirmationToken: "confirm",
-      payload: { amount: 500 },
-      expectedRevision: "rev_1",
-      idempotencyKey: "refund-key-1",
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        refundContribution,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "failed",
-        providerOutcome: expect.objectContaining({
-          provider: "stripe",
-          status: "failed",
-        }),
-      }),
-    );
-
-    const correctionProviderOutcome =
-      createCorrectionRecord.mock.calls[0]?.[0]?.providerOutcome;
-
-    const auditProviderOutcome =
-      appendAuditEvent.mock.calls[0]?.[0]?.providerOutcome;
-
-    expect(correctionProviderOutcome).not.toHaveProperty("raw");
-    expect(auditProviderOutcome).not.toHaveProperty("raw");
-    expect(result.providerOutcome).not.toHaveProperty("raw");
-    expect(correctionProviderOutcome?.errorMessage).toBe(
-      "Provider action failed. Check provider logs for details.",
-    );
-    expect(correctionProviderOutcome?.errorMessage).not.toContain(
-      "donor@example.com",
-    );
-    expect(refundContribution).toHaveBeenCalledWith(
-      expect.objectContaining({
-        confirmationToken: "confirm",
-        expectedRevision: "rev_1",
-        idempotencyKey: "refund-key-1",
-      }),
-    );
-    expect(result.providerOutcome?.status).toBe("failed");
-  });
-
-  it("records pending provider outcomes as pending corrections, never applied", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "pending",
-      referenceId: "re_pending_1",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-
-    const linkAndReconcilePendingRefundAttempt = vi
-      .fn()
-      .mockResolvedValue(undefined);
-
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Donor requested a refund",
-      confirmationToken: "confirm",
-      payload: { amount: 500 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        refundContribution,
-        createCorrectionRecord,
-        linkAndReconcilePendingRefundAttempt,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    // Stripe accepted but has not confirmed (e.g. ACH refunds pend for
-    // days): the correction record must not assert finality (#265).
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        correctionType: "refund",
-        status: "pending",
-        providerOutcome: expect.objectContaining({
-          status: "pending",
-          referenceId: "re_pending_1",
-        }),
-      }),
-    );
-    expect(linkAndReconcilePendingRefundAttempt).toHaveBeenCalledWith({
-      tenantId: "tenant_1",
-      providerReferenceId: "re_pending_1",
-      correctionId: "correction_1",
-    });
-    expect(createCorrectionRecord.mock.invocationCallOrder[0]).toBeLessThan(
-      linkAndReconcilePendingRefundAttempt.mock.invocationCallOrder[0]!,
-    );
-    expect(
-      linkAndReconcilePendingRefundAttempt.mock.invocationCallOrder[0],
-    ).toBeLessThan(appendAuditEvent.mock.invocationCallOrder[0]!);
-    expect(result.providerOutcome?.status).toBe("pending");
-  });
-
-  it("rejects a pending refund with no provider reference before writing a correction", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "pending",
-      referenceId: "   ",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const linkAndReconcilePendingRefundAttempt = vi.fn();
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: [],
-        actorCapabilities: ["contributions.run_refunds"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "refund",
-        reason: "Donor requested a refund",
-        confirmationToken: "confirm",
-        payload: { amount: 500 },
-        approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-        dependencies: {
-          refundContribution,
-          createCorrectionRecord,
-          linkAndReconcilePendingRefundAttempt,
-          appendAuditEvent,
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/returned no reference/i);
-
-    expect(refundContribution).toHaveBeenCalledOnce();
-    expect(createCorrectionRecord).not.toHaveBeenCalled();
-    expect(linkAndReconcilePendingRefundAttempt).not.toHaveBeenCalled();
-    expect(appendAuditEvent).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { amount: "1000" },
-    { amount: null },
-    { amount: 10.5 },
-    { amount: 0 },
-    { amount: -500 },
-    { amount: Number.MAX_SAFE_INTEGER + 1 },
-    {},
-  ] as Record<string, unknown>[])(
-    "does not call Stripe when refund amount is %j",
-    async (payload) => {
-      const refundContribution = vi.fn();
-
-      await expect(
-        executeContributionAction({
-          tenantId: "tenant_1",
-          actorProfileId: "profile_1",
-          actorPermissions: [],
-          actorCapabilities: ["contributions.run_refunds"],
-          sourceSurface: "contribution_hub",
-          contributionId: "donation_1",
-          actionType: "refund",
-          reason: "Donor requested a refund",
-          confirmationToken: "confirm",
-          payload,
-          approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-          dependencies: {
-            refundContribution,
-            createCorrectionRecord: vi.fn(),
-            appendAuditEvent: vi.fn(),
-            loadContributionDetail: vi.fn(),
-          },
-        }),
-      ).rejects.toThrow(/amount must be a positive safe integer/i);
-
-      expect(refundContribution).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not link terminal refund outcomes to pending reconciliation", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "succeeded",
-      referenceId: "re_succeeded_1",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const linkAndReconcilePendingRefundAttempt = vi.fn();
-
-    await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Donor requested a refund",
-      confirmationToken: "confirm",
-      payload: { amount: 500 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        refundContribution,
-        createCorrectionRecord,
-        linkAndReconcilePendingRefundAttempt,
-        appendAuditEvent: vi.fn().mockResolvedValue("audit_1"),
-        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
-      },
-    });
-
-    expect(linkAndReconcilePendingRefundAttempt).not.toHaveBeenCalled();
-  });
-
-  it("F3: a replay returns the recovered correction and audit without recording them again", async () => {
-    const createCorrectionRecord = vi.fn();
-    const appendAuditEvent = vi.fn();
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Refund request",
-      confirmationToken: "confirm",
-      payload: { amount: 500 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        refundContribution: vi.fn().mockResolvedValue({
-          provider: "stripe",
-          status: "failed",
-          errorCode: "charge_disputed",
-          executionRecord: {
-            correctionId: "corr_recovered",
-            auditEventId: "audit_recovered",
-          },
-        }),
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
-      },
-    });
-
-    expect(result).toMatchObject({
-      idempotentReplay: true,
-      correctionId: "corr_recovered",
-      auditEventId: "audit_recovered",
-    });
-    expect(createCorrectionRecord).not.toHaveBeenCalled();
-    expect(appendAuditEvent).not.toHaveBeenCalled();
-  });
-
-  it("preserves platform-generated reconciliation messages for local_update_failed refunds", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "local_update_failed",
-      referenceId: "re_1",
-      errorCode: "local_update_failed",
-      errorMessage:
-        "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Donor requested a refund",
-      confirmationToken: "confirm",
-      payload: { amount: 500 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        refundContribution,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    // The message is platform-generated (never raw provider text), and
-    // redacting it to "Provider action failed" would tell staff the exact
-    // opposite of the truth — the provider refund DID complete (#265).
-    expect(result.providerOutcome?.status).toBe("local_update_failed");
-    expect(result.providerOutcome?.errorMessage).toContain(
-      "Stripe refund succeeded",
-    );
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: "failed",
-        providerOutcome: expect.objectContaining({
-          errorMessage: expect.stringContaining("Stripe refund succeeded"),
-        }),
-      }),
-    );
-  });
-
-  it("preserves the provider-verified remaining amount for refund_exceeds_provider_remaining failures", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "failed",
-      errorCode: "refund_exceeds_provider_remaining",
-      errorMessage:
-        "Refund amount exceeds the provider's remaining refundable amount of $50.00. A refund may still be pending provider confirmation.",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Donor requested a refund",
-      confirmationToken: "confirm",
-      payload: { amount: 6000 },
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: {
-        refundContribution,
-        createCorrectionRecord,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(result.providerOutcome?.errorMessage).toContain("$50.00");
-    expect(createCorrectionRecord).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "failed" }),
-    );
-  });
-
-  it("rejects fractional refund amounts before calling the provider", async () => {
-    const refundContribution = vi.fn();
-
-    await expect(
-      executeContributionAction({
-        tenantId: "tenant_1",
-        actorProfileId: "profile_1",
-        actorPermissions: ["finance:manage_contributions"],
-        actorCapabilities: ["contributions.run_refunds"],
-        sourceSurface: "contribution_hub",
-        contributionId: "donation_1",
-        actionType: "refund",
-        reason: "Duplicate payment",
-        confirmationToken: "confirm",
-        payload: { amount: 12.34 },
-        approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-        dependencies: {
-          refundContribution,
-          createCorrectionRecord: vi.fn(),
-          appendAuditEvent: vi.fn(),
-          loadContributionDetail: vi.fn(),
-        },
-      }),
-    ).rejects.toThrow(/positive safe integer/);
-
-    expect(refundContribution).not.toHaveBeenCalled();
-  });
-
-  it("normalizes and scopes direct provider fallback idempotency keys", async () => {
-    const refundContribution = vi.fn().mockResolvedValue({
-      provider: "stripe",
-      status: "succeeded",
-      referenceId: "refund_1",
-    });
-
-    const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const sharedDependencies = {
-      refundContribution,
-      createCorrectionRecord,
-      appendAuditEvent,
-      loadContributionDetail,
-    };
-
-    const baseInput = {
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: ["contributions.run_refunds"],
-      sourceSurface: "contribution_hub" as const,
-      contributionId: "donation_1",
-      actionType: "refund" as const,
-      reason: "Duplicate payment",
-      approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
-      dependencies: sharedDependencies,
-    };
-
-    await executeContributionAction({
-      ...baseInput,
-      confirmationToken: " confirm ",
-      payload: { amount: 500 },
-    });
-    await executeContributionAction({
-      ...baseInput,
-      actorProfileId: "profile_2",
-      confirmationToken: "confirm",
-      expectedRevision: "rev_retry",
-      payload: { amount: 500 },
-      reason: "Retry after ambiguous provider response",
-      sourceSurface: "api",
-    });
-    await executeContributionAction({
-      ...baseInput,
-      confirmationToken: "confirm",
-      payload: { amount: 700 },
-    });
-
-    const idempotencyKeys = refundContribution.mock.calls.map(
-      ([call]) => call.idempotencyKey,
-    );
-
-    expect(idempotencyKeys[0]).toMatch(
-      /^contribution-action\/tenant_1\/donation_1\/refund\/confirmation-[0-9a-f]{32}$/,
-    );
-    expect(idempotencyKeys[1]).toBe(idempotencyKeys[0]);
-    expect(idempotencyKeys[2]).not.toBe(idempotencyKeys[0]);
-    expect(
-      refundContribution.mock.calls.map(([call]) => call.confirmationToken),
-    ).toEqual(["confirm", "confirm", "confirm"]);
-  });
-
-  it("rejects refund approval requests from request-only staff", async () => {
-    const refundContribution = vi.fn();
+  it("rejects refund requests from request-only staff", async () => {
     const createCorrectionRequest = vi.fn();
 
     await expect(
@@ -1576,7 +1141,6 @@ describe("contribution operations action executor", () => {
         payload: { amount: 500 },
         approvalPolicy: resolveCorrectionApprovalPolicy(null),
         dependencies: {
-          refundContribution,
           createCorrectionRequest,
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),
@@ -1584,53 +1148,7 @@ describe("contribution operations action executor", () => {
       }),
     ).rejects.toThrow(/contributions\.run_refunds/);
 
-    expect(refundContribution).not.toHaveBeenCalled();
     expect(createCorrectionRequest).not.toHaveBeenCalled();
-  });
-
-  it("routes refund-capable requests through approval under default policy", async () => {
-    const refundContribution = vi.fn();
-    const createCorrectionRequest = vi.fn().mockResolvedValue("request_9");
-    const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
-
-    const loadContributionDetail = vi.fn().mockResolvedValue({
-      id: "donation_1",
-    });
-
-    const result = await executeContributionAction({
-      tenantId: "tenant_1",
-      actorProfileId: "profile_1",
-      actorPermissions: [],
-      actorCapabilities: [
-        "contributions.run_refunds",
-        "contributions.request_corrections",
-      ],
-      sourceSurface: "donor_crm_record",
-      contributionId: "donation_1",
-      actionType: "refund",
-      reason: "Donor requested a refund",
-      confirmationToken: "confirm",
-      payload: { amount: 500 },
-      approvalPolicy: resolveCorrectionApprovalPolicy(null),
-      dependencies: {
-        refundContribution,
-        createCorrectionRequest,
-        appendAuditEvent,
-        loadContributionDetail,
-      },
-    });
-
-    expect(refundContribution).not.toHaveBeenCalled();
-    expect(createCorrectionRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actionType: "refund",
-        idempotencyKey: expect.stringMatching(
-          /^correction-request\/tenant_1\/donation_1\/refund\/confirmation-[0-9a-f]{32}$/,
-        ),
-      }),
-    );
-    expect(result.approvalStatus).toBe("pending_approval");
-    expect(result.correctionRequestId).toBe("request_9");
   });
 
   it("requires the run_refunds capability for direct refunds when approval is suppressed", async () => {
@@ -1648,7 +1166,6 @@ describe("contribution operations action executor", () => {
         payload: { amount: 500 },
         approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
         dependencies: {
-          refundContribution: vi.fn(),
           createCorrectionRecord: vi.fn(),
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),
@@ -1671,7 +1188,6 @@ describe("contribution operations action executor", () => {
         payload: { amount: 500 },
         approvalPolicy: APPROVAL_SUPPRESSED_POLICY,
         dependencies: {
-          refundContribution: vi.fn(),
           createCorrectionRecord: vi.fn(),
           appendAuditEvent: vi.fn(),
           loadContributionDetail: vi.fn(),

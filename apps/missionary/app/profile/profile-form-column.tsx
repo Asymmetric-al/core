@@ -96,6 +96,59 @@ export function ProfileFormColumn({
       ?.focus();
   }, [rejectedSaveCount]);
 
+  let revisionAction: React.ReactNode = null;
+
+  if (
+    onWithdraw &&
+    profile.revisionId &&
+    (profile.reviewState === "submitted" || profile.reviewState === "approved")
+  ) {
+    revisionAction = (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={readOnly || isWithdrawing}
+        focusableWhenDisabled
+        aria-describedby={readOnlyNoticeId}
+        onClick={() => {
+          Promise.resolve(onWithdraw()).catch(() => undefined);
+        }}
+      >
+        {isWithdrawing ? "Withdrawing…" : "Withdraw revision"}
+      </Button>
+    );
+  } else if (
+    onSubmitPublicProfile &&
+    (profile.reviewState === "withdrawn" ||
+      profile.reviewState === "rejected" ||
+      !profile.reviewState)
+  ) {
+    revisionAction = (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={readOnly || isSaving}
+        focusableWhenDisabled
+        aria-describedby={readOnlyNoticeId}
+        onClick={() => {
+          Promise.resolve(onSubmitPublicProfile()).catch(() => undefined);
+        }}
+      >
+        {isSaving ? "Submitting…" : "Submit for review"}
+      </Button>
+    );
+  }
+
+  let bioWordCountClass = "text-success";
+
+  if (bioWordCount < BIO_MIN_WORDS) {
+    bioWordCountClass = "text-muted-foreground";
+  } else if (bioWordCount > BIO_MAX_WORDS) {
+    bioWordCountClass = "text-warning";
+  }
+
   return (
     <motion.form
       ref={columnRef}
@@ -104,7 +157,7 @@ export function ProfileFormColumn({
       tabIndex={-1}
       onSubmit={(event) => {
         event.preventDefault();
-        void onSave();
+        Promise.resolve(onSave()).catch(() => undefined);
       }}
       className="lg:col-span-7 space-y-6 outline-none"
       variants={staggerContainer}
@@ -134,37 +187,7 @@ export function ProfileFormColumn({
                     ? `Latest public profile revision: ${PROFILE_REVIEW_LABELS[profile.reviewState]}`
                     : "Public profile: Not yet submitted for review"}
                 </p>
-                {onWithdraw &&
-                profile.revisionId &&
-                (profile.reviewState === "submitted" ||
-                  profile.reviewState === "approved") ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={readOnly || isWithdrawing}
-                    focusableWhenDisabled
-                    aria-describedby={readOnlyNoticeId}
-                    onClick={() => void onWithdraw()}
-                  >
-                    {isWithdrawing ? "Withdrawing…" : "Withdraw revision"}
-                  </Button>
-                ) : onSubmitPublicProfile &&
-                  (profile.reviewState === "withdrawn" ||
-                    profile.reviewState === "rejected" ||
-                    !profile.reviewState) ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={readOnly || isSaving}
-                    focusableWhenDisabled
-                    aria-describedby={readOnlyNoticeId}
-                    onClick={() => void onSubmitPublicProfile()}
-                  >
-                    {isSaving ? "Submitting…" : "Submit for review"}
-                  </Button>
-                ) : null}
+                {revisionAction}
               </div>
             )}
             <FormField
@@ -269,11 +292,7 @@ export function ProfileFormColumn({
                   <p
                     className={cn(
                       "text-xs font-medium text-right",
-                      bioWordCount < BIO_MIN_WORDS
-                        ? "text-muted-foreground"
-                        : bioWordCount > BIO_MAX_WORDS
-                          ? "text-warning"
-                          : "text-success",
+                      bioWordCountClass,
                     )}
                   >
                     {bioWordCount < BIO_MIN_WORDS
@@ -330,7 +349,7 @@ export function ProfileFormColumn({
                 value={profile.avatarUrl}
                 onChange={(url) => {
                   updateProfile("avatarUrl", url);
-                  onSave();
+                  Promise.resolve(onSave()).catch(() => undefined);
                 }}
                 uploadFile={uploadUpdateImage}
                 aspect={1}

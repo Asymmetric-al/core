@@ -31,6 +31,14 @@ import type {
 import type { Address, Donor } from "./donor-types";
 import type { SessionProfile } from "@asym/auth/session-profile";
 
+async function writeClipboardText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (error) {
+    globalThis.reportError(error);
+  }
+}
+
 type DonorsPageViewModel = {
   profile: SessionProfile | null;
   status: {
@@ -144,7 +152,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
-    void refetchDonors();
+    refetchDonors().catch(() => undefined);
   }, [refetchDonors]);
 
   const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
@@ -163,17 +171,11 @@ function useDonorsPageView(): DonorsPageViewModel {
   useAskAgainWhile(notSetUp, donorsQuery.refetchInBackground);
 
   const donors = React.useMemo(
-    () =>
-      (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row as Donor)),
+    () => (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row)),
     [donorsQuery.data],
   );
 
-  const error =
-    donorsQuery.error instanceof Error
-      ? donorsQuery.error.message
-      : donorsQuery.error
-        ? String(donorsQuery.error)
-        : null;
+  const error = donorsQuery.error ? donorsQuery.error.message : null;
 
   const handleRefreshDonors = React.useCallback(async () => {
     await Promise.all([
@@ -213,7 +215,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const selectedDonor = React.useMemo(
-    () => donors.find((d) => d.id === selectedDonorId) || null,
+    () => donors.find((d) => d.id === selectedDonorId) ?? null,
     [donors, selectedDonorId],
   );
 
@@ -243,7 +245,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     noteSession && isOpenFor(noteSession.donorId) ? noteSession : null;
 
   const copyToClipboard = React.useCallback((text: string, label: string) => {
-    navigator.clipboard.writeText(text);
+    writeClipboardText(text).catch(() => undefined);
     toast.success(`${label} copied to clipboard`);
   }, []);
 
@@ -344,7 +346,7 @@ function useDonorsPageView(): DonorsPageViewModel {
             ? { ...previous, text: "", open: false }
             : previous,
         );
-        void handleRefreshDonors();
+        handleRefreshDonors().catch(() => undefined);
       } else if (isWorkerRecordNotSetUpError(outcome)) {
         refusedNotSetUp();
       } else {

@@ -114,7 +114,7 @@ export function QuickGive({
   minAmount = 1,
   size = "default",
 }: QuickGiveProps) {
-  const { push } = useRouter();
+  const router = useRouter();
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   const [isFocused, setIsFocused] = React.useState(false);
@@ -174,7 +174,7 @@ export function QuickGive({
     }
 
     const safeAmount = Math.round(amount * 100) / 100;
-    push(buildCheckoutHref({ workerId, amount: safeAmount }));
+    router.push(buildCheckoutHref({ workerId, amount: safeAmount }));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {

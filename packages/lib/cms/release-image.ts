@@ -9,11 +9,15 @@ export function isReleaseAssetId(value: unknown): value is string {
   );
 }
 
+function isStringValue(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 export function readReleaseImage(
   assetId: unknown,
   alt: unknown,
 ): ReleaseImage | null {
   return isReleaseAssetId(assetId)
-    ? { assetId, alt: typeof alt === "string" ? alt : "" }
+    ? { assetId, alt: isStringValue(alt) ? alt : "" }
     : null;
 }

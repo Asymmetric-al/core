@@ -39,11 +39,31 @@ export function phoneMonthTicks(
   data: MonthlyGivingPoint[],
   currentMonth: number,
 ) {
-  return data
-    .filter(
-      (_, index) => index <= currentMonth && (currentMonth - index) % 2 === 0,
-    )
-    .map((point) => point.month);
+  const ticks: string[] = [];
+
+  for (const [index, point] of data.entries()) {
+    if (index <= currentMonth && (currentMonth - index) % 2 === 0) {
+      ticks.push(point.month);
+    }
+  }
+
+  return ticks;
+}
+
+function createPaidTooltipFormatter(
+  currency: string,
+): NonNullable<React.ComponentProps<typeof ChartTooltipContent>["formatter"]> {
+  return (value) => (
+    <span className="flex items-center gap-2">
+      <span>Paid</span>
+      <span className="font-semibold tabular-nums">
+        {formatGiftMoney(
+          Math.round(Number(value) * 10 ** minorUnitExponent(currency)),
+          currency,
+        )}
+      </span>
+    </span>
+  );
 }
 
 const chartConfig = {
@@ -97,29 +117,17 @@ export default function MonthlyGivingChart({
           tickLine={false}
           width={44}
           ticks={ticks}
-          domain={[0, ticks[ticks.length - 1]!]}
+          domain={[0, ticks.at(-1) ?? 0]}
           fontSize={12}
           stroke="var(--muted-foreground)"
-          tickFormatter={(value) => axisMoney.format(value)}
+          tickFormatter={(value: number) => axisMoney.format(value)}
         />
         <ChartTooltip
           cursor={{ fill: "var(--muted)", opacity: 0.4 }}
           content={
             <ChartTooltipContent
               indicator="dot"
-              formatter={(value) => (
-                <span className="flex items-center gap-2">
-                  <span>Paid</span>
-                  <span className="font-semibold tabular-nums">
-                    {formatGiftMoney(
-                      Math.round(
-                        Number(value) * 10 ** minorUnitExponent(currency),
-                      ),
-                      currency,
-                    )}
-                  </span>
-                </span>
-              )}
+              formatter={createPaidTooltipFormatter(currency)}
             />
           }
         />

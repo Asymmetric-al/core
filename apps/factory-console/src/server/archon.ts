@@ -10,16 +10,8 @@ import {
 import type { NodeTiming, Run, RunDetailView, RunRow } from "../lib/contracts";
 import { runIntervals } from "../lib/timing";
 
+import { BackendError } from "./backend-error";
 import type { Configuration } from "./security";
-
-export class BackendError extends Error {
-  constructor(
-    message: string,
-    public status = 502,
-  ) {
-    super(message);
-  }
-}
 
 type Transport = (
   input: string | URL | Request,
@@ -75,16 +67,22 @@ const NODE_EVENTS = new Set([
   "node_skipped_prior_success",
 ]);
 
-function textField(value: unknown, maximum = 120) {
-  return typeof value === "string" && value.trim()
-    ? scrub(value.slice(0, maximum))
-    : null;
+const eventText = z.string().nullable().catch(null);
+
+const nodeEventDataSchema = z.object({
+  model: eventText,
+  effort: eventText,
+  provider: eventText,
+  model_usage: z.object({ resolved: eventText }).nullable().catch(null),
+  duration_ms: z.number().min(0).nullable().catch(null),
+});
+
+function textField(value: string | null | undefined, maximum = 120) {
+  return value?.trim() ? scrub(value.slice(0, maximum)) : null;
 }
 
 /** Lifecycle timing and the model the engine reports, per node. */
-export function nodeTimings(
-  events: z.infer<typeof detailSchema>["events"],
-): Record<string, NodeTiming> {
+export function nodeTimings(events: z.infer<typeof detailSchema>["events"]) {
   const timings: Record<string, NodeTiming> = {};
 
   const ordered = [...events].sort(
@@ -96,7 +94,7 @@ export function nodeTimings(
       continue;
     }
 
-    const timing = (timings[event.step_name] ??= {
+    const timing = timings[event.step_name] ?? {
       node: event.step_name,
       startedAt: null,
       endedAt: null,
@@ -106,9 +104,11 @@ export function nodeTimings(
       effort: null,
       provider: null,
       durationMs: null,
-    });
+    };
 
-    const data = event.data ?? {};
+    timings[event.step_name] = timing;
+
+    const data = nodeEventDataSchema.parse(event.data ?? {});
 
     if (event.event_type === "node_started") {
       // The latest attempt's start: a retried node reports its current attempt.
@@ -121,17 +121,14 @@ export function nodeTimings(
 
     timing.lastEvent = event.event_type;
 
-    const usage =
-      data.model_usage && typeof data.model_usage === "object"
-        ? (data.model_usage as Record<string, unknown>)
-        : null;
-
     timing.model =
-      textField(usage?.resolved) ?? textField(data.model) ?? timing.model;
+      textField(data.model_usage?.resolved) ??
+      textField(data.model) ??
+      timing.model;
     timing.effort = textField(data.effort, 40) ?? timing.effort;
     timing.provider = textField(data.provider, 40) ?? timing.provider;
 
-    if (typeof data.duration_ms === "number" && data.duration_ms >= 0) {
+    if (data.duration_ms !== null) {
       timing.durationMs = data.duration_ms;
     }
   }
@@ -152,10 +149,14 @@ function publicRun(run: RunRow): Run {
 }
 
 export class Archon {
-  constructor(
-    private readonly config: Configuration,
-    private readonly transport: Transport = fetch,
-  ) {}
+  private readonly config: Configuration;
+
+  private readonly transport: Transport;
+
+  constructor(config: Configuration, transport: Transport = fetch) {
+    this.config = config;
+    this.transport = transport;
+  }
 
   private async request(path: string, maximum = 2_000_000) {
     let response: Response;
@@ -249,11 +250,18 @@ export class Archon {
 
     return {
       run: publicRun(detail.run),
-      nodes: (detail.run.nodes ?? []).map((node) => ({
-        node_id: node.node_id,
-        state: node.state,
-        ...(node.error ? { error: scrub(node.error.slice(0, 600)) } : {}),
-      })),
+      nodes: (detail.run.nodes ?? []).map((node) => {
+        const view: RunDetailView["nodes"][number] = {
+          node_id: node.node_id,
+          state: node.state,
+        };
+
+        if (node.error) {
+          view.error = scrub(node.error.slice(0, 600));
+        }
+
+        return view;
+      }),
       timings: nodeTimings(detail.events),
       intervals: runIntervals(detail.events, {
         status: detail.run.status,

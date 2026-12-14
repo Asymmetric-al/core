@@ -19,7 +19,7 @@ function readDonorMutationRefusal(response: Response) {
 async function requestDonorMutation(
   donorId: string,
   pathSuffix: string,
-  init: RequestInit,
+  init: Omit<RequestInit, "headers"> & { headers?: Record<string, string> },
 ): Promise<DonorMutationResult> {
   try {
     const response = await ownApiFetch(
@@ -36,12 +36,17 @@ async function requestDonorMutation(
     if (!response.ok) {
       const { error, code } = await readDonorMutationRefusal(response);
 
-      return {
+      const refusal: DonorMutationResult = {
         ok: false,
         error,
         status: response.status,
-        ...(code ? { code } : {}),
       };
+
+      if (code) {
+        refusal.code = code;
+      }
+
+      return refusal;
     }
 
     return { ok: true };

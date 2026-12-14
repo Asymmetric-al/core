@@ -64,9 +64,9 @@ export function FeaturedUpdateHero({
     );
   }
 
-  if (error || retrying || !post) {
-    const failed = Boolean(error) || retrying;
+  const failed = Boolean(error) || retrying;
 
+  if (failed || !post) {
     return (
       <Card className="h-full">
         <CardContent className="flex h-full items-center justify-center">

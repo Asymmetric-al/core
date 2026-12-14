@@ -477,163 +477,7 @@ function functionBinding(fn) {
 }
 
 function createResolver(sourceCode) {
-  function resolvesToOwnApi(rawNode, depth, seen) {
-    const node = unwrap(rawNode);
-
-    if (!node || depth > MAX_DEPTH || seen.has(node)) {
-      return false;
-    }
-
-    seen.add(node);
-    const next = (child) => resolvesToOwnApi(child, depth + 1, seen);
-
-    switch (node.type) {
-      case "Literal": {
-        return typeof node.value === "string" && OWN_API_PATH.test(node.value);
-      }
-
-      case "TemplateLiteral": {
-        const head = node.quasis[0]?.value.cooked ?? "";
-
-        if (head.length > 0) {
-          return OWN_API_PATH.test(head);
-        }
-
-        if (node.expressions.length === 0) {
-          return false;
-        }
-
-        if (next(node.expressions[0])) {
-          return true;
-        }
-
-        // `${location.origin}/api/…`: the page's own origin, then the path.
-        return (
-          isOrigin(sourceCode, node.expressions[0], depth + 1) &&
-          OWN_API_PATH.test(node.quasis[1]?.value.cooked ?? "")
-        );
-      }
-
-      case "ConditionalExpression": {
-        return next(node.consequent) || next(node.alternate);
-      }
-
-      case "LogicalExpression": {
-        return next(node.left) || next(node.right);
-      }
-
-      case "BinaryExpression": {
-        return (
-          node.operator === "+" &&
-          (next(node.left) ||
-            (isOrigin(sourceCode, node.left, depth + 1) && next(node.right)))
-        );
-      }
-
-      case "NewExpression": {
-        return (
-          node.callee.type === "Identifier" &&
-          node.callee.name === "URL" &&
-          node.arguments.length > 0 &&
-          next(node.arguments[0])
-        );
-      }
-
-      case "CallExpression": {
-        const callee = unwrap(node.callee);
-
-        if (
-          callee.type === "Identifier" &&
-          ["String", "encodeURI"].includes(callee.name)
-        ) {
-          return node.arguments.length > 0 && next(node.arguments[0]);
-        }
-
-        if (
-          callee.type === "MemberExpression" &&
-          ["toString", "concat", "trim"].includes(propertyName(callee))
-        ) {
-          return next(callee.object);
-        }
-
-        // The value a function declared in this module returns (BR5).
-        if (callee.type === "Identifier") {
-          const fn = declaredFunctionOf(sourceCode, callee);
-
-          return Boolean(fn) && returnedExpressions(fn).some(next);
-        }
-
-        return false;
-      }
-
-      case "MemberExpression": {
-        const name = propertyName(node);
-
-        if (["href", "pathname"].includes(name) && next(node.object)) {
-          return true;
-        }
-
-        // A property of an object literal held in this module.
-        if (name === null) {
-          return false;
-        }
-
-        const owner = objectLiteralOf(sourceCode, node.object, depth + 1);
-        const property = owner?.properties.find((p) => keyName(p) === name);
-
-        return Boolean(property) && next(property.value);
-      }
-
-      case "Identifier": {
-        return resolveIdentifier(node, depth, seen);
-      }
-
-      default: {
-        return false;
-      }
-    }
-  }
-
-  function resolveIdentifier(node, depth, seen) {
-    const variable = findVariable(sourceCode.getScope(node), node.name);
-
-    if (!variable) {
-      return false;
-    }
-
-    const next = (child) => resolvesToOwnApi(child, depth + 1, seen);
-
-    for (const def of variable.defs) {
-      if (def.type === "Variable") {
-        if (def.node.init && next(def.node.init)) {
-          return true;
-        }
-
-        const written = variable.references.some(
-          (reference) =>
-            reference.isWrite() &&
-            reference.writeExpr &&
-            reference.writeExpr !== def.node.init &&
-            next(reference.writeExpr),
-        );
-
-        if (written) {
-          return true;
-        }
-      }
-
-      if (
-        def.type === "Parameter" &&
-        resolveParameter(def, node, depth, seen)
-      ) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  function resolveParameter(def, identifier, depth, seen) {
+  function resolveParameter(def, identifier, depth, seen, checkNode) {
     const fn = def.node;
 
     const index = fn.params.findIndex((param) => {
@@ -650,7 +494,7 @@ function createResolver(sourceCode) {
 
     if (
       param.type === "AssignmentPattern" &&
-      resolvesToOwnApi(param.right, depth + 1, seen)
+      checkNode(param.right, depth + 1, seen)
     ) {
       return true;
     }
@@ -674,9 +518,165 @@ function createResolver(sourceCode) {
         call?.type === "CallExpression" &&
         call.callee === reference.identifier &&
         call.arguments.length > index &&
-        resolvesToOwnApi(call.arguments[index], depth + 1, seen)
+        checkNode(call.arguments[index], depth + 1, seen)
       );
     });
+  }
+
+  function resolveIdentifier(node, depth, seen, checkNode) {
+    const variable = findVariable(sourceCode.getScope(node), node.name);
+
+    if (!variable) {
+      return false;
+    }
+
+    const check = (child) => checkNode(child, depth + 1, seen);
+
+    for (const def of variable.defs) {
+      if (def.type === "Variable") {
+        if (def.node.init && check(def.node.init)) {
+          return true;
+        }
+
+        const written = variable.references.some(
+          (reference) =>
+            reference.isWrite() &&
+            reference.writeExpr &&
+            reference.writeExpr !== def.node.init &&
+            check(reference.writeExpr),
+        );
+
+        if (written) {
+          return true;
+        }
+      }
+
+      if (
+        def.type === "Parameter" &&
+        resolveParameter(def, node, depth, seen, checkNode)
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function resolvesToOwnApi(rawNode, depth, seen) {
+    const node = unwrap(rawNode);
+
+    if (!node || depth > MAX_DEPTH || seen.has(node)) {
+      return false;
+    }
+
+    seen.add(node);
+    const check = (child) => resolvesToOwnApi(child, depth + 1, seen);
+
+    switch (node.type) {
+      case "Literal": {
+        return typeof node.value === "string" && OWN_API_PATH.test(node.value);
+      }
+
+      case "TemplateLiteral": {
+        const head = node.quasis[0]?.value.cooked ?? "";
+
+        if (head.length > 0) {
+          return OWN_API_PATH.test(head);
+        }
+
+        if (node.expressions.length === 0) {
+          return false;
+        }
+
+        if (check(node.expressions[0])) {
+          return true;
+        }
+
+        // `${location.origin}/api/…`: the page's own origin, then the path.
+        return (
+          isOrigin(sourceCode, node.expressions[0], depth + 1) &&
+          OWN_API_PATH.test(node.quasis[1]?.value.cooked ?? "")
+        );
+      }
+
+      case "ConditionalExpression": {
+        return check(node.consequent) || check(node.alternate);
+      }
+
+      case "LogicalExpression": {
+        return check(node.left) || check(node.right);
+      }
+
+      case "BinaryExpression": {
+        return (
+          node.operator === "+" &&
+          (check(node.left) ||
+            (isOrigin(sourceCode, node.left, depth + 1) && check(node.right)))
+        );
+      }
+
+      case "NewExpression": {
+        return (
+          node.callee.type === "Identifier" &&
+          node.callee.name === "URL" &&
+          node.arguments.length > 0 &&
+          check(node.arguments[0])
+        );
+      }
+
+      case "CallExpression": {
+        const callee = unwrap(node.callee);
+
+        if (
+          callee.type === "Identifier" &&
+          ["String", "encodeURI"].includes(callee.name)
+        ) {
+          return node.arguments.length > 0 && check(node.arguments[0]);
+        }
+
+        if (
+          callee.type === "MemberExpression" &&
+          ["toString", "concat", "trim"].includes(propertyName(callee))
+        ) {
+          return check(callee.object);
+        }
+
+        // The value a function declared in this module returns (BR5).
+        if (callee.type === "Identifier") {
+          const fn = declaredFunctionOf(sourceCode, callee);
+
+          return Boolean(fn) && returnedExpressions(fn).some(check);
+        }
+
+        return false;
+      }
+
+      case "MemberExpression": {
+        const name = propertyName(node);
+
+        if (["href", "pathname"].includes(name) && check(node.object)) {
+          return true;
+        }
+
+        // A property of an object literal held in this module.
+        if (name === null) {
+          return false;
+        }
+
+        const owner = objectLiteralOf(sourceCode, node.object, depth + 1);
+        const property = owner?.properties.find((p) => keyName(p) === name);
+
+        return Boolean(property) && check(property.value);
+      }
+
+      case "Identifier": {
+        return resolveIdentifier(node, depth, seen, resolvesToOwnApi);
+      }
+
+      default: {
+        return false;
+      }
+    }
   }
 
   return (node) => resolvesToOwnApi(node, 0, new Set());

@@ -102,14 +102,17 @@ export function repeatAge(minutes: number): string {
 }
 
 function printable(text: string): string {
-  return Array.from(text)
-    .filter((ch) => {
-      const code = ch.charCodeAt(0);
+  let result = "";
 
-      return code >= 32 && code !== 127 && (code < 128 || code >= 160);
-    })
-    .join("")
-    .trim();
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+
+    if (code >= 32 && code !== 127 && (code < 128 || code >= 160)) {
+      result += ch;
+    }
+  }
+
+  return result.trim();
 }
 
 export function repeatRecipient(
@@ -125,12 +128,18 @@ export function repeatRecipient(
   return kind === "missionary" ? "this missionary" : "this fund";
 }
 
+export type RepeatPromptWords = {
+  text: string;
+  confirm: string;
+  stop: string;
+};
+
 export function repeatPromptWords(
   prompt: RepeatPrompt,
   recipient: string,
-  money: (cents: number) => string,
-): { text: string; confirm: string; stop: string } {
-  const gift = money(prompt.amountCents);
+  formatAmount: (cents: number) => string,
+): RepeatPromptWords {
+  const gift = formatAmount(prompt.amountCents);
 
   if (prompt.state === "unavailable") {
     return {
@@ -140,7 +149,7 @@ export function repeatPromptWords(
     };
   }
 
-  const earlier = money(prompt.priorAmountCents ?? 0);
+  const earlier = formatAmount(prompt.priorAmountCents ?? 0);
   const when = repeatAge(prompt.minutesAgo ?? 0);
 
   const said =
@@ -238,43 +247,92 @@ export function claimWords(
   return notStoredWords(claim.mayHavePayment);
 }
 
+export type CheckoutJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly CheckoutJsonValue[]
+  | { readonly [key: string]: CheckoutJsonValue };
+
+export type CheckoutJsonRecord = {
+  readonly [key: string]: CheckoutJsonValue;
+};
+
+export function isCheckoutJsonRecord(
+  value: unknown,
+): value is CheckoutJsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isCheckoutRecordValue(
+  value: CheckoutJsonValue,
+): value is CheckoutJsonRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isCheckoutString(value: CheckoutJsonValue): value is string {
+  return typeof value === "string";
+}
+
+export function isCheckoutNumber(value: CheckoutJsonValue): value is number {
+  return typeof value === "number";
+}
+
 export type IntakeRefusal = {
   status: number;
   error: string;
   bucket?: string;
-  retryAfterSeconds?: unknown;
+  retryAfterSeconds?: CheckoutJsonValue;
   minCents?: number;
   maxCents?: number;
   currency?: string;
   guestGivingHost?: string;
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-export function readRefusal(status: number, body: unknown): IntakeRefusal {
-  const fields = isRecord(body) ? body : {};
+export function readRefusal(
+  status: number,
+  body: CheckoutJsonValue,
+): IntakeRefusal {
+  const fields: CheckoutJsonRecord = isCheckoutRecordValue(body) ? body : {};
   const { bucket, minCents, maxCents, currency, guestGivingHost } = fields;
 
-  return {
+  const refusal: IntakeRefusal = {
     status,
-    error: typeof fields.error === "string" ? fields.error : "",
-    ...(typeof bucket === "string" ? { bucket } : {}),
-    ...(typeof guestGivingHost === "string" && guestGivingHost !== ""
-      ? { guestGivingHost }
-      : {}),
-    ...(typeof minCents === "number" ? { minCents } : {}),
-    ...(typeof maxCents === "number" ? { maxCents } : {}),
-    ...(typeof currency === "string" ? { currency } : {}),
-    ...("retryAfterSeconds" in fields
-      ? { retryAfterSeconds: fields.retryAfterSeconds }
-      : {}),
+    error: isCheckoutString(fields.error) ? fields.error : "",
   };
+
+  if (isCheckoutString(bucket)) {
+    refusal.bucket = bucket;
+  }
+
+  if (isCheckoutString(guestGivingHost) && guestGivingHost !== "") {
+    refusal.guestGivingHost = guestGivingHost;
+  }
+
+  if (isCheckoutNumber(minCents)) {
+    refusal.minCents = minCents;
+  }
+
+  if (isCheckoutNumber(maxCents)) {
+    refusal.maxCents = maxCents;
+  }
+
+  if (isCheckoutString(currency)) {
+    refusal.currency = currency;
+  }
+
+  if ("retryAfterSeconds" in fields) {
+    refusal.retryAfterSeconds = fields.retryAfterSeconds;
+  }
+
+  return refusal;
 }
 
-function waitOf(seconds: unknown): string | null {
+function waitOf(seconds: CheckoutJsonValue): string | null {
   if (
-    typeof seconds !== "number" ||
+    !isCheckoutNumber(seconds) ||
     !Number.isInteger(seconds) ||
     seconds < 1 ||
     seconds > 600
@@ -388,9 +446,9 @@ export function intakeRefusalWords(
 
   if (
     error === "amount_out_of_range" &&
-    typeof refusal.minCents === "number" &&
-    typeof refusal.maxCents === "number" &&
-    typeof refusal.currency === "string" &&
+    isCheckoutNumber(refusal.minCents) &&
+    isCheckoutNumber(refusal.maxCents) &&
+    isCheckoutString(refusal.currency) &&
     refusal.currency.length === 3
   ) {
     return amountOutOfRange(

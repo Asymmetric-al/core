@@ -80,6 +80,10 @@ export function mapStripePaymentIntentStatus(
     case "canceled": {
       return "failed";
     }
+
+    default: {
+      return "pending";
+    }
   }
 }
 

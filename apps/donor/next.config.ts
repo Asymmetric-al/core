@@ -42,6 +42,25 @@ const NOT_API_OR_AUTH = "(?!(?:api|auth)(?:/|$))";
 const underPaths = serveUnderPathsNextConfig("donor");
 const underPathsRewrites = serveUnderPathsDonorRewrites(process.env);
 
+type NextHeaderRule = Awaited<
+  ReturnType<NonNullable<NextConfig["headers"]>>
+>[number];
+
+function isNextHeaderRule(value: unknown): value is NextHeaderRule {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "source" in value &&
+    typeof value.source === "string" &&
+    "headers" in value &&
+    Array.isArray(value.headers)
+  );
+}
+
+function isNextHeaderRuleList(value: unknown): value is NextHeaderRule[] {
+  return Array.isArray(value) && value.every(isNextHeaderRule);
+}
+
 const nextConfig: NextConfig & {
   cacheComponents: true;
   partialPrefetching: true;
@@ -133,77 +152,78 @@ const nextConfig: NextConfig & {
   compress: true,
   poweredByHeader: false,
   async headers() {
-    return serveUnderPathsDonorHeaders(
-      [
-        ...securityHeaderRules("donor"),
-        {
-          source: `/(${NOT_API_OR_AUTH}.*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
-          headers: [
-            {
-              key: "Cache-Control",
-              value: "public, max-age=31536000, immutable",
-            },
-          ],
-        },
-        {
-          source: `/(${NOT_API_OR_AUTH}.*[.](?:mjs|js|css))`,
-          headers: [
-            {
-              key: "Cache-Control",
-              value: "public, max-age=31536000, immutable",
-            },
-          ],
-        },
-        {
-          source: `/(${NOT_API_OR_AUTH}.*[.](?:woff|woff2|ttf|otf|eot))`,
-          headers: [
-            {
-              key: "Cache-Control",
-              value: "public, max-age=31536000, immutable",
-            },
-          ],
-        },
-        {
-          source: "/sitemap.xml",
-          headers: [
-            {
-              key: "Cache-Control",
-              value: "public, max-age=86400, stale-while-revalidate=43200",
-            },
-          ],
-        },
-        {
-          source: "/robots.txt",
-          headers: [
-            {
-              key: "Cache-Control",
-              value: "public, max-age=86400, stale-while-revalidate=43200",
-            },
-          ],
-        },
-        {
-          source: "/auth/link/:path*",
-          headers: [
-            {
-              key: "Cache-Control",
-              value: "private, no-store, no-transform, max-age=0",
-            },
-            { key: "CDN-Cache-Control", value: "no-store" },
-            { key: "Vercel-CDN-Cache-Control", value: "no-store" },
-            { key: "Referrer-Policy", value: "no-referrer" },
-          ],
-        },
-      ],
+    const baseHeaders: NextHeaderRule[] = [
+      ...securityHeaderRules("donor"),
+      {
+        source: `/(${NOT_API_OR_AUTH}.*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))`,
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: `/(${NOT_API_OR_AUTH}.*[.](?:mjs|js|css))`,
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: `/(${NOT_API_OR_AUTH}.*[.](?:woff|woff2|ttf|otf|eot))`,
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
+        ],
+      },
+      {
+        source: "/sitemap.xml",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=43200",
+          },
+        ],
+      },
+      {
+        source: "/robots.txt",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=86400, stale-while-revalidate=43200",
+          },
+        ],
+      },
+      {
+        source: "/auth/link/:path*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-store, no-transform, max-age=0",
+          },
+          { key: "CDN-Cache-Control", value: "no-store" },
+          { key: "Vercel-CDN-Cache-Control", value: "no-store" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+    ];
+
+    const configured: unknown = serveUnderPathsDonorHeaders(
+      baseHeaders,
       underPaths.env,
     );
+
+    return isNextHeaderRuleList(configured) ? configured : baseHeaders;
   },
-  ...(underPathsRewrites
-    ? {
-        async rewrites() {
-          return underPathsRewrites;
-        },
-      }
-    : {}),
 };
+
+if (underPathsRewrites) {
+  nextConfig.rewrites = async () => underPathsRewrites;
+}
 
 export default withSentryConfig(nextConfig, buildSentryNextConfigOptions());

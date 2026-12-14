@@ -3,12 +3,12 @@ import type { ResendErrorCode } from "./constants";
 
 import type { DeliverabilityWarning } from "./types";
 
-const TEST_SEND_BLOCKING_WARNING_CODE_MAP: Readonly<
-  Record<string, ResendErrorCode>
-> = {
-  DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED:
+const TEST_SEND_BLOCKING_WARNING_CODE_MAP = new Map<string, ResendErrorCode>([
+  [
+    "DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED",
     RESEND_ERROR_CODES.DEFAULT_FROM_EMAIL_DOMAIN_NOT_VERIFIED,
-};
+  ],
+]);
 
 export function getFirstBlockingDeliverabilityWarning(
   warnings: DeliverabilityWarning[] | undefined,
@@ -21,7 +21,7 @@ export function toTestSendBlockingErrorCode(
 ): ResendErrorCode {
   // Forward-compatible fallback for future blocking warning codes.
   return (
-    TEST_SEND_BLOCKING_WARNING_CODE_MAP[warning.code] ??
+    TEST_SEND_BLOCKING_WARNING_CODE_MAP.get(warning.code) ??
     RESEND_ERROR_CODES.DOMAIN_NOT_AUTHENTICATED
   );
 }

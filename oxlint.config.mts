@@ -1,6 +1,6 @@
 import playwright from "eslint-plugin-playwright";
 import { defineConfig } from "oxlint";
-import type { DummyRule, DummyRuleMap, OxlintOverride } from "oxlint";
+import type { DummyRuleMap, OxlintOverride } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";
@@ -169,7 +169,7 @@ const adaptations: DummyRuleMap = Object.fromEntries(
   adaptationGroups.flatMap((group) => Object.entries(group.rules)),
 );
 
-export const parityOptions: Record<string, DummyRule> = {
+export const parityOptions: DummyRuleMap = {
   "no-unused-vars": [
     "error",
     {
@@ -736,10 +736,17 @@ for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
 
   const key = workspace ?? "*";
 
-  const group = pendingGroups.get(key) ?? {
-    files: [workspace && workspace !== "(root)" ? `${workspace}/**` : source],
-    ...(workspace === "(root)" ? { excludeFiles: ["*/**"] } : {}),
-  };
+  let group = pendingGroups.get(key);
+
+  if (!group) {
+    group = {
+      files: [workspace && workspace !== "(root)" ? `${workspace}/**` : source],
+    };
+
+    if (workspace === "(root)") {
+      group.excludeFiles = ["*/**"];
+    }
+  }
 
   group.rules = { ...group.rules, [configName(rule)]: "off" };
   pendingGroups.set(key, group);

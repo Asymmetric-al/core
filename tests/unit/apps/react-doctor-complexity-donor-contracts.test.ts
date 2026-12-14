@@ -20,7 +20,7 @@ describe("donor high-complexity extraction contracts", () => {
     expect(source).toContain("function PhotoCard(");
     expect(source).toContain("function DetailsCard(");
     expect(source).toContain("function ProfileTab() {");
-    expect(source).toContain("void handleSave();");
+    expect(source).toContain("handleSave().catch(() => undefined);");
 
     const profileTab = source.slice(
       source.indexOf("function ProfileTab() {"),

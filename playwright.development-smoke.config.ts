@@ -1,7 +1,9 @@
-import { resolve } from "node:path";
+import path from "node:path";
 
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestProject } from "@playwright/test";
 
+import { repositoryRoot } from "./playwright.root-dir.cjs";
 import { assertSmokeArtifactDirectories } from "./tests/e2e/development-smoke/safe-reporter";
 
 /**
@@ -32,7 +34,7 @@ const SURFACE_ENV_KEYS: Record<SurfaceKey, { base: string; secret: string }> = {
 function readEnv(name: string): string | undefined {
   const value = process.env[name]?.trim();
 
-  return value ? value : undefined;
+  return value || undefined;
 }
 
 export function buildVercelProtectionHeaders(
@@ -56,22 +58,30 @@ function surfaceProject(name: `development-${SurfaceKey}`, key: SurfaceKey) {
     readEnv(SURFACE_ENV_KEYS[key].secret),
   );
 
+  const use: NonNullable<PlaywrightTestProject["use"]> = {
+    ...devices["Desktop Chrome"],
+  };
+
+  if (baseURL) {
+    use.baseURL = baseURL;
+  }
+
+  if (extraHTTPHeaders) {
+    use.extraHTTPHeaders = extraHTTPHeaders;
+  }
+
   return {
     name,
     testMatch: [`**/${key}.*.spec.ts`],
-    use: {
-      ...devices["Desktop Chrome"],
-      ...(baseURL ? { baseURL } : {}),
-      ...(extraHTTPHeaders ? { extraHTTPHeaders } : {}),
-    },
+    use,
   };
 }
 
-const requestedReportDirectory = resolve(
+const requestedReportDirectory = path.resolve(
   readEnv("PLAYWRIGHT_REPORT_DIR") ?? "playwright-report/development-smoke",
 );
 
-const requestedOutputDirectory = resolve(
+const requestedOutputDirectory = path.resolve(
   readEnv("PLAYWRIGHT_OUTPUT_DIR") ?? "test-results",
 );
 
@@ -96,7 +106,10 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [
     [
-      resolve(__dirname, "tests/e2e/development-smoke/safe-reporter.ts"),
+      path.resolve(
+        repositoryRoot,
+        "tests/e2e/development-smoke/safe-reporter.ts",
+      ),
       { outputFolder: reportDirectory },
     ],
   ],

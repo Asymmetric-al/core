@@ -112,7 +112,7 @@ export function buildMissionaryDashboardView(
 
   const updates: DashboardUpdateView[] = (snapshot?.ministryUpdates ?? []).map(
     (update) => ({
-      id: String(update.id),
+      id: update.id,
       title: update.title,
       content: update.excerpt,
       createdAt: update.createdAt,
@@ -125,7 +125,7 @@ export function buildMissionaryDashboardView(
         ? []
         : [
             {
-              id: String(task.id),
+              id: task.id,
               title: task.title,
               priority: task.priority ?? "none",
               dueDate: task.due_date ?? null,

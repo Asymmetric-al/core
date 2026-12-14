@@ -510,6 +510,56 @@ function TaskDescriptionField({ form }: { form: MissionaryTaskFormApi }) {
   );
 }
 
+function taskSaveLabel(isSubmitting: boolean, isEditing: boolean) {
+  if (isSubmitting) {
+    return isEditing ? "Updating task…" : "Creating task…";
+  }
+
+  return isEditing ? "Update Task" : "Create Task";
+}
+
+function TaskSaveButton({
+  canSubmit,
+  isSubmitting,
+  isEditing,
+  formRef,
+}: {
+  canSubmit: boolean;
+  isSubmitting: boolean;
+  isEditing: boolean;
+  formRef: React.RefObject<HTMLFormElement | null>;
+}) {
+  const disabled = !canSubmit || isSubmitting;
+
+  const saveRef = useParkedSubmit({
+    formRef,
+    disabled,
+    pending: isSubmitting,
+  });
+
+  return (
+    <Button
+      ref={saveRef}
+      disabled={disabled}
+      type="submit"
+      aria-busy={isSubmitting || undefined}
+    >
+      {isSubmitting ? (
+        <Loader2 aria-hidden className="size-4 animate-spin" />
+      ) : null}
+      {taskSaveLabel(isSubmitting, isEditing)}
+    </Button>
+  );
+}
+
+function logPartnersFetchError(cause: unknown) {
+  console.error("Error fetching partners:", cause);
+}
+
+function logTaskSubmitError(cause: unknown) {
+  console.error("Error submitting task form:", cause);
+}
+
 export function TaskDialog({
   task,
   defaultDonorId,
@@ -575,38 +625,40 @@ export function TaskDialog({
   });
 
   const wantsPartners =
-    open === true && Boolean(profile?.id) && partnersRead === "pending";
+    open && Boolean(profile?.id) && partnersRead === "pending";
 
   React.useEffect(() => {
-    if (!wantsPartners) {
-      return;
-    }
-
     const controller = new AbortController();
-    void listMissionaryTaskPartners(controller.signal).then(
-      (partners) => {
-        if (controller.signal.aborted) {
-          return;
+
+    if (wantsPartners) {
+      const loadPartners = async () => {
+        try {
+          const partners = await listMissionaryTaskPartners(controller.signal);
+
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          setDonors(partners);
+          setPartnersRead("loaded");
+        } catch (error: unknown) {
+          if (controller.signal.aborted) {
+            return;
+          }
+
+          if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
+            notSetUpRef.current();
+
+            return;
+          }
+
+          console.error("Error fetching partners:", error);
+          setPartnersRead("failed");
         }
+      };
 
-        setDonors(partners);
-        setPartnersRead("loaded");
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
-          notSetUpRef.current();
-
-          return;
-        }
-
-        console.error("Error fetching partners:", error);
-        setPartnersRead("failed");
-      },
-    );
+      loadPartners().catch(logPartnersFetchError);
+    }
 
     return () => controller.abort();
   }, [wantsPartners]);
@@ -657,7 +709,7 @@ export function TaskDialog({
           onSubmit={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            form.handleSubmit();
+            form.handleSubmit().catch(logTaskSubmitError);
           }}
         >
           <FieldGroup>
@@ -730,45 +782,5 @@ export function TaskDialog({
         </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function TaskSaveButton({
-  canSubmit,
-  isSubmitting,
-  isEditing,
-  formRef,
-}: {
-  canSubmit: boolean;
-  isSubmitting: boolean;
-  isEditing: boolean;
-  formRef: React.RefObject<HTMLFormElement | null>;
-}) {
-  const disabled = !canSubmit || isSubmitting;
-
-  const saveRef = useParkedSubmit({
-    formRef,
-    disabled,
-    pending: isSubmitting,
-  });
-
-  return (
-    <Button
-      ref={saveRef}
-      disabled={disabled}
-      type="submit"
-      aria-busy={isSubmitting || undefined}
-    >
-      {isSubmitting ? (
-        <Loader2 aria-hidden className="size-4 animate-spin" />
-      ) : null}
-      {isSubmitting
-        ? isEditing
-          ? "Updating task…"
-          : "Creating task…"
-        : isEditing
-          ? "Update Task"
-          : "Create Task"}
-    </Button>
   );
 }

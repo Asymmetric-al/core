@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
 
-import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { defineConfig, devices } from "@playwright/test";
+import type { PlaywrightTestConfig } from "@playwright/test";
+
+import { repositoryRoot } from "./playwright.root-dir.cjs";
+import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 
 import {
   JOURNEY_PUBLISHABLE_KEY,
@@ -14,7 +17,11 @@ const BUILD_AND_START_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 1_200_000,
 );
 
-const releaseEnv: Record<string, string | undefined> = {
+type PlaywrightWebServerEnv = NonNullable<
+  Extract<PlaywrightTestConfig["webServer"], { command: string }>["env"]
+>;
+
+const releaseEnv: NodeJS.ProcessEnv = {
   ...process.env,
   E2E_AUTH_BYPASS: "false",
   SKIP_ENV_VALIDATION: undefined,
@@ -46,7 +53,7 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [
     ["list"],
-    ...failureSummaryReporters(__dirname).map((file): [string] => [file]),
+    ...failureSummaryReporters(repositoryRoot).map((file): [string] => [file]),
   ],
   use: {
     trace: "off",
@@ -58,7 +65,7 @@ export default defineConfig({
   webServer: {
     command: `bun run --cwd apps/donor build && node tests/e2e/helpers/stage-optimizer-image.mjs && bun run --cwd apps/donor start -- --port ${PUBLIC_RELEASE_PORT}`,
     url: `http://127.0.0.1:${PUBLIC_RELEASE_PORT}/api/playwright-ready`,
-    env: releaseEnv as Record<string, string>,
+    env: releaseEnv as PlaywrightWebServerEnv,
     reuseExistingServer: shouldReuseExistingServer(process.env),
     timeout: BUILD_AND_START_TIMEOUT_MS,
   },

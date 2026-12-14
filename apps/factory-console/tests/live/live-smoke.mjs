@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 import { chromium } from "@playwright/test";
 
 const origin = process.env.CONSOLE_LIVE_ORIGIN ?? "http://127.0.0.1:39342";
@@ -89,11 +89,11 @@ for (const viewport of [
     );
 
     const panelText = (
-      await page
+      (await page
         .getByRole("tabpanel")
         .first()
-        .innerText()
-        .catch(() => "")
+        .textContent()
+        .catch(() => "")) ?? ""
     )
       .replaceAll(/\s+/g, " ")
       .slice(0, 400);
@@ -121,7 +121,12 @@ for (const viewport of [
 
 // The unauthenticated boundary must refuse.
 const bounded = (promise, ms) =>
-  Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+  Promise.race([
+    promise,
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
+  ]);
 
 const anonymous = await browser.newContext();
 

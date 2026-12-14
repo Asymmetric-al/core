@@ -1,4 +1,17 @@
-function serializeJsonLd(value: unknown): string {
+interface BreadcrumbListItemJsonLd {
+  "@type": "ListItem";
+  position: number;
+  name: string;
+  item: string;
+}
+
+interface BreadcrumbListJsonLd {
+  "@context": "https://schema.org";
+  "@type": "BreadcrumbList";
+  itemListElement: BreadcrumbListItemJsonLd[];
+}
+
+function serializeJsonLd(value: BreadcrumbListJsonLd): string {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
@@ -13,7 +26,7 @@ interface BreadcrumbJsonLdProps {
 export function BreadcrumbJsonLd({ origin, items }: BreadcrumbJsonLdProps) {
   const baseOrigin = origin.replace(/\/+$/, "");
 
-  const jsonLd = {
+  const jsonLd: BreadcrumbListJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: items.map((item, index) => ({

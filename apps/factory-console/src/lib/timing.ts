@@ -20,13 +20,13 @@ function time(value: string | null | undefined): number | null {
 /** Merge overlapping spans; zero-length and malformed spans are dropped. */
 export function union(spans: readonly Span[]): Span[] {
   const sorted = spans
-    .filter(
-      (span) =>
-        Number.isFinite(span.start) &&
-        Number.isFinite(span.end) &&
-        span.end > span.start,
+    .flatMap((span) =>
+      Number.isFinite(span.start) &&
+      Number.isFinite(span.end) &&
+      span.end > span.start
+        ? [{ ...span }]
+        : [],
     )
-    .map((span) => ({ ...span }))
     .sort((left, right) => left.start - right.start);
 
   const merged: Span[] = [];
@@ -136,29 +136,29 @@ type LifecycleEvent = {
   created_at: string;
 };
 
-const CLOSES_NODE: Record<string, string> = {
-  node_completed: "completed",
-  node_failed: "failed",
-  node_skipped: "skipped",
-  node_skipped_prior_success: "skipped",
-};
+const CLOSES_NODE = new Map([
+  ["node_completed", "completed"],
+  ["node_failed", "failed"],
+  ["node_skipped", "skipped"],
+  ["node_skipped_prior_success", "skipped"],
+]);
 
-const OPENS_WAIT: Record<string, string> = {
-  wait_started: "wait",
-  approval_requested: "approval",
-  quota_resume_scheduled: "quota",
-};
+const OPENS_WAIT = new Map([
+  ["wait_started", "wait"],
+  ["approval_requested", "approval"],
+  ["quota_resume_scheduled", "quota"],
+]);
 
-const CLOSES_WAIT: Record<string, string> = {
-  wait_completed: "wait",
-  wait_expired: "wait",
-  wait_answered: "wait",
-  wait_signaled: "wait",
-  approval_received: "approval",
-  quota_resume_triggered: "quota",
-  quota_resume_exhausted: "quota",
-  quota_resume_skipped: "quota",
-};
+const CLOSES_WAIT = new Map([
+  ["wait_completed", "wait"],
+  ["wait_expired", "wait"],
+  ["wait_answered", "wait"],
+  ["wait_signaled", "wait"],
+  ["approval_received", "approval"],
+  ["quota_resume_triggered", "quota"],
+  ["quota_resume_exhausted", "quota"],
+  ["quota_resume_skipped", "quota"],
+]);
 
 const ENDS_RUN = new Set(["workflow_completed", "workflow_cancelled"]);
 const RECORD_LIMIT = 400;
@@ -177,9 +177,12 @@ export function runIntervals(
   run: { status: string; completedAt: string | null },
 ): RunIntervals {
   const ordered = events
-    .map((event, index) => ({ event, index, at: time(event.created_at) }))
-    .filter((entry) => entry.at !== null)
-    .sort((left, right) => left.at! - right.at! || left.index - right.index);
+    .flatMap((event, index) => {
+      const at = time(event.created_at);
+
+      return at === null ? [] : [{ event, index, at }];
+    })
+    .sort((left, right) => left.at - right.at || left.index - right.index);
 
   const attempts: NodeAttempt[] = [];
   const waits: RunWait[] = [];
@@ -187,7 +190,7 @@ export function runIntervals(
   const open = new Map<string, NodeAttempt>();
   const suspended = new Map<string, RunWait>();
   let failed: RunWait | null = null;
-  let last: string | null = null;
+  let last: { stamp: string; at: number } | null = null;
 
   const closeSuspensions = (stamp: string) => {
     for (const wait of suspended.values()) {
@@ -205,29 +208,30 @@ export function runIntervals(
     open.clear();
 
     for (const wait of waits) {
-      if (wait.end === null) {
-        wait.end = stamp;
-      }
+      wait.end ??= stamp;
     }
 
     suspended.clear();
     failed = null;
   };
 
-  for (const { event } of ordered) {
+  for (const { event, at } of ordered) {
     const type = event.event_type;
     const step = event.step_name;
     const stamp = event.created_at;
+    const closes = CLOSES_NODE.get(type);
+    const opens = OPENS_WAIT.get(type);
+    const settles = CLOSES_WAIT.get(type);
 
     if (type === "workflow_resumed") {
       if (failed) {
         failed.end = stamp;
         failed = null;
-      } else if (last && time(last)! < time(stamp)!) {
-        gaps.push({ start: last, end: stamp, reason: RESUMED_UNKNOWN });
+      } else if (last && last.at < at) {
+        gaps.push({ start: last.stamp, end: stamp, reason: RESUMED_UNKNOWN });
 
         for (const attempt of open.values()) {
-          attempt.end = last;
+          attempt.end = last.stamp;
           attempt.outcome = "interrupted";
         }
 
@@ -281,12 +285,12 @@ export function runIntervals(
 
       attempts.push(attempt);
       open.set(step, attempt);
-    } else if (CLOSES_NODE[type] && step) {
+    } else if (closes && step) {
       const attempt = open.get(step);
 
       if (attempt) {
         attempt.end = stamp;
-        attempt.outcome = CLOSES_NODE[type];
+        attempt.outcome = closes;
         open.delete(step);
       }
 
@@ -310,10 +314,10 @@ export function runIntervals(
         waits.push(wait);
         suspended.set(step, wait);
       }
-    } else if (OPENS_WAIT[type]) {
-      waits.push({ kind: OPENS_WAIT[type], start: stamp, end: null });
-    } else if (CLOSES_WAIT[type]) {
-      const kind = CLOSES_WAIT[type];
+    } else if (opens) {
+      waits.push({ kind: opens, start: stamp, end: null });
+    } else if (settles) {
+      const kind = settles;
 
       const wait = [...waits]
         .reverse()
@@ -324,7 +328,7 @@ export function runIntervals(
       }
     }
 
-    last = stamp;
+    last = { stamp, at };
   }
 
   const terminal = ["completed", "failed", "cancelled"].includes(run.status);
@@ -346,7 +350,7 @@ export function runIntervals(
     last &&
     !waits.some((wait) => wait.end === null)
   ) {
-    waits.push({ kind: "paused", start: last, end: null });
+    waits.push({ kind: "paused", start: last.stamp, end: null });
   }
 
   const truncated =
@@ -625,6 +629,24 @@ function attemptOf(entry: RoundSpans | undefined): IssueTiming["attempt"] {
   };
 }
 
+function waitingReason(missing: number[], wall: Span | null) {
+  if (missing.length > 0) {
+    return `${listRounds(missing)} no recorded start, so waiting time cannot be measured.`;
+  }
+
+  return wall ? null : "The issue's admission time is not recorded.";
+}
+
+function checksReason(observed: boolean, githubIncomplete: boolean) {
+  if (!observed) {
+    return "No engine records were read for this issue's rounds.";
+  }
+
+  return githubIncomplete
+    ? "A feedback round or the round before it has no recorded start or end."
+    : null;
+}
+
 /**
  * Timing for one issue from its rounds. Wall time runs from admission to the
  * terminal record (or now). Running is time inside a round that is not a
@@ -634,7 +656,7 @@ function attemptOf(entry: RoundSpans | undefined): IssueTiming["attempt"] {
  */
 export function issueTiming({
   assignedAt,
-  finishedAt,
+  finishedAt: finished,
   rounds,
   now,
 }: {
@@ -652,7 +674,7 @@ export function issueTiming({
   const wallStart =
     time(assignedAt) ?? (starts.length ? Math.min(...starts) : null);
 
-  const wallEnd = finishedAt ? time(finishedAt) : now;
+  const wallEnd = finished ? time(finished) : now;
 
   const wall =
     wallStart !== null && wallEnd !== null && wallEnd >= wallStart
@@ -703,17 +725,21 @@ export function issueTiming({
   });
 
   const current =
-    [...entries]
-      .filter((entry) => entry.trace.endedAt === null && entry.span)
-      .sort((left, right) => right.span!.start - left.span!.start)[0] ??
-    entries.at(-1);
+    entries
+      .flatMap((entry) =>
+        entry.trace.endedAt === null && entry.span !== null
+          ? [{ entry, start: entry.span.start }]
+          : [],
+      )
+      .sort((left, right) => right.start - left.start)
+      .at(0)?.entry ?? entries.at(-1);
 
   return {
     wall: {
       ms: wall ? wall.end - wall.start : null,
       startedAt: wall ? new Date(wall.start).toISOString() : null,
-      endedAt: finishedAt && wall ? new Date(wall.end).toISOString() : null,
-      open: !finishedAt,
+      endedAt: finished && wall ? new Date(wall.end).toISOString() : null,
+      open: !finished,
     },
     attempt: attemptOf(current),
     running: { ms: running, complete: missing.length === 0 },
@@ -721,11 +747,7 @@ export function issueTiming({
       ms: between === null ? null : between + inRoundWait,
       betweenRoundsMs: between,
       inRoundMs: inRoundWait,
-      reason: missing.length
-        ? `${listRounds(missing)} no recorded start, so waiting time cannot be measured.`
-        : wall
-          ? null
-          : "The issue's admission time is not recorded.",
+      reason: waitingReason(missing, wall),
     },
     uncertain: {
       ms: uncertain,
@@ -742,11 +764,7 @@ export function issueTiming({
           )
         : null,
       githubWaitMs: githubIncomplete ? null : githubWait,
-      reason: observedRounds.length
-        ? githubIncomplete
-          ? "A feedback round or the round before it has no recorded start or end."
-          : null
-        : "No engine records were read for this issue's rounds.",
+      reason: checksReason(observedRounds.length > 0, githubIncomplete),
     },
     roles: roleTotals(entries.flatMap((entry) => entry.attempts)),
     rounds: entries.map((entry) => ({

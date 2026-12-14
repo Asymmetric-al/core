@@ -89,7 +89,7 @@ const CONTRIBUTION_ACTION_POLICY: Record<
   },
   donor_relink: {
     directCapability: "contributions.apply_corrections",
-    approvalRequestable: true,
+    approvalRequestable: false,
     providerGranular: false,
   },
   amount_correction: {

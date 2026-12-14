@@ -100,7 +100,7 @@ export function libpqQueryEntries(databaseUrl) {
         throw new Error("a query parameter has no key/value separator");
       }
 
-      if (pair.indexOf("=", equals + 1) !== -1) {
+      if (pair.includes("=", equals + 1)) {
         throw new Error("a query parameter has a second key/value separator");
       }
 
@@ -179,6 +179,105 @@ export const DATABASE_URL_QUERY_ENV = Object.freeze({
   options: "PGOPTIONS",
 });
 
+/** Hostnames, as `new URL(...).hostname` reports them for a Postgres URL, that name this machine. */
+export const LOOPBACK_DATABASE_HOSTS = Object.freeze([
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+]);
+
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * Why libpq would read a Postgres URL as another target than WHATWG `URL`
+ * does, or null when both read it alike (PR #2714 review, H11). WHATWG
+ * parsing alone is not enough: `URL` ends the authority at the first `/`, `?`
+ * or `#` and takes the last `@` before it as the end of the login, while libpq
+ * (`conninfo_uri_parse_options` in fe-connect.c) takes the first `@` before
+ * the first `/` and knows no fragment. So `postgres://localhost?x=@elsewhere/db`
+ * is localhost to `URL` and `elsewhere` to psql 17, and so is the same URL
+ * with `#` for `?`. Both read a URL alike only when the authority holds at
+ * most one `@` and is followed by `/` or nothing, and no `@` or `#` comes
+ * after it.
+ */
+export function libpqUrlMismatch(databaseUrl) {
+  const raw = String(databaseUrl);
+  const match = /^postgres(?:ql)?:\/\/([^/?#]*)([\s\S]*)$/i.exec(raw);
+
+  if (!match) {
+    return "it is not a postgres:// or postgresql:// URL";
+  }
+
+  const [, authority, rest] = match;
+
+  if (raw.includes("#")) {
+    return "it has a fragment";
+  }
+
+  if (rest !== "" && !rest.startsWith("/")) {
+    return "something other than / follows the host and port";
+  }
+
+  if ((authority.match(/@/g) ?? []).length > 1) {
+    return "its login part holds more than one @";
+  }
+
+  if (rest.includes("@")) {
+    return "an @ follows the host";
+  }
+
+  return null;
+}
+
+/**
+ * Why a Postgres address's host may not be used, or null (review L1): it is
+ * one of the exact loopback forms, or lower-case labels of letters, digits
+ * and hyphens joined by dots. WHATWG URL keeps a comma, a percent-escape and
+ * upper case in a postgres:// host, and libpq reads a comma as a list of
+ * hosts and a leading slash as a socket directory: so
+ * evil.example,aws-0-us-east-1.pooler.supabase.com passed a suffix check while
+ * libpq tried evil.example first.
+ */
+export function databaseUrlHostProblem(databaseUrl) {
+  let url;
+
+  try {
+    url = databaseUrl instanceof URL ? databaseUrl : new URL(databaseUrl);
+  } catch {
+    return "it is not a URL";
+  }
+
+  const host = url.hostname;
+
+  if (LOOPBACK_DATABASE_HOSTS.includes(host)) {
+    return null;
+  }
+
+  if (host === "") {
+    return "it names no host";
+  }
+
+  if (/[,%/\\]/.test(host)) {
+    return "its host holds a comma, a percent sign or a slash";
+  }
+
+  if (host !== host.toLowerCase()) {
+    return "its host is not lower case";
+  }
+
+  const labels = host.split(".");
+
+  if (labels.some((label) => label === "")) {
+    return "its host has an empty label";
+  }
+
+  if (!labels.every((label) => HOST_LABEL.test(label))) {
+    return "its host is not letters, digits and hyphens joined by dots";
+  }
+
+  return null;
+}
+
 /**
  * Why a Postgres address may not be used, or null: the one check that every
  * builder and every target check calls and refuses on (review L2). In turn:
@@ -233,47 +332,6 @@ export function databaseUrlRoutingOverrides(databaseUrl) {
   const url = databaseUrl instanceof URL ? databaseUrl : new URL(databaseUrl);
 
   return DATABASE_URL_ROUTING_KEYS.filter((key) => url.searchParams.has(key));
-}
-
-/**
- * Why libpq would read a Postgres URL as another target than WHATWG `URL`
- * does, or null when both read it alike (PR #2714 review, H11). WHATWG
- * parsing alone is not enough: `URL` ends the authority at the first `/`, `?`
- * or `#` and takes the last `@` before it as the end of the login, while libpq
- * (`conninfo_uri_parse_options` in fe-connect.c) takes the first `@` before
- * the first `/` and knows no fragment. So `postgres://localhost?x=@elsewhere/db`
- * is localhost to `URL` and `elsewhere` to psql 17, and so is the same URL
- * with `#` for `?`. Both read a URL alike only when the authority holds at
- * most one `@` and is followed by `/` or nothing, and no `@` or `#` comes
- * after it.
- */
-export function libpqUrlMismatch(databaseUrl) {
-  const raw = String(databaseUrl);
-  const match = /^postgres(?:ql)?:\/\/([^/?#]*)([\s\S]*)$/i.exec(raw);
-
-  if (!match) {
-    return "it is not a postgres:// or postgresql:// URL";
-  }
-
-  const [, authority, rest] = match;
-
-  if (raw.includes("#")) {
-    return "it has a fragment";
-  }
-
-  if (rest !== "" && !rest.startsWith("/")) {
-    return "something other than / follows the host and port";
-  }
-
-  if ((authority.match(/@/g) ?? []).length > 1) {
-    return "its login part holds more than one @";
-  }
-
-  if (rest.includes("@")) {
-    return "an @ follows the host";
-  }
-
-  return null;
 }
 
 /**
@@ -347,64 +405,6 @@ export function keptAmbientLibpqEnv(
     ),
   );
 }
-
-const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
-/**
- * Why a Postgres address's host may not be used, or null (review L1): it is
- * one of the exact loopback forms, or lower-case labels of letters, digits
- * and hyphens joined by dots. WHATWG URL keeps a comma, a percent-escape and
- * upper case in a postgres:// host, and libpq reads a comma as a list of
- * hosts and a leading slash as a socket directory: so
- * evil.example,aws-0-us-east-1.pooler.supabase.com passed a suffix check while
- * libpq tried evil.example first.
- */
-export function databaseUrlHostProblem(databaseUrl) {
-  let url;
-
-  try {
-    url = databaseUrl instanceof URL ? databaseUrl : new URL(databaseUrl);
-  } catch {
-    return "it is not a URL";
-  }
-
-  const host = url.hostname;
-
-  if (LOOPBACK_DATABASE_HOSTS.includes(host)) {
-    return null;
-  }
-
-  if (host === "") {
-    return "it names no host";
-  }
-
-  if (/[,%/\\]/.test(host)) {
-    return "its host holds a comma, a percent sign or a slash";
-  }
-
-  if (host !== host.toLowerCase()) {
-    return "its host is not lower case";
-  }
-
-  const labels = host.split(".");
-
-  if (labels.some((label) => label === "")) {
-    return "its host has an empty label";
-  }
-
-  if (!labels.every((label) => HOST_LABEL.test(label))) {
-    return "its host is not letters, digits and hyphens joined by dots";
-  }
-
-  return null;
-}
-
-/** Hostnames, as `new URL(...).hostname` reports them for a Postgres URL, that name this machine. */
-export const LOOPBACK_DATABASE_HOSTS = Object.freeze([
-  "127.0.0.1",
-  "localhost",
-  "[::1]",
-]);
 
 /**
  * Whether `databaseUrl` names a database on this machine: a postgres:// or

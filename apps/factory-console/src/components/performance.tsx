@@ -32,212 +32,9 @@ import { duration } from "../lib/contracts";
 import type { Delivery, PerformanceView, Statistic } from "../lib/performance";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table/tanstack";
 
-export function Performance({ active }: { active: boolean }) {
-  const { scope, paused, now } = useConsole();
-  const read = usePerformance(scope, { paused, active });
-  const view = read.data ?? null;
-
-  // Measured on the browser clock from when this read arrived.
-  const stale = Boolean(
-    view && now && now - read.dataUpdatedAt > 2 * PERFORMANCE_REFRESH_MS,
-  );
-
-  return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {stale && !read.isError ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <p className="text-sm text-muted-foreground">
-            This observation is stale; refresh before relying on it.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={read.isFetching}
-            onClick={() => void read.refetch()}
-          >
-            <RefreshCw aria-hidden="true" />
-            Refresh performance
-          </Button>
-        </div>
-      ) : null}
-      {read.isError ? (
-        <ErrorNote>
-          <p className="font-medium">Performance could not be read</p>
-          <p>{failureText(read.error)}</p>
-          {view ? (
-            <p className="text-xs">
-              Showing the last observation, from{" "}
-              <When value={view.observedAt} />.
-            </p>
-          ) : null}
-          <div className="mt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={read.isFetching}
-              onClick={() => void read.refetch()}
-            >
-              <RotateCcw aria-hidden="true" />
-              Retry
-            </Button>
-          </div>
-        </ErrorNote>
-      ) : null}
-      {view ? (
-        <PerformanceBody view={view} />
-      ) : read.isPending && read.fetchStatus !== "idle" ? (
-        <LoadingRows label="Loading performance…" rows={6} />
-      ) : read.isError ? null : (
-        <Unavailable>Performance has not been read yet.</Unavailable>
-      )}
-    </div>
-  );
-}
-
-function PerformanceBody({
-  view,
-}: {
-  view: PerformanceView & { malformed: { name: string; reason: string }[] };
-}) {
-  return (
-    <>
-      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
-        <Panel
-          title="Verified deliveries"
-          description={
-            <>
-              A delivery is verified only when the published head carries CLEAR
-              reviews from Micaiah and Luke and a PASS final acceptance for the
-              current acceptance revision. Observed{" "}
-              <When value={view.observedAt} /> (<Ago value={view.observedAt} />
-              ).
-            </>
-          }
-        >
-          <Facts>
-            <Fact term="Delivered">{view.totals.delivered}</Fact>
-            <Fact term="Verified">{view.totals.verified}</Fact>
-            <Fact term="Not verified">{view.totals.unverified}</Fact>
-            <Fact term="Blocked now">{view.totals.blocked}</Fact>
-          </Facts>
-          {view.malformed.length ? (
-            <ErrorNote>
-              <p className="font-medium">
-                {view.malformed.length} work{" "}
-                {view.malformed.length === 1 ? "item" : "items"} could not be
-                read and {view.malformed.length === 1 ? "is" : "are"} left out
-              </p>
-            </ErrorNote>
-          ) : null}
-        </Panel>
-        <Panel
-          title="Cycle and waiting time"
-          description={`Comparable verified deliveries only. With fewer than ${view.minSample}, there is not enough history to estimate and nothing is shown.`}
-        >
-          <Facts>
-            <Fact term="Cycle to PR ready">
-              <StatisticText value={view.cycle.PR_READY} min={view.minSample} />
-            </Fact>
-            <Fact term="Cycle to merged">
-              <StatisticText value={view.cycle.MERGED} min={view.minSample} />
-            </Fact>
-            <Fact term="Waiting between rounds">
-              {view.wait.unavailable ? (
-                <span>Unavailable: {view.wait.unavailable}</span>
-              ) : (
-                <StatisticText value={view.wait} min={view.minSample} />
-              )}
-            </Fact>
-            <Fact term="Rework">
-              {view.rework.enough && view.rework.share !== null ? (
-                <>
-                  {view.rework.reworked} of {view.rework.n} verified deliveries
-                  ({Math.round(view.rework.share * 100)}%) needed a repair,
-                  acceptance correction or review-only round.
-                </>
-              ) : (
-                <>
-                  Not enough history: {view.rework.n} of {view.minSample}{" "}
-                  verified deliveries ({view.rework.reworked} needed a repair
-                  round).
-                </>
-              )}
-            </Fact>
-          </Facts>
-          <p className="text-xs text-muted-foreground">
-            Cycle runs from admission to the recorded outcome. Time inside a
-            round (running, waiting on quota or checks) is shown per issue in
-            its sheet from the engine&apos;s lifecycle records; it is not
-            aggregated across issues here.
-          </p>
-        </Panel>
-      </div>
-      <Panel
-        title="By owner"
-        description="A modest comparison of verified deliveries per owner alias, ordered by verified deliveries. It is never ranked by lines changed, tokens or any invented score."
-      >
-        {view.owners.length ? (
-          <ItemGroup
-            aria-label="Owners by verified deliveries"
-            className="gap-3"
-          >
-            {view.owners.map((owner) => (
-              <Item key={owner.owner} variant="outline" size="sm">
-                <ItemContent className="min-w-0">
-                  <ItemTitle>
-                    <span className="min-w-0 break-all">{owner.owner}</span>
-                  </ItemTitle>
-                  <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-                    <div>
-                      <dt className="text-muted-foreground">Verified</dt>
-                      <dd>
-                        {owner.verified} of {owner.delivered} delivered
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-muted-foreground">Median cycle</dt>
-                      <dd>
-                        {owner.medianCycleMs === null
-                          ? `Not enough history (${owner.verified} of ${view.minSample})`
-                          : duration(owner.medianCycleMs)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">Needed rework</dt>
-                      <dd>{owner.reworked}</dd>
-                    </div>
-                  </dl>
-                </ItemContent>
-              </Item>
-            ))}
-          </ItemGroup>
-        ) : (
-          <EmptyNote>No delivery is recorded yet.</EmptyNote>
-        )}
-      </Panel>
-      <Panel
-        title="Deliveries"
-        description="Every PR-ready or merged work item, newest first. Open one to see its rounds, evidence and timing."
-      >
-        {view.deliveries.length ? (
-          <DataTableResponsive
-            columns={DELIVERY_COLUMNS}
-            data={view.deliveries}
-            getRowId={(row) => String(row.issue)}
-            config={DELIVERY_TABLE}
-            mobileCardConfig={DELIVERY_CARD}
-            emptyState={<EmptyNote>No delivery matches.</EmptyNote>}
-          />
-        ) : (
-          <EmptyNote>
-            No issue has reached PR ready or merged yet, so there is nothing to
-            measure.
-          </EmptyNote>
-        )}
-      </Panel>
-    </>
-  );
-}
+type PerformanceRead = PerformanceView & {
+  malformed: { name: string; reason: string }[];
+};
 
 function StatisticText({ value, min }: { value: Statistic; min: number }) {
   if (!value.enough || value.median === null) {
@@ -379,12 +176,6 @@ const DELIVERY_TABLE = {
   defaultViewMode: "table" as const,
 };
 
-const DELIVERY_CARD = {
-  renderCard: (row: { original: Delivery }) => (
-    <DeliveryCard row={row.original} />
-  ),
-};
-
 function DeliveryCard({ row }: { row: Delivery }) {
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 text-sm">
@@ -410,6 +201,239 @@ function DeliveryCard({ row }: { row: Delivery }) {
       {row.pr ? (
         <ExternalLink href={row.pr.url}>PR #{row.pr.number}</ExternalLink>
       ) : null}
+    </div>
+  );
+}
+
+const DELIVERY_CARD = {
+  renderCard: (row: { original: Delivery }) => (
+    <DeliveryCard row={row.original} />
+  ),
+};
+
+function PerformanceBody({ view }: { view: PerformanceRead }) {
+  return (
+    <>
+      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-2">
+        <Panel
+          title="Verified deliveries"
+          description={
+            <>
+              A delivery is verified only when the published head carries CLEAR
+              reviews from Micaiah and Luke and a PASS final acceptance for the
+              current acceptance revision. Observed{" "}
+              <When value={view.observedAt} /> (<Ago value={view.observedAt} />
+              ).
+            </>
+          }
+        >
+          <Facts>
+            <Fact term="Delivered">{view.totals.delivered}</Fact>
+            <Fact term="Verified">{view.totals.verified}</Fact>
+            <Fact term="Not verified">{view.totals.unverified}</Fact>
+            <Fact term="Blocked now">{view.totals.blocked}</Fact>
+          </Facts>
+          {view.malformed.length ? (
+            <ErrorNote>
+              <p className="font-medium">
+                {view.malformed.length} work{" "}
+                {view.malformed.length === 1 ? "item" : "items"} could not be
+                read and {view.malformed.length === 1 ? "is" : "are"} left out
+              </p>
+            </ErrorNote>
+          ) : null}
+        </Panel>
+        <Panel
+          title="Cycle and waiting time"
+          description={`Comparable verified deliveries only. With fewer than ${view.minSample}, there is not enough history to estimate and nothing is shown.`}
+        >
+          <Facts>
+            <Fact term="Cycle to PR ready">
+              <StatisticText value={view.cycle.PR_READY} min={view.minSample} />
+            </Fact>
+            <Fact term="Cycle to merged">
+              <StatisticText value={view.cycle.MERGED} min={view.minSample} />
+            </Fact>
+            <Fact term="Waiting between rounds">
+              {view.wait.unavailable ? (
+                <span>Unavailable: {view.wait.unavailable}</span>
+              ) : (
+                <StatisticText value={view.wait} min={view.minSample} />
+              )}
+            </Fact>
+            <Fact term="Rework">
+              {view.rework.enough && view.rework.share !== null ? (
+                <>
+                  {view.rework.reworked} of {view.rework.n} verified deliveries
+                  ({Math.round(view.rework.share * 100)}%) needed a repair,
+                  acceptance correction or review-only round.
+                </>
+              ) : (
+                <>
+                  Not enough history: {view.rework.n} of {view.minSample}{" "}
+                  verified deliveries ({view.rework.reworked} needed a repair
+                  round).
+                </>
+              )}
+            </Fact>
+          </Facts>
+          <p className="text-xs text-muted-foreground">
+            Cycle runs from admission to the recorded outcome. Time inside a
+            round (running, waiting on quota or checks) is shown per issue in
+            its sheet from the engine&apos;s lifecycle records; it is not
+            aggregated across issues here.
+          </p>
+        </Panel>
+      </div>
+      <Panel
+        title="By owner"
+        description="A modest comparison of verified deliveries per owner alias, ordered by verified deliveries. It is never ranked by lines changed, tokens or any invented score."
+      >
+        {view.owners.length ? (
+          <ItemGroup
+            aria-label="Owners by verified deliveries"
+            className="gap-3"
+          >
+            {view.owners.map((owner) => (
+              <Item key={owner.owner} variant="outline" size="sm">
+                <ItemContent className="min-w-0">
+                  <ItemTitle>
+                    <span className="min-w-0 break-all">{owner.owner}</span>
+                  </ItemTitle>
+                  <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+                    <div>
+                      <dt className="text-muted-foreground">Verified</dt>
+                      <dd>
+                        {owner.verified} of {owner.delivered} delivered
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="text-muted-foreground">Median cycle</dt>
+                      <dd>
+                        {owner.medianCycleMs === null
+                          ? `Not enough history (${owner.verified} of ${view.minSample})`
+                          : duration(owner.medianCycleMs)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-muted-foreground">Needed rework</dt>
+                      <dd>{owner.reworked}</dd>
+                    </div>
+                  </dl>
+                </ItemContent>
+              </Item>
+            ))}
+          </ItemGroup>
+        ) : (
+          <EmptyNote>No delivery is recorded yet.</EmptyNote>
+        )}
+      </Panel>
+      <Panel
+        title="Deliveries"
+        description="Every PR-ready or merged work item, newest first. Open one to see its rounds, evidence and timing."
+      >
+        {view.deliveries.length ? (
+          <DataTableResponsive
+            columns={DELIVERY_COLUMNS}
+            data={view.deliveries}
+            getRowId={(row) => String(row.issue)}
+            config={DELIVERY_TABLE}
+            mobileCardConfig={DELIVERY_CARD}
+            emptyState={<EmptyNote>No delivery matches.</EmptyNote>}
+          />
+        ) : (
+          <EmptyNote>
+            No issue has reached PR ready or merged yet, so there is nothing to
+            measure.
+          </EmptyNote>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function PerformanceContent({
+  view,
+  loading,
+  failed,
+}: {
+  view: PerformanceRead | null;
+  loading: boolean;
+  failed: boolean;
+}) {
+  if (view) {
+    return <PerformanceBody view={view} />;
+  }
+
+  if (loading) {
+    return <LoadingRows label="Loading performance…" rows={6} />;
+  }
+
+  return failed ? null : (
+    <Unavailable>Performance has not been read yet.</Unavailable>
+  );
+}
+
+export function Performance({ active }: { active: boolean }) {
+  const { scope, paused, now } = useConsole();
+  const read = usePerformance(scope, { paused, active });
+  const view = read.data ?? null;
+
+  // Measured on the browser clock from when this read arrived.
+  const stale = Boolean(
+    view && now && now - read.dataUpdatedAt > 2 * PERFORMANCE_REFRESH_MS,
+  );
+
+  const refresh = () => {
+    read.refetch().catch(globalThis.reportError);
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      {stale && !read.isError ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <p className="text-sm text-muted-foreground">
+            This observation is stale; refresh before relying on it.
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={read.isFetching}
+            onClick={refresh}
+          >
+            <RefreshCw aria-hidden="true" />
+            Refresh performance
+          </Button>
+        </div>
+      ) : null}
+      {read.isError ? (
+        <ErrorNote>
+          <p className="font-medium">Performance could not be read</p>
+          <p>{failureText(read.error)}</p>
+          {view ? (
+            <p className="text-xs">
+              Showing the last observation, from{" "}
+              <When value={view.observedAt} />.
+            </p>
+          ) : null}
+          <div className="mt-2">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={read.isFetching}
+              onClick={refresh}
+            >
+              <RotateCcw aria-hidden="true" />
+              Retry
+            </Button>
+          </div>
+        </ErrorNote>
+      ) : null}
+      <PerformanceContent
+        view={view}
+        loading={read.isPending && read.fetchStatus !== "idle"}
+        failed={read.isError}
+      />
     </div>
   );
 }

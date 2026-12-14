@@ -30,6 +30,16 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  COMMAND_PREAMBLES,
+  DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
+  callsApprovedCallerHelper as callsApprovedCallerHelperWithStrip,
+  countJudgedStoragePolicies,
+  definerCallerCheckCounts as countDefinerCallerChecks,
+  evaluateDefinerCallerChecks as evaluateDefinerCallerChecksWithStrip,
+  evaluateStoragePolicies as evaluateStoragePoliciesWithHelpers,
+  storagePolicyExpressionScoped as storagePolicyExpressionScopedWithHelpers,
+} from "../lib/catalog-definer-and-storage.mjs";
 import { runPsqlQuery } from "../lib/psql.mjs";
 import { EXCLUDED_SCHEMA_PATTERN } from "../release/schema-fingerprint.mjs";
 import {
@@ -131,10 +141,11 @@ export const PLATFORM_OWNER = "postgres";
  * human-command preamble in tenant_guard, the shared operator check in
  * platform.
  */
-export const COMMAND_PREAMBLES = {
-  tenant_guard: "tenant_guard.begin_human_command(",
-  platform: "platform.require_operator(",
-};
+export {
+  APPROVED_CALLER_RESOLUTION_HELPERS,
+  COMMAND_PREAMBLES,
+  DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
+} from "../lib/catalog-definer-and-storage.mjs";
 
 const COMMAND_SCHEMAS = Object.keys(COMMAND_PREAMBLES);
 
@@ -321,6 +332,19 @@ export const RETIRED_RLS_EXCEPTIONS = Object.freeze([
       closedByMigration: "20270144010000_wp4b_wave3_settings_ops.sql",
       closedMarkerSql:
         "to_regprocedure('tenant_guard.upsert_admin_location(uuid,uuid,text,double precision,double precision,text,text,text,text)') is not null",
+    }),
+  ),
+  ...[
+    "contribution_operation_audit_events",
+    "contribution_operation_batch_items",
+    "contribution_operation_batches",
+    "contribution_receipt_delivery_policies",
+  ].map((table) =>
+    Object.freeze({
+      table,
+      closedByMigration: "20270175010000_al2681_staff_money_commands.sql",
+      closedMarkerSql:
+        "to_regprocedure('tenant_guard.request_receipt_resend(uuid,uuid,uuid,uuid,text,text,jsonb)') is not null",
     }),
   ),
 ]);
@@ -766,6 +790,37 @@ select jsonb_build_object(
     join pg_roles r on r.oid = p.proowner
     where p.prosecdef
       and n.nspname in (${quoted(DEFINER_SCHEMAS)})), '[]'::jsonb),
+  'callable_definers', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'schema', n.nspname,
+      'language', l.lanname,
+      'definer', p.prosecdef,
+      'body', ${BODY},
+      'public_execute', ${PUBLIC_EXECUTE},
+      'anon_execute', has_function_privilege('anon', p.oid, 'EXECUTE'),
+      'authenticated_execute', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
+      'anon_schema_usage', has_schema_privilege('anon', n.oid, 'USAGE'),
+      'authenticated_schema_usage', has_schema_privilege('authenticated', n.oid, 'USAGE'))
+      order by n.nspname, p.proname, p.oid)
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    join pg_language l on l.oid = p.prolang
+    where p.prosecdef
+      and p.prokind in ('f', 'p')
+      and n.nspname !~ '${EXCLUDED_SCHEMA_PATTERN}'
+      and not exists (
+        select 1 from pg_depend d
+        where d.classid = 'pg_proc'::regclass
+          and d.objid = p.oid
+          and d.deptype = 'e'
+      )
+      and (
+        (has_schema_privilege('anon', n.oid, 'USAGE')
+          and (has_function_privilege('anon', p.oid, 'EXECUTE') or ${PUBLIC_EXECUTE}))
+        or (has_schema_privilege('authenticated', n.oid, 'USAGE')
+          and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or ${PUBLIC_EXECUTE}))
+      )), '[]'::jsonb),
   'commands', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', ${SIGNATURE},
@@ -945,6 +1000,7 @@ select jsonb_build_object(
                            when 'w' then 'UPDATE' when 'd' then 'DELETE' else 'ALL' end,
       'roles', (select jsonb_agg(case r when 0 then 'public' else r::regrole::text end order by 1)
                   from unnest(p.polroles) r),
+      'reaches_request_role', exists (select 1 from ${API_ROLES} where ${POLICY_REACHES}),
       'using', pg_get_expr(p.polqual, p.polrelid),
       'check', pg_get_expr(p.polwithcheck, p.polrelid),
       'functions', coalesce((
@@ -1423,6 +1479,8 @@ function definerSearchPathProblem(searchPath) {
 export const CATALOG_RULES_SINCE = Object.freeze({
   DEFINER_SEARCH_PATH_EMPTY: "20270142010000",
   SAME_TENANT_KEYS: "20270152020000",
+  DEFINER_CALLER_CHECK: "20270149010000",
+  STORAGE_POLICY_TENANT_SCOPE: "20261119135300",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -2343,6 +2401,25 @@ export function evaluateSameTenantKeys(snapshot, list) {
   return failures;
 }
 
+export const callsApprovedCallerHelper = (body) =>
+  callsApprovedCallerHelperWithStrip(body, stripComments);
+
+export const evaluateDefinerCallerChecks = (definers, exceptions) =>
+  evaluateDefinerCallerChecksWithStrip(definers, exceptions, stripComments);
+
+export const storagePolicyExpressionScoped = (expr) =>
+  storagePolicyExpressionScopedWithHelpers(expr, {
+    stripParens,
+    splitTopLevel,
+  });
+
+export const evaluateStoragePolicies = (everyPolicy) =>
+  evaluateStoragePoliciesWithHelpers(everyPolicy, {
+    effectivePredicates,
+    stripParens,
+    splitTopLevel,
+  });
+
 /**
  * Pure evaluator. `snapshot` is the parsed TENANT_RLS_CATALOG_SQL result;
  * `exceptions` is the parsed exception list, and `anonAllowlist` the parsed
@@ -2361,6 +2438,7 @@ export function evaluateTenantRlsCatalog(
   sessionClaimReview = undefined,
   authenticatedDefiners = undefined,
   appliedThrough = undefined,
+  definerCallerExceptions = undefined,
 ) {
   const emptyDefinerPath = catalogRuleHolds(
     "DEFINER_SEARCH_PATH_EMPTY",
@@ -2370,6 +2448,15 @@ export function evaluateTenantRlsCatalog(
   const sameTenantKeys =
     catalogRuleHolds("SAME_TENANT_KEYS", appliedThrough) &&
     Array.isArray(snapshot.tenant_references);
+
+  const definerCallerCheck =
+    catalogRuleHolds("DEFINER_CALLER_CHECK", appliedThrough) &&
+    definerCallerExceptions !== undefined &&
+    Array.isArray(snapshot.callable_definers);
+
+  const storagePolicyCheck =
+    catalogRuleHolds("STORAGE_POLICY_TENANT_SCOPE", appliedThrough) &&
+    Array.isArray(snapshot.every_policy);
 
   const { listed, failures, usable } = readExceptions(exceptions);
   const fail = (code, table, detail) => failures.push({ code, table, detail });
@@ -2409,6 +2496,19 @@ export function evaluateTenantRlsCatalog(
 
   if (sameTenantKeys) {
     failures.push(...evaluateSameTenantKeys(snapshot, sameTenantKeyExceptions));
+  }
+
+  if (definerCallerCheck) {
+    failures.push(
+      ...evaluateDefinerCallerChecks(
+        snapshot.callable_definers,
+        definerCallerExceptions,
+      ),
+    );
+  }
+
+  if (storagePolicyCheck) {
+    failures.push(...evaluateStoragePolicies(snapshot.every_policy));
   }
 
   for (const exposure of snapshot.receipt_reissue_exposures ?? []) {
@@ -3934,6 +4034,16 @@ export function evaluateTenantRlsCatalog(
     sameTenantKeys: sameTenantKeys
       ? sameTenantKeyCounts(snapshot.tenant_references)
       : undefined,
+    definerCallerChecks: definerCallerCheck
+      ? countDefinerCallerChecks(
+          snapshot.callable_definers,
+          definerCallerExceptions,
+          stripComments,
+        )
+      : undefined,
+    storagePolicies: storagePolicyCheck
+      ? countJudgedStoragePolicies(snapshot.every_policy)
+      : undefined,
   };
 
   return { ok: failures.length === 0, failures, counts };
@@ -3941,7 +4051,7 @@ export function evaluateTenantRlsCatalog(
 
 /** One-line summary printed by the verifier. */
 export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
-  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}`;
+  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}`;
 
 function readJson(root, relativePath) {
   try {
@@ -4016,6 +4126,28 @@ function assertSnapshotShape(snapshot) {
       !("search_path" in d)
     ) {
       throw incomplete("definer", d);
+    }
+  }
+
+  if ("callable_definers" in snapshot) {
+    if (!Array.isArray(snapshot.callable_definers)) {
+      throw incomplete("callable definers", { relation: "callable_definers" });
+    }
+
+    for (const d of snapshot.callable_definers) {
+      if (
+        ![d?.function, d?.schema, d?.language, d?.body].every(isText) ||
+        ![
+          "definer",
+          "public_execute",
+          "anon_execute",
+          "authenticated_execute",
+          "anon_schema_usage",
+          "authenticated_schema_usage",
+        ].every((k) => isBool(d?.[k]))
+      ) {
+        throw incomplete("callable definer", d);
+      }
     }
   }
 
@@ -4110,6 +4242,7 @@ function assertSnapshotShape(snapshot) {
   for (const e of snapshot.every_policy) {
     if (
       ![e?.schema, e?.table, e?.policy, e?.cmd].every(isText) ||
+      ("reaches_request_role" in e && !isBool(e.reaches_request_role)) ||
       !textOrNull(e.using) ||
       !textOrNull(e.check) ||
       !Array.isArray(e.functions) ||
@@ -4742,6 +4875,11 @@ export function runTenantRlsCatalogGate({
   const anonAllowlist = readJson(root, ANON_DEFINER_ALLOWLIST_PATH);
   const policyExceptions = readJson(root, TENANT_POLICY_EXCEPTIONS_PATH);
 
+  const definerCallerExceptions = readJson(
+    root,
+    DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
+  );
+
   const stdout = runPsqlQuery({
     databaseUrl,
     sql: CATALOG_STATEMENT,
@@ -4774,6 +4912,7 @@ export function runTenantRlsCatalogGate({
     readJson(root, SESSION_CLAIM_REVIEW_PATH),
     authenticatedDefiners,
     appliedThrough,
+    definerCallerExceptions,
   );
 
   if (existsSync(migrationsDir)) {

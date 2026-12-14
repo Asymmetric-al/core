@@ -84,6 +84,14 @@ const RichTextEditor = dynamic(
 /** Longest title the server accepts. */
 const TITLE_MAX = 120;
 
+function isVisibility(value: unknown): value is Visibility {
+  return value === "public" || value === "partners";
+}
+
+function isPostStatus(value: unknown): value is PostStatus {
+  return value === "published" || value === "draft";
+}
+
 type PostComposerActionsProps = {
   selectedMedia: MediaItem[];
   lastSaved: Date | null;
@@ -211,7 +219,11 @@ export function PostComposerActions({
               <DropdownMenuLabel>Who can see this</DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={postPrivacy}
-                onValueChange={(value) => setPostPrivacy(value as Visibility)}
+                onValueChange={(value) => {
+                  if (isVisibility(value)) {
+                    setPostPrivacy(value);
+                  }
+                }}
               >
                 <DropdownMenuRadioItem value="public">
                   Public · shown in supporters’ Updates feeds
@@ -235,7 +247,9 @@ export function PostComposerActions({
 
         <div className="ml-auto flex gap-2">
           <Button
-            onClick={() => void runPostAction("draft")}
+            onClick={() => {
+              runPostAction("draft").catch(() => undefined);
+            }}
             aria-label="Save draft"
             aria-describedby={readOnlyNoticeId}
             variant="outline"
@@ -254,7 +268,9 @@ export function PostComposerActions({
           </Button>
 
           <Button
-            onClick={() => void runPostAction("published")}
+            onClick={() => {
+              runPostAction("published").catch(() => undefined);
+            }}
             aria-labelledby={publishLabelId}
             aria-describedby={readOnlyNoticeId}
             size="sm"
@@ -296,6 +312,14 @@ function PostComposerCard({
     !vm.canWrite ||
     vm.saveHold !== null;
 
+  let composerDescription = "Supporters see it in their Updates feed.";
+
+  if (editing) {
+    composerDescription = "Your changes show once you publish.";
+  } else if (vm.postPrivacy === "partners") {
+    composerDescription = "Only you can see partners-only updates for now.";
+  }
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -309,13 +333,7 @@ function PostComposerCard({
             {editing ? "Edit update" : "Share an update"}
           </h2>
         </CardTitle>
-        <CardDescription>
-          {editing
-            ? "Your changes show once you publish."
-            : vm.postPrivacy === "partners"
-              ? "Only you can see partners-only updates for now."
-              : "Supporters see it in their Updates feed."}
-        </CardDescription>
+        <CardDescription>{composerDescription}</CardDescription>
         {editing ? (
           <CardAction>
             <Button
@@ -362,7 +380,9 @@ function PostComposerCard({
               variant="outline"
               size="sm"
               disabled={vm.saveHold.refreshing}
-              onClick={() => void vm.refreshHeldUpdate()}
+              onClick={() => {
+                Promise.resolve(vm.refreshHeldUpdate()).catch(() => undefined);
+              }}
             >
               {vm.saveHold.changed ? "Reload update" : "Refresh update"}
             </Button>
@@ -465,10 +485,70 @@ function FeedPostsTabsSection({
     landing: () => draftsPanelRef.current,
   });
 
+  let draftsContent: React.ReactNode;
+
+  if (draftsRetry.error) {
+    draftsContent = (
+      <Card ref={failureView}>
+        <CardContent className="flex flex-col items-start gap-3">
+          <p
+            key={draftsRetry.failedRetries}
+            role="alert"
+            className="text-sm text-foreground"
+          >
+            We couldn’t load your drafts.
+          </p>
+          <Button
+            ref={draftsRetryButton}
+            variant="outline"
+            size="sm"
+            disabled={draftsRetry.retrying}
+            focusableWhenDisabled
+            onClick={draftsRetry.retry}
+          >
+            {draftsRetry.retrying ? "Trying again…" : "Try again"}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  } else if (vm.isLoadingDrafts) {
+    draftsContent = (
+      <div
+        role="status"
+        aria-label="Loading drafts"
+        className="flex flex-col gap-4"
+      >
+        <Skeleton className="h-32 w-full rounded-xl" />
+        <Skeleton className="h-32 w-full rounded-xl" />
+      </div>
+    );
+  } else if (vm.drafts.length > 0) {
+    draftsContent = vm.drafts.map((draft, index) => (
+      <DraftPostCard
+        key={draft.id}
+        post={draft}
+        onEdit={() => vm.requestEditPost(draft)}
+        onDelete={() => requestDelete("draft", vm.drafts, index)}
+      />
+    ));
+  } else {
+    draftsContent = (
+      <EmptyState
+        icon={FileText}
+        title="No drafts"
+        description="Save an update as a draft to finish it later."
+      />
+    );
+  }
+
   return (
     <Tabs
       value={vm.activeTab}
-      onValueChange={(value) => vm.setActiveTab(value as PostStatus)}
+      onValueChange={(value) => {
+        if (isPostStatus(value)) {
+          vm.setActiveTab(value);
+        }
+      }}
       className="flex flex-col gap-4"
     >
       <TabsList aria-label="Updates">
@@ -491,7 +571,7 @@ function FeedPostsTabsSection({
           hasPosts={vm.posts.length > 0}
           isLoading={vm.isLoading}
           onRetry={() => {
-            void vm.reloadPosts();
+            Promise.resolve(vm.reloadPosts()).catch(() => undefined);
           }}
         >
           {vm.posts.map((post, index) => (
@@ -500,7 +580,11 @@ function FeedPostsTabsSection({
               post={post}
               onEdit={() => vm.requestEditPost(post)}
               onDelete={() => requestDelete("published", vm.posts, index)}
-              onWithdraw={() => void vm.withdrawPost(post.id)}
+              onWithdraw={() => {
+                Promise.resolve(vm.withdrawPost(post.id)).catch(
+                  () => undefined,
+                );
+              }}
             />
           ))}
         </PublishedFeedPane>
@@ -511,53 +595,7 @@ function FeedPostsTabsSection({
         value="draft"
         className="flex flex-col gap-4"
       >
-        {draftsRetry.error ? (
-          <Card ref={failureView}>
-            <CardContent className="flex flex-col items-start gap-3">
-              <p
-                key={draftsRetry.failedRetries}
-                role="alert"
-                className="text-sm text-foreground"
-              >
-                We couldn’t load your drafts.
-              </p>
-              <Button
-                ref={draftsRetryButton}
-                variant="outline"
-                size="sm"
-                disabled={draftsRetry.retrying}
-                focusableWhenDisabled
-                onClick={draftsRetry.retry}
-              >
-                {draftsRetry.retrying ? "Trying again…" : "Try again"}
-              </Button>
-            </CardContent>
-          </Card>
-        ) : vm.isLoadingDrafts ? (
-          <div
-            role="status"
-            aria-label="Loading drafts"
-            className="flex flex-col gap-4"
-          >
-            <Skeleton className="h-32 w-full rounded-xl" />
-            <Skeleton className="h-32 w-full rounded-xl" />
-          </div>
-        ) : vm.drafts.length > 0 ? (
-          vm.drafts.map((draft, index) => (
-            <DraftPostCard
-              key={draft.id}
-              post={draft}
-              onEdit={() => vm.requestEditPost(draft)}
-              onDelete={() => requestDelete("draft", vm.drafts, index)}
-            />
-          ))
-        ) : (
-          <EmptyState
-            icon={FileText}
-            title="No drafts"
-            description="Save an update as a draft to finish it later."
-          />
-        )}
+        {draftsContent}
       </TabsContent>
     </Tabs>
   );
@@ -572,13 +610,19 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
   const originRef = useRef<{ status: PostStatus; ids: string[] } | null>(null);
 
   const requestDelete = (status: PostStatus, list: Post[], index: number) => {
+    const target = list[index];
+
+    if (!target) {
+      return;
+    }
+
     originRef.current = {
       status,
       ids: [index, index + 1, index - 1].flatMap((at) =>
         list[at] ? [list[at].id] : [],
       ),
     };
-    vm.requestDeletePost(list[index]!.id);
+    vm.requestDeletePost(target.id);
   };
 
   const finalFocus = () => {
@@ -673,7 +717,7 @@ function DeleteUpdateDialog({
             focusableWhenDisabled={vm.isDeleting}
             onClick={(event) => {
               event.currentTarget.focus();
-              void vm.confirmDeletePost();
+              Promise.resolve(vm.confirmDeletePost()).catch(() => undefined);
             }}
           >
             {vm.isDeleting ? "Deleting…" : "Delete"}
@@ -720,6 +764,50 @@ function DiscardWritingDialog({
   );
 }
 
+function WorkerFeedContent({
+  vm,
+  composerHeadingRef,
+  publishedPanelRef,
+  draftsPanelRef,
+  requestDelete,
+  finalFocus,
+}: {
+  vm: ReturnType<typeof useWorkerFeedPageView>;
+} & ReturnType<typeof useDeleteFocusReturn>) {
+  return (
+    <>
+      {/* Phones read composer, then requests, then the feed; wide screens
+          keep requests in a side column. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-8 lg:row-start-1">
+          <PostComposerCard vm={vm} headingRef={composerHeadingRef} />
+        </div>
+        <aside className="min-w-0 lg:col-span-4 lg:col-start-9 lg:row-span-2 lg:row-start-1">
+          <FollowerRequestsCard
+            pendingRequests={vm.pendingRequests}
+            isLoadingRequests={vm.isLoadingRequests}
+            loadFailed={vm.requestsError}
+            onRetry={() => {
+              Promise.resolve(vm.reloadRequests()).catch(() => undefined);
+            }}
+            onResolveRequest={vm.handleResolveRequest}
+          />
+        </aside>
+        <div className="min-w-0 lg:col-span-8 lg:row-start-2">
+          <FeedPostsTabsSection
+            vm={vm}
+            publishedPanelRef={publishedPanelRef}
+            draftsPanelRef={draftsPanelRef}
+            requestDelete={requestDelete}
+          />
+        </div>
+      </div>
+      <DeleteUpdateDialog vm={vm} finalFocus={finalFocus} />
+      <DiscardWritingDialog vm={vm} />
+    </>
+  );
+}
+
 function WorkerFeedPageView() {
   const vm = useWorkerFeedPageView();
 
@@ -758,48 +846,6 @@ function WorkerFeedPageView() {
         />
       )}
     </div>
-  );
-}
-
-function WorkerFeedContent({
-  vm,
-  composerHeadingRef,
-  publishedPanelRef,
-  draftsPanelRef,
-  requestDelete,
-  finalFocus,
-}: {
-  vm: ReturnType<typeof useWorkerFeedPageView>;
-} & ReturnType<typeof useDeleteFocusReturn>) {
-  return (
-    <>
-      {/* Phones read composer, then requests, then the feed; wide screens
-          keep requests in a side column. */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-8 lg:row-start-1">
-          <PostComposerCard vm={vm} headingRef={composerHeadingRef} />
-        </div>
-        <aside className="min-w-0 lg:col-span-4 lg:col-start-9 lg:row-span-2 lg:row-start-1">
-          <FollowerRequestsCard
-            pendingRequests={vm.pendingRequests}
-            isLoadingRequests={vm.isLoadingRequests}
-            loadFailed={vm.requestsError}
-            onRetry={() => void vm.reloadRequests()}
-            onResolveRequest={vm.handleResolveRequest}
-          />
-        </aside>
-        <div className="min-w-0 lg:col-span-8 lg:row-start-2">
-          <FeedPostsTabsSection
-            vm={vm}
-            publishedPanelRef={publishedPanelRef}
-            draftsPanelRef={draftsPanelRef}
-            requestDelete={requestDelete}
-          />
-        </div>
-      </div>
-      <DeleteUpdateDialog vm={vm} finalFocus={finalFocus} />
-      <DiscardWritingDialog vm={vm} />
-    </>
   );
 }
 

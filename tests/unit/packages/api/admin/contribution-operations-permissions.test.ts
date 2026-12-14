@@ -11,7 +11,6 @@ import type { AuthenticatedContext } from "@asym/auth/context";
 import type { ContributionActionType } from "../../../../../packages/api/src/admin/contribution-operations/types";
 
 const APPROVAL_REQUEST_ACTION_TYPES = [
-  "donor_relink",
   "amount_correction",
   "designation_correction",
   "fund_correction",
@@ -160,6 +159,15 @@ describe("contribution operations permissions", () => {
         }),
       ).not.toThrow();
     }
+
+    expect(() =>
+      assertContributionActionPermission(donorCare, "donor_relink"),
+    ).toThrow("contributions.apply_corrections");
+    expect(() =>
+      assertContributionActionPermission(donorCare, "donor_relink", {
+        mode: "request",
+      }),
+    ).toThrow("contributions.apply_corrections");
 
     expect(() =>
       assertContributionActionPermission(donorCare, "resend_receipt"),

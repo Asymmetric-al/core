@@ -39,6 +39,17 @@ export type ExportAuditAction = Extract<
   "crm_export_created" | "support_report_exported"
 >;
 
+export type AuditDetailValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly AuditDetailValue[]
+  | { readonly [key: string]: AuditDetailValue };
+
+export type AuditDetailRecord = Record<string, AuditDetailValue>;
+
 const EXPORT_AUDIT_FAILED = "Audit write failed";
 
 export function createAuditLogger(
@@ -53,7 +64,7 @@ export function createAuditLogger(
       action: ExportAuditAction,
       resourceType: string,
       resourceId?: string,
-      details?: Record<string, unknown>,
+      details?: AuditDetailRecord,
     ): Promise<void> => {
       const membershipId = context.assignment?.assignmentId;
 

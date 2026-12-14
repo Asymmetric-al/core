@@ -48,7 +48,7 @@ function serviceFailed(error: { name?: string; status?: number } | null) {
   }
 
   return (
-    typeof error.status !== "number" ||
+    error.status === undefined ||
     error.status === 429 ||
     error.status === 0 ||
     error.status >= 500
@@ -77,19 +77,6 @@ async function readSession(): Promise<SessionRead> {
 }
 
 type CheckoutPageProps = { searchParams: Promise<CheckoutSearchParams> };
-
-export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
-  return (
-    <>
-      <Suspense fallback={<CheckoutLoading />}>
-        <CheckoutRequest searchParams={searchParams} />
-      </Suspense>
-      <Suspense fallback={null}>
-        <SiteChromeSync />
-      </Suspense>
-    </>
-  );
-}
 
 async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const [params, requestHeaders] = await Promise.all([searchParams, headers()]);
@@ -122,4 +109,17 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   );
 
   return email ? await bindSignedInDocument(checkout) : checkout;
+}
+
+export default function CheckoutPage({ searchParams }: CheckoutPageProps) {
+  return (
+    <>
+      <Suspense fallback={<CheckoutLoading />}>
+        <CheckoutRequest searchParams={searchParams} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <SiteChromeSync />
+      </Suspense>
+    </>
+  );
 }
