@@ -1,9 +1,11 @@
-import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
 import { ValidationError } from "payload";
 import { z } from "zod";
 
 import { readEditingActor } from "./access/tenant-context";
+import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
+import { parsePayloadJsonBody } from "./payload-request-json";
 import { actorCreate, actorFind, actorFindOne } from "./ports/actor-port";
 import { findPageStarter } from "./starters";
 import {
@@ -14,6 +16,7 @@ import {
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
 import type {
   CmsRichTextValue,
   PageCreateFields,
@@ -37,12 +40,12 @@ export const NO_PRESENTATION_MESSAGE =
 const NO_SESSION_MESSAGE =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
 
-function jsonResponse(body: unknown, status = 200) {
+function jsonResponse(body: JsonBodyValue, status = 200) {
   return Response.json(body, { status });
 }
 
 function createDefaultRichTextValue(): CmsRichTextValue {
-  return { ...structuredClone(defaultRichTextValue) } as CmsRichTextValue;
+  return cmsRichTextDocumentSchema.parse(structuredClone(defaultRichTextValue));
 }
 
 async function chooseSite(
@@ -61,8 +64,10 @@ async function chooseSite(
   }
 
   if (!requested) {
-    if (presentations.length === 1) {
-      return { ok: true, site: String(presentations[0]!.id) };
+    const [firstPresentation] = presentations;
+
+    if (presentations.length === 1 && firstPresentation) {
+      return { ok: true, site: firstPresentation.id };
     }
 
     return {
@@ -178,7 +183,7 @@ async function resolveTarget(
         response: jsonResponse(
           {
             error: "A missionary page already exists for this missionary",
-            existingId: String(duplicate.id),
+            existingId: duplicate.id,
           },
           409,
         ),
@@ -214,7 +219,7 @@ async function resolveTarget(
       response: jsonResponse(
         {
           error: "A project page already exists for this fund",
-          existingId: String(duplicate.id),
+          existingId: duplicate.id,
         },
         409,
       ),
@@ -236,23 +241,40 @@ async function resolveTarget(
   };
 }
 
-function refusalResponse(error: unknown): Response | null {
-  if (error instanceof ValidationError) {
-    const errors =
-      (error.data as { errors?: { path?: string; message?: string }[] })
-        ?.errors ?? [];
+const validationErrorDataSchema = z.object({
+  errors: z
+    .array(
+      z.object({
+        path: z.string().optional(),
+        message: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
+type ValidationRefusalPayload = {
+  error: string;
+  fieldErrors?: { slug: string[] };
+};
+
+function refusalResponse(cause: unknown): Response | null {
+  if (cause instanceof ValidationError) {
+    const parsedData = validationErrorDataSchema.safeParse(cause.data);
+    const errors = parsedData.success ? (parsedData.data.errors ?? []) : [];
 
     const slug = errors
       .filter((item) => item.path === "slug")
       .map((item) => item.message ?? "");
 
-    return jsonResponse(
-      {
-        error: errors[0]?.message ?? error.message,
-        ...(slug.length > 0 ? { fieldErrors: { slug } } : {}),
-      },
-      400,
-    );
+    const payload: ValidationRefusalPayload = {
+      error: errors[0]?.message ?? cause.message,
+    };
+
+    if (slug.length > 0) {
+      payload.fieldErrors = { slug };
+    }
+
+    return jsonResponse(payload, 400);
   }
 
   return null;
@@ -269,8 +291,7 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
     let parsed: ParsedBody;
 
     try {
-      const json = await ensureJsonBody(req as Request);
-      parsed = bodySchema.parse(json);
+      parsed = await parsePayloadJsonBody(req, bodySchema);
     } catch (error) {
       if (error instanceof ApiHttpError && error.status === 415) {
         return jsonResponse({ errors: [{ message: error.message }] }, 415);
@@ -324,7 +345,7 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
         draft: true,
       });
 
-      return jsonResponse({ id: String(doc.id), collectionSlug: "pages" });
+      return jsonResponse({ id: doc.id, collectionSlug: "pages" });
     } catch (error) {
       const response = refusalResponse(error);
 

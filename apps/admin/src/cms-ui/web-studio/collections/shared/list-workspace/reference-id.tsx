@@ -9,6 +9,7 @@ import {
 import { toast } from "@payloadcms/ui";
 import { Copy } from "lucide-react";
 
+import { runDetached } from "../../../../../../lib/detached";
 import { shortReferenceId } from "./payload-list-grid";
 
 /**
@@ -29,13 +30,24 @@ export function ReferenceId({
   name?: string | null;
 }) {
   const copy = () => {
-    const written =
-      navigator.clipboard?.writeText(value) ??
-      Promise.reject(new Error("Clipboard unavailable"));
+    runDetached(
+      (async () => {
+        try {
+          const written: Promise<void> | undefined =
+            navigator.clipboard?.writeText(value);
 
-    void written.then(
-      () => toast.success(`${label} copied`),
-      () => toast.error("Couldn't copy to the clipboard."),
+          if (written === undefined) {
+            toast.error("Couldn't copy to the clipboard.");
+
+            return;
+          }
+
+          await written;
+          toast.success(`${label} copied`);
+        } catch {
+          toast.error("Couldn't copy to the clipboard.");
+        }
+      })(),
     );
   };
 

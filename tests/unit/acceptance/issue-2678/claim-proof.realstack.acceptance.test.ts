@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       it.each(["giver", "staff"] as const)(
-        "moving a donor to another organization clears %s proof and advances the revision once",
+        "moving a donor to another organization is refused while its giving rows exist (23503 donor_giving_donor_fkey); staged by the owner without them, it clears %s proof and advances the revision once",
         (source) =>
           savepoint(async () => {
             const email = mail("transfer");
@@ -280,13 +280,65 @@ describe.skipIf(!ADMIN_URL)(
               revision: 1,
             });
 
-            const moved = await db.query(
-              `update public.donors
-                  set tenant_id = $2,
-                      party_id = public.donor_party_for_insert($2, null, 'Moved donor', $3)
-                where id = $1 returning id`,
-              [id.transferDonor, id.TB, email],
+            const move = () =>
+              db.query(
+                `update public.donors
+                    set tenant_id = $2,
+                        party_id = public.donor_party_for_insert($2, null, 'Moved donor', $3)
+                  where id = $1 returning id`,
+                [id.transferDonor, id.TB, email],
+              );
+
+            await db.query("savepoint refused_move");
+
+            const refused = await move().then(
+              () => null,
+              (error: { code?: string; constraint?: string }) => error,
             );
+
+            await db.query("rollback to savepoint refused_move");
+
+            expect(
+              refused,
+              "AL-2681: a donor has giving rows from its creation, and their key refuses a change of organization",
+            ).toMatchObject({
+              code: "23503",
+              constraint: "donor_giving_donor_fkey",
+            });
+
+            const unmoved = await db.query(
+              "select tenant_id from public.donors where id = $1",
+              [id.transferDonor],
+            );
+
+            expect(unmoved.rows).toEqual([{ tenant_id: id.TA }]);
+            await expect(proof("transferDonor")).resolves.toEqual({
+              source,
+              revision: 1,
+            });
+
+            const giving = await db.query(
+              `select designated_cents = 0 and fee_cover_cents = 0 and gift_count = 0
+                      and named_designated_cents = 0 and named_fee_cover_cents = 0 and named_gift_count = 0
+                      and last_gift_date is null and last_gift_id is null
+                      and last_designated_cents is null and last_fee_cover_cents is null
+                      and named_last_gift_date is null and named_last_gift_id is null
+                      and named_last_designated_cents is null and named_last_fee_cover_cents is null as at_zero
+                 from private.donor_giving where tenant_id = $1 and donor_id = $2`,
+              [id.TA, id.transferDonor],
+            );
+
+            expect(giving.rows.length).toBeGreaterThan(0);
+            expect(giving.rows.every((r) => r.at_zero === true)).toBe(true);
+
+            const removed = await db.query(
+              "delete from private.donor_giving where tenant_id = $1 and donor_id = $2",
+              [id.TA, id.transferDonor],
+            );
+
+            expect(removed.rowCount).toBe(giving.rows.length);
+
+            const moved = await move();
 
             expect(moved.rows).toEqual([{ id: id.transferDonor }]);
 

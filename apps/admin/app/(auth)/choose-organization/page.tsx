@@ -16,24 +16,6 @@ type ChooseOrganizationPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-/**
- * The organization and assignment chooser, outside the tenant segment (plan
- * 5.2). The proxy sends a person here when an address leaves a choice open:
- * several organizations, or several staff roles in the one the address
- * names. Stream: the person's memberships are request-time data.
- */
-export default function ChooseOrganizationPage({
-  searchParams,
-}: ChooseOrganizationPageProps) {
-  return (
-    <Suspense
-      fallback={<AuthScreenSkeleton label="Loading your organizations" />}
-    >
-      <Choices searchParams={searchParams} />
-    </Suspense>
-  );
-}
-
 function first(value: string | string[] | undefined): string | null {
   return (Array.isArray(value) ? value[0] : value) ?? null;
 }
@@ -65,12 +47,32 @@ async function Choices({ searchParams }: ChooseOrganizationPageProps) {
     return await redirectInTenant("/no-access");
   }
 
+  const [onlyOption] = options;
+
   // Nothing to choose: go straight there, where the proxy decides again.
-  if (options.length === 1) {
-    return await redirectInTenant(options[0]!.href);
+  if (options.length === 1 && onlyOption) {
+    return await redirectInTenant(onlyOption.href);
   }
 
   return await bindSignedInDocument(
     <OrganizationChooser organizations={choices.organizations} />,
+  );
+}
+
+/**
+ * The organization and assignment chooser, outside the tenant segment (plan
+ * 5.2). The proxy sends a person here when an address leaves a choice open:
+ * several organizations, or several staff roles in the one the address
+ * names. Stream: the person's memberships are request-time data.
+ */
+export default function ChooseOrganizationPage({
+  searchParams,
+}: ChooseOrganizationPageProps) {
+  return (
+    <Suspense
+      fallback={<AuthScreenSkeleton label="Loading your organizations" />}
+    >
+      <Choices searchParams={searchParams} />
+    </Suspense>
   );
 }

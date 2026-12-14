@@ -30,6 +30,9 @@ const MIGRATION =
 const LATER_MIGRATION =
   "supabase/migrations/20270194010000_al2681_worker_partner_figures.sql";
 
+const NEWEST_MIGRATION =
+  "supabase/migrations/20270200010000_al2681_worker_hidden_donor_rules.sql";
+
 const PREDECESSOR_MIGRATION =
   "supabase/migrations/20270138010000_wp4b_wave2a_portals.sql";
 
@@ -1782,7 +1785,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(walked).toEqual(direct);
       }));
 
-    it("restores predecessor reader definition, owner and grants on Down, after the later partner-figures migration's Down, and reapplies both Ups cleanly", () =>
+    it("restores predecessor reader definition, owner and grants on Down, after the two later migrations' Downs in reverse order, and reapplies the three Ups in order", () =>
       inTx(db, async () => {
         const state = async () =>
           (
@@ -1809,6 +1812,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RELEASE SAVEPOINT predecessor_state");
         expect(prior.reader).not.toEqual(live.reader);
 
+        const newestDown = downBody(NEWEST_MIGRATION);
+        expect(newestDown).toBeTruthy();
+        await db.query(newestDown!);
+
         const laterDown = downBody(LATER_MIGRATION);
         expect(laterDown).toBeTruthy();
         await db.query(laterDown!);
@@ -1823,6 +1830,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(upBody());
         await db.query(upBody(LATER_MIGRATION));
+        await db.query(upBody(NEWEST_MIGRATION));
         expect(await state()).toEqual(live);
       }));
   },

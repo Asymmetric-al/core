@@ -1,14 +1,38 @@
+import {
+  isBoolean,
+  isJsonBodyArray,
+  isJsonBodyRecord,
+  isNumber,
+  isPlainObject,
+  isString,
+} from "../../../../../../lib/value-guards";
+
+import type {
+  JsonBodyObject,
+  JsonBodyValue,
+} from "../../../../../../lib/value-guards";
 import type { SortingState } from "@asym/ui/components/data-grid-panel";
+import type { ClientField, Sort, Where } from "payload";
+import type { ReactNode } from "react";
 
 /** TanStack column visibility: column id → shown. */
 export type ColumnVisibility = Record<string, boolean>;
+
+export type PayloadListField =
+  | ClientField
+  | JsonBodyValue
+  | {
+      type?: string;
+      label?: string | Record<string, string | undefined> | false;
+      virtual?: boolean | string;
+    };
 
 /** Payload column state as `TableColumnsProvider` exposes it. */
 export type PayloadListColumn = {
   accessor: string;
   active: boolean;
-  field?: unknown;
-  renderedCells?: unknown[];
+  field?: PayloadListField;
+  renderedCells?: ReactNode[];
 };
 
 /** Payload adds these for its own table chrome (selection, drag, polymorphic type). */
@@ -31,18 +55,18 @@ export function isDataColumn(column: PayloadListColumn): boolean {
   return !PAYLOAD_INTERNAL_COLUMNS.has(column.accessor);
 }
 
-export function isSortableField(field: unknown): boolean {
-  if (!field || typeof field !== "object") {
+export function isSortableField(field: PayloadListField): boolean {
+  if (!isPlainObject(field)) {
     return false;
   }
 
-  const candidate = field as { type?: unknown; virtual?: unknown };
-
-  if (candidate.virtual === true) {
+  if ("virtual" in field && field.virtual === true) {
     return false;
   }
 
-  return !UNSORTABLE_FIELD_TYPES.has(String(candidate.type));
+  const fieldType = "type" in field && isString(field.type) ? field.type : "";
+
+  return !UNSORTABLE_FIELD_TYPES.has(fieldType);
 }
 
 function humanize(accessor: string): string {
@@ -87,21 +111,23 @@ function sentenceCase(label: string): string {
  * field name's generated form was written by the collection's author and is
  * kept as written. Labels may be strings or per-language records.
  */
-export function columnLabel(field: unknown, accessor: string): string {
-  const raw =
-    field && typeof field === "object" && "label" in field
-      ? (field as { label?: unknown }).label
-      : undefined;
+export function columnLabel(field: PayloadListField, accessor: string): string {
+  let label: string | undefined;
 
-  const label =
-    typeof raw === "string"
-      ? raw
-      : raw && typeof raw === "object"
-        ? Object.values(raw as Record<string, unknown>).find(
-            (value): value is string =>
-              typeof value === "string" && value.length > 0,
-          )
-        : undefined;
+  if (isPlainObject(field) && "label" in field) {
+    const raw = field.label;
+
+    if (isString(raw)) {
+      label = raw;
+    } else if (isPlainObject(raw)) {
+      for (const value of Object.values(raw)) {
+        if (isString(value) && value.length > 0) {
+          label = value;
+          break;
+        }
+      }
+    }
+  }
 
   if (!label) {
     return sentenceCase(humanize(accessor));
@@ -111,10 +137,10 @@ export function columnLabel(field: unknown, accessor: string): string {
 }
 
 /** First key of Payload's `sort` query (`-updatedAt`, `title,-slug`). */
-export function parsePayloadSort(sort: unknown): SortingState {
-  const value = Array.isArray(sort) ? sort[0] : sort;
+export function parsePayloadSort(sort: Sort | JsonBodyValue): SortingState {
+  const value = isJsonBodyArray(sort) ? sort[0] : sort;
 
-  if (typeof value !== "string") {
+  if (!isString(value)) {
     return [];
   }
 
@@ -153,35 +179,38 @@ export function activeAccessors(
   visibility: ColumnVisibility,
   alwaysActive: string,
 ): string[] {
-  return columns
-    .filter(
-      (column) =>
-        column.accessor === alwaysActive ||
-        (visibility[column.accessor] ?? column.active),
-    )
-    .map((column) => column.accessor);
+  return columns.flatMap((column) =>
+    column.accessor === alwaysActive ||
+    (visibility[column.accessor] ?? column.active)
+      ? [column.accessor]
+      : [],
+  );
 }
 
 /** Conditions in a Payload `where` built by the list where-builder. */
-export function countWhereConditions(where: unknown): number {
-  if (!where || typeof where !== "object") {
+export function countWhereConditions(where: Where | JsonBodyValue): number {
+  if (!isPlainObject(where)) {
     return 0;
   }
 
-  const or = (where as { or?: unknown }).or;
+  if ("or" in where && isJsonBodyArray(where.or)) {
+    let total = 0;
 
-  if (Array.isArray(or)) {
-    return or.reduce<number>((total, group) => {
-      const and = (group as { and?: unknown } | null)?.and;
+    for (const group of where.or) {
+      if (
+        isPlainObject(group) &&
+        "and" in group &&
+        isJsonBodyArray(group.and)
+      ) {
+        total += group.and.length;
+      }
+    }
 
-      return total + (Array.isArray(and) ? and.length : 0);
-    }, 0);
+    return total;
   }
 
-  const and = (where as { and?: unknown }).and;
-
-  if (Array.isArray(and)) {
-    return and.length;
+  if ("and" in where && isJsonBodyArray(where.and)) {
+    return where.and.length;
   }
 
   return Object.keys(where).length;
@@ -197,7 +226,7 @@ const CUSTOM_CELL_TYPES = new Set(["join", "ui"]);
  * column) is not known to be empty, so Payload's cell stands.
  */
 export function isEmptyCell(
-  doc: Record<string, unknown>,
+  doc: JsonBodyObject,
   accessor: string,
   fieldType: string | null,
 ): boolean {
@@ -215,48 +244,48 @@ export function isEmptyCell(
     value === null ||
     value === undefined ||
     value === "" ||
-    (Array.isArray(value) && value.length === 0)
+    (isJsonBodyArray(value) && value.length === 0)
   );
 }
 
 /** Text for a cell Payload has not rendered yet (a column just switched on). */
-export function plainCellValue(value: unknown): string | null {
+export function plainCellValue(value: JsonBodyValue): string | null {
   if (value === null || value === undefined || value === "") {
     return null;
   }
 
-  if (typeof value === "string" || typeof value === "number") {
+  if (isString(value) || isNumber(value)) {
     return String(value);
   }
 
-  if (typeof value === "boolean") {
+  if (isBoolean(value)) {
     return value ? "Yes" : "No";
   }
 
   return null;
 }
 
-export function resolveDocumentThumbnail(
-  doc: Record<string, unknown>,
-): string | null {
-  if (typeof doc.thumbnailURL === "string" && doc.thumbnailURL) {
+export function resolveDocumentThumbnail(doc: JsonBodyObject): string | null {
+  if (isString(doc.thumbnailURL) && doc.thumbnailURL) {
     return doc.thumbnailURL;
   }
 
-  const sizes = doc.sizes as
-    | Record<string, { url?: unknown } | undefined>
-    | undefined;
+  if (isJsonBodyRecord(doc.sizes)) {
+    const thumbnail = doc.sizes.thumbnail;
 
-  const sized = sizes?.thumbnail?.url;
-
-  if (typeof sized === "string" && sized) {
-    return sized;
+    if (
+      isJsonBodyRecord(thumbnail) &&
+      isString(thumbnail.url) &&
+      thumbnail.url
+    ) {
+      return thumbnail.url;
+    }
   }
 
   if (
-    typeof doc.url === "string" &&
+    isString(doc.url) &&
     doc.url &&
-    typeof doc.mimeType === "string" &&
+    isString(doc.mimeType) &&
     doc.mimeType.startsWith("image/")
   ) {
     return doc.url;
@@ -266,14 +295,12 @@ export function resolveDocumentThumbnail(
 }
 
 /** Field type of a Payload list column (`date`, `text`, ...), if known. */
-export function columnFieldType(field: unknown): string | null {
-  if (!field || typeof field !== "object") {
+export function columnFieldType(field: PayloadListField): string | null {
+  if (!isPlainObject(field) || !("type" in field)) {
     return null;
   }
 
-  const type = (field as { type?: unknown }).type;
-
-  return typeof type === "string" ? type : null;
+  return isString(field.type) ? field.type : null;
 }
 
 const UUID_PATTERN =
@@ -281,7 +308,7 @@ const UUID_PATTERN =
 
 /** A raw reference ID (a missionary or fund UUID) stored in a text field. */
 export function isReferenceId(value: unknown): value is string {
-  return typeof value === "string" && UUID_PATTERN.test(value);
+  return isString(value) && UUID_PATTERN.test(value);
 }
 
 /**
@@ -296,19 +323,36 @@ export function shortReferenceId(value: string): string {
 /** The sort Payload applies when the list has none (no `defaultSort` set). */
 export const PAYLOAD_FALLBACK_SORT = "-createdAt";
 
-const DEFAULT_SORT_LABELS: Record<string, string> = {
-  "-createdAt": "newest first",
-  createdAt: "oldest first",
-  "-updatedAt": "recently updated",
-  updatedAt: "least recently updated",
-};
+function defaultSortDescription(sort: string): string | null {
+  switch (sort) {
+    case "-createdAt": {
+      return "newest first";
+    }
+
+    case "createdAt": {
+      return "oldest first";
+    }
+
+    case "-updatedAt": {
+      return "recently updated";
+    }
+
+    case "updatedAt": {
+      return "least recently updated";
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
 
 /**
  * Words for the collection's default order in the card list's Sort menu:
  * "Default (newest first)". An unrecognised default reads "Default order".
  */
 export function defaultSortLabel(sort: string): string {
-  const description = DEFAULT_SORT_LABELS[sort];
+  const description = defaultSortDescription(sort);
 
   return description ? `Default (${description})` : "Default order";
 }
@@ -327,8 +371,8 @@ export const LIST_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
  * date. The label itself is formatted where it renders (`ViewerDate`), in
  * the viewer's time zone, instead of Payload's long admin format.
  */
-export function listDateValue(value: unknown): string | null {
-  if (typeof value !== "string" && !(value instanceof Date)) {
+export function listDateValue(value: Date | JsonBodyValue): string | null {
+  if (!isString(value) && !(value instanceof Date)) {
     return null;
   }
 
@@ -338,7 +382,7 @@ export function listDateValue(value: unknown): string | null {
     return null;
   }
 
-  return typeof value === "string" ? value : date.toISOString();
+  return isString(value) ? value : date.toISOString();
 }
 
 /*
@@ -355,19 +399,43 @@ export const PRIMARY_COLUMN_SIZE = 152;
 /** One status badge ("Published"). */
 export const STATUS_COLUMN_SIZE = 100;
 
-const COLUMN_SIZES: Record<string, number> = {
-  // "Nov 7, 2026, 9:06 PM" on one line.
-  date: 172,
-  // A related document's name ("E2E Tenant").
-  relationship: 104,
-  select: 128,
-  radio: 128,
-  number: 96,
-  checkbox: 96,
-};
+function columnSizeForType(type: string | null): number | null {
+  if (type === null) {
+    return null;
+  }
+
+  switch (type) {
+    // "Nov 7, 2026, 9:06 PM" on one line.
+    case "date": {
+      return 172;
+    }
+
+    // A related document's name ("E2E Tenant").
+    case "relationship": {
+      return 104;
+    }
+
+    case "select":
+    case "radio": {
+      return 128;
+    }
+
+    case "number":
+    case "checkbox": {
+      return 96;
+    }
+
+    default: {
+      return null;
+    }
+  }
+}
 
 /** The size a Payload column's cells need (see above). */
-export function gridColumnSize(field: unknown, accessor: string): number {
+export function gridColumnSize(
+  field: PayloadListField,
+  accessor: string,
+): number {
   const type = columnFieldType(field);
 
   // A missionary or fund: its name, or the short ID, with a copy button.
@@ -375,7 +443,7 @@ export function gridColumnSize(field: unknown, accessor: string): number {
     return 144;
   }
 
-  return (type && COLUMN_SIZES[type]) || 152;
+  return columnSizeForType(type) ?? 152;
 }
 
 /*
@@ -390,7 +458,7 @@ const HEADING_SORT_ICON = 28;
 
 /** The size a column needs for its cells and its heading. */
 export function gridColumnSizeWithHeading(
-  field: unknown,
+  field: PayloadListField,
   accessor: string,
   heading: string,
   sortable: boolean,

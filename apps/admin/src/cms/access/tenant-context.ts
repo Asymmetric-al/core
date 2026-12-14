@@ -1,5 +1,7 @@
 import { membershipHasCapability } from "@asym/auth/context";
 
+import { isPlainObject, isString } from "../../../lib/value-guards";
+
 import type { StaffSubrole } from "@asym/database/types";
 import type { PayloadRequest } from "payload";
 
@@ -22,36 +24,71 @@ type TenantContext = {
   isTenantAdmin: boolean;
 };
 
-type CmsRequestUser = {
-  id?: unknown;
-  collection?: unknown;
-  tenantId?: unknown;
-  assignmentId?: unknown;
-  staffRole?: unknown;
-  isTenantAdmin?: unknown;
-};
+function isNonEmptyString(value: unknown): value is string {
+  return isString(value) && value.length > 0;
+}
 
-const text = (value: unknown): string | null =>
-  typeof value === "string" && value.length > 0 ? value : null;
+function isStaffSubrole(value: unknown): value is StaffSubrole {
+  return (
+    value === "finance" ||
+    value === "mobilizer" ||
+    value === "development" ||
+    value === "hr" ||
+    value === "member_care"
+  );
+}
 
 export function getTenantContext(req: PayloadRequest): TenantContext {
-  const user = (req.user ?? null) as CmsRequestUser | null;
-  const userId = text(user?.id);
+  const user: unknown = req.user ?? null;
+
+  if (!isPlainObject(user)) {
+    return {
+      isAuthenticated: false,
+      userId: null,
+      tenantId: null,
+      assignmentId: null,
+      staffRole: null,
+      isTenantAdmin: false,
+    };
+  }
+
+  const userId = "id" in user && isNonEmptyString(user.id) ? user.id : null;
+
+  const tenantId =
+    "tenantId" in user && isNonEmptyString(user.tenantId)
+      ? user.tenantId
+      : null;
+
+  const assignmentId =
+    "assignmentId" in user && isNonEmptyString(user.assignmentId)
+      ? user.assignmentId
+      : null;
+
+  const staffRole =
+    "staffRole" in user && isStaffSubrole(user.staffRole)
+      ? user.staffRole
+      : null;
+
+  const isTenantAdmin = "isTenantAdmin" in user && user.isTenantAdmin === true;
 
   return {
     isAuthenticated: userId !== null,
     userId,
-    tenantId: text(user?.tenantId),
-    assignmentId: text(user?.assignmentId),
-    staffRole: (text(user?.staffRole) as StaffSubrole | null) ?? null,
-    isTenantAdmin: user?.isTenantAdmin === true,
+    tenantId,
+    assignmentId,
+    staffRole,
+    isTenantAdmin,
   };
 }
 
 export function readCmsActor(req: PayloadRequest): CmsActor | null {
-  const user = (req.user ?? null) as CmsRequestUser | null;
+  const user: unknown = req.user ?? null;
 
-  if (!user || user.collection !== PRINCIPAL_LINKS_SLUG) {
+  if (
+    !isPlainObject(user) ||
+    !("collection" in user) ||
+    user.collection !== PRINCIPAL_LINKS_SLUG
+  ) {
     return null;
   }
 

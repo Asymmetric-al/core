@@ -25,6 +25,8 @@ import type {
   PlatformHistoryRow,
 } from "@asym/auth/operator-mfa";
 
+import { runDetached } from "@/lib/detached";
+
 const TITLE = "Changes with no organization";
 
 const DESCRIPTION =
@@ -136,6 +138,12 @@ function HistoryBody({
         </ItemGroup>
       );
     }
+
+    default: {
+      const exhaustive: never = view;
+
+      return exhaustive;
+    }
   }
 }
 
@@ -147,11 +155,15 @@ export function PlatformHistoryPanel() {
   const read = useCallback(() => {
     reads.current += 1;
     const turn = reads.current;
-    void readPlatformHistory().then((nextView) => {
-      if (turn === reads.current) {
-        setView(nextView);
-      }
-    });
+    runDetached(
+      (async () => {
+        const nextView = await readPlatformHistory();
+
+        if (turn === reads.current) {
+          setView(nextView);
+        }
+      })(),
+    );
   }, []);
 
   const retry = useCallback(() => {

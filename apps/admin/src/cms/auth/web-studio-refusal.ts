@@ -1,4 +1,6 @@
-import type { AfterErrorHook } from "payload";
+import { isPlainObject, isString } from "../../../lib/value-guards";
+
+import type { AfterErrorHook, AfterErrorResult, PayloadRequest } from "payload";
 
 /**
  * Why Payload's strategy signed nobody in for a Web Studio request (plan 5.2;
@@ -82,23 +84,29 @@ export function readWebStudioRefusalDigest(
       continue;
     }
 
+    const rawJson = match[1];
+
+    if (rawJson === undefined) {
+      continue;
+    }
+
     let parsed: unknown;
 
     try {
-      parsed = JSON.parse(match[1]!);
+      parsed = JSON.parse(rawJson);
     } catch {
       continue;
     }
 
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (
+      !isPlainObject(parsed) ||
+      !("digest" in parsed) ||
+      !isString(parsed.digest)
+    ) {
       continue;
     }
 
-    const digest = (parsed as { digest?: unknown }).digest;
-
-    if (typeof digest !== "string") {
-      continue;
-    }
+    const { digest } = parsed;
 
     if (!digest.startsWith(REFUSAL_DIGEST_PREFIX)) {
       continue;
@@ -115,7 +123,7 @@ export function readWebStudioRefusalDigest(
 }
 
 type RequestWithContext = {
-  context?: Record<string, unknown> | null;
+  context?: PayloadRequest["context"] | null;
   responseHeaders?: Headers;
 };
 
@@ -170,16 +178,12 @@ export function webStudioRefusalResponse(refusal: WebStudioRefusal): Response {
 
 const REFUSAL_ERROR_NAMES = new Set(["Forbidden", "UnauthorizedError"]);
 
-/** Payload `hooks.afterError`: the refusal's status and message for an anonymous `Forbidden`. */
-export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
-  const refusal = readWebStudioRefusal(req);
-
-  if (!refusal || !REFUSAL_ERROR_NAMES.has(error.name)) {
-    return;
-  }
-
+function buildAfterErrorResult(
+  refusal: WebStudioRefusal,
+  req: PayloadRequest,
+): AfterErrorResult {
   // Payload merges the request's response headers into its error response.
-  const request = req as RequestWithContext;
+  const request: RequestWithContext = req;
   request.responseHeaders ??= new Headers();
   request.responseHeaders.set(WEB_STUDIO_REFUSAL_HEADER, refusal);
   const message = WEB_STUDIO_REFUSAL_MESSAGES[refusal];
@@ -189,4 +193,13 @@ export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
     // `docs` lets Payload's bulk actions show the message (council r2 CR5).
     response: { message, errors: [{ message }], docs: [] },
   };
+}
+
+/** Payload `hooks.afterError`: the refusal's status and message for an anonymous `Forbidden`. */
+export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
+  const refusal = readWebStudioRefusal(req);
+
+  return refusal && REFUSAL_ERROR_NAMES.has(error.name)
+    ? buildAfterErrorResult(refusal, req)
+    : undefined;
 };

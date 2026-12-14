@@ -14,8 +14,7 @@ export function NativeRevertToPublished() {
     unpublishedVersionCount,
   } = useDocumentInfo();
 
-  const changed =
-    Boolean(hasPublishedDoc) && (unpublishedVersionCount ?? 0) > 0;
+  const changed = hasPublishedDoc && (unpublishedVersionCount ?? 0) > 0;
 
   if (
     !changed ||

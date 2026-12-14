@@ -12,9 +12,12 @@ import {
   admitDatabase,
   batchStatement,
   checkStatement,
+  databaseRunner,
   main,
   parseArguments,
+  UsageError,
 } from "../../../scripts/db/backfill-donor-giving.mjs";
+import { buildPsqlQueryInvocation } from "../../../scripts/lib/psql.mjs";
 
 const REF = "abcdefghijklmnopqrst";
 const T1 = "11111111-1111-4111-8111-111111111111";
@@ -44,8 +47,9 @@ function fakeDatabase(
   script: {
     tenants?: string[];
     batches?: Record<string, (string | Error)[]>;
-    checks?: Record<string, string>;
+    checks?: Record<string, string | Error>;
     onBatch?: (call: Call) => void;
+    onCheck?: (call: Call) => void;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -81,9 +85,16 @@ function fakeDatabase(
 
     if (sql.includes("private.check_donor_giving_coverage(")) {
       const tenant = /coverage\('([0-9a-f-]{36})'::uuid\)/.exec(sql)?.[1];
-      calls.push({ kind: "check", sql, tenant });
+      const call: Call = { kind: "check", sql, tenant };
+      calls.push(call);
+      script.onCheck?.(call);
+      const answer = script.checks?.[tenant ?? ""] ?? COMPLETE;
 
-      return `${script.checks?.[tenant ?? ""] ?? COMPLETE}\n`;
+      if (answer instanceof Error) {
+        throw answer;
+      }
+
+      return `${answer}\n`;
     }
 
     throw new Error(`unexpected statement: ${sql}`);
@@ -96,6 +107,7 @@ async function backfillWith(
   argv: string[],
   db: ReturnType<typeof fakeDatabase>,
   signals = new EventEmitter(),
+  sleep: (ms: number) => Promise<void> = async () => undefined,
 ) {
   const lines: string[] = [];
   const errors: string[] = [];
@@ -107,7 +119,7 @@ async function backfillWith(
       run: db.run,
       log: (l: string) => lines.push(l),
       error: (l: string) => errors.push(l),
-      sleep: async () => undefined,
+      sleep,
       signals,
     },
   );
@@ -209,6 +221,70 @@ describe("backfill arguments", () => {
       expect(db.calls).toEqual([]);
     },
   );
+});
+
+describe("backfill arguments named like an object's own keys", () => {
+  it.each(["toString", "constructor", "__proto__", "hasOwnProperty"])(
+    "refuses %s as an argument it does not understand, not as a broken number",
+    (flag) => {
+      expect(() => parseArguments([flag, "5", "--all-tenants"])).toThrow(
+        UsageError,
+      );
+      expect(() => parseArguments([flag, "5", "--all-tenants"])).toThrow(
+        /an argument is not understood/,
+      );
+    },
+  );
+});
+
+describe("backfill database runner", () => {
+  it("never lets psql ask for a password and reads the environment it is given, not the process's", async () => {
+    const calls: Record<string, unknown>[] = [];
+    const env = { PSQL_BIN: " /opt/pg/bin/psql ", PGPASSWORD: "given" };
+
+    const run = databaseRunner(local, env, (args: Record<string, unknown>) => {
+      calls.push(args);
+
+      return "ok \n";
+    });
+
+    expect(await run("SELECT 1;")).toBe("ok \n");
+    expect(calls).toEqual([
+      {
+        databaseUrl: local,
+        sql: "SELECT 1;",
+        psqlBin: "/opt/pg/bin/psql",
+        baseEnv: env,
+        noPassword: true,
+      },
+    ]);
+  });
+
+  it("puts --no-password right after the connection, inline or on stdin", () => {
+    for (const platform of ["linux", "win32"] as const) {
+      const sql = platform === "win32" ? "x".repeat(20_000) : "SELECT 1;";
+
+      const { args } = buildPsqlQueryInvocation({
+        connection: "postgresql://127.0.0.1/db",
+        sql,
+        platform,
+        noPassword: true,
+      });
+
+      expect(args.slice(0, 2), platform).toEqual([
+        "postgresql://127.0.0.1/db",
+        "--no-password",
+      ]);
+    }
+
+    expect(
+      buildPsqlQueryInvocation({
+        connection: "postgresql://127.0.0.1/db",
+        sql: "SELECT 1;",
+        platform: "linux",
+      }).args,
+    ).not.toContain("--no-password");
+  });
 });
 
 describe("backfill target (the release job's one address check)", () => {
@@ -356,9 +432,11 @@ describe("backfill statements", () => {
       lockTimeout: 750,
     });
 
-    expect(sql.startsWith("BEGIN;\nSET LOCAL lock_timeout = '750ms';\n")).toBe(
-      true,
-    );
+    expect(
+      sql.startsWith(
+        "BEGIN ISOLATION LEVEL READ COMMITTED;\nSET LOCAL lock_timeout = '750ms';\n",
+      ),
+    ).toBe(true);
     expect(sql.trimEnd().endsWith("COMMIT;")).toBe(true);
     expect(sql.match(/private\.rebuild_donor_giving\(/g)).toHaveLength(1);
     expect(sql).toContain(
@@ -380,10 +458,35 @@ describe("backfill statements", () => {
   it("runs the check under its own statement timeout and reads back counts only", () => {
     const sql = checkStatement({ tenantId: T2, checkTimeout: 1234 });
     expect(
-      sql.startsWith("BEGIN;\nSET LOCAL statement_timeout = '1234ms';\n"),
+      sql.startsWith(
+        "BEGIN ISOLATION LEVEL READ COMMITTED;\nSET LOCAL statement_timeout = '1234ms';\n",
+      ),
     ).toBe(true);
     expect(sql).toContain(`private.check_donor_giving_coverage('${T2}'::uuid)`);
     expect(sql).toMatch(/WHEN query_canceled THEN/);
+  });
+
+  it("opens the batch and the check at READ COMMITTED whatever the database or role default, so the rebuild's later statements see rows committed while it waited for the table lock", () => {
+    const opening = "BEGIN ISOLATION LEVEL READ COMMITTED;\n";
+
+    for (const sql of [
+      batchStatement({
+        tenantId: T1,
+        after: D1,
+        batchSize: 50,
+        lockTimeout: 750,
+      }),
+      batchStatement({
+        tenantId: T1,
+        after: null,
+        batchSize: 1,
+        lockTimeout: 1,
+      }),
+      checkStatement({ tenantId: T2, checkTimeout: 1234 }),
+    ]) {
+      expect(sql.startsWith(opening), sql.slice(0, 80)).toBe(true);
+      expect(sql.match(/^BEGIN\b/gm), sql.slice(0, 80)).toHaveLength(2);
+    }
   });
 });
 
@@ -562,6 +665,128 @@ describe("backfill loop on a fake database", () => {
     }
   });
 
+  it("catches a cancelled rebuild inside the batch as SQLSTATE 57014", () => {
+    expect(
+      batchStatement({
+        tenantId: T1,
+        after: null,
+        batchSize: 2,
+        lockTimeout: 2000,
+      }),
+    ).toMatch(
+      /EXCEPTION\s+WHEN query_canceled THEN\s+PERFORM pg_catalog\.set_config\('asym\.backfill_state', '57014', true\);\s+WHEN OTHERS THEN/,
+    );
+  });
+
+  it("reports a batch cancelled outside its block as cancelled with SQLSTATE 57014 and the cursor, not as unreachable, and prints nothing the database said", async () => {
+    for (const reason of ["statement timeout", "user request"]) {
+      const db = fakeDatabase({
+        batches: {
+          [`${T1}/start`]: [`ok ${D1}`],
+          [`${T1}/${D1}`]: [
+            new Error(
+              `ERROR:  canceling statement due to ${reason}\nCONTEXT: secret-value`,
+            ),
+          ],
+        },
+      });
+
+      const result = await backfillWith(["--tenant-id", T1], db);
+
+      expect(result.status, reason).toBe(1);
+      expect(result.lines.at(-1), reason).toBe(
+        `error: organization ${T1}: batch after ${D1} was cancelled (SQLSTATE 57014); resume with --tenant-id ${T1} --after-donor ${D1}, or run again.`,
+      );
+      expect(result.output, reason).not.toMatch(
+        /could not be reached|secret-value|CONTEXT/,
+      );
+      expect(
+        db.calls.some((c) => c.kind === "check"),
+        reason,
+      ).toBe(false);
+    }
+  });
+
+  it("stops at the next safe point when a signal arrives during a retry wait, printing the cursor, and runs no further batch", async () => {
+    const signals = new EventEmitter();
+
+    const db = fakeDatabase({
+      batches: {
+        [`${T1}/start`]: [`ok ${D1}`],
+        [`${T1}/${D1}`]: ["40001 ", `ok ${D2}`],
+      },
+    });
+
+    const result = await backfillWith(
+      ["--tenant-id", T1],
+      db,
+      signals,
+      async () => {
+        signals.emit("SIGTERM");
+      },
+    );
+
+    expect(result.status).toBe(1);
+    expect(db.calls.filter((c) => c.kind === "batch")).toHaveLength(2);
+    expect(db.calls.some((c) => c.kind === "check")).toBe(false);
+    expect(result.lines.at(-1)).toBe(
+      `stopped: organization ${T1}; resume with --tenant-id ${T1} --after-donor ${D1}, or run again.`,
+    );
+  });
+
+  it("stops before the end check when a signal arrives with the last batch, and says to check again", async () => {
+    const signals = new EventEmitter();
+
+    const db = fakeDatabase({
+      tenants: [T1, T2],
+      batches: { [`${T1}/start`]: ["ok "], [`${T2}/start`]: ["ok "] },
+      onBatch: (call) => {
+        if (call.tenant === T2) {
+          signals.emit("SIGINT");
+        }
+      },
+    });
+
+    const result = await backfillWith(["--all-tenants"], db, signals);
+
+    expect(result.status).toBe(1);
+    expect(db.calls.some((c) => c.kind === "check")).toBe(false);
+    expect(result.lines.at(-1)).toBe(
+      `stopped: before checking organization ${T1}; not verified; check with --tenant-id ${T1} --verify-only, or run again.`,
+    );
+  });
+
+  it("stops during the end check when a signal ends the check, naming the organization not verified", async () => {
+    const signals = new EventEmitter();
+
+    const db = fakeDatabase({
+      tenants: [T1, T2],
+      checks: { [T2]: new Error("psql: terminated by signal") },
+      onCheck: (call) => {
+        if (call.tenant === T2) {
+          signals.emit("SIGINT");
+        }
+      },
+    });
+
+    const result = await backfillWith(
+      ["--all-tenants", "--verify-only"],
+      db,
+      signals,
+    );
+
+    expect(result.status).toBe(1);
+    expect(db.calls.map((c) => [c.kind, c.tenant])).toEqual([
+      ["tenants", undefined],
+      ["check", T1],
+      ["check", T2],
+    ]);
+    expect(result.output).not.toMatch(/could not be reached/);
+    expect(result.lines.at(-1)).toBe(
+      `stopped: before checking organization ${T2}; not verified; check with --tenant-id ${T2} --verify-only, or run again.`,
+    );
+  });
+
   it("exits non-zero when any organization is incomplete, and reports a check past its timeout as not verified", async () => {
     const db = fakeDatabase({
       tenants: [T1, T2],
@@ -628,7 +853,7 @@ describe("the runbook section", () => {
     );
   });
 
-  it("says when to run, how to connect, how to stop and resume, what complete looks like and what a later donor shows", () => {
+  it("says when to run, how to connect, how to stop and resume, what complete looks like, that a later donor needs no second run while a new currency or a second apply of the upkeep does, and that no run overlaps the upkeep's Down or Up (D-18, AL-2681: donor creation now writes the row)", () => {
     const at = RUNBOOK.indexOf(HEADING);
     const section = RUNBOOK.slice(at, RUNBOOK.indexOf("\n### ", at + 1));
 
@@ -646,8 +871,30 @@ describe("the runbook section", () => {
     expect(section).toContain("private.check_donor_giving_coverage");
     expect(section).toContain("coverage: complete");
     expect(section).toMatch(/exit(s)? (status )?`?0`?/);
+    expect(section).not.toMatch(/missing\s+key[\s\S]*next\s+run/);
     expect(section).toMatch(
-      /created\s+after\s+a\s+run[\s\S]*missing\s+key[\s\S]*next\s+run/,
+      /created\s+after\s+a\s+run[\s\S]*no\s+second\s+run/,
+    );
+    expect(section).toMatch(
+      /currency\s+added[\s\S]*not\s+by\s+a\s+trigger[\s\S]*run\s+the\s+script\s+again/,
+    );
+    expect(section).toMatch(
+      /Down\s+and\s+a\s+second\s+apply\s+of\s+the\s+upkeep[\s\S]*again\s+before\s+any\s+reader\s+trusts\s+the\s+table/,
+    );
+    expect(section).toMatch(
+      /not\s+started\s+while\s+the\s+upkeep\s+migration\s+is\s+being\s+rolled\s+back\s+or\s+applied\s+again[\s\S]*overlapped\s+one\s+is\s+run\s+again\s+from\s+the\s+start/,
+    );
+    expect(
+      section,
+      "AL-2681: an apply of the upkeep migration refused by a deadlock or a lock wait leaves nothing behind, and the runbook says to run it again",
+    ).toMatch(
+      /apply\s+of\s+the\s+upkeep\s+migration\s+that\s+fails\s+with\s+`40P01`\s+or\s+`55P03`\s+has\s+left\s+nothing\s+behind[\s\S]*run\s+again/,
+    );
+    expect(
+      section,
+      "AL-2681: a Down of the zero-rows migration leaves donors created before its next apply without a stored row, and the runbook says to run the job after that apply",
+    ).toMatch(
+      /zero-rows\s+migration\s+\(`20270197010000`\)\s+is\s+itself\s+rolled\s+back[\s\S]*donors\s+created\s+before\s+it\s+is\s+applied\s+again\s+have\s+no\s+stored\s+row[\s\S]*run\s+again\s+after\s+it\s+is\s+applied\s+again/,
     );
   });
 });

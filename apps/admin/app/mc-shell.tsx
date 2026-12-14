@@ -83,6 +83,7 @@ import {
   useShellNavigation,
 } from "@/components/studio/shell-navigation-guard";
 import { MissionControlNavigationSearch } from "@/features/mission-control/components/navigation-search";
+import { runDetached } from "@/lib/detached";
 
 type NavDestination = NonNullable<ReturnType<typeof findNavDestination>>;
 
@@ -470,7 +471,7 @@ function AppHeader() {
             menuItems={profileMenuItems(role, capabilities)}
             onSignOut={() => {
               requestAction(() => {
-                void signOut();
+                runDetached(signOut());
               });
             }}
           >

@@ -13,17 +13,23 @@ type PayloadRuntimeEnv = Partial<
 >;
 
 export function resolvePayloadEmailAdapter(
-  env: PayloadRuntimeEnv = process.env as PayloadRuntimeEnv,
+  env?: PayloadRuntimeEnv,
 ): EmailAdapter | undefined {
-  if (!env.RESEND_API_KEY) {
+  const resolved: PayloadRuntimeEnv = env ?? {
+    PAYLOAD_EMAIL_FROM_ADDRESS: process.env.PAYLOAD_EMAIL_FROM_ADDRESS,
+    PAYLOAD_EMAIL_FROM_NAME: process.env.PAYLOAD_EMAIL_FROM_NAME,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+  };
+
+  if (!resolved.RESEND_API_KEY) {
     return undefined;
   }
 
   return resendAdapter({
-    apiKey: env.RESEND_API_KEY,
+    apiKey: resolved.RESEND_API_KEY,
     defaultFromAddress:
-      env.PAYLOAD_EMAIL_FROM_ADDRESS ?? DEFAULT_PAYLOAD_EMAIL_FROM_ADDRESS,
+      resolved.PAYLOAD_EMAIL_FROM_ADDRESS ?? DEFAULT_PAYLOAD_EMAIL_FROM_ADDRESS,
     defaultFromName:
-      env.PAYLOAD_EMAIL_FROM_NAME ?? DEFAULT_PAYLOAD_EMAIL_FROM_NAME,
+      resolved.PAYLOAD_EMAIL_FROM_NAME ?? DEFAULT_PAYLOAD_EMAIL_FROM_NAME,
   });
 }
