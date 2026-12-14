@@ -1,14 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { ensureCorrectionApprovalWorkflow } from "./approval-notifications";
 import { describePostingCommandRefusal } from "./catalog";
-import { createContributionCorrectionRequestInSupabase } from "./correction-requests";
 import { sendContributionCorrectionNotificationFromSupabase } from "./notifications/store";
-import {
-  applyContributionCorrection,
-  assertNotPostedLineBasedGift,
-  isActionBlockedOnPostedLineBasedGift,
-} from "./operations";
 import {
   appendContributionOperationAuditEvent,
   createContributionCorrectionRecord,
@@ -226,31 +219,6 @@ export function createContributionActionDependencies(
           },
         }
       : {}),
-    applyCorrection: (correctionInput) =>
-      applyContributionCorrection({ supabaseAdmin, ...correctionInput }),
-    createCorrectionRequest: async (request) => {
-      if (isActionBlockedOnPostedLineBasedGift(request.actionType)) {
-        await assertNotPostedLineBasedGift({
-          supabaseAdmin,
-          tenantId: request.tenantId,
-          contributionId: request.contributionId,
-          actionType: request.actionType,
-        });
-      }
-
-      const requestId = await createContributionCorrectionRequestInSupabase({
-        supabaseAdmin,
-        request,
-      });
-
-      await ensureCorrectionApprovalWorkflow({
-        supabaseAdmin,
-        tenantId: request.tenantId,
-        requestId,
-      });
-
-      return requestId;
-    },
     appendAuditEvent: (event) =>
       appendContributionOperationAuditEvent({ supabaseAdmin, event }),
     createCorrectionRecord: (correction) =>

@@ -19,8 +19,8 @@
  * stayed green). Criterion 4 now requires both the registry subject's
  * contribution projection and `resolveContributionCapabilities` to equal the
  * fixture's incumbent tier from the harness's own table (`CONTRIB`, in tier
- * order 3 / 6 / 9 / 11: finance 6, every other sub-role 3, the tenant
- * administrator 11, a member row none), which implies the old equality. The
+ * order 3 / 5 / 8 / 10 since AL-2681: finance 5, every other sub-role 3, the
+ * tenant administrator 10, a member row none), which implies the old one. The
  * pin's second half now names the three capabilities of an unspecialized
  * staff row, for the resolver and for `resolveContributionCapabilities`. */
 import { describe, expect, it } from "vitest";
@@ -67,12 +67,12 @@ const auth = (
   }) as AuthenticatedContext;
 
 const INCUMBENT_TIER: Record<string, number> = {
-  "staff:finance": 6,
+  "staff:finance": 5,
   "staff:mobilizer": 3,
   "staff:development": 3,
   "staff:hr": 3,
   "staff:member_care": 3,
-  tenant_admin: 11,
+  tenant_admin: 10,
   "member:donor": 0,
   "member:missionary": 0,
 };

@@ -23,13 +23,18 @@ import type {
   SharedContributionRowFields,
 } from "../contribution-shared/row-contract";
 
-import type { CorrectionChangeLine } from "./correction-request-change";
 import type { ResolvedReceiptDeliverySelection } from "./receipt-delivery";
 import type {
   GiftHold,
   LineBasedGiftLine,
 } from "../../shared/line-based-gifts";
 import type { ContributionDesignationSet } from "@asym/database/types";
+
+export interface CorrectionChangeLine {
+  label: string;
+  from: string | null;
+  to: string;
+}
 
 export type ContributionDetailDonationInput = {
   id: string;

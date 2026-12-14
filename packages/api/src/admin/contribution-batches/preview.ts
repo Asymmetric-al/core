@@ -66,24 +66,9 @@ function getSkipReason(
     return "Missing payload.fundId for fund correction.";
   }
 
-  if (actionType === "allocation_correction") {
-    if (!hasNonEmptyString(payload.fundId)) {
-      return "Missing payload.fundId for allocation correction.";
-    }
-
-    if (!hasNonEmptyString(payload.missionaryId)) {
-      return "Missing payload.missionaryId for allocation correction.";
-    }
-  }
-
   if (
-    actionType === "payment_state_correction" &&
-    !hasNonEmptyString(payload.status)
-  ) {
-    return "Missing payload.status for payment state correction.";
-  }
-
-  if (
+    actionType === "allocation_correction" ||
+    actionType === "payment_state_correction" ||
     actionType === "receipt_correction" ||
     actionType === "statement_correction"
   ) {

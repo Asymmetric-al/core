@@ -28,11 +28,11 @@ export const sorted = (xs: Iterable<string>) => [...xs].sort();
 export const read = (f: string) =>
   existsSync(f) ? readFileSync(f, "utf-8") : "";
 
-/** The 11 ContributionCapability keys, in incumbent tier order (3 / 6 / 9 / 11). */
+/** The 10 ContributionCapability keys since AL-2681 retired retry_crm_post, in tier order (3 / 5 / 8 / 10). */
 export const CONTRIB = words(`contributions.view_detail
   contributions.request_corrections contributions.manage_table_preferences
   contributions.apply_corrections contributions.manage_receipts
-  contributions.retry_crm_post contributions.approve_corrections
+  contributions.approve_corrections
   contributions.run_refunds contributions.use_provider_actions
   contributions.manage_settings crm.gift_history.manage_view_defaults`);
 
@@ -71,14 +71,14 @@ export const SUBROLES = words("finance mobilizer development hr member_care");
 export const CODES = words(`missing_context foreign_tenant inactive_source
   multiple_assignments unknown_subject tenant_overrides_dormant`);
 
-/** Spec In 2 bundles (incumbent tiers 3 / 6 / 9 / 11) and the default-subject table. */
+/** Spec In 2 bundles (tiers 3 / 5 / 8 / 10 since AL-2681) and the default-subject table. */
 export const BUNDLES: Record<string, string[]> = {
   staff_base: STAFF,
   donor_care: CONTRIB.slice(0, 3),
-  finance_staff: CONTRIB.slice(0, 6),
-  finance_approver: CONTRIB.slice(0, 9),
+  finance_staff: CONTRIB.slice(0, 5),
+  finance_approver: CONTRIB.slice(0, 8),
   contribution_admin: CONTRIB,
-  staff_finance: [...STAFF_CONTENT, ...CONTRIB.slice(0, 6)],
+  staff_finance: [...STAFF_CONTENT, ...CONTRIB.slice(0, 5)],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_development: [
     ...STAFF_CONTENT,

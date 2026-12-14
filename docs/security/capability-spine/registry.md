@@ -32,7 +32,6 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 | `contributions.manage_table_preferences` | contributions | `ContributionCapability`             |
 | `contributions.apply_corrections`        | contributions | `ContributionCapability`             |
 | `contributions.manage_receipts`          | contributions | `ContributionCapability`             |
-| `contributions.retry_crm_post`           | contributions | `ContributionCapability`             |
 | `contributions.approve_corrections`      | contributions | `ContributionCapability`             |
 | `contributions.run_refunds`              | contributions | `ContributionCapability`             |
 | `contributions.use_provider_actions`     | contributions | `ContributionCapability`             |
@@ -61,13 +60,14 @@ error. Keys match `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`. Every entry carries
 ## Bundles
 
 Each chain is a strict superset at every step. The contribution chain
-reproduces today's incumbent tiers (3 / 6 / 9 / 11 atoms).
+reproduces the incumbent tiers less the retired CRM posting atom (3 / 5 / 8 /
+10 atoms).
 
 | Bundle                  | Atoms                                                                                                                                                     |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `staff_base`            | the four `admin.*` atoms (once the retired `STAFF_SUBROLE_CAPABILITIES`)                                                                                  |
 | `donor_care`            | `view_detail`, `request_corrections`, `manage_table_preferences`                                                                                          |
-| `finance_staff`         | `donor_care` + `apply_corrections`, `manage_receipts`, `retry_crm_post`                                                                                   |
+| `finance_staff`         | `donor_care` + `apply_corrections`, `manage_receipts`                                                                                                     |
 | `finance_approver`      | `finance_staff` + `approve_corrections`, `run_refunds`, `use_provider_actions`                                                                            |
 | `contribution_admin`    | `finance_approver` + `manage_settings`, `crm.gift_history.manage_view_defaults`                                                                           |
 | `staff_finance`         | `web_studio.edit`, `updates.review` + `finance_staff`                                                                                                     |
@@ -96,6 +96,16 @@ it asks for no administrator assignment (`20261127035000`); the worker
 commands of the notification lane and the retention run execute under
 `service_role` alone (`docs/security/tenant-guard.md`). The atom stays in the
 registry with no holder.
+
+`contributions.retry_crm_post` ("Retry staged gifts and repost contributions
+to the CRM") left the registry, `finance_staff` and
+`authz.assignment_capabilities` with AL-2681
+(`20270185010000_al2681_retire_retry_crm_post_capability.sql`). Twenty CRM is
+retired ([ADR-0001](../../adr/0001-asym-postgres-owns-crm-truth-twenty-retired.md)),
+and the only actions that asked for it, `retry_staged_gift` and `crm_repost`,
+are refused before any write. A stored batch of either is still closed without
+claiming its items, behind `contributions.apply_corrections`, which the same
+finance staff and tenant administrators hold.
 
 Each staff sub-role has a bundle of its own (audit B05), so narrowing one
 sub-role is an edit to its bundle. Mobilizer and hr hold the same atoms today:

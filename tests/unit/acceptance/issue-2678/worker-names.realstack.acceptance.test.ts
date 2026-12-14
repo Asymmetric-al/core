@@ -221,8 +221,8 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, id.UX, id.pX, id.UR, id.pR],
       );
       await db.query(
-        "insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values ($1, $4, $5, $7, 'From W', 'public', 'published'), ($2, $4, $6, $8, 'From X', 'public', 'published'), ($3, $4, null, null, 'From the organization', 'public', 'published')",
-        [id.postW, id.postX, id.postOrg, id.TA, id.UM, id.UX, id.mA, id.mX],
+        "insert into public.posts (id, tenant_id, ministry_assignment_id, content, visibility, status) values ($1, $4, $5, 'From W', 'public', 'published'), ($2, $4, $6, 'From X', 'public', 'published'), ($3, $4, null, 'From the organization', 'public', 'published')",
+        [id.postW, id.postX, id.postOrg, id.TA, id.mA, id.mX],
       );
       await db.query(
         "update public.posts set review_state = 'approved' where id = any($1::uuid[])",
@@ -534,11 +534,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         await db.query(
-          `insert into public.posts (id, tenant_id, missionary_id, ministry_assignment_id, content, visibility, status) values
-             ($1, $5, $7, null, 'B worker in A', 'public', 'published'),
-             ($2, $6, $7, $10, 'B worker in B', 'public', 'published'),
-             ($3, $6, $8, $11, 'A and B worker in B', 'public', 'published'),
-             ($4, $5, $9, null, 'Two rows in A', 'public', 'published')`,
+          `insert into public.posts (id, tenant_id, ministry_assignment_id, content, visibility, status) values
+             ($1, $5, null, 'B worker in A', 'public', 'published'),
+             ($2, $6, $7, 'B worker in B', 'public', 'published'),
+             ($3, $6, $8, 'A and B worker in B', 'public', 'published'),
+             ($4, $5, null, 'Two rows in A', 'public', 'published')`,
           [
             k.postBWinA,
             k.postBWinB,
@@ -546,9 +546,6 @@ describe.skipIf(!ADMIN_URL)(
             k.postM2,
             id.TA,
             id.TB,
-            k.UBW,
-            id.UM,
-            id.UM2,
             k.mBW,
             id.mB,
           ],
@@ -761,7 +758,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           [
             "post_author_public_name",
-            `jsonb_populate_record(null::public.posts, jsonb_build_object('id', '${id.postW}', 'tenant_id', '${id.TA}', 'missionary_id', '${id.UM}'))`,
+            `jsonb_populate_record(null::public.posts, jsonb_build_object('id', '${id.postW}', 'tenant_id', '${id.TA}', 'ministry_assignment_id', '${id.mA}'))`,
           ],
         ] as const) {
           const r = await queryAs(
@@ -1169,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const postS = randomUUID();
         await db.query(
-          "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, $2, null, 'In B', 'public', 'published')",
+          "insert into public.posts (id, tenant_id, content, visibility, status) values ($1, $2, 'In B', 'public', 'published')",
           [postS, id.TB],
         );
         await db.query(
@@ -1191,7 +1188,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const postG = randomUUID();
         await db.query(
-          "insert into public.posts (id, tenant_id, missionary_id, content, visibility, status) values ($1, null, null, 'Nowhere', 'public', 'published')",
+          "insert into public.posts (id, tenant_id, content, visibility, status) values ($1, null, 'Nowhere', 'public', 'published')",
           [postG],
         );
         await db.query("savepoint g");

@@ -32,6 +32,8 @@ const ADMINISTRATOR_ONLY = {
 const HELD_BY_NO_ONE = {
   "permissions.approve_widening":
     "ADR-0210 (2026-11-17): approving a widening of permissions has no holder until Phase 12",
+  "contributions.retry_crm_post":
+    "ADR-0001 and the contribution-operations spec: Twenty CRM is retired and no Twenty posting or repost is queued, so retrying CRM posting has no holder (AL-2681)",
 } as const;
 
 const MEMBER_ROWS_HOLD_EXACTLY: Record<

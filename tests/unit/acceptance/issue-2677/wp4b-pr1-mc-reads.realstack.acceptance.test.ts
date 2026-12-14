@@ -511,28 +511,28 @@ describe.skipIf(!ADMIN_URL)(
 
       publishablePostA = (
         await admin.query(
-          `insert into public.posts (tenant_id, ministry_assignment_id, missionary_id, content, status, review_state)
-           values ($1, $2, $3, 'Alpha update', 'published', 'approved')
+          `insert into public.posts (tenant_id, ministry_assignment_id, content, status, review_state)
+           values ($1, $2, 'Alpha update', 'published', 'approved')
            returning id`,
-          [tenantA, labeledWorkerA, labeledUid],
+          [tenantA, labeledWorkerA],
         )
       ).rows[0].id as string;
 
       restrictedPostA = (
         await admin.query(
-          `insert into public.posts (tenant_id, ministry_assignment_id, missionary_id, content, status, review_state)
-           values ($1, $2, $3, 'Restricted update', 'published', 'approved')
+          `insert into public.posts (tenant_id, ministry_assignment_id, content, status, review_state)
+           values ($1, $2, 'Restricted update', 'published', 'approved')
            returning id`,
-          [tenantA, restrictedWorkerA, restrictedUid],
+          [tenantA, restrictedWorkerA],
         )
       ).rows[0].id as string;
 
       postB = (
         await admin.query(
-          `insert into public.posts (tenant_id, ministry_assignment_id, missionary_id, content, status, review_state)
-           values ($1, $2, $3, 'Beta update', 'published', 'approved')
+          `insert into public.posts (tenant_id, ministry_assignment_id, content, status, review_state)
+           values ($1, $2, 'Beta update', 'published', 'approved')
            returning id`,
-          [tenantB, workerB, staffB.userId],
+          [tenantB, workerB],
         )
       ).rows[0].id as string;
 

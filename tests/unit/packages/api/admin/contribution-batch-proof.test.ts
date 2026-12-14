@@ -132,7 +132,7 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
     const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
     if (
-      !/executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest/.test(
+      !/executeContributionAction|processPersistedContributionBatch|processContributionBatch/.test(
         source,
       )
     ) {
@@ -160,7 +160,7 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
         const body = decl.initializer?.getText(tree) ?? "";
 
         if (
-          !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest)\s*\(/.test(
+          !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch)\s*\(/.test(
             body,
           )
         ) {
@@ -175,5 +175,5 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
     }
   }
 
-  expect(checked.length).toBeGreaterThanOrEqual(4);
+  expect(checked.length).toBeGreaterThanOrEqual(3);
 });

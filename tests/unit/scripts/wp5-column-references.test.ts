@@ -8,6 +8,7 @@ import {
   dynamicSqlSites,
   evaluate,
   isScanned,
+  LEGACY_COLUMNS,
   RELEASE_12_RETIREMENT_LIST,
   scanRepository,
   scanText,
@@ -1335,6 +1336,213 @@ SELECT m.profile_id FROM m;`;
     const large = fastest(text(4000));
     expect(large / small).toBeLessThan(8);
   }, 120_000);
+
+  describe("worker-keyed missionary_id on the five login-keyed tables (AL-2678)", () => {
+    const workerKeyedTables = [
+      "donors",
+      "posts",
+      "follows",
+      "follower_requests",
+      "missionary_tasks",
+    ] as const;
+
+    it("covers missionary_id on all five worker-keyed tables without adding ledger tables", () => {
+      const legacy = LEGACY_COLUMNS as Record<string, readonly string[]>;
+
+      for (const table of workerKeyedTables) {
+        expect(legacy[table], table).toContain("missionary_id");
+      }
+
+      expect(legacy.donations).toBeUndefined();
+      expect(legacy.donor_pledges).toBeUndefined();
+      expect(legacy.funds).toBeUndefined();
+      expect(legacy.campaigns).toBeUndefined();
+      expect(legacy.missionaries).not.toContain("missionary_id");
+    });
+
+    it("flags .from() chains naming missionary_id on all five worker-keyed tables and ignores ledger chains and nested ledger embeds", () => {
+      for (const table of workerKeyedTables) {
+        expect(
+          scanText(
+            "packages/api/src/a.ts",
+            `await client.from("${table}").select("id, missionary_id").eq("tenant_id", t);`,
+          ),
+          table,
+        ).toMatchObject([
+          { kind: "chain", table, uses: ["select:missionary_id"] },
+        ]);
+      }
+
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          `await client.from("posts").eq("missionary_id", userId);`,
+        ),
+      ).toEqual(["chain"]);
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          [
+            `await client.from("donations").eq("missionary_id", workerId);`,
+            `await client.from("donor_pledges").select("id, missionary_id").eq("missionary_id", workerId);`,
+            `await client.from("funds").select("id, missionary_id").eq("tenant_id", t);`,
+            `await client.from("campaigns").select("id, missionary_id").eq("tenant_id", t);`,
+            `await client.from("donors").select("id, donations(id, missionary_id)").eq("tenant_id", t);`,
+            `await client.from("posts").select("id, ministry_assignment_id").eq("ministry_assignment_id", workerId);`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags posts!...(missionary_id) and other worker-keyed embeds while leaving ledger embeds alone", () => {
+      expect(
+        scanText(
+          "packages/api/src/admin/comments/index.ts",
+          `await client.from("post_comments").select("id, post:posts!post_comments_same_tenant_post_fkey!inner(id, content, missionary_id, tenant_id)");`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "posts", uses: ["missionary_id"] },
+      ]);
+      expect(
+        scanText(
+          "packages/api/src/posts/select.ts",
+          `const S = "id, post:posts!post_id(id, missionary_id)";`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "posts", uses: ["missionary_id"] },
+      ]);
+      expect(
+        scanText(
+          "packages/api/src/a.ts",
+          `await client.from("post_comments").select("id, posts(id, missionary_id)");`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "posts", uses: ["missionary_id"] },
+      ]);
+      expect(
+        scanText(
+          "packages/api/src/a.ts",
+          `await client.from("donor_activities").select("id, donor:${["donors", "donor_id"].join("!")}(id, missionary_id)");`,
+        ),
+      ).toMatchObject([
+        { kind: "embed", table: "donors", uses: ["missionary_id"] },
+      ]);
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          [
+            `await client.from("post_comments").select("id, post:posts!post_id(id, donations(id, missionary_id))");`,
+            `await client.from("donors").select("id, donations:donations!donor_id(id, missionary_id)");`,
+            `await client.from("post_comments").select("id, post:posts!post_comments_same_tenant_post_fkey!inner(id, content, ministry_assignment_id, tenant_id)");`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags missionary_id foreign-key hints on the five tables and leaves ledger missionary_id hints alone", () => {
+      for (const table of workerKeyedTables) {
+        expect(
+          kinds(
+            "packages/api/src/a.ts",
+            `client.from("${table}").select("id, author:profiles!${table}_missionary_id_fkey(id)");`,
+          ),
+          `${table}_missionary_id_fkey`,
+        ).toEqual(["fk-hint"]);
+        expect(
+          kinds(
+            "packages/api/src/a.ts",
+            `client.from("${table}").select("id, author:profiles!missionary_id(id)");`,
+          ),
+          `${table} -> profiles!missionary_id`,
+        ).toEqual(["fk-hint"]);
+        expect(
+          kinds(
+            "packages/api/src/a.ts",
+            `client.from("profiles").select("id, rows:${table}!missionary_id(id)");`,
+          ),
+          `profiles -> ${table}!missionary_id`,
+        ).toEqual(["fk-hint"]);
+      }
+
+      expect(
+        kinds(
+          "packages/api/src/a.ts",
+          [
+            `client.from("donations").select("id, missionary:missionaries!missionary_id(id)");`,
+            `client.from("donations").select("id, author:profiles!missionary_id(id)");`,
+            `client.from("donor_pledges").select("id, missionary:missionaries!donor_pledges_missionary_id_fkey(id)");`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags SQL inserts, updates and reads naming missionary_id on the five tables (including the seed follows insert) and leaves ledger SQL and live tenant_id alone", () => {
+      expect(
+        scanText(
+          "supabase/seed.sql",
+          `INSERT INTO public.follows (id, tenant_id, donor_id, missionary_id, ministry_assignment_id) VALUES ($1, $2, $3, $4, $5);`,
+        ),
+      ).toMatchObject([
+        { kind: "sql-write", table: "follows", uses: ["missionary_id"] },
+      ]);
+
+      for (const table of workerKeyedTables) {
+        expect(
+          scanText(
+            "supabase/a.sql",
+            `INSERT INTO public.${table} (id, tenant_id, missionary_id) VALUES ($1, $2, $3);`,
+          ),
+          `insert ${table}`,
+        ).toMatchObject([
+          { kind: "sql-write", table, uses: ["missionary_id"] },
+        ]);
+        expect(
+          scanText(
+            "supabase/a.sql",
+            `SELECT t.id FROM public.${table} AS t WHERE t.missionary_id = $1;`,
+          ),
+          `select ${table}`,
+        ).toMatchObject([{ kind: "sql-column", table }]);
+      }
+
+      expect(
+        kinds(
+          "supabase/seed.sql",
+          [
+            `INSERT INTO public.donations (id, tenant_id, donor_id, missionary_id, amount) VALUES ($1, $2, $3, $4, 100);`,
+            `INSERT INTO public.donor_pledges (id, tenant_id, donor_id, missionary_id, amount) VALUES ($1, $2, $3, $4, 100);`,
+            `INSERT INTO public.funds (id, tenant_id, name, missionary_id) VALUES ($1, $2, 'F', $3);`,
+            `INSERT INTO public.campaigns (id, tenant_id, title, missionary_id) VALUES ($1, $2, 'C', $3);`,
+            `INSERT INTO public.member_care_activities (id, tenant_id, missionary_id, type) VALUES ($1, $2, $3, 'check_in');`,
+            `SELECT p.id FROM public.profiles AS p WHERE EXISTS (SELECT 1 FROM public.posts AS po WHERE tenant_id = $1);`,
+          ].join("\n"),
+        ),
+      ).toEqual([]);
+    });
+
+    it("flags NEW.missionary_id in triggers on the five worker-keyed tables and not in a trigger on public.donations", () => {
+      const triggerFn = [
+        "CREATE FUNCTION private.check_worker() RETURNS trigger LANGUAGE plpgsql AS $$",
+        "BEGIN",
+        "  IF NEW.missionary_id IS DISTINCT FROM OLD.missionary_id THEN",
+        "    RETURN NEW;",
+        "  END IF;",
+        "  RETURN NEW;",
+        "END $$;",
+      ].join("\n");
+
+      for (const table of workerKeyedTables) {
+        expect(triggerRowFindings(triggerFn, table), table).toEqual([
+          { kind: "trigger-row", line: 3, table },
+          { kind: "trigger-row", line: 3, table },
+        ]);
+      }
+
+      expect(triggerRowFindings(triggerFn, "donations")).toEqual([]);
+      expect(triggerRowFindings(triggerFn, "donor_pledges")).toEqual([]);
+      expect(triggerRowFindings(triggerFn, "funds")).toEqual([]);
+    });
+  });
 
   it("leaves no live reference in the repository outside the retirement list", () => {
     const { stale, unallowed } = evaluate(scanRepository());
