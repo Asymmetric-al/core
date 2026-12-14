@@ -622,7 +622,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("gives two simultaneous callers the same findings, without recording a second run", async () => {
+    it("gives two simultaneous callers the same findings and records each run once", async () => {
       const second = new pg.Client({ connectionString: ADMIN_URL });
       await second.connect();
 
@@ -657,9 +657,18 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
-        expect(pages[0]).toEqual(pages[1]);
-        await expect(countRuns()).resolves.toBe(before);
+        const [first, other] = pages.map((rows) => rows[0]!.page);
+        const { runId: firstRun, ...firstPage } = first;
+        const { runId: otherRun, ...otherPage } = other;
+
+        expect(firstPage).toEqual(otherPage);
+        expect(firstRun).not.toBe(otherRun);
+        await expect(countRuns()).resolves.toBe(before + 2);
       } finally {
+        await db.query(
+          "DELETE FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
+          [fx.A.tenant],
+        );
         await second.end();
       }
     });

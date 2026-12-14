@@ -1,0 +1,1114 @@
+import { randomUUID } from "node:crypto";
+
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { runWorker } from "./wp8a-p2r2a-worker";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  ageIntake,
+  asCaller,
+  claim,
+  digest,
+  enterAs,
+  giftIntake,
+  giftOf,
+  inTx,
+  makeDue,
+  pay,
+  paymentIntent,
+  recordReference,
+  report,
+  role,
+  seedTwoTenants,
+  staff,
+  storeEvent,
+  windowEndsIn,
+  work,
+} from "./wp8a-rest2a-harness";
+import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  createStripeProviderFake,
+  refundPage,
+} from "../../../fixtures/stripe-provider-fake";
+
+it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+const DAY = 86_400;
+const now = () => Math.floor(Date.now() / 1000);
+
+type Listed = Record<string, unknown> & { id: string };
+
+const refundOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
+  id: `re_${randomUUID().replaceAll("-", "")}`,
+  object: "refund",
+  status: "succeeded",
+  amount: 4000,
+  currency: "usd",
+  payment_intent: pi,
+  created: now() - 7200,
+  ...over,
+});
+
+const disputeOf = (pi: string, over: Partial<Listed> = {}): Listed => ({
+  id: `dp_${randomUUID().replaceAll("-", "")}`,
+  object: "dispute",
+  status: "needs_response",
+  amount: 10_300,
+  currency: "usd",
+  payment_intent: pi,
+  livemode: false,
+  created: now() - 7200,
+  ...over,
+});
+
+const reversalPage = (
+  kind: "refund" | "dispute",
+  items: Listed[],
+  options: {
+    complete?: boolean;
+    next?: string | null;
+    after?: string | null;
+    gte?: number;
+  } = {},
+) => ({
+  kind,
+  items,
+  complete: options.complete ?? true,
+  next_cursor: options.next ?? null,
+  listed_at: Date.now() / 1000,
+  created_gte: options.gte ?? now() - 120 * DAY,
+  starting_after: options.after ?? null,
+});
+
+const paymentOf = (pi: string, over: Record<string, unknown> = {}) => ({
+  id: pi,
+  object: "payment_intent",
+  status: "succeeded",
+  amount: 10_300,
+  amount_received: 10_300,
+  currency: "usd",
+  livemode: false,
+  created: now() - 7200,
+  ...over,
+});
+
+describe.skipIf(!ADMIN_URL)(
+  "provider reversal comparison, parked work for webhook-less cases, contradiction cases and recorded reconciliation runs",
+  () => {
+    const db = new pg.Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+
+    afterAll(() => db.end());
+
+    async function asService(sql: string, params: unknown[]) {
+      await role(db, null);
+      await db.query(
+        "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
+      );
+      await role(db, "service_role");
+      await db.query("SAVEPOINT reconciliation_service");
+
+      try {
+        const r = (await db.query(sql, params)).rows[0].r as Outcome;
+        await db.query("RELEASE SAVEPOINT reconciliation_service");
+
+        return r;
+      } catch (error) {
+        await db.query("ROLLBACK TO SAVEPOINT reconciliation_service");
+        const err = error as { code?: string; message?: string };
+
+        return { refusal: `${err.code} ${err.message}` } as Outcome;
+      } finally {
+        await role(db, null);
+      }
+    }
+
+    const compareReversals = (accountRow: string, page: unknown) =>
+      asService(
+        "SELECT public.compare_provider_reversals($1, $2::jsonb) AS r",
+        [accountRow, JSON.stringify(page)],
+      );
+
+    const comparePayments = (accountRow: string, page: unknown) =>
+      asService("SELECT public.compare_provider_payments($1, $2::jsonb) AS r", [
+        accountRow,
+        JSON.stringify(page),
+      ]);
+
+    async function accountRowOf(tenant: string) {
+      await role(db, null);
+
+      return (
+        await db.query(
+          "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+          [tenant],
+        )
+      ).rows[0].id as string;
+    }
+
+    async function casesOf(tenant: string) {
+      await role(db, null);
+
+      return (
+        await db.query(
+          `SELECT id, kind, provenance, event_id, payment_object_id, donation_id, provider_object,
+                  resolution, resolution_reason
+             FROM public.payment_event_cases WHERE tenant_id = $1 ORDER BY created_at, id`,
+          [tenant],
+        )
+      ).rows as Record<string, unknown>[];
+    }
+
+    async function ledgerOf(tenant: string) {
+      await role(db, null);
+
+      const q = async (sql: string) =>
+        (await db.query(sql, [tenant])).rows as Record<string, unknown>[];
+
+      return digest({
+        donations: await q(
+          "SELECT id, status, amount, refund_amount, stripe_payment_intent_id FROM public.donations WHERE tenant_id=$1 ORDER BY id",
+        ),
+        staged: await q(
+          "SELECT id, status, amount, currency FROM public.staged_gifts WHERE tenant_id=$1 ORDER BY id",
+        ),
+        observations: await q(
+          "SELECT donation_id, event_id, effect_kind, amount FROM public.payment_observations WHERE tenant_id=$1 ORDER BY event_id, effect_kind",
+        ),
+        entries: await q(
+          "SELECT posted_gift_id, entry_kind, amount_delta_cents FROM public.posted_gift_entries WHERE tenant_id=$1 ORDER BY id",
+        ),
+        refunds: await q(
+          "SELECT refund_id, amount, state, posted FROM private.gift_refunds WHERE tenant_id=$1 ORDER BY refund_id",
+        ),
+        disputes: await q(
+          "SELECT dispute_id, amount_cents, status FROM public.gift_disputes WHERE tenant_id=$1 ORDER BY dispute_id",
+        ),
+      });
+    }
+
+    async function paidGift(side: Side, ageDays: number) {
+      const intake = await giftIntake(db, side);
+      const paid = await pay(db, intake);
+
+      if (ageDays > 0) {
+        await ageIntake(db, intake.donationId, ageDays);
+      }
+
+      return { donationId: intake.donationId, pi: paid.pi, event: paid.event };
+    }
+
+    const queue = async (who: Staff) => {
+      const page = await asCaller(
+        db,
+        who,
+        "select public.parked_provider_work(null,null,50) r",
+      );
+
+      expect(page.ok, page.message).toBe(true);
+
+      return page.rows[0].r.items as Record<string, unknown>[];
+    };
+
+    const resolve = (
+      who: Staff,
+      id: string,
+      action: string,
+      reason = "Reviewed provider listing",
+      lines: unknown = null,
+      headers?: Record<string, string>,
+    ) =>
+      asCaller(
+        db,
+        who,
+        "select public.resolve_parked_provider_work('event_case',$1,0,$2,$3,true,null,$4::jsonb) r",
+        [id, action, reason, lines === null ? null : JSON.stringify(lines)],
+        headers,
+      );
+
+    it("opens one case for a refund and one for a dispute Core never recorded on a charge older than 30 days, once, without touching the ledger", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const gift = await paidGift(A, 70);
+        const accountRow = await accountRowOf(A.tenant);
+        const before = await ledgerOf(A.tenant);
+        const refund = refundOf(gift.pi);
+        const young = refundOf(gift.pi, { created: now() - 60 });
+        const pending = refundOf(gift.pi, { status: "pending" });
+        const foreign = refundOf(paymentIntent());
+
+        await expect(
+          compareReversals(accountRow, { kind: "refund", position: true }),
+        ).resolves.toEqual({
+          outcome: "position",
+          kind: "refund",
+          cursor: null,
+          created_gte: null,
+        });
+
+        const first = await compareReversals(
+          accountRow,
+          reversalPage("refund", [refund, young, pending, foreign]),
+        );
+
+        expect(first).toMatchObject({
+          outcome: "compared",
+          kind: "refund",
+          compared: 4,
+          complete: true,
+          cursor: null,
+        });
+        expect(first.opened).toEqual([
+          expect.objectContaining({
+            kind: "refund_missing_in_core",
+            payment_object_id: gift.pi,
+            reversal_id: refund.id,
+          }),
+        ]);
+
+        const dispute = disputeOf(gift.pi);
+
+        const disputed = await compareReversals(
+          accountRow,
+          reversalPage("dispute", [dispute]),
+        );
+
+        expect(disputed.opened).toEqual([
+          expect.objectContaining({
+            kind: "dispute_missing_in_core",
+            payment_object_id: gift.pi,
+            reversal_id: dispute.id,
+          }),
+        ]);
+
+        for (const [kind, page] of [
+          ["refund", reversalPage("refund", [refund, young, pending])],
+          ["dispute", reversalPage("dispute", [dispute])],
+        ] as const) {
+          await expect(
+            compareReversals(accountRow, page),
+          ).resolves.toMatchObject({ outcome: "compared", kind, opened: [] });
+        }
+
+        const cases = await casesOf(A.tenant);
+        expect(cases.map((c) => c.kind).sort()).toEqual([
+          "dispute_missing_in_core",
+          "refund_missing_in_core",
+        ]);
+
+        for (const c of cases) {
+          expect(c).toMatchObject({
+            provenance: "reconciliation",
+            event_id: null,
+            payment_object_id: gift.pi,
+            donation_id: gift.donationId,
+            resolution: null,
+          });
+        }
+
+        const byKind = (kind: string) => cases.find((c) => c.kind === kind)!;
+        expect(byKind("refund_missing_in_core").provider_object).toMatchObject({
+          id: refund.id,
+          object: "refund",
+          status: "succeeded",
+          amount: 4000,
+        });
+        expect(byKind("dispute_missing_in_core").provider_object).toMatchObject(
+          {
+            id: dispute.id,
+            object: "dispute",
+            status: "needs_response",
+          },
+        );
+
+        const tasks = await db.query(
+          "SELECT count(*)::int n FROM public.mission_control_tasks WHERE tenant_id=$1 AND issue_type='payment_comparison_case'",
+          [A.tenant],
+        );
+
+        expect(tasks.rows[0].n).toBe(2);
+        await expect(ledgerOf(A.tenant)).resolves.toBe(before);
+        await expect(casesOf(B.tenant)).resolves.toEqual([]);
+      }));
+
+    it("opens a mismatch case when the local refund or dispute disagrees in amount or status, and none when they agree", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const gift = await paidGift(A, 45);
+        const agreed = await paidGift(A, 45);
+        const accountRow = await accountRowOf(A.tenant);
+        const differs = refundOf(gift.pi, { amount: 4000 });
+        const same = refundOf(agreed.pi, { amount: 2500 });
+
+        await db.query(
+          `INSERT INTO private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state)
+           VALUES ($1,$2,$3,false,$4,3000,'usd','confirmed'),($1,$5,$3,false,$6,2500,'usd','confirmed')`,
+          [
+            A.tenant,
+            gift.donationId,
+            A.account,
+            differs.id,
+            agreed.donationId,
+            same.id,
+          ],
+        );
+
+        const lost = disputeOf(gift.pi, { status: "lost" });
+        const open = disputeOf(agreed.pi, { status: "under_review" });
+
+        await db.query(
+          `INSERT INTO public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,
+             amount_cents,currency,status,last_event_id,observed_at)
+           VALUES ($1,$2,$3,false,$4,$5,10300,'usd','open',$6,now()-interval '2 days'),
+                  ($1,$7,$3,false,$8,$9,10300,'usd','open',$10,now()-interval '2 days')`,
+          [
+            A.tenant,
+            gift.donationId,
+            A.account,
+            gift.pi,
+            lost.id,
+            gift.event.id,
+            agreed.donationId,
+            agreed.pi,
+            open.id,
+            agreed.event.id,
+          ],
+        );
+
+        const before = await ledgerOf(A.tenant);
+
+        await expect(
+          compareReversals(accountRow, reversalPage("refund", [differs, same])),
+        ).resolves.toMatchObject({
+          opened: [
+            expect.objectContaining({
+              kind: "refund_mismatch",
+              reversal_id: differs.id,
+            }),
+          ],
+        });
+        await expect(
+          compareReversals(accountRow, reversalPage("dispute", [lost, open])),
+        ).resolves.toMatchObject({
+          opened: [
+            expect.objectContaining({
+              kind: "dispute_mismatch",
+              reversal_id: lost.id,
+            }),
+          ],
+        });
+        expect((await casesOf(A.tenant)).map((c) => c.kind).sort()).toEqual([
+          "dispute_mismatch",
+          "refund_mismatch",
+        ]);
+        await expect(ledgerOf(A.tenant)).resolves.toBe(before);
+        await expect(
+          compareReversals(
+            accountRow,
+            reversalPage("dispute", [disputeOf(gift.pi, { livemode: true })]),
+          ),
+        ).resolves.toMatchObject({ refusal: expect.stringMatching(/^22023/) });
+        await expect(
+          compareReversals(accountRow, {
+            ...reversalPage("refund", [differs]),
+            starting_after: "re_notheld",
+          }),
+        ).resolves.toMatchObject({ refusal: expect.stringMatching(/^22023/) });
+      }));
+
+    it("keeps an unfinished reversal pass's cursor and window, and hands them back to the next tick", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const accountRow = await accountRowOf(A.tenant);
+        const gte = now() - 120 * DAY;
+        const first = refundOf(paymentIntent(), { status: "pending" });
+
+        await expect(
+          compareReversals(
+            accountRow,
+            reversalPage("refund", [first], {
+              complete: false,
+              next: first.id,
+              gte,
+            }),
+          ),
+        ).resolves.toMatchObject({ complete: false, cursor: first.id });
+        await expect(
+          compareReversals(accountRow, { kind: "refund", position: true }),
+        ).resolves.toEqual({
+          outcome: "position",
+          kind: "refund",
+          cursor: first.id,
+          created_gte: gte,
+        });
+        await expect(
+          compareReversals(accountRow, { kind: "dispute", position: true }),
+        ).resolves.toMatchObject({ cursor: null, created_gte: null });
+        await expect(
+          compareReversals(
+            accountRow,
+            reversalPage("refund", [], { after: first.id, gte: gte + 5 }),
+          ),
+        ).resolves.toMatchObject({ refusal: expect.stringMatching(/^22023/) });
+        await expect(
+          compareReversals(
+            accountRow,
+            reversalPage("refund", [], { after: first.id, gte }),
+          ),
+        ).resolves.toMatchObject({ complete: true, cursor: null });
+        await expect(
+          compareReversals(accountRow, { kind: "refund", position: true }),
+        ).resolves.toMatchObject({ cursor: null, created_gte: null });
+      }));
+
+    it("opens effect_missing_at_provider for a locally paid PaymentIntent a complete listing does not hold, and nothing for an unfinished listing", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const absent = await paidGift(A, 3);
+        const listed = await paidGift(A, 3);
+        const fresh = await paidGift(A, 0);
+        const accountRow = await accountRowOf(A.tenant);
+        const gte = now() - 30 * DAY;
+        const before = await ledgerOf(A.tenant);
+
+        const page = (
+          payments: unknown[],
+          complete: boolean,
+          next: string | null,
+          after: string | null,
+        ) => ({
+          payments,
+          complete,
+          next_cursor: next,
+          listed_at: Date.now() / 1000,
+          created_gte: gte,
+          starting_after: after,
+        });
+
+        await expect(
+          comparePayments(
+            accountRow,
+            page([paymentOf(listed.pi)], false, listed.pi, null),
+          ),
+        ).resolves.toMatchObject({ outcome: "compared", opened: [] });
+        await expect(casesOf(A.tenant)).resolves.toEqual([]);
+
+        const done = await comparePayments(
+          accountRow,
+          page([], true, null, listed.pi),
+        );
+
+        expect(done.opened).toEqual([
+          expect.objectContaining({
+            kind: "effect_missing_at_provider",
+            payment_object_id: absent.pi,
+          }),
+        ]);
+
+        const [opened] = await casesOf(A.tenant);
+        expect(opened).toMatchObject({
+          kind: "effect_missing_at_provider",
+          provenance: "reconciliation",
+          donation_id: absent.donationId,
+          provider_object: { id: absent.pi, absent: true, livemode: false },
+        });
+        expect(fresh.pi).not.toBe(absent.pi);
+        await comparePayments(
+          accountRow,
+          page([paymentOf(listed.pi)], true, null, null),
+        );
+        await expect(casesOf(A.tenant)).resolves.toHaveLength(1);
+        await comparePayments(accountRow, {
+          payments: [],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+        await expect(casesOf(A.tenant)).resolves.toHaveLength(1);
+        await expect(ledgerOf(A.tenant)).resolves.toBe(before);
+      }));
+
+    async function postedFixture() {
+      const { A, B } = await seedTwoTenants(db);
+      const admin = await staff(db, A, "admin");
+      const foreign = await staff(db, B, "admin");
+      await db.query(
+        "update public.legal_entities set tax_id='99-0011223' where id=$1",
+        [A.entity],
+      );
+
+      const intake = await giftIntake(db, A, {
+        lines: [{ amount: 10_000, fund: A.fund }],
+      });
+
+      const { pi } = await pay(db, intake);
+      const stage = (await giftOf(db, intake.donationId))!;
+
+      const rev = (
+        await db.query(
+          "select updated_at::text rev from public.staged_gifts where id=$1",
+          [stage.id],
+        )
+      ).rows[0].rev;
+
+      const posted = await asCaller(
+        db,
+        admin,
+        "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
+        [A.tenant, stage.id, rev, randomUUID(), "Post test gift"],
+      );
+
+      expect(posted.ok, posted.message).toBe(true);
+
+      return {
+        A,
+        B,
+        admin,
+        foreign,
+        intake,
+        pi,
+        gift: posted.rows[0].r.posted_gift_id as string,
+      };
+    }
+
+    it("lists both comparison effect kinds and keeps a linked pending refund visible after a day", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const pendingIntake = await giftIntake(db, f.A);
+        const missing = paymentIntent();
+        await recordReference(db, pendingIntake.donationId, missing);
+        const paidInCore = await paidGift(f.A, 1);
+
+        await comparePayments(accountRow, {
+          payments: [
+            paymentOf(missing, { paid_at: now() - 7200 }),
+            paymentOf(paidInCore.pi, {
+              status: "requires_payment_method",
+              amount_received: 0,
+            }),
+          ],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+
+        const cases = await casesOf(f.A.tenant);
+        const items = await queue(f.admin);
+
+        for (const kind of [
+          "effect_missing_in_core",
+          "effect_missing_at_provider",
+        ]) {
+          const c = cases.find((v) => v.kind === kind)!;
+          expect(items).toContainEqual(
+            expect.objectContaining({
+              id: c.id,
+              kind: "event_case",
+              state: kind,
+              provenance: "reconciliation",
+            }),
+          );
+        }
+
+        await db.query(
+          "insert into private.staff_refund_activation(tenant_id) values($1)",
+          [f.A.tenant],
+        );
+
+        const policy = await asCaller(
+          db,
+          f.admin,
+          "select public.set_contribution_approval_policy($1,'{}','{}',$2,true) r",
+          ["one_approver", "Finance policy"],
+        );
+
+        expect(policy.ok, policy.message).toBe(true);
+
+        const asked = await asCaller(
+          db,
+          f.admin,
+          "select public.request_gift_refund($1,$2,null,$3,$4,true) r",
+          [f.gift, 7000, randomUUID(), "Reviewed refund"],
+        );
+
+        expect(asked.ok, asked.message).toBe(true);
+        const op = asked.rows[0].r.id as string;
+        const sent = await claim(db, op, 900);
+        await report(db, op, Number(sent.attempt), {
+          result: "unknown",
+          retry_delay_seconds: 30,
+        });
+        await makeDue(db, op);
+        await windowEndsIn(db, op, -1);
+        await expect(claim(db, op, 900)).resolves.toMatchObject({
+          outcome: "parked",
+        });
+
+        const fake = createStripeProviderFake();
+        fake.script(
+          refundPage([
+            {
+              object: "refund",
+              id: `re_${randomUUID().replaceAll("-", "")}`,
+              amount: 7000,
+              currency: "usd",
+              status: "pending",
+              payment_intent: f.pi,
+              metadata: {
+                asym_operation: op,
+                asym_intake: f.intake.donationId,
+              },
+            },
+          ]),
+        );
+        await runWorker(db, op, fake);
+
+        const linked = (await queue(f.admin)).find((v) => v.id === op);
+        expect(linked).toMatchObject({
+          state: "linked",
+          refundCheck: "pending",
+        });
+        await db.query(
+          "update private.posted_refund_reservations set read_started_at=now()-interval '2 days',read_answer=jsonb_set(read_answer,'{observed_at}',to_jsonb(now()-interval '2 days')) where operation_id=$1",
+          [op],
+        );
+        expect((await queue(f.admin)).find((v) => v.id === op)).toMatchObject({
+          state: "linked",
+          refundCheck: "pending",
+        });
+      }));
+
+    it("resolves webhook-less reconciliation cases by snapshot adoption or an audited dismissal, and refuses another tenant, a missing capability and a short reason", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const pendingIntake = await giftIntake(db, f.A);
+        const missing = paymentIntent();
+        await recordReference(db, pendingIntake.donationId, missing);
+        const paidInCore = await paidGift(f.A, 1);
+
+        await comparePayments(accountRow, {
+          payments: [
+            paymentOf(missing, { paid_at: now() - 7200 }),
+            paymentOf(paidInCore.pi, {
+              status: "requires_payment_method",
+              amount_received: 0,
+            }),
+          ],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+
+        const cases = await casesOf(f.A.tenant);
+        const inCore = cases.find((c) => c.kind === "effect_missing_in_core")!;
+
+        const atProvider = cases.find(
+          (c) => c.kind === "effect_missing_at_provider",
+        )!;
+
+        const finance = await staff(db, f.A, "finance");
+
+        const postedBefore = await db.query(
+          "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
+          [f.A.tenant],
+        );
+
+        expect(
+          (await resolve(finance, atProvider.id as string, "abandon")).code,
+        ).toBe("42501");
+        expect(
+          (await resolve(f.foreign, atProvider.id as string, "abandon")).code,
+        ).toBe("P0002");
+        expect(
+          (
+            await resolve(
+              f.admin,
+              atProvider.id as string,
+              "abandon",
+              undefined,
+              null,
+              {
+                "x-asym-tenant": f.B.tenant,
+                "x-asym-assignment": f.admin.assignment,
+              },
+            )
+          ).ok,
+        ).toBe(false);
+        expect(
+          (await resolve(f.admin, atProvider.id as string, "abandon", "ok"))
+            .code,
+        ).toBe("22023");
+        expect(
+          (await resolve(f.admin, atProvider.id as string, "adopt")).code,
+        ).toBe("55000");
+
+        const dismissed = await resolve(
+          f.admin,
+          atProvider.id as string,
+          "abandon",
+          "Stripe holds no such payment",
+        );
+
+        expect(dismissed.ok, dismissed.message).toBe(true);
+        expect(dismissed.rows[0].r).toMatchObject({
+          outcome: "abandoned",
+          replayed: false,
+        });
+        await expect(
+          resolve(
+            f.admin,
+            atProvider.id as string,
+            "abandon",
+            "Stripe holds no such payment",
+          ),
+        ).resolves.toMatchObject({
+          ok: true,
+          rows: [{ r: { outcome: "abandoned", replayed: true } }],
+        });
+
+        const adopted = await resolve(
+          f.admin,
+          inCore.id as string,
+          "adopt",
+          "Provider listing shows the collection",
+          [{ fund_id: f.A.fund, amount: 10_300 }],
+        );
+
+        expect(adopted.ok, adopted.message).toBe(true);
+        expect(adopted.rows[0].r).toMatchObject({ outcome: "adopted" });
+        const target = adopted.rows[0].r.donationId as string;
+        expect((await giftOf(db, target))?.status).toBe("needs_review");
+
+        const after = await casesOf(f.A.tenant);
+        expect(after.find((c) => c.id === atProvider.id)).toMatchObject({
+          resolution: "dismissed",
+          resolution_reason: "Stripe holds no such payment",
+        });
+        expect(after.find((c) => c.id === inCore.id)).toMatchObject({
+          resolution: "adopted",
+        });
+
+        const records = await db.query(
+          `select r.item_id,r.outcome,r.evidence_event_id,r.reason,
+             (select count(*)::int from public.audit_logs a where a.tenant_id=r.tenant_id
+               and a.action='parked_provider_work_resolved' and a.resource_id=r.item_id::text) audits
+           from public.parked_provider_resolutions r where r.tenant_id=$1 order by r.outcome`,
+          [f.A.tenant],
+        );
+
+        expect(records.rows).toEqual([
+          {
+            item_id: atProvider.id,
+            outcome: "abandoned",
+            evidence_event_id: null,
+            reason: "Stripe holds no such payment",
+            audits: 1,
+          },
+          {
+            item_id: inCore.id,
+            outcome: "adopted",
+            evidence_event_id: null,
+            reason: "Provider listing shows the collection",
+            audits: 1,
+          },
+        ]);
+        await expect(
+          db.query(
+            "select count(*)::int n from public.posted_gift_entries where tenant_id=$1",
+            [f.A.tenant],
+          ),
+        ).resolves.toMatchObject({ rows: [postedBefore.rows[0]] });
+      }));
+
+    it("refuses snapshot adoption when signed payment evidence exists, and keeps the signed-proof rule for webhook cases", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const accountRow = await accountRowOf(A.tenant);
+        const signedPi = paymentIntent();
+        const intake = await giftIntake(db, A);
+        await recordReference(db, intake.donationId, signedPi);
+
+        await comparePayments(accountRow, {
+          payments: [paymentOf(signedPi, { amount_received: 9999 })],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+        await storeEvent(db, A, { pi: signedPi, amount: 9999 });
+
+        const [mismatch] = await casesOf(A.tenant);
+        expect(mismatch).toMatchObject({ kind: "amount_mismatch" });
+        await expect(
+          resolve(admin, mismatch!.id as string, "adopt", "Reviewed listing", [
+            { fund_id: A.fund, amount: 9999 },
+          ]),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+          message: "Use the signed payment evidence",
+        });
+
+        const unmatchedPi = paymentIntent();
+        const unmatched = await storeEvent(db, A, { pi: unmatchedPi });
+        await enterAs(db, "tenant_guard", A.tenant);
+        await db.query(
+          "insert into public.payment_event_cases(tenant_id,kind,event_id,payment_object_id) values($1,'unmatched_payment',$2,$3)",
+          [A.tenant, unmatched.id, unmatchedPi],
+        );
+        await role(db, null);
+
+        const webhook = (await casesOf(A.tenant)).find(
+          (c) => c.provenance === "event",
+        );
+
+        expect(webhook).toMatchObject({ kind: "unmatched_payment" });
+        await expect(
+          resolve(
+            admin,
+            webhook!.id as string,
+            "abandon",
+            "Dismiss signed case",
+          ),
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
+      }));
+
+    it("opens a structured contradiction case for a late cancel, keeps the paid gift, and resolves it through parked work", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const foreign = await staff(db, B, "admin");
+
+        const intake = await giftIntake(db, A, {
+          lines: [{ amount: 10_000, fund: A.fund }],
+        });
+
+        const { pi } = await pay(db, intake);
+        const gift = await giftOf(db, intake.donationId);
+        const before = await ledgerOf(A.tenant);
+
+        const cancel = await storeEvent(db, A, {
+          type: "payment_intent.canceled",
+          pi,
+          amount: 10_000,
+        });
+
+        const applied = await work(db, cancel.id);
+
+        expect(applied).toMatchObject({
+          outcome: "contradiction",
+          reason: "cancel_after_success",
+        });
+
+        const cases = await casesOf(A.tenant);
+        expect(cases).toEqual([
+          expect.objectContaining({
+            kind: "payment_contradiction",
+            provenance: "event",
+            event_id: cancel.id,
+            payment_object_id: pi,
+            donation_id: intake.donationId,
+            resolution: null,
+          }),
+        ]);
+
+        const link = await db.query(
+          "select metadata->>'case_id' case_id from public.mission_control_task_links where tenant_id=$1 and record_id=$2 and relationship='payment_contradiction'",
+          [A.tenant, cancel.id],
+        );
+
+        expect(link.rows).toEqual([{ case_id: cases[0]!.id }]);
+        await expect(ledgerOf(A.tenant)).resolves.toBe(before);
+        expect(await giftOf(db, intake.donationId)).toEqual(gift);
+
+        const item = (await queue(admin)).find((v) => v.id === cases[0]!.id);
+        expect(item).toMatchObject({
+          kind: "event_case",
+          state: "payment_contradiction",
+          provenance: "event",
+        });
+        expect(
+          (await resolve(foreign, cases[0]!.id as string, "abandon")).code,
+        ).toBe("P0002");
+        expect(
+          (await resolve(admin, cases[0]!.id as string, "adopt")).code,
+        ).toBe("55000");
+        await expect(
+          resolve(
+            admin,
+            cases[0]!.id as string,
+            "abandon",
+            "Late cancel after a paid gift",
+          ),
+        ).resolves.toMatchObject({
+          ok: true,
+          rows: [{ r: { outcome: "abandoned" } }],
+        });
+        expect((await casesOf(A.tenant))[0]).toMatchObject({
+          resolution: "dismissed",
+        });
+        await expect(ledgerOf(A.tenant)).resolves.toBe(before);
+        expect(await giftOf(db, intake.donationId)).toEqual(gift);
+      }));
+
+    const runPage =
+      "SELECT public.run_local_giving_reconciliation($1::uuid) AS page";
+
+    it("records each reconciliation run and reports open cases, aged reservations, exhausted reversal events and receipt parity", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const accountRow = await accountRowOf(f.A.tenant);
+        const finance = await staff(db, f.A, "finance");
+        const pendingIntake = await giftIntake(db, f.A);
+        const missing = paymentIntent();
+        await recordReference(db, pendingIntake.donationId, missing);
+        await comparePayments(accountRow, {
+          payments: [paymentOf(missing, { paid_at: now() - 7200 })],
+          complete: true,
+          next_cursor: null,
+          listed_at: Date.now() / 1000,
+        });
+
+        const openCase = (await casesOf(f.A.tenant))[0]!;
+
+        const exhausted = await storeEvent(db, f.A, {
+          type: "charge.dispute.created",
+          payload: (base) => ({
+            ...base,
+            data: {
+              object: {
+                object: "dispute",
+                id: `dp_${randomUUID().replaceAll("-", "")}`,
+                status: "needs_response",
+                amount: 10_000,
+                currency: "usd",
+                livemode: false,
+                payment_intent: f.pi,
+              },
+            },
+          }),
+        });
+
+        await db.query(
+          "update public.stripe_connect_events set processing_status='deferred',process_attempts=max_attempts where id=$1",
+          [exhausted.id],
+        );
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          `insert into public.gift_receipt_facts(tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version,
+             fact_reason,donor_legal_name,donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,
+             total_amount_cents,tax_deductible_amount_cents,lines_snapshot,issued_at)
+           select tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,facts_version+1,'correction',donor_legal_name,
+             donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,currency,gift_date,total_amount_cents+1,
+             tax_deductible_amount_cents,lines_snapshot,issued_at
+             from public.gift_receipt_facts where posted_gift_id=$1 order by facts_version desc limit 1`,
+          [f.gift],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+
+        const runs = async () =>
+          (
+            await db.query(
+              "select id,run_type,status,checked_counts,findings,finished_at is not null finished from public.giving_reconciliation_runs where tenant_id=$1 order by created_at",
+              [f.A.tenant],
+            )
+          ).rows;
+
+        const page = await asCaller(db, finance, runPage, [null]);
+        expect(page.ok, page.message).toBe(true);
+        const result = page.rows[0].page;
+
+        expect(result.runId).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        );
+        expect(result.status).toBe("failed");
+        expect(result.invariants).toMatchObject({
+          openCases: {
+            count: 1,
+            items: [{ caseId: openCase.id, kind: "effect_missing_in_core" }],
+          },
+          exhaustedEvents: {
+            count: 1,
+            items: [{ eventId: exhausted.id }],
+          },
+          receiptParity: {
+            count: 1,
+            items: [{ postedGiftId: f.gift }],
+          },
+        });
+        expect(result.invariants.agedReservations).toMatchObject({ count: 0 });
+
+        const recorded = await runs();
+        expect(recorded).toEqual([
+          expect.objectContaining({
+            id: result.runId,
+            run_type: "full",
+            status: "failed",
+            checked_counts: result.checkedCounts,
+            finished: true,
+          }),
+        ]);
+
+        const second = await asCaller(db, finance, runPage, [null]);
+        expect(second.rows[0].page.runId).not.toBe(result.runId);
+        await expect(runs()).resolves.toHaveLength(2);
+        expect(
+          (await asCaller(db, f.foreign, runPage, [null])).rows[0].page
+            .invariants,
+        ).toMatchObject({ openCases: { count: 0 } });
+      }));
+
+    it("reports a held refund reservation parked for more than a day", () =>
+      inTx(db, async () => {
+        const f = await postedFixture();
+        const finance = await staff(db, f.A, "finance");
+        await db.query(
+          "insert into private.staff_refund_activation(tenant_id) values($1)",
+          [f.A.tenant],
+        );
+        await asCaller(
+          db,
+          f.admin,
+          "select public.set_contribution_approval_policy($1,'{}','{}',$2,true) r",
+          ["one_approver", "Finance policy"],
+        );
+
+        const asked = await asCaller(
+          db,
+          f.admin,
+          "select public.request_gift_refund($1,$2,null,$3,$4,true) r",
+          [f.gift, 7000, randomUUID(), "Reviewed refund"],
+        );
+
+        expect(asked.ok, asked.message).toBe(true);
+        const op = asked.rows[0].r.id as string;
+        const sent = await claim(db, op, 900);
+        await report(db, op, Number(sent.attempt), {
+          result: "unknown",
+          retry_delay_seconds: 30,
+        });
+        await makeDue(db, op);
+        await windowEndsIn(db, op, -1);
+        await claim(db, op, 900);
+        await db.query("SET LOCAL session_replication_role = replica");
+        await db.query(
+          "update public.donation_saga_outbox set updated_at=now()-interval '2 days',created_at=now()-interval '2 days' where id=$1",
+          [op],
+        );
+        await db.query("SET LOCAL session_replication_role = origin");
+
+        const page = await asCaller(db, finance, runPage, [null]);
+        expect(page.ok, page.message).toBe(true);
+        expect(page.rows[0].page.invariants.agedReservations).toMatchObject({
+          count: 1,
+          items: [{ operationId: op }],
+        });
+      }));
+  },
+);
