@@ -1255,6 +1255,79 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 4 rules RS-ui cleared from pending.json (VR-4)",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+      writeProgram(directory, "packages/probe");
+
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      const seeds = [
+        {
+          rule: "eslint/accessor-pairs",
+          file: "packages/probe/accessor-pairs.ts",
+          fail: "export class Box {\n  #value = 0;\n\n  set value(next: number) {\n    this.#value = next;\n  }\n\n  read() {\n    return this.#value;\n  }\n}\n",
+          clean:
+            "export class Box {\n  #value = 0;\n\n  get value() {\n    return this.#value;\n  }\n\n  set value(next: number) {\n    this.#value = next;\n  }\n}\n",
+        },
+        {
+          rule: "eslint/eqeqeq",
+          file: "packages/probe/strict-equality.ts",
+          fail: 'export function isFirst(value: string): boolean {\n  return value == "1";\n}\n',
+          clean:
+            'export function isFirst(value: string): boolean {\n  return value === "1";\n}\n',
+        },
+        {
+          rule: "jsx-a11y/heading-has-content",
+          file: "packages/probe/heading-content.tsx",
+          fail: "export function Title() {\n  return <h2 />;\n}\n",
+          clean: "export function Title() {\n  return <h2>Partners</h2>;\n}\n",
+        },
+        {
+          rule: "typescript/no-generated-empty-object-type",
+          file: "packages/probe/generated-empty-object.ts",
+          fail: 'export type Empty = Omit<{ id: string }, "id">;\n',
+          clean:
+            'export type Named = Pick<{ id: string; count: number }, "id">;\n',
+        },
+      ];
+
+      const run = (mode: "fail" | "clean") => {
+        for (const item of seeds) {
+          const target = path.join(directory, item.file);
+
+          mkdirSync(path.dirname(target), { recursive: true });
+          writeFileSync(target, item[mode]);
+        }
+
+        const result = invoke(
+          ["--typed", "--format", "json", ...seeds.map((item) => item.file)],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      const failed = run("fail");
+
+      expect(
+        seeds.map((item) => ({
+          file: item.file,
+          rules: failed.findings
+            .filter((diagnostic) => diagnostic.file === item.file)
+            .map((diagnostic) => diagnostic.rule),
+        })),
+      ).toEqual(seeds.map((item) => ({ file: item.file, rules: [item.rule] })));
+      expect(failed.status).toBe(1);
+      expect(run("clean")).toEqual({ status: 0, files: 4, findings: [] });
+    },
+    timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();

@@ -9,6 +9,8 @@
  * wrapper (see {@link areChromeTablePropsInterchangeable}).
  */
 
+import { useState } from "react";
+
 import type { RowData, Table, TableSelectionSource } from "./tanstack";
 import type * as React from "react";
 
@@ -20,7 +22,7 @@ import type * as React from "react";
  */
 export const EMPTY_TABLE_SELECTION_SOURCE: TableSelectionSource<undefined> = {
   get: () => undefined,
-  subscribe: () => ({ unsubscribe: () => {} }),
+  subscribe: () => ({ unsubscribe: () => undefined }),
 };
 
 /**
@@ -58,25 +60,25 @@ function readChromeDerivedTableInputs<TData extends RowData>(
   };
 }
 
-type DataTableChromeAction = {
+type DataTableChromeAction<TData extends RowData> = {
   label: string;
   icon?: React.ComponentType<{ className?: string }>;
-  onClick: (rows: RowData[]) => void;
+  onClick: (rows: TData[]) => void;
   variant?: "default" | "destructive";
   hideOnMobile?: boolean;
 };
 
 /** Shallow value compare so memoized chrome can bail out when callers pass fresh action arrays. */
-export function areDataTableChromeActionsEqual(
-  previous: readonly DataTableChromeAction[] | undefined,
-  next: readonly DataTableChromeAction[] | undefined,
+export function areDataTableChromeActionsEqual<TData extends RowData>(
+  previous: readonly DataTableChromeAction<TData>[] | undefined,
+  next: readonly DataTableChromeAction<TData>[] | undefined,
 ): boolean {
   if (previous === next) {
     return true;
   }
 
-  if (!previous || !next) {
-    return !previous && !next;
+  if (previous === undefined || next === undefined) {
+    return false;
   }
 
   if (previous.length !== next.length) {
@@ -149,4 +151,19 @@ export function areChromeTablePropsInterchangeable<TData extends RowData>(
     previousInputs.pageCount === nextInputs.pageCount &&
     previousInputs.rowCount === nextInputs.rowCount
   );
+}
+
+export function useStableChromeProps<TProps extends object>(
+  props: TProps,
+  areEqual: (previous: TProps, next: TProps) => boolean,
+): TProps {
+  const [stable, setStable] = useState(props);
+
+  if (stable !== props && !areEqual(stable, props)) {
+    setStable(props);
+
+    return props;
+  }
+
+  return stable;
 }

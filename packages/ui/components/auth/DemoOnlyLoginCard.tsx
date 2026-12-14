@@ -10,6 +10,7 @@ import {
   AuthMark,
   AuthMessage,
 } from "./auth-primitives";
+import { runDetached } from "../../lib/detached";
 
 export interface DemoOnlyLoginCardProps {
   title: string;
@@ -42,7 +43,13 @@ export function DemoOnlyLoginCard({
           {isLoading ? "Opening demo…" : ""}
         </p>
         {error ? <AuthMessage tone="error">{error}</AuthMessage> : null}
-        <AuthButton type="button" loading={isLoading} onClick={onDemoLogin}>
+        <AuthButton
+          type="button"
+          loading={isLoading}
+          onClick={() => {
+            runDetached(Promise.resolve(onDemoLogin()));
+          }}
+        >
           {buttonLabel}
         </AuthButton>
         {helperText ? (

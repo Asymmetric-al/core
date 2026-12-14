@@ -1,5 +1,7 @@
 import { Selection } from "@tiptap/pm/state";
 
+import { isCallable } from "../../lib/guards";
+
 import type { EditorState } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -66,7 +68,7 @@ export function placeCaretAtStart(editor: EmailEditorView): void {
   const { view } = editor;
   const state = view?.state ?? editor.state;
 
-  if (!view || !state || typeof view.dispatch !== "function") {
+  if (!view || !state || !isCallable(view.dispatch)) {
     return;
   }
 

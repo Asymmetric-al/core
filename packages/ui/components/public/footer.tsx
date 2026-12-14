@@ -71,7 +71,11 @@ export function siteInitials(name: string): string {
     .trim()
     .split(/\s+/)
     .slice(0, 2)
-    .map((word) => Array.from(word)[0] ?? "")
+    .map((word) => {
+      const first = word.codePointAt(0);
+
+      return first === undefined ? "" : String.fromCodePoint(first);
+    })
     .join("")
     .toUpperCase();
 }
@@ -113,10 +117,12 @@ export function FooterCredit() {
   );
 }
 
+const DEFAULT_CREDIT = <FooterCredit />;
+
 export function Footer({
   brand,
   giving,
-  credit = <FooterCredit />,
+  credit = DEFAULT_CREDIT,
 }: {
   brand?: ReactNode;
   giving?: ReactNode;

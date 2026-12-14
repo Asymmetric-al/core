@@ -38,6 +38,12 @@ const SORT_STATE_LABEL = {
   none: "not sorted",
 } as const;
 
+const SORT_STATE_ICON = {
+  asc: ArrowUp,
+  desc: ArrowDown,
+  none: ChevronsUpDown,
+} as const;
+
 export function DataTableColumnHeader<TData extends RowData, TValue>({
   column,
   title,
@@ -51,7 +57,8 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
     return <div className={cn(className)}>{title}</div>;
   }
 
-  const sorted = column.getIsSorted() || "none";
+  const sortState = column.getIsSorted();
+  const sorted = sortState === false ? "none" : sortState;
   const isPinned = Boolean(column.getIsPinned());
 
   const triggerLabel = canSort
@@ -111,13 +118,7 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
     ) : null,
   ].filter((group) => group !== null);
 
-  const TriggerIcon = canSort
-    ? sorted === "desc"
-      ? ArrowDown
-      : sorted === "asc"
-        ? ArrowUp
-        : ChevronsUpDown
-    : ChevronDown;
+  const TriggerIcon = canSort ? SORT_STATE_ICON[sorted] : ChevronDown;
 
   return (
     <div className={cn("flex items-center gap-2", className)}>

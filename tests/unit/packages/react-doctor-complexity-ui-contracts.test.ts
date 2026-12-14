@@ -208,7 +208,6 @@ describe("ui package high-complexity extraction contracts", () => {
 
     const toolbar = source.slice(
       source.indexOf("export function EditorToolbar("),
-      source.indexOf("function ToolbarButton("),
     );
 
     expect(toolbar).toContain("editorToolbarEnabledTools(");

@@ -4,7 +4,7 @@ import type {
   EmailStudioEditorHandle,
   EmailStudioExportResult,
 } from "@asym/email/email-builder-types";
-import { forwardRef } from "react";
+import type { Ref } from "react";
 
 import { ReactEmailEditor } from "./ReactEmailEditor";
 
@@ -17,6 +17,7 @@ export interface EmailStudioEditorProps {
   onReady?: () => void;
   onDesignUpdate?: (design: Record<string, unknown>) => void;
   onExport?: (result: EmailStudioExportResult) => void;
+  ref?: Ref<EmailStudioEditorHandle>;
 }
 
 /**
@@ -26,21 +27,16 @@ export interface EmailStudioEditorProps {
  * Studio (`LegacyUnlayerDocumentEditor` in `legacy/`) and for reading legacy
  * `builder='unlayer'` templates outside the visual editor.
  */
-export const EmailStudioEditor = forwardRef<
-  EmailStudioEditorHandle,
-  EmailStudioEditorProps
->(function EmailStudioEditor(
-  {
-    initialDesign,
-    templateId,
-    className,
-    readOnly,
-    onReady,
-    onDesignUpdate,
-    onExport,
-  },
+export function EmailStudioEditor({
+  initialDesign,
+  templateId,
+  className,
+  readOnly,
+  onReady,
+  onDesignUpdate,
+  onExport,
   ref,
-) {
+}: EmailStudioEditorProps) {
   return (
     <ReactEmailEditor
       ref={ref}
@@ -53,6 +49,6 @@ export const EmailStudioEditor = forwardRef<
       onExport={onExport}
     />
   );
-});
+}
 
 export default EmailStudioEditor;

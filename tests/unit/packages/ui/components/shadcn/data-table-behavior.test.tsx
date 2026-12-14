@@ -85,11 +85,11 @@ const columns: ColumnDef<Person>[] = [
   { accessorKey: "age", header: "Age" },
 ];
 
-type PeopleTableProps = React.ComponentProps<typeof DataTable<Person, unknown>>;
+type PeopleTableProps = React.ComponentProps<typeof DataTable<Person>>;
 
 function renderPeopleTable(overrides: Partial<PeopleTableProps> = {}) {
   return render(
-    <DataTable<Person, unknown>
+    <DataTable<Person>
       columns={columns}
       data={people}
       getRowId={(row) => row.id}

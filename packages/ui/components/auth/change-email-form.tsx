@@ -4,6 +4,13 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import * as React from "react";
 
+import {
+  hasCodeText,
+  hasErrorText,
+  hasMessageText,
+  isOkBody,
+} from "../../lib/api-body";
+import { runDetached } from "../../lib/detached";
 import { cn } from "../../lib/utils";
 import { LabeledField } from "../primitives/labeled-field";
 import { Button } from "../shadcn/button";
@@ -22,10 +29,10 @@ const ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const NOT_SENT = "We couldn’t send the links. Reload the page and try again.";
 
-const FIELD_REFUSALS: Record<string, Field> = {
-  CURRENT_PASSWORD_REFUSED: "current",
-  CURRENT_PASSWORD_REQUIRED: "current",
-};
+const FIELD_REFUSALS = new Map<string, Field>([
+  ["CURRENT_PASSWORD_REFUSED", "current"],
+  ["CURRENT_PASSWORD_REQUIRED", "current"],
+]);
 
 type Outcome =
   | { kind: "sent"; message: string }
@@ -60,30 +67,21 @@ async function askForLinks(
       body: JSON.stringify({ newEmail, currentPassword }),
     });
 
-    const { ok, body } = await readJsonBody<{
-      ok?: boolean;
-      code?: unknown;
-      error?: unknown;
-      message?: unknown;
-    }>(response);
+    const { ok, body } = await readJsonBody<unknown>(response);
 
-    if (ok && body?.ok === true && typeof body.message === "string") {
+    if (ok && isOkBody(body) && hasMessageText(body)) {
       return { kind: "sent", message: body.message };
     }
 
-    if (
-      typeof body?.code !== "string" ||
-      typeof body.error !== "string" ||
-      !body.error.trim()
-    ) {
+    if (!hasCodeText(body) || !hasErrorText(body) || !body.error.trim()) {
       return { kind: "form", message: NOT_SENT };
     }
 
-    const field = FIELD_REFUSALS[body.code];
+    const field = FIELD_REFUSALS.get(body.code);
 
-    return field
-      ? { kind: "field", field, message: body.error }
-      : { kind: "form", message: body.error };
+    return field === undefined
+      ? { kind: "form", message: body.error }
+      : { kind: "field", field, message: body.error };
   } catch {
     return { kind: "form", message: NOT_SENT };
   }
@@ -129,7 +127,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
     }
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (isSending) {
@@ -186,7 +184,9 @@ export function ChangeEmailForm({ className }: { className?: string }) {
       noValidate
       tabIndex={-1}
       aria-label="Change sign-in e-mail"
-      onSubmit={handleSubmit}
+      onSubmit={(event) => {
+        runDetached(handleSubmit(event));
+      }}
       className={cn("outline-none", className)}
     >
       <div className="grid gap-4 sm:grid-cols-2">

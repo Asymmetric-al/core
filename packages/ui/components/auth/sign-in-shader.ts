@@ -13,6 +13,7 @@ import {
   writeFieldUniforms,
 } from "./sign-in-shader-source";
 import type { ShaderTheme } from "./sign-in-shader-source";
+import { runDetached } from "../../lib/detached";
 
 export const SIGN_IN_SWAY_SECONDS = 4.5;
 export const SIGN_IN_SWAY_REACH = 0.5;
@@ -39,11 +40,11 @@ export type ShaderOptions = {
 };
 
 export type ShaderHandle = {
-  destroy(): void;
+  destroy: () => void;
 };
 
 type Playback = ShaderHandle & {
-  begin(): void;
+  begin: () => void;
 };
 
 function toError(cause: unknown) {
@@ -136,6 +137,28 @@ function animate(
     return w / width;
   }
 
+  function requestFrame(onFrame: FrameRequestCallback) {
+    if (!frame && canDraw()) {
+      frame = requestAnimationFrame(onFrame);
+    }
+  }
+
+  function destroy() {
+    if (disposed) {
+      return;
+    }
+
+    disposed = true;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    observer.disconnect();
+    intersection.disconnect();
+    stillness.removeEventListener("change", refresh);
+    document.removeEventListener("visibilitychange", refresh);
+    options.signal?.removeEventListener("abort", destroy);
+    release();
+  }
+
   function render() {
     if (disposed) {
       return;
@@ -154,22 +177,6 @@ function animate(
     }
   }
 
-  function schedule() {
-    if (!frame && canDraw()) {
-      frame = requestAnimationFrame(tick);
-    }
-  }
-
-  function refresh() {
-    if (canDraw()) {
-      schedule();
-    } else {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      previous = null;
-    }
-  }
-
   function tick(now: number) {
     frame = 0;
 
@@ -185,7 +192,7 @@ function animate(
       const since = now - previous;
 
       if (since < FRAME_INTERVAL_MS - FRAME_SLACK_MS) {
-        schedule();
+        requestFrame(tick);
 
         return;
       }
@@ -222,9 +229,23 @@ function animate(
     }
 
     if (advancing()) {
-      schedule();
+      requestFrame(tick);
     }
   }
+
+  function schedule() {
+    requestFrame(tick);
+  }
+
+  const refresh = () => {
+    if (canDraw()) {
+      schedule();
+    } else {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      previous = null;
+    }
+  };
 
   const observer = new ResizeObserver(([entry]) => {
     if (disposed || !entry) {
@@ -250,22 +271,6 @@ function animate(
     visible = entry.isIntersecting;
     refresh();
   });
-
-  function destroy() {
-    if (disposed) {
-      return;
-    }
-
-    disposed = true;
-    cancelAnimationFrame(frame);
-    frame = 0;
-    observer.disconnect();
-    intersection.disconnect();
-    stillness.removeEventListener("change", refresh);
-    document.removeEventListener("visibilitychange", refresh);
-    options.signal?.removeEventListener("abort", destroy);
-    release();
-  }
 
   observer.observe(canvas);
   intersection.observe(canvas);
@@ -302,11 +307,13 @@ export async function createShader(
   const light = parseHex(options.background?.light ?? "#ffffff");
   options.signal?.throwIfAborted();
 
-  if (!navigator.gpu) {
+  const gpu: GPU | undefined = navigator.gpu;
+
+  if (gpu === undefined) {
     throw new Error("WebGPU is not available in this browser.");
   }
 
-  const adapter = await navigator.gpu.requestAdapter({
+  const adapter = await gpu.requestAdapter({
     powerPreference: "low-power",
   });
 
@@ -339,13 +346,13 @@ export async function createShader(
     device.destroy();
   }
 
-  function abort() {
+  const abort = () => {
     if (handle) {
       handle.destroy();
     } else {
       release();
     }
-  }
+  };
 
   function fail(error: Error) {
     if (released) {
@@ -362,9 +369,43 @@ export async function createShader(
     }
   }
 
-  function gpuError(event: GPUUncapturedErrorEvent) {
+  const gpuError = (event: GPUUncapturedErrorEvent) => {
     event.preventDefault();
     fail(new Error(event.error.message));
+  };
+
+  async function watchDeviceLoss() {
+    const info = await device.lost;
+
+    if (!released) {
+      fail(new Error(`WebGPU device lost: ${info.message || info.reason}.`));
+    }
+  }
+
+  async function verifyFirstFrame(buffer: GPUBuffer) {
+    try {
+      await buffer.mapAsync(MAP_MODE_READ);
+
+      const [first = 0, second = 0, third = 0] = new Uint8Array(
+        buffer.getMappedRange(0, 4),
+      );
+
+      buffer.unmap();
+      buffer.destroy();
+
+      if (released) {
+        return;
+      }
+
+      if (first + second + third === 0) {
+        throw new Error("The sign-in shader drew a blank first frame.");
+      }
+
+      options.onReady?.();
+      handle?.begin();
+    } catch (error) {
+      fail(toError(error));
+    }
   }
 
   function checkActive() {
@@ -377,15 +418,11 @@ export async function createShader(
 
   options.signal?.addEventListener("abort", abort, { once: true });
   device.addEventListener("uncapturederror", gpuError);
-  void device.lost.then((info) => {
-    if (!released) {
-      fail(new Error(`WebGPU device lost: ${info.message || info.reason}.`));
-    }
-  });
+  runDetached(watchDeviceLoss());
 
   try {
     checkActive();
-    const format = navigator.gpu.getPreferredCanvasFormat();
+    const format = gpu.getPreferredCanvasFormat();
 
     const uniforms = device.createBuffer({
       size: SIGN_IN_UNIFORM_FLOATS * 4,
@@ -436,31 +473,6 @@ export async function createShader(
     });
     configured = true;
 
-    function verifyFirstFrame(buffer: GPUBuffer) {
-      buffer
-        .mapAsync(MAP_MODE_READ)
-        .then(() => {
-          const [first = 0, second = 0, third = 0] = new Uint8Array(
-            buffer.getMappedRange(0, 4),
-          );
-
-          buffer.unmap();
-          buffer.destroy();
-
-          if (released) {
-            return;
-          }
-
-          if (first + second + third === 0) {
-            throw new Error("The sign-in shader drew a blank first frame.");
-          }
-
-          options.onReady?.();
-          handle?.begin();
-        })
-        .catch((error: unknown) => fail(toError(error)));
-    }
-
     handle = animate(
       options,
       (time, pixelRatio) => {
@@ -502,7 +514,7 @@ export async function createShader(
         device.queue.submit([encoder.finish()]);
 
         if (check) {
-          verifyFirstFrame(check);
+          runDetached(verifyFirstFrame(check));
         }
       },
       canvas,

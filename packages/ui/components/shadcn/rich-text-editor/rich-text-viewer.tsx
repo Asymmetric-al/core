@@ -9,11 +9,19 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { viewerExtensions } from "./extensions";
 import { parseContent } from "./helpers";
-import { normalizeImageWidth } from "./image-resize";
+import { isImageWidthAttribute, normalizeImageWidth } from "./image-resize";
+import { isText } from "../../../lib/guards";
 
 import type { JSONContent } from "@tiptap/react";
 
 import "./tiptap.css";
+
+type CareImageAttributes = {
+  src: string;
+  alt?: string;
+  title?: string;
+  width?: string;
+};
 
 function filterCareImages(node: JSONContent): JSONContent | null {
   if (node.type === "image") {
@@ -23,19 +31,23 @@ function filterCareImages(node: JSONContent): JSONContent | null {
       return null;
     }
 
-    const rawAttrs = node.attrs ?? {};
-    const safeAttrs: Record<string, unknown> = { src: allowed };
+    const alt: unknown = node.attrs?.alt;
+    const title: unknown = node.attrs?.title;
+    const width: unknown = node.attrs?.width;
+    const safeAttrs: CareImageAttributes = { src: allowed };
 
-    if (typeof rawAttrs.alt === "string") {
-      safeAttrs.alt = rawAttrs.alt;
+    if (isText(alt)) {
+      safeAttrs.alt = alt;
     }
 
-    if (typeof rawAttrs.title === "string") {
-      safeAttrs.title = rawAttrs.title;
+    if (isText(title)) {
+      safeAttrs.title = title;
     }
 
-    if (rawAttrs.width !== undefined) {
-      safeAttrs.width = normalizeImageWidth(rawAttrs.width);
+    if (width !== undefined) {
+      safeAttrs.width = normalizeImageWidth(
+        isImageWidthAttribute(width) ? width : null,
+      );
     }
 
     return {
@@ -88,7 +100,7 @@ export function RichTextViewer({
   );
 
   const renderedContent = React.useMemo(() => {
-    if (typeof content !== "object") {
+    if (isText(content)) {
       return null;
     }
 
@@ -111,7 +123,7 @@ export function RichTextViewer({
     return null;
   }
 
-  if (typeof content !== "object") {
+  if (isText(content)) {
     return (
       <SafeHtml
         className={contentClassName}
