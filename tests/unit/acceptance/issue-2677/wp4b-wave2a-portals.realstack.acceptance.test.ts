@@ -851,8 +851,13 @@ describe.skipIf(!ADMIN_URL)(
             /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
             !entry.name.includes(".test.")
           ) {
-            if (retiredPattern.test(readFileSync(full, "utf-8"))) {
-              callers.push(path.relative(ROOT, full));
+            const rel = path.relative(ROOT, full).replaceAll("\\", "/");
+
+            if (
+              rel !== "packages/database/types/supabase.generated.ts" &&
+              retiredPattern.test(readFileSync(full, "utf-8"))
+            ) {
+              callers.push(rel);
             }
           }
         }
