@@ -248,6 +248,7 @@ describe.skipIf(!ADMIN_URL)(
           kind: "refund",
           cursor: null,
           created_gte: null,
+          due: false,
         });
 
         const first = await compareReversals(
@@ -444,6 +445,7 @@ describe.skipIf(!ADMIN_URL)(
           kind: "refund",
           cursor: first.id,
           created_gte: gte,
+          due: true,
         });
         await expect(
           compareReversals(accountRow, { kind: "dispute", position: true }),

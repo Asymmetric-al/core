@@ -2596,11 +2596,11 @@
     },
     {
       "path": "tests/unit/cms/web-studio-nav-rail-semantics.test.tsx",
-      "sha256": "be38c230818b62100542c1e22ade928128ade79923a56d2dd07ceebd9e6f5cf2"
+      "sha256": "e8e0d7bbbb1566da66ac1789f5fe5a03cb1d66a212881d83787a44749366f9bb"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-class-name.test.tsx",
-      "sha256": "03c1b3d9f9b5f1a1a806acc6969d3f208c5a587232e9e1c3dc895bc0e76d6ead"
+      "sha256": "a6143c1fe36bc41813283eee5d62a36d65c7b83bcb5058c8b1b350a25b306d91"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-input.test.tsx",
@@ -2612,7 +2612,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-menu-filtering.test.tsx",
-      "sha256": "6c79a8e6769b0f1f59a0b158367d052935a0d24d26b8f0b02475151558e4f2ad"
+      "sha256": "13b336202bb32738edd9c6ab2b973c009823da9b5342a32f871065b07cfaa568"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-otp.test.tsx",
@@ -2644,7 +2644,7 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/toggle-group.test.tsx",
-      "sha256": "ac45731d1941db61afa5c4137282f772bacffeb08bd5600395fb51f9565671e5"
+      "sha256": "e9118973858355fe9b5354381e5c8839102d9c5a8879b1f87d4b5c03e5f986bb"
     },
     {
       "path": "tests/unit/packages/ui/data-grid-search-filtering.test.tsx",
@@ -2656,7 +2656,7 @@
     },
     {
       "path": "tests/unit/packages/ui/modernization-owned-controls.test.tsx",
-      "sha256": "7c46fdf2dde294aa7bc12b086fb93ddafa795c6d82a92db41fc4a500bbb06417"
+      "sha256": "9b184d55c9c4e56e1d611e945354e27e1a1a2e3255f1f73e4a3975ca79e7f64c"
     },
     {
       "path": "tests/unit/packages/ui/navigation-command-palette.test.tsx",
@@ -2688,7 +2688,7 @@
     },
     {
       "path": "tests/unit/packages/ui/ui-improvement-sidebar-shortcuts.test.tsx",
-      "sha256": "d0cb1b2bc290bb37f5f62361b3b747a571533e614916f58b997519daa04cbbc9"
+      "sha256": "432a3507f7dc9ec4987e33021e8981e92b8dc6c6e41bd3f9eb6f1de9c0e010fc"
     },
     {
       "path": "tests/unit/scripts/design-system-health.test.ts",

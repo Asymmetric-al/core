@@ -56,10 +56,25 @@ test.afterAll(() => {
 const mine = (email: string) =>
   mail.stub.sent.filter((sent) => sent.body.to[0] === email);
 
+function requireN2OnDbUrl(): string {
+  const dbUrl = process.env.N2_ON_DB_URL;
+
+  if (!dbUrl) {
+    throw new Error("Missing N2_ON_DB_URL");
+  }
+
+  return dbUrl;
+}
+
 async function mailed(email: string, count = 1): Promise<SentMail> {
   await expect.poll(() => mine(email).length, { timeout: 60_000 }).toBe(count);
   expect(mail.stub.refused, "every mail request was well formed").toEqual([]);
-  const sent = mine(email)[count - 1]!;
+  const sent = mine(email)[count - 1];
+
+  if (!sent) {
+    throw new Error(`Expected mailed message #${count} for ${email}`);
+  }
+
   expect(sent.authorization).toBe(`Bearer ${mail.senderKey}`);
   expect(sent.body.from).toBe(`${SENDER_NAME} <${SENDER}>`);
   expect(sent.body.to).toEqual([email]);
@@ -341,7 +356,7 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
     await expect(page).toHaveURL(
       (address) => address.pathname === "/auth/claim",
     );
-    const dbUrl = process.env.N2_ON_DB_URL!;
+    const dbUrl = requireN2OnDbUrl();
     await seedDonorPortalFixture(dbUrl, userId, email);
 
     try {

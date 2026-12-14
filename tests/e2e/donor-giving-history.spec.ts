@@ -118,9 +118,10 @@ test.describe("Donor giving history (live query)", () => {
       waitUntil: "domcontentloaded",
       timeout: 120_000,
     });
-    await page.waitForSelector(
-      '[data-testid="giving-history-live"], [data-testid="giving-history-unlinked"]',
-      { timeout: 90_000 },
-    );
+    await expect(
+      page.locator(
+        '[data-testid="giving-history-live"], [data-testid="giving-history-unlinked"]',
+      ),
+    ).toBeVisible({ timeout: 90_000 });
   });
 });

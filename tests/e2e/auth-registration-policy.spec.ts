@@ -1,12 +1,16 @@
 import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-test("registration policy UI", async ({ page }) => {
-  const registrationEnabled = process.env.E2E_REGISTRATION_ENABLED
+function isRegistrationEnabled(): boolean {
+  return process.env.E2E_REGISTRATION_ENABLED
     ? process.env.E2E_REGISTRATION_ENABLED === "true"
     : true;
+}
 
-  await page.goto("/register");
-
+async function expectRegistrationPolicyUI(
+  page: Page,
+  registrationEnabled: boolean,
+): Promise<boolean> {
   if (registrationEnabled) {
     await expect(page.getByLabel("First Name")).toHaveCount(0);
     await expect(page.getByLabel("Last Name")).toHaveCount(0);
@@ -21,7 +25,7 @@ test("registration policy UI", async ({ page }) => {
     await expect(page.getByText("Administrator")).toHaveCount(0);
     await expect(page.getByText("Staff")).toHaveCount(0);
 
-    return;
+    return true;
   }
 
   await expect(
@@ -29,4 +33,15 @@ test("registration policy UI", async ({ page }) => {
       "Self-service registration is not available for this portal.",
     ),
   ).toBeVisible();
+
+  return true;
+}
+
+test("registration policy UI", async ({ page }) => {
+  const registrationEnabled = isRegistrationEnabled();
+
+  await page.goto("/register");
+  expect(await expectRegistrationPolicyUI(page, registrationEnabled)).toBe(
+    true,
+  );
 });

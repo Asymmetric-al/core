@@ -25,6 +25,14 @@ const PAGES = [
 
 let person: Person | null = null;
 
+function requirePerson(): Person {
+  if (!person) {
+    throw new Error("Expected missionary fixture person");
+  }
+
+  return person;
+}
+
 function onMissionaryProject() {
   return test.info().project.name === "auth-mail-missionary";
 }
@@ -62,7 +70,8 @@ test.describe("a missionary with no worker record here meets one plain state on 
   test("home, analytics, partners, tasks, updates and the giving page each say the sign-in is not connected, and none shows an empty list", async ({
     page,
   }) => {
-    await signIn(page, person!.email, person!.password);
+    const activePerson = requirePerson();
+    await signIn(page, activePerson.email, activePerson.password);
 
     for (const [name, path] of PAGES) {
       await page.goto(`/${DEMO}${path}`);

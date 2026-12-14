@@ -1328,6 +1328,87 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 10 rules RS-react, RS-accessibility and RS-tanstack-query cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "query/exhaustive-deps",
+          file: "packages/probe/query-key.ts",
+          fail: 'import { useQuery } from "@tanstack/react-query";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMember(id: string) {\n  return useQuery({\n    queryKey: ["member"],\n    queryFn: () => loadMember(id),\n  });\n}\n',
+          clean:
+            'import { useQuery } from "@tanstack/react-query";\n\nfunction loadMember(id: string): Promise<string> {\n  return Promise.resolve(id);\n}\n\nexport function useMember(id: string) {\n  return useQuery({\n    queryKey: ["member", id],\n    queryFn: () => loadMember(id),\n  });\n}\n',
+        },
+        {
+          rule: "jsx-a11y/anchor-has-content",
+          file: "packages/probe/anchor-content.tsx",
+          fail: 'import type { ComponentProps } from "react";\n\nexport function Link(props: ComponentProps<"a">) {\n  return <a {...props} />;\n}\n',
+          clean:
+            'import type { ComponentProps } from "react";\n\nexport function Link({ children, ...props }: ComponentProps<"a">) {\n  return <a {...props}>{children}</a>;\n}\n',
+        },
+        {
+          rule: "jsx-a11y/control-has-associated-label",
+          file: "packages/probe/control-label.tsx",
+          fail: 'export function Close({ onClose }: { onClose: () => void }) {\n  return <button type="button" onClick={onClose} />;\n}\n',
+          clean:
+            'export function Close({ onClose }: { onClose: () => void }) {\n  return (\n    <button type="button" onClick={onClose}>\n      Close\n    </button>\n  );\n}\n',
+        },
+        {
+          rule: "jsx-a11y/label-has-associated-control",
+          file: "packages/probe/label-control.tsx",
+          fail: 'export function Name() {\n  return (\n    <div>\n      <label>Name</label>\n      <input id="name" />\n    </div>\n  );\n}\n',
+          clean:
+            'export function Name() {\n  return (\n    <div>\n      <label htmlFor="name">Name</label>\n      <input id="name" />\n    </div>\n  );\n}\n',
+        },
+        {
+          rule: "jsx-a11y/no-static-element-interactions",
+          file: "packages/probe/static-interaction.tsx",
+          fail: "export function Open({ onOpen }: { onOpen: () => void }) {\n  return <div onClick={onOpen}>Open</div>;\n}\n",
+          clean:
+            'export function Open({ onOpen }: { onOpen: () => void }) {\n  return (\n    <button type="button" onClick={onOpen}>\n      Open\n    </button>\n  );\n}\n',
+        },
+        {
+          rule: "react/jsx-no-useless-fragment",
+          file: "packages/probe/useless-fragment.tsx",
+          fail: "export function Label({ text }: { text: string }) {\n  return <>{text}</>;\n}\n",
+          clean:
+            "export function Label({ text }: { text: string }) {\n  return <span>{text}</span>;\n}\n",
+        },
+        {
+          rule: "react/button-has-type",
+          file: "packages/probe/button-type.tsx",
+          fail: "export function Save({ onSave }: { onSave: () => void }) {\n  return <button onClick={onSave}>Save</button>;\n}\n",
+          clean:
+            'export function Save({ onSave }: { onSave: () => void }) {\n  return (\n    <button type="button" onClick={onSave}>\n      Save\n    </button>\n  );\n}\n',
+        },
+        {
+          rule: "react/no-unstable-nested-components",
+          file: "packages/probe/nested-component.tsx",
+          fail: "export function List({ items }: { items: string[] }) {\n  function Row({ item }: { item: string }) {\n    return <li>{item}</li>;\n  }\n\n  return (\n    <ul>\n      {items.map((item) => (\n        <Row key={item} item={item} />\n      ))}\n    </ul>\n  );\n}\n",
+          clean:
+            "function Row({ item }: { item: string }) {\n  return <li>{item}</li>;\n}\n\nexport function List({ items }: { items: string[] }) {\n  return (\n    <ul>\n      {items.map((item) => (\n        <Row key={item} item={item} />\n      ))}\n    </ul>\n  );\n}\n",
+        },
+        {
+          rule: "react/no-object-type-as-default-prop",
+          file: "packages/probe/object-default-prop.tsx",
+          fail: 'export function Tags({ tags = [] }: { tags?: string[] }) {\n  return <p>{tags.join(", ")}</p>;\n}\n',
+          clean:
+            'const NO_TAGS: string[] = [];\n\nexport function Tags({ tags = NO_TAGS }: { tags?: string[] }) {\n  return <p>{tags.join(", ")}</p>;\n}\n',
+        },
+        {
+          rule: "react/jsx-no-constructed-context-values",
+          file: "packages/probe/context-value.tsx",
+          fail: 'import { createContext } from "react";\nimport type { ReactNode } from "react";\n\nconst Theme = createContext({ dark: false });\n\nexport function ThemeProvider({\n  dark,\n  children,\n}: {\n  dark: boolean;\n  children: ReactNode;\n}) {\n  return <Theme.Provider value={{ dark }}>{children}</Theme.Provider>;\n}\n',
+          clean:
+            'import { createContext, useMemo } from "react";\nimport type { ReactNode } from "react";\n\nconst Theme = createContext({ dark: false });\n\nexport function ThemeProvider({\n  dark,\n  children,\n}: {\n  dark: boolean;\n  children: ReactNode;\n}) {\n  const value = useMemo(() => ({ dark }), [dark]);\n\n  return <Theme.Provider value={value}>{children}</Theme.Provider>;\n}\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();
@@ -1473,6 +1554,135 @@ describe("lint scopes through the real root config", () => {
           fail: 'import { expect, test, vi } from "vitest";\n\ntest("checks call args outside tests workspace", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalled();\n});\n',
           clean:
             'import { expect, test, vi } from "vitest";\n\ntest("checks call args outside tests workspace", () => {\n  const fn = vi.fn();\n\n  fn("ok");\n  expect(fn).toHaveBeenCalledWith("ok");\n});\n',
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "enforces all 13 playwright rules and 4 additional rules RS-playwright cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "playwright/consistent-spacing-between-blocks",
+          file: "tests/e2e/rs-playwright-spacing.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("first", () => {\n  expect(1).toBe(1);\n});\ntest("second", () => {\n  expect(2).toBe(2);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("first", () => {\n  expect(1).toBe(1);\n});\n\ntest("second", () => {\n  expect(2).toBe(2);\n});\n',
+        },
+        {
+          rule: "playwright/expect-expect",
+          file: "tests/e2e/rs-playwright-expect-expect.spec.ts",
+          fail: 'import { test } from "@playwright/test";\n\ntest("loads home", async ({ page }) => {\n  await page.goto("/");\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("loads home", async ({ page }) => {\n  await page.goto("/");\n  await expect(page.getByRole("main")).toBeVisible();\n});\n',
+        },
+        {
+          rule: "playwright/missing-playwright-await",
+          file: "tests/e2e/rs-playwright-missing-await.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks heading", async ({ page }) => {\n  expect(page.getByRole("heading")).toBeVisible();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks heading", async ({ page }) => {\n  await expect(page.getByRole("heading")).toBeVisible();\n});\n',
+        },
+        {
+          rule: "playwright/no-conditional-expect",
+          file: "tests/e2e/rs-playwright-no-conditional-expect.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("checks conditionally", () => {\n  const ok = true;\n\n  if (ok) {\n    expect(ok).toBe(true);\n  }\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("checks unconditionally", () => {\n  const ok = true;\n\n  expect(ok).toBe(true);\n});\n',
+        },
+        {
+          rule: "playwright/no-conditional-in-test",
+          file: "tests/e2e/rs-playwright-no-conditional-in-test.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("branches inside test", async ({ page }) => {\n  const target = page.getByRole("button");\n\n  if (await target.isVisible()) {\n    await target.click();\n  }\n\n  await expect(target).toBeEnabled();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("clicks without branching", async ({ page }) => {\n  const target = page.getByRole("button");\n\n  await target.click();\n  await expect(target).toBeEnabled();\n});\n',
+        },
+        {
+          rule: "playwright/no-useless-not",
+          file: "tests/e2e/rs-playwright-no-useless-not.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("hides dialog", async ({ page }) => {\n  await expect(page.getByRole("dialog")).not.toBeVisible();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("hides dialog", async ({ page }) => {\n  await expect(page.getByRole("dialog")).toBeHidden();\n});\n',
+        },
+        {
+          rule: "playwright/no-wait-for-selector",
+          file: "tests/e2e/rs-playwright-no-wait-for-selector.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("waits for main", async ({ page }) => {\n  await page.waitForSelector("main");\n  await expect(page.locator("main")).toBeVisible();\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("waits for main", async ({ page }) => {\n  await expect(page.locator("main")).toBeVisible();\n});\n',
+        },
+        {
+          rule: "playwright/prefer-hooks-in-order",
+          file: "tests/e2e/rs-playwright-hooks-order.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest.describe("ordered hooks", () => {\n  let runs = 0;\n\n  test.afterAll(() => {\n    runs = 0;\n  });\n\n  test.beforeEach(() => {\n    runs += 1;\n  });\n\n  test("runs", () => {\n    expect(runs).toBe(1);\n  });\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest.describe("ordered hooks", () => {\n  let runs = 0;\n\n  test.beforeEach(() => {\n    runs += 1;\n  });\n\n  test.afterAll(() => {\n    runs = 0;\n  });\n\n  test("runs", () => {\n    expect(runs).toBe(1);\n  });\n});\n',
+        },
+        {
+          rule: "playwright/prefer-locator",
+          file: "tests/e2e/rs-playwright-prefer-locator.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("fills email", async ({ page }) => {\n  await page.fill("#email", "a@example.com");\n  await expect(page.locator("#email")).toHaveValue("a@example.com");\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("fills email", async ({ page }) => {\n  await page.locator("#email").fill("a@example.com");\n  await expect(page.locator("#email")).toHaveValue("a@example.com");\n});\n',
+        },
+        {
+          rule: "playwright/prefer-to-have-count",
+          file: "tests/e2e/rs-playwright-prefer-to-have-count.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("counts rows", async ({ page }) => {\n  expect(await page.getByRole("row").count()).toBe(2);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("counts rows", async ({ page }) => {\n  await expect(page.getByRole("row")).toHaveCount(2);\n});\n',
+        },
+        {
+          rule: "playwright/prefer-web-first-assertions",
+          file: "tests/e2e/rs-playwright-prefer-web-first.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("reads visibility", async ({ page }) => {\n  expect(await page.getByRole("heading").isVisible()).toBe(true);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("reads visibility", async ({ page }) => {\n  await expect(page.getByRole("heading")).toBeVisible();\n});\n',
+        },
+        {
+          rule: "playwright/valid-describe-callback",
+          file: "tests/e2e/rs-playwright-valid-describe.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest.describe("async suite", async () => {\n  test("runs", () => {\n    expect(1).toBe(1);\n  });\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest.describe("sync suite", () => {\n  test("runs", () => {\n    expect(1).toBe(1);\n  });\n});\n',
+        },
+        {
+          rule: "playwright/valid-expect",
+          file: "tests/e2e/rs-playwright-valid-expect.spec.ts",
+          fail: 'import { expect, test } from "@playwright/test";\n\ntest("uses matcher", () => {\n  expect(1);\n});\n',
+          clean:
+            'import { expect, test } from "@playwright/test";\n\ntest("uses matcher", () => {\n  expect(1).toBe(1);\n});\n',
+        },
+        {
+          rule: "eslint/no-empty-pattern",
+          file: "tests/e2e/rs-playwright-no-empty-pattern.ts",
+          fail: "export function read({}: { id: string }): number {\n  return 1;\n}\n",
+          clean:
+            "export function read(input: { id: string }): string {\n  return input.id;\n}\n",
+        },
+        {
+          rule: "eslint/prefer-regex-literals",
+          file: "tests/e2e/rs-playwright-prefer-regex-literals.ts",
+          fail: 'export const pattern = new RegExp("abc");\n',
+          clean: "export const pattern = /abc/;\n",
+        },
+        {
+          rule: "unicorn/prefer-add-event-listener",
+          file: "tests/e2e/rs-playwright-prefer-add-event-listener.ts",
+          fail: "export function bind(el: HTMLElement, handler: () => void): void {\n  el.onclick = handler;\n}\n",
+          clean:
+            'export function bind(el: HTMLElement, handler: () => void): void {\n  el.addEventListener("click", handler);\n}\n',
+        },
+        {
+          rule: "unicorn/prefer-dom-node-text-content",
+          file: "tests/e2e/rs-playwright-prefer-dom-node-text-content.ts",
+          fail: "export function label(el: HTMLElement): string {\n  return el.innerText;\n}\n",
+          clean:
+            'export function label(el: HTMLElement): string {\n  return el.textContent ?? "";\n}\n',
         },
       ];
 

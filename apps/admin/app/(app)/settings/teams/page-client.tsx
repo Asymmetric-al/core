@@ -216,6 +216,147 @@ export default function TeamsPage() {
   );
 }
 
+function memberColumns({
+  canManage,
+  isOwnRow,
+  isCurrentRow,
+  memberHolds,
+  membersHeld,
+  onChangeRole,
+  onRevoke,
+}: {
+  canManage: boolean;
+  isOwnRow: (account: StaffAccount) => boolean;
+  isCurrentRow: (account: StaffAccount) => boolean;
+  memberHolds: Readonly<Record<string, UnconfirmedWrite>>;
+  membersHeld: boolean;
+  onChangeRole: (key: string) => void;
+  onRevoke: (key: string) => void;
+}): DataGridColumnDef<StaffAccount>[] {
+  const base: DataGridColumnDef<StaffAccount>[] = [
+    {
+      id: "name",
+      accessorFn: staffName,
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title="Name" />
+      ),
+      meta: { headerTitle: "Name" },
+    },
+    {
+      accessorKey: "email",
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title="Email" />
+      ),
+      cell: ({ row }) => row.original.email || "No email on file",
+      meta: { headerTitle: "Email" },
+    },
+    {
+      id: "role",
+      accessorFn: (account) => {
+        const baseLabel = staffRoleLabel(account);
+
+        if (
+          (account.is_tenant_admin || account.role === "admin") &&
+          account.staff_role
+        ) {
+          return `${baseLabel} ${staffSubroleLabel(account.staff_role)}`;
+        }
+
+        return baseLabel;
+      },
+      header: ({ column }) => (
+        <DataGridColumnHeader column={column} title="Role" />
+      ),
+      cell: ({ row }) => {
+        const account = row.original;
+
+        const isAdmin =
+          Boolean(account.is_tenant_admin) || account.role === "admin";
+
+        if (Object.hasOwn(memberHolds, account.membership_id ?? "")) {
+          return <Badge variant="outline">{NOT_CONFIRMED}</Badge>;
+        }
+
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span>{staffRoleLabel(account)}</span>
+            {isAdmin && account.staff_role ? (
+              <Badge variant="outline">
+                {staffSubroleLabel(account.staff_role)}
+              </Badge>
+            ) : null}
+          </div>
+        );
+      },
+      meta: { headerTitle: "Role" },
+    },
+  ];
+
+  if (!canManage) {
+    return base;
+  }
+
+  return [
+    ...base,
+    {
+      id: "actions",
+      enableSorting: false,
+      header: () => <span className="sr-only">Actions</span>,
+      cell: ({ row }) => {
+        const account = row.original;
+        const self = isOwnRow(account);
+        const isStaff = account.role === "staff" || account.role === "admin";
+
+        const isAdmin =
+          Boolean(account.is_tenant_admin) || account.role === "admin";
+
+        const name = staffName(account);
+
+        return (
+          <div className="flex flex-wrap justify-end gap-2">
+            {isStaff && !self ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Change role for ${name}`}
+                disabled={membersHeld}
+                onClick={() => onChangeRole(memberRowKey(account))}
+              >
+                Change role
+              </Button>
+            ) : null}
+            {isStaff && isCurrentRow(account) && isAdmin ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={membersHeld}
+                onClick={() => onChangeRole(memberRowKey(account))}
+              >
+                Give up admin
+              </Button>
+            ) : null}
+            {self ? null : (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={`Revoke ${name}`}
+                disabled={membersHeld}
+                onClick={() => onRevoke(memberRowKey(account))}
+              >
+                Revoke
+              </Button>
+            )}
+          </div>
+        );
+      },
+      meta: { headerTitle: "Actions" },
+    },
+  ];
+}
+
 function MembersDirectory({
   canManage,
   currentMembershipId,
@@ -349,130 +490,19 @@ function MembersDirectory({
     }
   };
 
-  const columns = useMemo<DataGridColumnDef<StaffAccount>[]>(() => {
-    const base: DataGridColumnDef<StaffAccount>[] = [
-      {
-        id: "name",
-        accessorFn: staffName,
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Name" />
-        ),
-        meta: { headerTitle: "Name" },
-      },
-      {
-        accessorKey: "email",
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Email" />
-        ),
-        cell: ({ row }) => row.original.email || "No email on file",
-        meta: { headerTitle: "Email" },
-      },
-      {
-        id: "role",
-        accessorFn: (account) => {
-          const baseLabel = staffRoleLabel(account);
-
-          if (
-            (account.is_tenant_admin || account.role === "admin") &&
-            account.staff_role
-          ) {
-            return `${baseLabel} ${staffSubroleLabel(account.staff_role)}`;
-          }
-
-          return baseLabel;
-        },
-        header: ({ column }) => (
-          <DataGridColumnHeader column={column} title="Role" />
-        ),
-        cell: ({ row }) => {
-          const account = row.original;
-
-          const isAdmin =
-            Boolean(account.is_tenant_admin) || account.role === "admin";
-
-          if (Object.hasOwn(memberHolds, account.membership_id ?? "")) {
-            return <Badge variant="outline">{NOT_CONFIRMED}</Badge>;
-          }
-
-          return (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span>{staffRoleLabel(account)}</span>
-              {isAdmin && account.staff_role ? (
-                <Badge variant="outline">
-                  {staffSubroleLabel(account.staff_role)}
-                </Badge>
-              ) : null}
-            </div>
-          );
-        },
-        meta: { headerTitle: "Role" },
-      },
-    ];
-
-    if (!canManage) {
-      return base;
-    }
-
-    return [
-      ...base,
-      {
-        id: "actions",
-        enableSorting: false,
-        header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => {
-          const account = row.original;
-          const self = isOwnRow(account);
-          const isStaff = account.role === "staff" || account.role === "admin";
-
-          const isAdmin =
-            Boolean(account.is_tenant_admin) || account.role === "admin";
-
-          const name = staffName(account);
-
-          return (
-            <div className="flex flex-wrap justify-end gap-2">
-              {isStaff && !self ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Change role for ${name}`}
-                  disabled={membersHeld}
-                  onClick={() => setRoleTargetKey(memberRowKey(account))}
-                >
-                  Change role
-                </Button>
-              ) : null}
-              {isStaff && isCurrentRow(account) && isAdmin ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={membersHeld}
-                  onClick={() => setRoleTargetKey(memberRowKey(account))}
-                >
-                  Give up admin
-                </Button>
-              ) : null}
-              {self ? null : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  aria-label={`Revoke ${name}`}
-                  disabled={membersHeld}
-                  onClick={() => setRevokeTargetKey(memberRowKey(account))}
-                >
-                  Revoke
-                </Button>
-              )}
-            </div>
-          );
-        },
-        meta: { headerTitle: "Actions" },
-      },
-    ];
-  }, [canManage, isCurrentRow, isOwnRow, memberHolds, membersHeld]);
+  const columns = useMemo(
+    () =>
+      memberColumns({
+        canManage,
+        isOwnRow,
+        isCurrentRow,
+        memberHolds,
+        membersHeld,
+        onChangeRole: setRoleTargetKey,
+        onRevoke: setRevokeTargetKey,
+      }),
+    [canManage, isCurrentRow, isOwnRow, memberHolds, membersHeld],
+  );
 
   const rows = (people.data ?? []).filter((account) =>
     `${staffName(account)} ${account.email ?? ""} ${staffRoleLabel(account)} ${account.staff_role ? staffSubroleLabel(account.staff_role) : ""}`

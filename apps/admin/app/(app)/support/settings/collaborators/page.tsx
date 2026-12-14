@@ -9,11 +9,9 @@ export const metadata: Metadata = {
 
 export default function SupportSettingsCollaboratorsPage() {
   return (
-    <>
-      <div className="flex flex-col gap-4">
-        <AgentsList />
-        <TeamList />
-      </div>
-    </>
+    <div className="flex flex-col gap-4">
+      <AgentsList />
+      <TeamList />
+    </div>
   );
 }

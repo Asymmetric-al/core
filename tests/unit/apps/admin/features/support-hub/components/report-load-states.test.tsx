@@ -69,7 +69,9 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
   () => ({
     ReportExportMenu: ({ disabled }: { disabled: boolean }) => (
-      <button disabled={disabled}>Export</button>
+      <button type="button" disabled={disabled}>
+        Export
+      </button>
     ),
   }),
 );

@@ -22,11 +22,13 @@ const load = { error: null as string | null, loading: false };
 
 type Landing = (from: HTMLElement | null) => HTMLElement | null | undefined;
 
+const partnersLoaded = <p>Partners loaded</p>;
+
 function Page({
   onRetry,
   landing = pageHeading,
   withRetryRef = false,
-  loaded = <p>Partners loaded</p>,
+  loaded = partnersLoaded,
 }: {
   onRetry?: () => unknown;
   landing?: Landing;

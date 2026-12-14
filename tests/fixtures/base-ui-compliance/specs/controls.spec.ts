@@ -21,9 +21,9 @@ test("searchable product settings preserve 200 records and distinct duplicate va
   });
 
   await expect(search).toBeFocused();
-  expect(await search.getAttribute("id")).not.toBe(
-    await tenant.getAttribute("id"),
-  );
+  await expect(tenant).toHaveAttribute("id", /.+/);
+  const tenantId = await tenant.getAttribute("id");
+  await expect(search).not.toHaveAttribute("id", tenantId ?? "");
   await expect(page.getByRole("option")).toHaveCount(200);
   await search.fill("Shared tenant name");
   await expect(
@@ -163,8 +163,8 @@ test("TanStack fields preserve relationships, numeric semantics and native pendi
   await expect(name).toHaveAccessibleDescription(
     /Visible to donors.*Contract name is required/,
   );
+  await expect(name).toHaveAttribute("aria-errormessage", /.+/);
   const errorId = await name.getAttribute("aria-errormessage");
-  expect(errorId).toBeTruthy();
   await expect(page.locator(`[id="${errorId}"]`)).toHaveText(
     "Contract name is required",
   );

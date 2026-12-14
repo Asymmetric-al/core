@@ -41,66 +41,67 @@ export async function readBrowserStores(): Promise<BrowserStores> {
         return;
       }
 
-      opened.onerror = () => refuse(name);
-      opened.onsuccess = () => {
-        const db = opened.result;
-        const stores = Array.from(db.objectStoreNames);
+      Object.assign(opened, {
+        onerror: () => refuse(name),
+        onsuccess: () => {
+          const db = opened.result;
+          const stores = [...db.objectStoreNames];
 
-        if (stores.length === 0) {
-          db.close();
-          databases.push({ name, stores: [] });
-          resolve();
+          if (stores.length === 0) {
+            db.close();
+            databases.push({ name, stores: [] });
+            resolve();
 
-          return;
-        }
-
-        let tx: IDBTransaction;
-
-        try {
-          tx = db.transaction(stores, "readonly");
-        } catch {
-          db.close();
-          refuse(name);
-
-          return;
-        }
-
-        const result: Record<string, unknown> = {};
-        let remaining = stores.length;
-
-        const done = () => {
-          remaining -= 1;
-
-          if (remaining > 0) {
             return;
           }
 
-          db.close();
-          databases.push({ name, result });
-          resolve();
-        };
+          let tx: IDBTransaction;
 
-        for (const store of stores) {
-          const all = tx.objectStore(store).getAll();
-          all.onsuccess = () => {
-            result[store] = all.result;
-            done();
+          try {
+            tx = db.transaction(stores, "readonly");
+          } catch {
+            db.close();
+            refuse(name);
+
+            return;
+          }
+
+          const resultEntries: [string, unknown][] = [];
+          let remaining = stores.length;
+
+          const done = () => {
+            remaining -= 1;
+
+            if (remaining > 0) {
+              return;
+            }
+
+            db.close();
+            databases.push({ name, result: Object.fromEntries(resultEntries) });
+            resolve();
           };
 
-          all.onerror = () => {
-            unreadable.push(`${name}/${store}`);
-            done();
-          };
-        }
-      };
+          for (const store of stores) {
+            const all = tx.objectStore(store).getAll();
+            Object.assign(all, {
+              onsuccess: () => {
+                resultEntries.push([store, all.result]);
+                done();
+              },
+              onerror: () => {
+                unreadable.push(`${name}/${store}`);
+                done();
+              },
+            });
+          }
+        },
+      });
     });
 
   let listed: IDBDatabaseInfo[] | null = null;
 
   try {
-    if (typeof indexedDB.databases === "function") {
-      listed = await indexedDB.databases();
-    }
+    listed = await indexedDB.databases();
   } catch {
     listed = null;
   }

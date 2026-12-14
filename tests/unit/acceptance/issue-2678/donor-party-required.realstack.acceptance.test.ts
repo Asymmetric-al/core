@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly)", () =>
+    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly; D-18, AL-2681 donor giving zero rows: donors_donor_giving and donors_donor_giving_delete are added and write only private.donor_giving)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
 
@@ -83,6 +83,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(triggers.rows.map((r) => r.tgname)).toEqual([
+          "donors_donor_giving",
+          "donors_donor_giving_delete",
           "zy_donor_email_provenance",
         ]);
 

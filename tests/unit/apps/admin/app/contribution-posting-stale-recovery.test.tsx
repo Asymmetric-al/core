@@ -14,14 +14,12 @@ vi.mock("sonner", () => ({
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
-import { CorrectionApprovalPanel } from "../../../../../apps/admin/app/(app)/contributions/correction-approval-panel";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { OPERATION_DEFINITIONS } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000901";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";
-const REQUEST_ID = "00000000-0000-4000-8000-000000000903";
 const PAGE_UPDATED_AT = "2026-12-01T08:00:00.000000+00:00";
 
 function makeDetailPayload(
@@ -242,74 +240,6 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     await waitFor(() => {
       expect(detailReads).toBeGreaterThanOrEqual(2);
     });
-  });
-
-  it("sends expectedRevision and expectedStagedGiftUpdatedAt when approving a correction request and invalidates queries on stale refusal", async () => {
-    const decisionBodies: Record<string, unknown>[] = [];
-
-    const fetchMock = vi
-      .fn()
-      .mockImplementation(async (_url: string, init?: RequestInit) => {
-        decisionBodies.push(
-          JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-        );
-
-        return new Response(
-          JSON.stringify({
-            error:
-              "Another person changed this gift since you loaded it. Reload the latest detail, review the changes, and try again.",
-          }),
-          { status: 409, headers: { "content-type": "application/json" } },
-        );
-      });
-
-    Object.defineProperty(globalThis, "fetch", {
-      configurable: true,
-      value: fetchMock,
-    });
-
-    const queryClient = getQueryClient();
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
-
-    const view = render(
-      <QueryProvider>
-        <CorrectionApprovalPanel
-          correctionRequests={[
-            {
-              id: REQUEST_ID,
-              actionType: "donor_relink",
-              status: "pending",
-              reason: "Merged duplicate donor",
-              requestedByProfileId: "profile-requester",
-              requestedByName: "Staff Requester",
-              createdAt: "2026-12-01T07:30:00.000Z",
-              proposedChange: [{ label: "Donor", from: "Alice", to: "Bob" }],
-              viewerCanDecide: true,
-            },
-          ]}
-          detailRevision="rev-page-1"
-          stagedGiftUpdatedAt={PAGE_UPDATED_AT}
-        />
-      </QueryProvider>,
-    );
-
-    const approveButton = view.getByRole("button", { name: "Approve" });
-    fireEvent.click(approveButton);
-
-    await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(
-        expect.stringMatching(/another person changed this gift/i),
-      );
-    });
-    expect(decisionBodies[0]).toMatchObject({
-      decision: "approve",
-      expectedRevision: "rev-page-1",
-      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith(
-      { queryKey: ["admin", "contributions"] },
-      { throwOnError: false },
-    );
   });
 
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {

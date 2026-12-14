@@ -11,6 +11,16 @@ import {
   switchOrganization,
 } from "./helpers/web-studio";
 
+function requireDemoAdminTenantId(): string {
+  const membership = fixturePerson("demoAdmin").memberships[0];
+
+  if (!membership) {
+    throw new Error("Expected demoAdmin membership");
+  }
+
+  return membership.tenantId;
+}
+
 test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web Studio login by its UUID, so the gallery signs in a fixture person with a staff row, not Demo access's e2e-admin-user)", () => {
   async function signInAsAdmin(page: import("@playwright/test").Page) {
     const sawPayloadDbFailure = attachPayloadDbConsoleListener(page);
@@ -18,7 +28,7 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
     await switchOrganization(
       page,
       adminBaseURL,
-      fixturePerson("demoAdmin").memberships[0]!.tenantId,
+      requireDemoAdminTenantId(),
       "/web-studio/templates",
     );
     await waitForWebStudioShellOrSkip(page, sawPayloadDbFailure);

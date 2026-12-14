@@ -2,6 +2,18 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
+import type { Locator } from "@playwright/test";
+
+async function requireBoundingBox(locator: Locator, message: string) {
+  const bounds = await locator.boundingBox();
+
+  if (!bounds) {
+    throw new Error(message);
+  }
+
+  return bounds;
+}
+
 test("scroll content growth updates overflow and keyboard scrolling", async ({
   page,
 }) => {
@@ -259,11 +271,11 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
       : 0.32,
     5,
   );
-  const bounds = await popup.boundingBox();
 
-  if (!bounds) {
-    throw new Error("Open drawer must have a bounding box");
-  }
+  const bounds = await requireBoundingBox(
+    popup,
+    "Open drawer must have a bounding box",
+  );
 
   const client = await context.newCDPSession(page);
   const x = bounds.x + bounds.width / 2;

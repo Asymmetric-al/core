@@ -59,7 +59,10 @@ function SelectPartner() {
   const view = useDonorsPageViewFields();
 
   return (
-    <button onClick={() => view.donors.selectById("giving-fixture-partner")}>
+    <button
+      type="button"
+      onClick={() => view.donors.selectById("giving-fixture-partner")}
+    >
       Select giving fixture partner
     </button>
   );

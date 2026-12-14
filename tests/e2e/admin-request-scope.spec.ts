@@ -34,18 +34,35 @@ import {
  * does (council on the joined release, JB1); a refusal of a request that
  * named none, or a 403, does not.
  */
+declare global {
+  interface Window {
+    reportRequestScopeView?: (view: {
+      people: boolean;
+      notice: boolean;
+    }) => void;
+  }
+}
+
 const { demo: DEMO, second: SECOND } = TENANTS;
 const expect = baseExpect.configure({ timeout: 90_000 });
 
-test.beforeEach(({}, testInfo) => {
+test.beforeEach(() => {
   test.skip(
-    testInfo.project.name !== "admin-boneyard",
+    test.info().project.name !== "admin-boneyard",
     "Mission Control surface project only",
   );
 });
 
+function requireValue<T>(value: T | undefined, label: string): T {
+  if (value === undefined) {
+    throw new Error(`Expected ${label}.`);
+  }
+
+  return value;
+}
+
 function baseURL(): string {
-  return test.info().project.use.baseURL!;
+  return requireValue(test.info().project.use.baseURL, "project baseURL");
 }
 
 function personnel(prefix: string) {
@@ -80,7 +97,7 @@ type CareScope = { tenant: string; rows: ReturnType<typeof personnel> | null };
  */
 async function serveScopedMemberCare(
   page: Page,
-  scopes: Record<string, CareScope>,
+  scopes: Map<string, CareScope>,
   hold?: { path: RegExp; until: Promise<void> },
 ) {
   const seen: {
@@ -112,26 +129,30 @@ async function serveScopedMemberCare(
     }
 
     // Read when the request is answered: a row revoked meanwhile is refused.
-    const scope = assignment ? scopes[assignment] : undefined;
+    const scope = assignment ? scopes.get(assignment) : undefined;
 
     if (!scope || scope.tenant !== tenant) {
       call.refused = Boolean(tenant || assignment);
 
-      return await route.fulfill({
+      await route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
         headers: call.refused
           ? { "x-asym-scope-refused": "not_owned_or_inactive" }
           : {},
       });
+
+      return;
     }
 
     if (!scope.rows) {
-      return await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+      await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+
+      return;
     }
 
     if (url.pathname.endsWith("/dashboard")) {
-      return await route.fulfill({
+      await route.fulfill({
         json: {
           lastContacts: {},
           personnelTotal: scope.rows.length,
@@ -141,12 +162,14 @@ async function serveScopedMemberCare(
           requirements: [],
         },
       });
+
+      return;
     }
 
     const id = url.pathname.split("/").pop();
     const person = scope.rows.find((row) => row.id === id) ?? null;
 
-    return await route.fulfill({
+    await route.fulfill({
       status: person ? 200 : 404,
       json: {
         personnel: person,
@@ -159,10 +182,17 @@ async function serveScopedMemberCare(
   };
 
   await page.route("**/api/admin/member-care/**", (route) => {
-    const handled = answer(route).then(
-      () => "delivered" as const,
-      () => "failed" as const,
-    );
+    const settle = async (): Promise<"delivered" | "failed"> => {
+      try {
+        await answer(route);
+
+        return "delivered";
+      } catch {
+        return "failed";
+      }
+    };
+
+    const handled = settle();
 
     if (hold && hold.path.test(new URL(route.request().url()).pathname)) {
       seen.heldSettled = handled;
@@ -174,6 +204,63 @@ async function serveScopedMemberCare(
   return seen;
 }
 
+async function triggerSecondTabNavigation(
+  page: Page,
+  documents: readonly string[],
+  destination: string,
+) {
+  if (documents.length > 0) {
+    return;
+  }
+
+  try {
+    await softNavigate(page, destination);
+  } catch (error) {
+    if (
+      documents.length === 0 ||
+      !(error instanceof Error) ||
+      !error.message.includes(
+        "Execution context was destroyed, most likely because of a navigation",
+      )
+    ) {
+      throw error;
+    }
+  }
+}
+
+function verifyRequestsAfterSecondSignIn(
+  after: readonly { tenant?: string; assignment?: string; refused?: boolean }[],
+  assignmentId: string,
+) {
+  if (signsInThroughStub) {
+    expect(after).toEqual([]);
+
+    return;
+  }
+
+  for (const call of after) {
+    expect(call).toMatchObject({
+      tenant: DEMO,
+      assignment: assignmentId,
+      refused: true,
+    });
+  }
+}
+
+function createDocumentHolder(onHold: () => void, documentHeld: Promise<void>) {
+  return async (route: Route) => {
+    if (!route.request().isNavigationRequest()) {
+      await route.fallback();
+
+      return;
+    }
+
+    onHold();
+    await documentHeld;
+    await route.fallback();
+  };
+}
+
 function careRegion(page: Page) {
   return page.getByRole("region", { name: /Member Care personnel/i });
 }
@@ -181,40 +268,51 @@ function careRegion(page: Page) {
 test("a person in two organizations calls the app's own API in each, under that page's scope (D-18: Member Care requires care.access)", async ({
   page,
 }) => {
-  const [inDemo, inSecond] = fixturePerson("twoTenantsCare").memberships;
+  const [inDemoRaw, inSecondRaw] = fixturePerson("twoTenantsCare").memberships;
+  const inDemo = requireValue(inDemoRaw, "demo membership");
+  const inSecond = requireValue(inSecondRaw, "second membership");
 
-  const seen = await serveScopedMemberCare(page, {
-    [inDemo!.id]: { tenant: DEMO, rows: personnel("Demo") },
-    [inSecond!.id]: { tenant: SECOND, rows: personnel("Second") },
-  });
+  const seen = await serveScopedMemberCare(
+    page,
+    new Map([
+      [inDemo.id, { tenant: DEMO, rows: personnel("Demo") }],
+      [inSecond.id, { tenant: SECOND, rows: personnel("Second") }],
+    ]),
+  );
 
   await signInAs(page, "admin", "twoTenantsCare", baseURL());
 
   await page.goto(tenantPath(DEMO, "/care/directory"));
   await expect(careRegion(page).getByText("Demo Person 01")).toBeVisible();
-  expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: inDemo!.id });
+  expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: inDemo.id });
 
   await page.goto(tenantPath(SECOND, "/care/directory"));
   await expect(careRegion(page).getByText("Second Person 01")).toBeVisible();
   expect(seen.at(-1)).toMatchObject({
     tenant: SECOND,
-    assignment: inSecond!.id,
+    assignment: inSecond.id,
   });
 
   // Every call carried the scope of the document that made it.
   for (const call of seen) {
-    expect([inDemo!.id, inSecond!.id]).toContain(call.assignment);
+    expect([inDemo.id, inSecond.id]).toContain(call.assignment);
   }
 });
 
 test("switching organization shows no row cached from the previous one (D-18: Member Care requires care.access)", async ({
   page,
 }) => {
-  const [inDemo, inSecond] = fixturePerson("twoTenantsCare").memberships;
-  await serveScopedMemberCare(page, {
-    [inDemo!.id]: { tenant: DEMO, rows: personnel("Demo") },
-    [inSecond!.id]: { tenant: SECOND, rows: personnel("Second") },
-  });
+  const [inDemoRaw, inSecondRaw] = fixturePerson("twoTenantsCare").memberships;
+  const inDemo = requireValue(inDemoRaw, "demo membership");
+  const inSecond = requireValue(inSecondRaw, "second membership");
+
+  await serveScopedMemberCare(
+    page,
+    new Map([
+      [inDemo.id, { tenant: DEMO, rows: personnel("Demo") }],
+      [inSecond.id, { tenant: SECOND, rows: personnel("Second") }],
+    ]),
+  );
   await signInAs(page, "admin", "twoTenantsCare", baseURL());
 
   await page.goto(tenantPath(DEMO, "/care/directory"));
@@ -249,7 +347,9 @@ test("switching organization shows no row cached from the previous one (D-18: Me
 test("care data loaded, a switch to the finance assignment, then a late care response: neither shows", async ({
   page,
 }) => {
-  const [finance, care] = fixturePerson("twoRows").memberships;
+  const [financeRaw, careRaw] = fixturePerson("twoRows").memberships;
+  const finance = requireValue(financeRaw, "finance membership");
+  const care = requireValue(careRaw, "care membership");
   const documents = trackDocumentLoads(page);
   let release!: () => void;
 
@@ -259,10 +359,10 @@ test("care data loaded, a switch to the finance assignment, then a late care res
 
   const seen = await serveScopedMemberCare(
     page,
-    {
-      [care!.id]: { tenant: DEMO, rows: personnel("Care") },
-      [finance!.id]: { tenant: DEMO, rows: null },
-    },
+    new Map([
+      [care.id, { tenant: DEMO, rows: personnel("Care") }],
+      [finance.id, { tenant: DEMO, rows: null }],
+    ]),
     // Held: the care document's request for one person's record.
     { path: /\/api\/admin\/member-care\/directory\/care-02$/, until: late },
   );
@@ -271,7 +371,7 @@ test("care data loaded, a switch to the finance assignment, then a late care res
 
   await page.goto(tenantPath(DEMO, "/care/directory", "member_care"));
   await expect(careRegion(page).getByText("Care Person 01")).toBeVisible();
-  expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: care!.id });
+  expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: care.id });
 
   // The care document asks for a record; its answer is held.
   const held = page.waitForRequest(/\/member-care\/directory\/care-02$/);
@@ -290,7 +390,7 @@ test("care data loaded, a switch to the finance assignment, then a late care res
     .toContain(`/${DEMO}~finance/care/directory`);
   await expect
     .poll(async () => (await documentScope(page)).assignment)
-    .toBe(finance!.id);
+    .toBe(finance.id);
 
   // Now the late care response arrives, for a document that is gone, and is
   // given time to land before anything is checked.
@@ -303,7 +403,7 @@ test("care data loaded, a switch to the finance assignment, then a late care res
     /No access to Member Care/i,
   );
   await expect(page.getByText(/Care Person/)).toHaveCount(0);
-  expect(seen.filter((call) => call.assignment === finance!.id)).toEqual([]);
+  expect(seen.filter((call) => call.assignment === finance.id)).toEqual([]);
 });
 
 /*
@@ -329,46 +429,37 @@ test("care data loaded, a switch to the finance assignment, then a late care res
 test("two tabs: the second signs in as a person of the other organization, and no request of the first tab's document reaches the server without its scope, and the tab reloads (D-18: Member Care requires care.access)", async ({
   page,
 }) => {
-  const [first] = fixturePerson("demoCare").memberships;
-  const [second] = fixturePerson("secondAdmin").memberships;
-  expect(first!.tenantId).toBe(DEMO);
-  expect(second!.tenantId).toBe(SECOND);
+  const [firstRaw] = fixturePerson("demoCare").memberships;
+  const [secondRaw] = fixturePerson("secondAdmin").memberships;
+  const first = requireValue(firstRaw, "first membership");
+  const second = requireValue(secondRaw, "second membership");
+  expect(first.tenantId).toBe(DEMO);
+  expect(second.tenantId).toBe(SECOND);
 
-  const scopes: Record<string, CareScope> = {
-    [first!.id]: { tenant: DEMO, rows: personnel("Demo") },
-  };
+  const scopes = new Map<string, CareScope>([
+    [first.id, { tenant: DEMO, rows: personnel("Demo") }],
+  ]);
 
   const seen = await serveScopedMemberCare(page, scopes);
   await signInAs(page, "admin", "demoCare", baseURL());
   await page.goto(tenantPath(DEMO, "/care/directory"));
   await expect(careRegion(page).getByText("Demo Person 01")).toBeVisible();
-  expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: first!.id });
+  expect(seen.at(-1)).toMatchObject({ tenant: DEMO, assignment: first.id });
 
   // A refused background request can reload this document before the other tab closes.
   const documents = trackDocumentLoads(page);
   const other = await page.context().newPage();
   await signInAs(other, "admin", "secondAdmin", baseURL());
-  delete scopes[first!.id];
-  scopes[second!.id] = { tenant: SECOND, rows: personnel("Harbor") };
+  scopes.delete(first.id);
+  scopes.set(second.id, { tenant: SECOND, rows: personnel("Harbor") });
   const callsBefore = seen.length;
   await other.close();
 
-  if (documents.length === 0) {
-    try {
-      await softNavigate(page, tenantPath(DEMO, "/care/directory/demo-02"));
-    } catch (error) {
-      // A main-frame document request can also begin during the router push.
-      if (
-        documents.length === 0 ||
-        !(error instanceof Error) ||
-        !error.message.includes(
-          "Execution context was destroyed, most likely because of a navigation",
-        )
-      ) {
-        throw error;
-      }
-    }
-  }
+  await triggerSecondTabNavigation(
+    page,
+    documents,
+    tenantPath(DEMO, "/care/directory/demo-02"),
+  );
 
   await expect.poll(() => documents.length).toBeGreaterThan(0);
   await expect
@@ -378,22 +469,11 @@ test("two tabs: the second signs in as a person of the other organization, and n
 
   // Include requests made while the other tab's sign-in was in progress.
   for (const call of seen.slice(0, callsBefore)) {
-    expect(call).toMatchObject({ tenant: DEMO, assignment: first!.id });
+    expect(call).toMatchObject({ tenant: DEMO, assignment: first.id });
   }
 
   const after = seen.slice(callsBefore);
-
-  if (signsInThroughStub) {
-    expect(after).toEqual([]);
-  } else {
-    for (const call of after) {
-      expect(call).toMatchObject({
-        tenant: DEMO,
-        assignment: first!.id,
-        refused: true,
-      });
-    }
-  }
+  verifyRequestsAfterSecondSignIn(after, first.id);
 });
 
 async function signedInUser(route: Route): Promise<string | null> {
@@ -442,33 +522,39 @@ async function serveCareBySession(
 
     const named = call.tenant !== undefined || call.assignment !== undefined;
 
-    const row = named
-      ? own.find(
-          (membership) =>
-            membership.id === call.assignment &&
-            membership.tenantId === call.tenant,
-        )
-      : own.length === 1
-        ? own[0]
-        : undefined;
+    let row: { id: string; tenantId: string } | undefined;
+
+    if (named) {
+      row = own.find(
+        (membership) =>
+          membership.id === call.assignment &&
+          membership.tenantId === call.tenant,
+      );
+    } else if (own.length === 1) {
+      row = own[0];
+    }
 
     if (!row) {
-      return await route.fulfill({
+      await route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
         headers: named
           ? { "x-asym-scope-refused": "not_owned_or_inactive" }
           : {},
       });
+
+      return;
     }
 
     const care = rows[row.id];
 
     if (!care) {
-      return await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+      await route.fulfill({ status: 403, json: { error: "Forbidden" } });
+
+      return;
     }
 
-    return await route.fulfill({
+    await route.fulfill({
       json: {
         lastContacts: {},
         personnelTotal: care.length,
@@ -492,14 +578,16 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   );
   const firstPerson = fixturePerson("demoCare");
   const secondPerson = fixturePerson("secondAdmin");
-  const [first] = firstPerson.memberships;
-  const [second] = secondPerson.memberships;
-  expect(first!.tenantId).toBe(DEMO);
-  expect(second!.tenantId).toBe(SECOND);
+  const [firstRaw] = firstPerson.memberships;
+  const [secondRaw] = secondPerson.memberships;
+  const first = requireValue(firstRaw, "first membership");
+  const second = requireValue(secondRaw, "second membership");
+  expect(first.tenantId).toBe(DEMO);
+  expect(second.tenantId).toBe(SECOND);
 
   const calls = await serveCareBySession(page, [firstPerson, secondPerson], {
-    [first!.id]: personnel("Demo"),
-    [second!.id]: personnel("Harbor"),
+    [first.id]: personnel("Demo"),
+    [second.id]: personnel("Harbor"),
   });
 
   let releaseSessionReads!: () => void;
@@ -534,7 +622,7 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   expect(
     calls.map((call) => call.signedIn),
     "every request before the second sign-in carried the first person's session",
-  ).toEqual(Array(callsBefore).fill(firstPerson.userId));
+  ).toEqual(Array.from({ length: callsBefore }, () => firstPerson.userId));
 
   const loads: string[] = [];
   const answers = new Map<Request, Response>();
@@ -568,19 +656,18 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     },
   );
   await page.evaluate(() => {
-    const report = (
-      window as unknown as {
-        reportRequestScopeView: (view: {
-          people: boolean;
-          notice: boolean;
-        }) => void;
-      }
-    ).reportRequestScopeView;
+    const report = window.reportRequestScopeView;
+
+    if (!report) {
+      throw new Error("Expected reportRequestScopeView binding.");
+    }
 
     window.setInterval(
       () =>
         report({
-          people: /Demo Person|Harbor Person/.test(document.body.innerText),
+          people: /Demo Person|Harbor Person/.test(
+            document.body.textContent ?? "",
+          ),
           notice: document.querySelector("[data-scope-reload-notice]") !== null,
         }),
       100,
@@ -588,15 +675,9 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   });
   const replacement = (url: URL) => url.pathname === directory;
 
-  const holdDocument = async (route: Route) => {
-    if (!route.request().isNavigationRequest()) {
-      return await route.fallback();
-    }
-
+  const holdDocument = createDocumentHolder(() => {
     heldDocuments += 1;
-    await documentHeld;
-    await route.fallback();
-  };
+  }, documentHeld);
 
   await page.route(replacement, holdDocument);
   await page.unroute(sessionRead, holdSessionRead);
@@ -608,18 +689,19 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     )
     .toBeGreaterThan(0);
 
-  const [sent] = later();
-  expect(sent!.signedIn, "it was sent under the second person's session").toBe(
+  const [sentRaw] = later();
+  const sent = requireValue(sentRaw, "first request after second sign-in");
+  expect(sent.signedIn, "it was sent under the second person's session").toBe(
     secondPerson.userId,
   );
   expect(
-    { tenant: sent!.tenant, assignment: sent!.assignment },
+    { tenant: sent.tenant, assignment: sent.assignment },
     "it carries the first tab's organization and assignment",
-  ).toEqual({ tenant: DEMO, assignment: first!.id });
+  ).toEqual({ tenant: DEMO, assignment: first.id });
   await expect
-    .poll(() => answers.has(sent!.request), "the browser receives its answer")
+    .poll(() => answers.has(sent.request), "the browser receives its answer")
     .toBe(true);
-  const answer = answers.get(sent!.request)!;
+  const answer = requireValue(answers.get(sent.request), "refused answer");
   expect(answer.status(), "the session fixture refuses it").toBe(401);
   expect(
     answer.headers()["x-asym-scope-refused"],
@@ -664,7 +746,7 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     ).toEqual({
       signedIn: secondPerson.userId,
       tenant: DEMO,
-      assignment: first!.id,
+      assignment: first.id,
     });
   }
 
@@ -684,17 +766,19 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
 test("care data on screen, the care row revoked, then the page's delayed request is refused: neither the cached nor the late data shows", async ({
   page,
 }) => {
-  const [finance, care] = fixturePerson("twoRows").memberships;
+  const [financeRaw, careRaw] = fixturePerson("twoRows").memberships;
+  const finance = requireValue(financeRaw, "finance membership");
+  const care = requireValue(careRaw, "care membership");
   let release!: () => void;
 
   const late = new Promise<void>((resolve) => {
     release = resolve;
   });
 
-  const scopes: Record<string, CareScope> = {
-    [care!.id]: { tenant: DEMO, rows: personnel("Care") },
-    [finance!.id]: { tenant: DEMO, rows: null },
-  };
+  const scopes = new Map<string, CareScope>([
+    [care.id, { tenant: DEMO, rows: personnel("Care") }],
+    [finance.id, { tenant: DEMO, rows: null }],
+  ]);
 
   const seen = await serveScopedMemberCare(page, scopes, {
     path: /\/api\/admin\/member-care\/directory\/care-02$/,
@@ -716,19 +800,19 @@ test("care data on screen, the care row revoked, then the page's delayed request
     await held;
 
     // The care row is revoked; the request reaches the resolver afterwards.
-    await revokeMembership(page, "admin", "twoRows", care!.id, baseURL());
-    delete scopes[care!.id];
+    await revokeMembership(page, "admin", "twoRows", care.id, baseURL());
+    scopes.delete(care.id);
     const documents = trackDocumentLoads(page);
     release();
     expect(seen.heldSettled, "the care record request was held").toBeDefined();
     expect(await seen.heldSettled).toBe("delivered");
     const refused = seen.find((call) => call.path.endsWith("/care-02"));
-    expect(refused).toMatchObject({ assignment: care!.id, refused: true });
+    expect(refused).toMatchObject({ assignment: care.id, refused: true });
 
     await expect.poll(() => documents.length).toBeGreaterThan(0);
     await expect
       .poll(async () => await documentScope(page))
-      .toEqual({ prefix: `/${DEMO}`, assignment: finance!.id });
+      .toEqual({ prefix: `/${DEMO}`, assignment: finance.id });
     await expect(page.getByText(/Care Person/)).toHaveCount(0);
   } finally {
     await restoreRevokedMemberships();
@@ -738,7 +822,7 @@ test("care data on screen, the care row revoked, then the page's delayed request
 test("an administrator can see which domain holds replies until it is proved", async ({
   page,
 }, testInfo) => {
-  const base = testInfo.project.use.baseURL!;
+  const base = requireValue(testInfo.project.use.baseURL, "project baseURL");
   await signInAs(page, "admin", "demoAdmin", base);
   const domain = "receiving.example.org";
   const provedAt = "2026-10-20T09:00:00.000Z";

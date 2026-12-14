@@ -795,10 +795,47 @@ describe.skipIf(!ADMIN_URL)(
           4000,
           "succeeded",
           undefined,
-          "awaiting_staff_posting",
+          "applied",
         );
-        await resolveHolds(sZeroHuman);
+        expect((await giftOf(db, sZeroHuman.donation))?.status).toBe("voided");
 
+        const zeroHolds = (
+          await db.query(
+            "select id from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null",
+            [A.tenant, sZeroHuman.stageId],
+          )
+        ).rows as { id: string }[];
+
+        expect(zeroHolds).toHaveLength(1);
+        await expect(
+          asCaller(
+            db,
+            sZeroHuman.finance,
+            "select public.resolve_gift_hold($1,$2,$3) r",
+            [A.tenant, zeroHolds[0]!.id, "Reviewed pre-post hold"],
+          ),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "staged_gift_refunded_or_closed",
+        });
+        expect((await approvePost(sZeroHuman)).result).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "staged_gift_refunded_or_closed",
+        });
+
+        const reopenZeroHuman = () =>
+          db.query(
+            "update public.staged_gifts set status='needs_review', review_reason='held' where tenant_id=$1 and id=$2",
+            [A.tenant, sZeroHuman.stageId],
+          );
+
+        await reopenZeroHuman();
+        await resolveHolds(sZeroHuman);
+        expect((await giftOf(db, sZeroHuman.donation))?.status).toBe("voided");
+
+        await reopenZeroHuman();
         const zeroHumanApprove = await approvePost(sZeroHuman);
         expect(zeroHumanApprove.result).toMatchObject({
           ok: false,

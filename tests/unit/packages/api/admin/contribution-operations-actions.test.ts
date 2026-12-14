@@ -524,6 +524,8 @@ describe("contribution operations action executor", () => {
     );
     expect(result.correctionId).toBe("correction_1");
     expect(result.auditEventId).toBe("audit_1");
+    expect(result.taskIds).toEqual([]);
+    expect(Object.hasOwn(result, "notification")).toBe(false);
   });
 
   it("executes donor relinks directly without filing a correction request under separation_of_duties and stronger-approval policies", async () => {

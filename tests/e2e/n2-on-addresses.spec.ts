@@ -18,8 +18,22 @@ import {
   staffRow,
   TA,
 } from "./helpers/n2-on";
+import type { OwnApiCall } from "./helpers/n2-on";
 
 test.skip(!proofReady(), "run through `bun run test:e2e:n2-on`");
+
+function requireFirstCall(
+  calls: readonly OwnApiCall[],
+  role: string,
+): OwnApiCall {
+  const first = calls[0];
+
+  if (!first) {
+    throw new Error(`Expected initial API call for ${role}`);
+  }
+
+  return first;
+}
 
 function watchAddresses(page: Page): string[] {
   const seen: string[] = [];
@@ -152,10 +166,12 @@ test("P works under /~development and /~finance in two tabs, each reading and wr
       expect(call.headers["x-asym-scope-generation"], call.url).toBe(current);
     }
 
+    const firstCall = requireFirstCall(calls, role);
+
     const written = await sendAs(
       tab,
       "/admin/api/admin/locations",
-      claimsOf(calls[0]!),
+      claimsOf(firstCall),
       { method: "POST", body: LOCATION },
     );
 
@@ -164,7 +180,7 @@ test("P works under /~development and /~finance in two tabs, each reading and wr
       await sendAs(
         tab,
         "/admin/api/admin/members/invitations",
-        claimsOf(calls[0]!),
+        claimsOf(firstCall),
       )
     ).status;
   }

@@ -488,7 +488,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(
           (await passesOf(rowA)).filter((p) => p.kind !== "payment"),
-        ).toEqual([]);
+          "the complete payment pass marks both reversal passes due, and the refused refund page stores no cursor",
+        ).toEqual([
+          { kind: "dispute", cursor: null },
+          { kind: "refund", cursor: null },
+        ]);
         await expect(moneyOf(A.tenant)).resolves.toBe(moneyA);
         await expect(moneyOf(B.tenant)).resolves.toBe(moneyB);
       }));
@@ -1099,7 +1103,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("the rollback, run after the forward migration, restores each previous body exactly and keeps every case, resolution and audit row", () =>
+    it("the rollback, run after the forward migration and after the later recovery migration is rolled back first, restores each previous body exactly and keeps every case, resolution and audit row", () =>
       inTx(async () => {
         const { A } = await seedTwoTenants(db);
         const rowA = await accountRowOf(A.tenant);
@@ -1121,6 +1125,11 @@ describe.skipIf(!ADMIN_URL)(
         const cases = await casesOf(A.tenant);
         expect(cases).toHaveLength(1);
 
+        await db.query(
+          migration(
+            "rollback_20270198010000_al2681_reconciliation_recovery.sql",
+          ),
+        );
         await db.query(
           migration(
             "rollback_20270190010000_al2681_reconciliation_follow_up.sql",
@@ -1155,6 +1164,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(
           migration("20270190010000_al2681_reconciliation_follow_up.sql"),
+        );
+        await db.query(
+          migration("20270198010000_al2681_reconciliation_recovery.sql"),
         );
         await expect(catalog()).resolves.toEqual(forward);
       }));

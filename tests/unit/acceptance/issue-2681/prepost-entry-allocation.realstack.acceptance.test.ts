@@ -716,15 +716,19 @@ describe.skipIf(!ADMIN_URL)(
         const { A, B } = await seedTwoTenants(db);
         const sZero = await stage(A, "ZeroNet", await split(A));
         await change(sZero, "dispute", 6000, "lost", undefined, "applied");
-        await change(
-          sZero,
-          "refund",
-          4000,
-          "succeeded",
-          undefined,
-          "awaiting_staff_posting",
-        );
+        await change(sZero, "refund", 4000, "succeeded", undefined, "applied");
+        expect((await giftOf(db, sZero.donation))?.status).toBe("voided");
+
+        const reopenZero = () =>
+          db.query(
+            "update public.staged_gifts set status='needs_review', review_reason='held' where tenant_id=$1 and id=$2",
+            [A.tenant, sZero.stageId],
+          );
+
+        await reopenZero();
         await resolveHolds(sZero);
+        expect((await giftOf(db, sZero.donation))?.status).toBe("voided");
+        await reopenZero();
 
         await db.query("savepoint zero_net");
         const { gift: zeroGift } = await insertPostedHeaderAndLines(sZero);

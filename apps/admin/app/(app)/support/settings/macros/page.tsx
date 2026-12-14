@@ -7,9 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function SupportSettingsMacrosPage() {
-  return (
-    <>
-      <MacroList />
-    </>
-  );
+  return <MacroList />;
 }

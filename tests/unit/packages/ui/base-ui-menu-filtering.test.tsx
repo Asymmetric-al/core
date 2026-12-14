@@ -179,10 +179,16 @@ describe("shared Base UI menu filtering", () => {
                 state.disabled ? "clear-disabled" : "clear-enabled"
               }
               style={(state) => ({ opacity: state.disabled ? 0.5 : 1 })}
-              render={<button ref={renderedClearRef} data-composed="clear" />}
-            >
-              Clear
-            </DropdownMenuClear>
+              render={
+                <button
+                  type="button"
+                  ref={renderedClearRef}
+                  data-composed="clear"
+                >
+                  Clear
+                </button>
+              }
+            />
             <DropdownMenuEmpty
               ref={emptyRef}
               className={() => "caller-empty"}

@@ -47,6 +47,15 @@ DELETE FROM public.account_links;
 DELETE FROM public.account_claim_requests;
 DELETE FROM private.party_restricted;
 DELETE FROM public.funds;
+-- Each donor has a giving row from its creation (RESTRICT). A schema migrated
+-- only up to an earlier release has no giving table, and the seed leaves it so.
+DO $donor_giving$
+BEGIN
+  IF to_regclass('private.donor_giving') IS NOT NULL THEN
+    DELETE FROM private.donor_giving;
+  END IF;
+END
+$donor_giving$;
 DELETE FROM public.donors;
 DELETE FROM public.missionaries;
 DELETE FROM public.parties;

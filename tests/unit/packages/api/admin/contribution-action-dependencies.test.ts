@@ -31,6 +31,7 @@ describe("contribution action dependency factory", () => {
     );
     expect(Object.hasOwn(deps, "applyCorrection")).toBe(false);
     expect(Object.hasOwn(deps, "createCorrectionRequest")).toBe(false);
+    expect(Object.hasOwn(deps, "sendCorrectionNotification")).toBe(false);
   });
 
   it("retires legacy correction executors, decision route, and batch allocation/payment_state actions", async () => {

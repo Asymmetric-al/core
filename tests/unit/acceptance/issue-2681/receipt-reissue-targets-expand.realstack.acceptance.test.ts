@@ -441,6 +441,29 @@ describe.skipIf(!ADMIN_URL)(
       return res;
     }
 
+    async function clearProducedTargets(
+      client: pg.Client,
+      tenantIds: string[],
+    ) {
+      await role(client, null);
+
+      const cleared = (
+        await client.query(
+          `DELETE FROM private.receipt_reissues
+            WHERE tenant_id = ANY($1::uuid[]) AND previous_facts_id IS NULL
+            RETURNING mail_disposition, completed_at IS NOT NULL AS completed`,
+          [tenantIds],
+        )
+      ).rows as { mail_disposition: string; completed: boolean }[];
+
+      expect(cleared.length).toBeGreaterThan(0);
+
+      for (const row of cleared) {
+        expect(["held", "superseded"]).toContain(row.mail_disposition);
+        expect(row.completed).toBe(true);
+      }
+    }
+
     async function tryInSavepoint(
       client: pg.Client,
       name: string,
@@ -671,6 +694,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const b1v2 = await appendFact(db, giftB1.firstFactId, "refund", 5000);
+        await clearProducedTargets(db, [fx.A.tenant, fx.B.tenant]);
 
         const deliveryA3 = await insertReceiptLog(db, {
           tenantId: fx.A.tenant,
@@ -1353,6 +1377,8 @@ describe.skipIf(!ADMIN_URL)(
           "worker_restricted",
           8000,
         );
+
+        await clearProducedTargets(db, [fx.A.tenant, fx.B.tenant]);
 
         expect(
           (
@@ -2058,7 +2084,8 @@ describe.skipIf(!ADMIN_URL)(
             await db.query(
               `SELECT id, previous_facts_id, successor_facts_id, completed_at
                  FROM private.receipt_reissues
-                WHERE tenant_id = $1 AND posted_gift_id = $2`,
+                WHERE tenant_id = $1 AND posted_gift_id = $2
+                  AND previous_facts_id IS NOT NULL`,
               [fx.A.tenant, giftA.postedId],
             )
           ).rows;
@@ -2290,6 +2317,8 @@ describe.skipIf(!ADMIN_URL)(
         const giftB = await approveGift(db, orgB.finance, fx.B, {
           lines: [{ fund: fx.B.fund, amount: 3000 }],
         });
+
+        await clearProducedTargets(db, [fx.A.tenant, fx.B.tenant]);
 
         await db.query(
           "UPDATE public.parties SET do_not_publish = true WHERE id = $1",

@@ -278,11 +278,13 @@ function RecentActivity({
   );
 }
 
+const NO_REQUIREMENTS: CareRequirement[] = [];
+
 export function CareOverview({
   personnel,
   activities,
   personnelTotal = personnel.length,
-  requirements = [],
+  requirements = NO_REQUIREMENTS,
   lastContacts,
 }: {
   personnel: CarePersonnel[];
