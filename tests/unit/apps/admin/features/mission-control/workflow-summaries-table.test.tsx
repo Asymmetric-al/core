@@ -408,7 +408,7 @@ describe("WorkflowSummariesTable on phones", () => {
   it("says the copy failed when the clipboard refuses the record ID", async () => {
     vi.stubGlobal("innerWidth", 390);
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
     const longId = "8f14e45f-ceea-467a-9575-1e2b3c4d5e6f";
     render(
       <WorkflowSummariesTable summaries={[summary({ subjectId: longId })]} />,

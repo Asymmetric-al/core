@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import SitesPage from "../../../../apps/admin/app/(app)/settings/sites/page-client";
 import {
@@ -1662,7 +1663,8 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       await waitFor(() => expect(result.current.status).toBe("ready"));
 
       const [url] = fetchMock.mock.calls[0] ?? [];
-      const params = new URL(String(url), "http://localhost").searchParams;
+      const href = z.string().parse(url);
+      const params = new URL(href, "http://localhost").searchParams;
 
       expect(params.get("docKind")).toBe("page");
       expect(params.get("docId")).toBe("42");

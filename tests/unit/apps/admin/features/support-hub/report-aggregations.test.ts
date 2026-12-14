@@ -27,26 +27,6 @@ it("includes the first-response sample count", () => {
   ).toBe(1);
 });
 
-it("reports the middle first-response time, averaging the two middle ones for an even count", () => {
-  const respondedAfter = (minutes: number) =>
-    buildConversation({
-      firstRespondedAt: new Date(
-        Date.parse(NOW) + minutes * 60_000,
-      ).toISOString(),
-    });
-
-  const medianOf = (minutes: number[]) =>
-    buildReportSeries(buildRequest({ slice: "first-response" }), {
-      conversations: minutes.map(respondedAfter),
-      messages: [],
-      labels: [],
-    }).buckets.find((bucket) => bucket.key === "median")?.value;
-
-  expect(medianOf([30, 5, 10])).toBe(10);
-  expect(medianOf([5, 40, 20, 10])).toBe(15);
-  expect(medianOf([])).toBe(0);
-});
-
 it("counts everyone waiting now, not only conversations started in the range", () => {
   const series = buildReportSeries(
     buildRequest({ slice: "customer-waiting" }),
@@ -212,6 +192,26 @@ describe("isIsoWithinRange", () => {
 });
 
 describe("buildReportSeries", () => {
+  it("reports the middle first-response time, averaging the two middle ones for an even count", () => {
+    const respondedAfter = (minutes: number) =>
+      buildConversation({
+        firstRespondedAt: new Date(
+          Date.parse(NOW) + minutes * 60_000,
+        ).toISOString(),
+      });
+
+    const medianOf = (minutes: number[]) =>
+      buildReportSeries(buildRequest({ slice: "first-response" }), {
+        conversations: minutes.map(respondedAfter),
+        messages: [],
+        labels: [],
+      }).buckets.find((bucket) => bucket.key === "median")?.value;
+
+    expect(medianOf([30, 5, 10])).toBe(10);
+    expect(medianOf([5, 40, 20, 10])).toBe(15);
+    expect(medianOf([])).toBe(0);
+  });
+
   it("groups team mix by team within the selected range and scope, keeping No team", () => {
     const team = {
       id: "team-care",

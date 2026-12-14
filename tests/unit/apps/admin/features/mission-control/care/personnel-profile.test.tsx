@@ -8,7 +8,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
 import {
   PersonnelProfile,
   PersonnelProfileActions,
@@ -727,7 +727,7 @@ it("renders imported custody HTML images through RichTextViewer across care thre
   expect(privateViewer.getAttribute("data-image-policy")).toBe("care");
 });
 
-it("reads a TipTap activity's breaks and headings and sends a nested custody image to the viewer", () => {
+test("reads a TipTap activity's breaks and headings and sends a nested custody image to the viewer", () => {
   const custodyId = "33333333-3333-4333-8333-333333333333";
 
   const words = JSON.stringify({
