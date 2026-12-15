@@ -1498,6 +1498,31 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces the 2 rules RS-packages-api platform/CMS cleared from pending.json (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "jsdoc/require-returns-description",
+          file: "scripts/probe/require-returns-description.mjs",
+          fail: "/**\n * @param {number} value The number to double.\n * @returns {number}\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+          clean:
+            "/**\n * @param {number} value The number to double.\n * @returns {number} Twice the value.\n */\nexport function double(value) {\n  return value * 2;\n}\n",
+        },
+        {
+          rule: "typescript/no-duplicate-type-constituents",
+          file: "packages/probe/duplicate-type-constituents.ts",
+          typed: true,
+          fail: "export type Label = string | string;\n",
+          clean: "export type Label = string;\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
     () => {
       const directory = policyFixture();

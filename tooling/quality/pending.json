@@ -619,11 +619,6 @@
     "count": 256
   },
   {
-    "rule": "jsdoc/require-returns-description",
-    "task": "RS-jsdoc",
-    "count": 3
-  },
-  {
     "rule": "jsx-a11y/alt-text",
     "workspace": "tests",
     "task": "RS-tests",
@@ -815,12 +810,6 @@
     "workspace": "tests",
     "task": "RS-tests",
     "count": 51
-  },
-  {
-    "rule": "typescript/no-duplicate-type-constituents",
-    "workspace": "packages/api",
-    "task": "RS-typescript",
-    "count": 2
   },
   {
     "rule": "typescript/no-dynamic-delete",
