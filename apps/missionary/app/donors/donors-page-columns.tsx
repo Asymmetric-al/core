@@ -197,7 +197,9 @@ export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
         <DataTableColumnHeader column={column} title="Date" />
       ),
       cell: ({ row }) =>
-        format(parseDisplayDate(row.original.date), "MMM d, yyyy"),
+        row.original.date
+          ? format(parseDisplayDate(row.original.date), "MMM d, yyyy")
+          : "Date unavailable",
     },
     {
       accessorKey: "title",

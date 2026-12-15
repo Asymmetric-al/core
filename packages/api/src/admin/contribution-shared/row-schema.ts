@@ -1,3 +1,4 @@
+import { SHARED_CONTRIBUTION_PAYMENT_STATUSES } from "@asym/database/types";
 import { z } from "zod";
 
 import type {
@@ -5,13 +6,9 @@ import type {
   SharedContributionRowFields,
 } from "@asym/database/types";
 
-export const sharedContributionPaymentStatusSchema = z.enum([
-  "completed",
-  "pending",
-  "failed",
-  "refunded",
-  "reversed",
-]);
+export const sharedContributionPaymentStatusSchema = z.enum(
+  SHARED_CONTRIBUTION_PAYMENT_STATUSES,
+);
 
 export const sharedContributionReceiptStatusSchema = z.enum([
   "sent",

@@ -80,7 +80,7 @@ export function overviewAlerts({
     now.getDate() - FAILED_WINDOW_DAYS,
   ).getTime();
 
-  const donations = [...snapshot.donations].sort((a, b) =>
+  const donations = [...(snapshot.donations ?? [])].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
 
@@ -167,7 +167,7 @@ export function nextScheduledGift(
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
   const upcoming: {
-    gift: DonorPortalSnapshot["recurringGifts"][number];
+    gift: NonNullable<DonorPortalSnapshot["recurringGifts"]>[number];
     nextChargeAt: string;
   }[] = [];
 
@@ -225,8 +225,12 @@ export function givenThisYear(
   snapshot: DonorPortalSnapshot | undefined,
   now: Date,
 ) {
+  if (!snapshot?.donations) {
+    return null;
+  }
+
   const year = now.getFullYear();
-  const donations = snapshot?.donations ?? [];
+  const { donations } = snapshot;
 
   const inYear = donations.filter(
     (gift) => makeDisplayDate(gift.date).getFullYear() === year,
@@ -235,7 +239,7 @@ export function givenThisYear(
   // The list is newest first by gift date: a gift from an earlier year
   // proves every gift from this year is already in it.
   const complete =
-    snapshot?.donationsComplete !== false ||
+    snapshot.donationsComplete !== false ||
     donations.some((gift) => makeDisplayDate(gift.date).getFullYear() < year);
 
   // A partly refunded gift stays Paid; count what the donor still gave, and
@@ -258,7 +262,7 @@ export function statementPromptYear(
 ): number | null {
   const year = statementSeasonYear(now);
 
-  return year !== null && snapshot?.summary.statementYears.includes(year)
+  return year !== null && snapshot?.summary?.statementYears?.includes(year)
     ? year
     : null;
 }

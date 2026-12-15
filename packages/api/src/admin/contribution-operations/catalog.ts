@@ -41,7 +41,7 @@ export interface OperationDefinition {
   buildPayload: (input: {
     values: OperationFieldValues;
     stagedGiftId: string | null;
-  }) => Record<string, unknown>;
+  }) => { amount?: number; fundId?: string | null };
 }
 
 /**
@@ -367,9 +367,7 @@ export interface PostingCommandRefusalDescriptor {
   stale: boolean;
 }
 
-export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
-  Record<string, PostingCommandRefusalDescriptor>
-> = {
+export const POSTING_COMMAND_REFUSAL_MAP = {
   staged_gift_stale_revision: {
     status: 409,
     message:
@@ -495,7 +493,13 @@ export const POSTING_COMMAND_REFUSAL_MAP: Readonly<
       "Required donor relink details are missing. Reload the gift detail and try again.",
     stale: false,
   },
-};
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
+
+function isPostingRefusal(
+  key: string,
+): key is keyof typeof POSTING_COMMAND_REFUSAL_MAP {
+  return Object.hasOwn(POSTING_COMMAND_REFUSAL_MAP, key);
+}
 
 const POSTING_AUTHORITY_REFUSAL_MESSAGE =
   "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.";
@@ -505,10 +509,9 @@ export function describePostingCommandRefusal(
   fallback: string,
 ): PostingCommandRefusalDescriptor {
   const key = error.message.trim();
-  const known = POSTING_COMMAND_REFUSAL_MAP[key];
 
-  if (known) {
-    return known;
+  if (isPostingRefusal(key)) {
+    return POSTING_COMMAND_REFUSAL_MAP[key];
   }
 
   if (error.code === "42501" || key.startsWith("tenant_guard:")) {

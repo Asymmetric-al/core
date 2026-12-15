@@ -99,7 +99,7 @@ function whenFrom(date: string, today: Date) {
   return `on ${LONG_DAY.format(day)}`;
 }
 
-function givenTotals(year: ReturnType<typeof givenThisYear>) {
+function givenTotals(year: NonNullable<ReturnType<typeof givenThisYear>>) {
   if (year.totals.length === 0) {
     return formatGiftMoney(0);
   }
@@ -361,7 +361,9 @@ function RecentUpdatesCard({
                   {update.title}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {update.author} · {update.time}
+                  {update.time === undefined
+                    ? update.author
+                    : `${update.author} · ${update.time}`}
                 </p>
               </div>
             </Link>
@@ -441,7 +443,7 @@ export function DonorDashboardMainBody() {
   const dayKey = useCalendarNow("day");
   const today = dayKey === null ? null : calendarStart(dayKey);
   const portal = portalQuery.data;
-  const firstName = portal?.profile.displayName.split(" ")[0];
+  const firstName = portal?.profile?.displayName?.split(" ")[0];
 
   const alerts =
     today === null
@@ -486,9 +488,11 @@ export function DonorDashboardMainBody() {
   const pageRef = React.useRef<HTMLDivElement>(null);
   const heading = () => pageRef.current?.querySelector("h1");
 
+  const summaryError =
+    Boolean(portalQuery.error) || !portal?.donations || !portal.recurringGifts;
+
   const { failureView: summaryView, ...summaryRetry } = useLoadRetry({
-    // A summary that never arrived counts as a failure too.
-    error: Boolean(portalQuery.error) || !portal,
+    error: summaryError,
     loading: portalLoading,
     onRetry: portalQuery.refetch,
     landing: heading,
@@ -590,8 +594,7 @@ export function DonorDashboardMainBody() {
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
-      {summaryRetry.retrying ||
-      (!portalLoading && (portalQuery.error || !portal)) ? (
+      {summaryRetry.retrying || (!portalLoading && summaryError) ? (
         <Card ref={summaryView}>
           <CardContent className="flex flex-col items-start gap-3">
             <p

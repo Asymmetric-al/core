@@ -29,7 +29,7 @@ const DIRECTORY_PAGE = 200;
 const DIRECTORY_MAX_PAGES = 50;
 
 const locationMutationSchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   title: z.string().trim().min(1, "Title is required"),
   lat: z
     .number("Latitude must be a number")
@@ -46,7 +46,7 @@ const locationMutationSchema = z.object({
 });
 
 const deleteLocationSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
 });
 
 const directoryRowSchema = z.object({

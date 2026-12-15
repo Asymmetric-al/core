@@ -1,16 +1,71 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
+import { jsonObjectSchema } from "../types/json";
 
 import type {
   AdminCrmReportResponse,
   CrmReportFundKind,
   CrmReportSlice,
 } from "@asym/database/types";
+
+const reportSchema = z.looseObject({
+  slice: z.enum(["funds", "missionaries", "donors", "sync-failures"]),
+  filters: z.looseObject({
+    dateFrom: z.string().nullable(),
+    dateTo: z.string().nullable(),
+    search: z.string().nullable(),
+    fundKind: z.literal("organization").nullish(),
+  }),
+  rows: z.array(
+    z.looseObject({
+      id: z.string(),
+      label: z.string(),
+      amountCents: z.number(),
+      giftCount: z.number(),
+      donorCount: z.number(),
+      lastGiftAt: z.string().nullable(),
+      status: z.string().nullable(),
+      metadata: jsonObjectSchema,
+    }),
+  ),
+  completeness: z.looseObject({
+    complete: z.boolean(),
+    includedGiftCount: z.number(),
+    donationLimit: z.number().nullable(),
+  }),
+  totals: z.looseObject({
+    amountCents: z.number(),
+    giftCount: z.number(),
+    donorCount: z.number(),
+    rowCount: z.number(),
+    currency: z.string().nullish(),
+    currencies: z.array(z.string()).optional(),
+    hasMixedCurrencies: z.boolean().optional(),
+    hasUnknownCurrency: z.boolean().optional(),
+  }),
+  audit: z.looseObject({
+    exportRequired: z.literal(true),
+    loggedEvents: z.tuple([
+      z.literal("actor"),
+      z.literal("tenant"),
+      z.literal("filters"),
+      z.literal("rowCount"),
+      z.literal("timestamp"),
+    ]),
+  }),
+}) satisfies z.ZodType<AdminCrmReportResponse>;
+
+const reportReadSchema = reportSchema.partial({
+  audit: true,
+  completeness: true,
+  totals: true,
+});
 
 const CRM_REPORT_QUERY_KEY = ["admin", "crm", "report"] as const;
 
@@ -135,7 +190,7 @@ async function fetchCrmReport({
     );
   }
 
-  return (await response.json()) as AdminCrmReportResponse;
+  return reportReadSchema.parse(await response.json());
 }
 
 export function useAdminCrmReport(

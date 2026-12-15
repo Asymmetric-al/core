@@ -472,6 +472,8 @@ function CrmNoteComposer({
   );
 }
 
+const NO_NOTES: CrmNoteRow[] = [];
+
 export default function CrmNotesPageClient() {
   const {
     configured,
@@ -483,15 +485,24 @@ export default function CrmNotesPageClient() {
     loadMore,
     missing,
     mode,
-    notes,
+    notes: loadedRows,
+    hasIncompleteRows,
     onRefresh,
     onSearchChange,
     onSortingChange,
     search,
     sorting,
-    tableError,
+    tableError: queryError,
     totalCount,
   } = useAdminCrmNotesGrid();
+
+  const notes = hasIncompleteRows ? NO_NOTES : loadedRows;
+
+  const tableError =
+    queryError ??
+    (hasIncompleteRows
+      ? new Error("The note list is incomplete. Retry to load it again.")
+      : null);
 
   const isMobile = useIsMobile();
 

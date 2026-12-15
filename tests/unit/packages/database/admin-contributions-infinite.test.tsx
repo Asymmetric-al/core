@@ -347,6 +347,17 @@ describe("useAdminContributionsInfiniteGrid", () => {
     await expectRows(() => result.current.rows, errors, ALL_IDS);
   });
 
+  it("retains reversed payments in the same page as processing payments", () => {
+    const rows = [
+      { ...makeContributionRow({ id: "voided" }), status: "reversed" },
+      { ...makeContributionRow({ id: "ach" }), status: "processing" },
+    ];
+
+    const page = { rows, hasMore: false, nextCursor: null };
+
+    expect(parseAdminContributionsListResponse(page)).toStrictEqual(page);
+  });
+
   it("parses and exposes delayed ACH processing contributions and rejects unknown statuses", async () => {
     const achRow = makeContributionRow({
       id: "gift-ach-1",
@@ -419,6 +430,10 @@ describe("useAdminContributionsInfiniteGrid", () => {
 
         case "refunded": {
           return "Refunded";
+        }
+
+        case "reversed": {
+          return "Reversed";
         }
       }
     };

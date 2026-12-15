@@ -230,7 +230,9 @@ export function DonorsPageDetailOverview() {
                       ) : null}
                     </div>
                     <span className="text-xs font-semibold uppercase tracking-widest text-muted-foreground whitespace-nowrap">
-                      {format(parseDisplayDate(activity.date), "MMM d, yyyy")}
+                      {activity.date
+                        ? format(parseDisplayDate(activity.date), "MMM d, yyyy")
+                        : "Date unavailable"}
                     </span>
                   </div>
                 </motion.div>

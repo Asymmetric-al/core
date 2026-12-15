@@ -11,6 +11,7 @@ export const jsonObjectSchema: z.ZodType<JsonObject> = z.record(
   jsonValueSchema.optional(),
 );
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- AL-2728 Serializing an untrusted workflow input precedes validation of the resulting JSON.
 export function toJson(value: unknown): Json {
   const serialized = JSON.stringify(value);
 
@@ -21,6 +22,7 @@ export function toJson(value: unknown): Json {
   return jsonValueSchema.parse(JSON.parse(serialized));
 }
 
+// oxlint-disable-next-line anti-slop/no-object-parameters -- AL-2728 Typed RPC payloads need no index signature. The serialized value must pass the JSON object schema.
 export function toJsonObject(value: object): JsonObject {
   const serialized = JSON.stringify(value);
 

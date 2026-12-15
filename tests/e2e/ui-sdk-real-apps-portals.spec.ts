@@ -1286,7 +1286,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
           }
 
           profile = { ...profile, ...parsedPatch.data };
-          await json(route, { portal: portalSnapshot(profile) });
+          await json(route, { saved: true, portal: portalSnapshot(profile) });
         },
       );
       await open(page, DONOR_APP, "/donor-dashboard/settings");

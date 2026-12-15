@@ -13,10 +13,19 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   actionResult as wholeActionResult,
+  readActionBody,
   receiptOutcome,
 } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
@@ -27,56 +36,6 @@ import {
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
-
-// WP2b, AL-2675: the updated-receipt PDF is an own-API download; only the
-// download itself is replaced, ownApiFetch stays real.
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiDownload: ownApiDownloadMock,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-/**
- * Compat shim for the AL-265 split: the shell imports
- * `isFailedProviderOutcomeStatus` from the shared operations package, whose
- * export lands with the server-side refund work. Until then, mirror the
- * spec'd failed provider-outcome statuses; once the real export exists this
- * mock passes it straight through.
- */
-vi.mock("@asym/api/admin/contribution-operations", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
-
-  const fallbackIsFailedProviderOutcomeStatus = (status: string) =>
-    status === "failed" ||
-    status === "local_update_failed" ||
-    status === "canceled" ||
-    status === "requires_action";
-
-  return {
-    ...actual,
-    isFailedProviderOutcomeStatus:
-      typeof actual.isFailedProviderOutcomeStatus === "function"
-        ? actual.isFailedProviderOutcomeStatus
-        : fallbackIsFailedProviderOutcomeStatus,
-  };
-});
-
-vi.mock("sonner", () => ({
-  toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
-}));
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
@@ -235,7 +194,7 @@ function fetchMockForShell(
   actionResult: Record<string, unknown>,
   detail = makeDetail(),
 ) {
-  return vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+  return vi.fn(async (url: string, init?: RequestInit) => {
     if (typeof url === "string" && url.includes("/actions")) {
       return {
         ok: true,
@@ -398,7 +357,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body).toMatchObject({
       actionType: "amount_correction",
       contributionId: DONATION_ID,
@@ -407,7 +366,20 @@ describe("ContributionOperationShell", () => {
       expectedRevision: "2026-05-01T00:00:00.000Z#0",
       payload: { amount: 20_000 },
     });
+    expect(Object.keys(body)).toEqual([
+      "actionType",
+      "contributionId",
+      "stagedGiftId",
+      "sourceSurface",
+      "reason",
+      "confirmationToken",
+      "expectedRevision",
+      "idempotencyKey",
+      "payload",
+    ]);
+    expect(body).not.toHaveProperty("expectedStagedGiftUpdatedAt");
     expect(body.idempotencyKey).toBeTypeOf("string");
+    assert.isString(body.idempotencyKey);
     expect(body.idempotencyKey.length).toBeGreaterThan(10);
   });
 
@@ -877,7 +849,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.stagedGiftId).toBe("staged-1");
     expect(body.payload).toEqual({});
   });
@@ -1336,9 +1308,7 @@ describe("ContributionOperationShell", () => {
 
     expect(actionCalls).toHaveLength(1);
 
-    const retryBody = JSON.parse(
-      (actionCalls[0]![1] as RequestInit).body as string,
-    );
+    const retryBody = readActionBody(actionCalls[0]?.[1]);
 
     expect(retryBody.expectedRevision).toBe("2026-05-02T00:00:00.000Z#1");
   });
@@ -1425,7 +1395,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.expectedRevision).toBe("2026-05-01T00:00:00.000Z#0");
   });
 
@@ -1643,7 +1613,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.payload).toEqual({ amount: 15_000 });
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
@@ -1708,13 +1678,18 @@ describe("ContributionOperationShell", () => {
     expect(
       view.queryByRole("button", { name: /download updated receipt pdf/i }),
     ).toBeNull();
-    expect(ownApiDownloadMock).not.toHaveBeenCalled();
+    expect(new Set(fetchMock.mock.calls.map(([url]) => url))).toEqual(
+      new Set([
+        `/api/admin/contribution-operations/${donationId}`,
+        "/api/admin/contribution-operations/actions",
+      ]),
+    );
 
     const actionCall = fetchMock.mock.calls.find(([url]) =>
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.payload.receiptDelivery).toBeUndefined();
   });
 
@@ -2337,7 +2312,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body.payload).toMatchObject({ amount: 15_010 });
   });
 
@@ -2570,7 +2545,7 @@ describe("ContributionOperationShell", () => {
       String(url).includes("/actions"),
     );
 
-    const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+    const body = readActionBody(actionCall?.[1]);
     expect(body).toMatchObject({
       actionType: "refund",
       contributionId: donationId,
@@ -2992,7 +2967,7 @@ describe("ContributionOperationShell", () => {
         String(url).includes("/actions"),
       );
 
-      const body = JSON.parse((actionCall![1] as RequestInit).body as string);
+      const body = readActionBody(actionCall?.[1]);
       expect(body.actionType).toBe("fund_correction");
       expect(body.payload).toEqual({ fundId: "fund-2" });
     });

@@ -75,7 +75,10 @@ import type {
   DataGridTableOf,
 } from "@asym/ui/components/data-grid-panel";
 
-type CrmRecordsGridState = ReturnType<typeof useAdminCrmRecordsInfiniteGrid>;
+export type CrmRecordsGridState = Omit<
+  ReturnType<typeof useAdminCrmRecordsInfiniteGrid>,
+  "rows"
+> & { rows: CrmGridRow[] };
 
 /**
  * The donor giving report (CSV attachment from the authenticated route). It

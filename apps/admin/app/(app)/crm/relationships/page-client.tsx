@@ -165,7 +165,10 @@ function CrmRelationshipsMetrics({
   report,
   isLoading,
 }: {
-  report: CrmRelationshipReport | null;
+  report:
+    | (Pick<CrmRelationshipReport, "totalRows"> &
+        Partial<CrmRelationshipReport>)
+    | null;
   isLoading: boolean;
 }) {
   // A cached report stays on screen through a failed refresh; never a
@@ -206,7 +209,7 @@ function CrmRelationshipsMetrics({
       )
     : null;
 
-  const excludedCare = report?.excludedCareActivityCount ?? 0;
+  const excludedCare = report?.excludedCareActivityCount;
   const counts = report?.domainCounts;
 
   const relationshipsDetail = counts
@@ -215,7 +218,7 @@ function CrmRelationshipsMetrics({
 
   let activityDetail: string | null = null;
 
-  if (report) {
+  if (excludedCare !== undefined) {
     activityDetail =
       excludedCare > 0
         ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
@@ -248,7 +251,11 @@ function CrmRelationshipsMetrics({
         compactOnPhone
         icon={Home}
         label="Households"
-        state={state}
+        state={
+          state === "ready" && report?.householdCount === undefined
+            ? "unavailable"
+            : state
+        }
         value={report?.householdCount}
         detail="Donors with a spouse on record"
       />
@@ -256,7 +263,11 @@ function CrmRelationshipsMetrics({
         compactOnPhone
         icon={Activity}
         label="Activity"
-        state={state}
+        state={
+          state === "ready" && report?.recentActivityCount === undefined
+            ? "unavailable"
+            : state
+        }
         value={report?.recentActivityCount}
         detail={activityDetail ?? DETAIL_PLACEHOLDER}
       />
@@ -602,6 +613,8 @@ function CrmRelationshipsMobileCard({
   );
 }
 
+const NO_RELATIONSHIPS: CrmRelationshipRow[] = [];
+
 export default function CrmRelationshipsPageClient() {
   const {
     clearDomains,
@@ -617,13 +630,24 @@ export default function CrmRelationshipsPageClient() {
     onRefresh,
     onSearchChange,
     onSortingChange,
-    relationships,
+    relationships: loadedRows,
+    hasIncompleteRows,
     report,
     search,
     sorting,
-    tableError,
+    tableError: queryError,
     totalCount,
   } = useAdminCrmRelationshipsGrid();
+
+  const relationships = hasIncompleteRows ? NO_RELATIONSHIPS : loadedRows;
+
+  const tableError =
+    queryError ??
+    (hasIncompleteRows
+      ? new Error(
+          "The relationship list is incomplete. Retry to load it again.",
+        )
+      : null);
 
   const [openRelationship, setOpenRelationship] =
     useState<CrmRelationshipRow | null>(null);

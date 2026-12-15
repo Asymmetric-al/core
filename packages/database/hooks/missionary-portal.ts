@@ -7,6 +7,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
 import { getQueryClient } from "../providers/query-client";
+import { jsonObjectSchema } from "../types/json";
 import type { JsonObject } from "../types/json";
 
 export type MissionaryPortalTask = {
@@ -32,14 +33,14 @@ export type MissionaryPortalTask = {
 };
 
 export type MissionaryPortalSnapshot = {
-  profile: {
-    id: string;
-    displayName: string;
-    email: string | null;
-    phone: string | null;
-    avatarUrl: string | null;
+  profile?: {
+    id?: string;
+    displayName?: string;
+    email?: string | null;
+    phone?: string | null;
+    avatarUrl?: string | null;
   };
-  publicPage: {
+  publicPage?: {
     missionaryId: string;
     tagline: string | null;
     bio: string | null;
@@ -48,20 +49,20 @@ export type MissionaryPortalSnapshot = {
     coverUrl: string | null;
     socialLinks: JsonObject;
   };
-  support: {
-    goalCents: number | null;
-    goalCurrency: string | null;
-    raisedCents: number | null;
-    recurringMonthlyCents: number | null;
-    recurringCurrency: string | null;
+  support?: {
+    goalCents?: number | null;
+    goalCurrency?: string | null;
+    raisedCents?: number | null;
+    recurringMonthlyCents?: number | null;
+    recurringCurrency?: string | null;
     /** Partners with an active recurring gift, anonymous ones included. */
-    monthlyPartnerCount: number;
-    percentFunded: number | null;
-    activeDonorCount: number;
-    giftCount: number;
-    lastGiftAt: string | null;
-  };
-  donorRelationships: {
+    monthlyPartnerCount?: number;
+    percentFunded?: number | null;
+    activeDonorCount?: number;
+    giftCount?: number;
+    lastGiftAt?: string | null;
+  } | null;
+  donorRelationships?: {
     id: string;
     displayName: string;
     email: string | null;
@@ -78,7 +79,7 @@ export type MissionaryPortalSnapshot = {
     tags: string[];
     hasActivePledge: boolean;
   }[];
-  recentGifts: {
+  recentGifts?: {
     id: string;
     donorId: string | null;
     amountCents: number;
@@ -86,8 +87,8 @@ export type MissionaryPortalSnapshot = {
     type: "Recurring" | "One-Time";
     date: string;
   }[];
-  tasks: MissionaryPortalTask[];
-  ministryUpdates: {
+  tasks?: MissionaryPortalTask[];
+  ministryUpdates?: {
     id: string;
     title: string;
     excerpt: string;
@@ -98,13 +99,137 @@ export type MissionaryPortalSnapshot = {
     createdAt: string | null;
     engagementCount: number;
   }[];
-  actions: {
+  actions?: {
     editProfileUrl: string;
     createUpdateUrl: string;
     tasksUrl: string;
     donorsUrl: string;
   };
 };
+
+const missionaryPortalTaskSchema: z.ZodType<MissionaryPortalTask> =
+  z.looseObject({
+    id: z.string(),
+    donor_id: z.string().nullable(),
+    title: z.string(),
+    description: z.string().nullable(),
+    task_type: z.string(),
+    status: z.string(),
+    priority: z.string(),
+    sort_key: z.number(),
+    due_date: z.string().nullable(),
+    completed_at: z.string().nullable(),
+    is_auto_generated: z.boolean(),
+    created_at: z.string(),
+    updated_at: z.string(),
+    donor: z
+      .looseObject({
+        id: z.string(),
+        name: z.string(),
+        email: z.string().nullable(),
+        avatar_url: z.string().nullable(),
+      })
+      .nullable(),
+  });
+
+const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
+  z.looseObject({
+    profile: z
+      .looseObject({
+        id: z.string().optional(),
+        displayName: z.string().optional(),
+        email: z.string().nullish(),
+        phone: z.string().nullish(),
+        avatarUrl: z.string().nullish(),
+      })
+      .optional(),
+    publicPage: z
+      .looseObject({
+        missionaryId: z.string(),
+        tagline: z.string().nullable(),
+        bio: z.string().nullable(),
+        missionField: z.string().nullable(),
+        location: z.string().nullable(),
+        coverUrl: z.string().nullable(),
+        socialLinks: jsonObjectSchema,
+      })
+      .optional(),
+    support: z
+      .looseObject({
+        goalCents: z.number().nullish(),
+        goalCurrency: z.string().nullish(),
+        raisedCents: z.number().nullish(),
+        recurringMonthlyCents: z.number().nullish(),
+        recurringCurrency: z.string().nullish(),
+        monthlyPartnerCount: z.number().optional(),
+        percentFunded: z.number().nullish(),
+        activeDonorCount: z.number().optional(),
+        giftCount: z.number().optional(),
+        lastGiftAt: z.string().nullish(),
+      })
+      .nullish(),
+    donorRelationships: z
+      .array(
+        z.looseObject({
+          id: z.string(),
+          displayName: z.string(),
+          email: z.string().nullable(),
+          phone: z.string().nullable(),
+          preferredContact: z.string().nullable(),
+          avatarUrl: z.string().nullable(),
+          location: z.string().nullable(),
+          status: z.string(),
+          totalGivenCents: z.number().nullable(),
+          lastGiftAt: z.string().nullable(),
+          lastGiftAmountCents: z.number().nullable(),
+          giftCount: z.number(),
+          frequency: z.string().nullable(),
+          tags: z.array(z.string()),
+          hasActivePledge: z.boolean(),
+        }),
+      )
+      .optional(),
+    recentGifts: z
+      .array(
+        z.looseObject({
+          id: z.string(),
+          donorId: z.string().nullable(),
+          amountCents: z.number(),
+          currency: z.string().nullable(),
+          type: z.enum(["Recurring", "One-Time"]),
+          date: z.string(),
+        }),
+      )
+      .optional(),
+    tasks: z.array(missionaryPortalTaskSchema).optional(),
+    ministryUpdates: z
+      .array(
+        z.looseObject({
+          id: z.string(),
+          title: z.string(),
+          excerpt: z.string(),
+          postType: z.string(),
+          imageUrl: z.string().nullable(),
+          visibility: z.string(),
+          status: z.string(),
+          createdAt: z.string().nullable(),
+          engagementCount: z.number(),
+        }),
+      )
+      .optional(),
+    actions: z
+      .looseObject({
+        editProfileUrl: z.string(),
+        createUpdateUrl: z.string(),
+        tasksUrl: z.string(),
+        donorsUrl: z.string(),
+      })
+      .optional(),
+  });
+
+const missionaryPortalResponseSchema = z.looseObject({
+  portal: missionaryPortalSnapshotSchema,
+});
 
 const pendingFollowRequestsResponseSchema = z.looseObject({
   requests: z.array(z.unknown()).optional(),
@@ -121,8 +246,9 @@ export async function fetchMissionaryPortalSnapshot(): Promise<MissionaryPortalS
     method: "GET",
   });
 
-  const payload = await parseJsonResponse<{ portal: MissionaryPortalSnapshot }>(
+  const payload = await parseJsonResponse(
     response,
+    missionaryPortalResponseSchema,
   );
 
   return payload.portal;
