@@ -11026,6 +11026,24 @@
     "database": "structural"
   },
   {
+    "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
+    "scope": "test",
+    "line": 217,
+    "column": 44,
+    "kind": "call",
+    "name": "asSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
+    "scope": "test",
+    "line": 286,
+    "column": 49,
+    "kind": "call",
+    "name": "asWorker",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/auth/context-bearer-client.test.ts",
     "scope": "test",
     "line": 39,
