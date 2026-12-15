@@ -1057,7 +1057,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function setPolicy(who: Staff) {
-      return asCaller(
+      return await asCaller(
         db,
         who,
         "select public.set_contribution_approval_policy($1,'{}','{}',$2,true) r",
